@@ -1,0 +1,10 @@
+{
+  "name": "Remix TazaSabzi - Fresh Sabzi Delivery",
+  "description": "Mobile-first PWA for fresh colony-based vegetable delivery in Pakistan with Mandi accounting and rider dispatch.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

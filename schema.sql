@@ -1,0 +1,199 @@
+-- TazaSabzi Cloudflare D1 (SQLite) Database Schema
+-- Run locally: npx wrangler d1 execute tazasabzi-db --local --file=./schema.sql
+-- Run remotely: npx wrangler d1 execute tazasabzi-db --remote --file=./schema.sql
+
+CREATE TABLE IF NOT EXISTS products (
+  id TEXT PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  name_ur TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'everyday',
+  price_per_unit REAL NOT NULL,
+  unit TEXT NOT NULL DEFAULT 'kg',
+  in_stock INTEGER NOT NULL DEFAULT 1,
+  image_url TEXT NOT NULL DEFAULT '', -- Supports 200-300KB+ base64 WebP/JPEG data URLs
+  sort_order INTEGER NOT NULL DEFAULT 10,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_sort ON products(sort_order, name_en);
+
+CREATE TABLE IF NOT EXISTS colonies (
+  id TEXT PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  name_ur TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  city TEXT NOT NULL DEFAULT 'Pakistan',
+  default_lat REAL NOT NULL DEFAULT 0,
+  default_lng REAL NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_colonies_slug ON colonies(slug);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  order_number TEXT NOT NULL,
+  colony_id TEXT NOT NULL,
+  colony_slug TEXT NOT NULL,
+  colony_name TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  house_no TEXT NOT NULL,
+  delivery_slot TEXT NOT NULL DEFAULT 'morning',
+  note TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lng REAL,
+  items_json TEXT NOT NULL,
+  subtotal REAL NOT NULL,
+  delivery_fee REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'cod',
+  payment_status TEXT NOT NULL DEFAULT 'pending',
+  transaction_id TEXT NOT NULL DEFAULT '',
+  sender_number TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  rider_id TEXT NOT NULL DEFAULT '',
+  rider_name TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_date_key ON orders(date_key);
+CREATE INDEX IF NOT EXISTS idx_orders_colony_slug ON orders(colony_slug);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS riders (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  phone TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_riders_email ON riders(email);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  last_house_no TEXT NOT NULL DEFAULT '',
+  last_colony_slug TEXT NOT NULL DEFAULT '',
+  last_lat REAL,
+  last_lng REAL, 
+  total_orders INTEGER NOT NULL DEFAULT 0,
+  total_spent REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_customers_updated ON customers(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  mandi_location TEXT NOT NULL DEFAULT 'Sabzi Mandi',
+  total_bought REAL NOT NULL DEFAULT 0,
+  total_paid REAL NOT NULL DEFAULT 0,
+  balance REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id TEXT PRIMARY KEY,
+  date_key TEXT NOT NULL,
+  vegetable_name TEXT NOT NULL,
+  product_id TEXT NOT NULL DEFAULT '',
+  kg_bought REAL NOT NULL,
+  rate_per_kg REAL NOT NULL,
+  total_amount REAL NOT NULL,
+  supplier_id TEXT NOT NULL,
+  supplier_name TEXT NOT NULL,
+  amount_paid_now REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases(date_key);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id TEXT PRIMARY KEY,
+  supplier_id TEXT NOT NULL,
+  supplier_name TEXT NOT NULL,
+  date_key TEXT NOT NULL,
+  amount REAL NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_date ON supplier_payments(date_key);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  date_key TEXT NOT NULL,
+  category TEXT NOT NULL,
+  amount REAL NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  receipt_image TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date_key);
+
+CREATE TABLE IF NOT EXISTS customer_credit (
+  id TEXT PRIMARY KEY,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  amount_due REAL NOT NULL DEFAULT 0,
+  amount_paid REAL NOT NULL DEFAULT 0,
+  balance REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS daily_summary (
+  id TEXT PRIMARY KEY,
+  date_key TEXT NOT NULL UNIQUE,
+  orders_count INTEGER NOT NULL DEFAULT 0,
+  total_sales REAL NOT NULL DEFAULT 0,
+  total_mandi_purchases REAL NOT NULL DEFAULT 0,
+  total_mandi_paid REAL NOT NULL DEFAULT 0,
+  total_other_expenses REAL NOT NULL DEFAULT 0,
+  gross_profit REAL NOT NULL DEFAULT 0,
+  net_profit REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_summary_date ON daily_summary(date_key DESC);
+
+CREATE TABLE IF NOT EXISTS business_settings (
+  id TEXT PRIMARY KEY,
+  business_name_en TEXT NOT NULL DEFAULT 'TazaSabzi',
+  business_name_ur TEXT NOT NULL DEFAULT 'تازہ سبزی',
+  whatsapp_number TEXT NOT NULL DEFAULT '',
+  delivery_fee REAL NOT NULL DEFAULT 50,
+  free_delivery_above REAL NOT NULL DEFAULT 1200,
+  jazzcash_enabled INTEGER NOT NULL DEFAULT 0,
+  jazzcash_title TEXT NOT NULL DEFAULT '',
+  jazzcash_number TEXT NOT NULL DEFAULT '',
+  jazzcash_qr TEXT NOT NULL DEFAULT '',
+  easypaisa_enabled INTEGER NOT NULL DEFAULT 0,
+  easypaisa_title TEXT NOT NULL DEFAULT '',
+  easypaisa_number TEXT NOT NULL DEFAULT '',
+  easypaisa_qr TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS admin_credentials (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

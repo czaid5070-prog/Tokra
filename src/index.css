@@ -1,0 +1,50 @@
+/* v2 */
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Noto Naskh Arabic', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Noto Naskh Arabic', system-ui, sans-serif;
+    --font-urdu: 'Noto Naskh Arabic', system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: #FAF9F6;
+    color: #1A201C;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  [dir="rtl"] body,
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] button,
+  [dir="rtl"] input,
+  [dir="rtl"] select,
+  [dir="rtl"] textarea,
+  .font-urdu {
+    font-family: var(--font-urdu);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet map container overrides */
+.leaflet-container {
+  font-family: var(--font-body);
+  z-index: 10;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,147 @@
+// v2
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import type { CartItem, LocalOrderRecord, Product, SavedCustomerProfile } from '../types';
+
+const CART_KEY = 'tazasabzi_cart_v1';
+const PROFILE_KEY = 'tazasabzi_customer_profile_v2';
+const HISTORY_KEY = 'tazasabzi_order_history_v1';
+
+interface CartContextValue {
+  items: CartItem[];
+  addOrUpdateItem: (product: Product, qty: number) => void;
+  removeItem: (productId: string) => void;
+  clearCart: () => void;
+  loadRepeatOrder: (order: LocalOrderRecord, products: Product[]) => void;
+  savedProfile: SavedCustomerProfile | null;
+  saveCustomerProfile: (profile: SavedCustomerProfile) => void;
+  orderHistory: LocalOrderRecord[];
+  addOrderToHistory: (order: LocalOrderRecord) => void;
+  updateLocalOrderStatus: (orderId: string, status: LocalOrderRecord['status']) => void;
+}
+
+const CartContext = createContext<CartContextValue | null>(null);
+
+export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [items, setItems] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(CART_KEY);
+      return raw ? (JSON.parse(raw) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [savedProfile, setSavedProfile] = useState<SavedCustomerProfile | null>(() => {
+    try {
+      const raw = localStorage.getItem(PROFILE_KEY);
+      return raw ? (JSON.parse(raw) as SavedCustomerProfile) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [orderHistory, setOrderHistory] = useState<LocalOrderRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      return raw ? (JSON.parse(raw) as LocalOrderRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(items));
+    } catch {
+      // ignore
+    }
+  }, [items]);
+
+  const addOrUpdateItem = (product: Product, qty: number) => {
+    setItems((prev) => {
+      if (qty <= 0) {
+        return prev.filter((item) => item.product.id !== product.id);
+      }
+      const existing = prev.find((i) => i.product.id === product.id);
+      if (existing) {
+        return prev.map((i) => (i.product.id === product.id ? { product, qty } : i));
+      }
+      return [...prev, { product, qty }];
+    });
+  };
+
+  const removeItem = (productId: string) => {
+    setItems((prev) => prev.filter((i) => i.product.id !== productId));
+  };
+
+  const clearCart = () => setItems([]);
+
+  const loadRepeatOrder = (order: LocalOrderRecord, products: Product[]) => {
+    const nextItems: CartItem[] = [];
+    for (const oi of order.items) {
+      const liveProd = products.find((p) => p.id === oi.productId);
+      if (liveProd && liveProd.inStock) {
+        nextItems.push({ product: liveProd, qty: oi.qty });
+      }
+    }
+    setItems(nextItems);
+  };
+
+  const saveCustomerProfile = (profile: SavedCustomerProfile) => {
+    setSavedProfile(profile);
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch {
+      // ignore
+    }
+  };
+
+  const addOrderToHistory = (order: LocalOrderRecord) => {
+    setOrderHistory((prev) => {
+      const updated = [order, ...prev.filter((o) => o.id !== order.id)].slice(0, 30);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const updateLocalOrderStatus = (orderId: string, status: LocalOrderRecord['status']) => {
+    setOrderHistory((prev) => {
+      const updated = prev.map((o) => (o.id === orderId ? { ...o, status } : o));
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  return (
+    <CartContext.Provider
+      value={{
+        items,
+        addOrUpdateItem,
+        removeItem,
+        clearCart,
+        loadRepeatOrder,
+        savedProfile,
+        saveCustomerProfile,
+        orderHistory,
+        addOrderToHistory,
+        updateLocalOrderStatus,
+      }}
+    >
+      {children}
+    </CartContext.Provider>
+  );
+};
+
+export function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) throw new Error('useCart must be used inside CartProvider');
+  return ctx;
+}

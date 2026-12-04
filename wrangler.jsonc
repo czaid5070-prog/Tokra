@@ -1,0 +1,17 @@
+{
+  "name": "tazasabzi-d1",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tazasabzi-db",
+      "database_id": "be3ad70e-31bc-4a25-975a-1e69ede899c7"
+    }
+  ]
+}

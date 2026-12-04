@@ -1,0 +1,314 @@
+// v2
+import type {
+  CartItem,
+  DailySummary,
+  Expense,
+  Order,
+  OrderItem,
+  Purchase,
+  SupplierPayment,
+} from '../types';
+
+export function getTodayDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function generateUnguessableOrderId(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let randomPart = '';
+  const bytes = new Uint8Array(22);
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i++) {
+      randomPart += chars[bytes[i] % chars.length];
+    }
+  } else {
+    for (let i = 0; i < 22; i++) {
+      randomPart += chars[Math.floor(Math.random() * chars.length)];
+    }
+  }
+  return `ord_${randomPart}`;
+}
+
+export function generateOrderNumber(date: Date = new Date()): string {
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `TS-${mm}${dd}-${rand}`;
+}
+
+export function slugifyColony(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export function sanitizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('0092')) return digits.slice(2);
+  if (digits.startsWith('03') && digits.length === 11) return `92${digits.slice(1)}`;
+  return digits;
+}
+
+export function formatRs(amount: number): string {
+  const rounded = Math.round(Number.isFinite(amount) ? amount : 0);
+  return `Rs ${rounded.toLocaleString('en-PK')}`;
+}
+
+export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch', lang: 'en' | 'ur' = 'en'): string {
+  if (unit === 'kg') {
+    if (qty < 1) {
+      const grams = Math.round(qty * 1000);
+      return lang === 'ur' ? `${grams} گرام` : `${grams}g`;
+    }
+    const clean = Number(qty.toFixed(2));
+    return lang === 'ur' ? `${clean} کلو` : `${clean} kg`;
+  }
+  if (unit === 'dozen') {
+    const clean = Number(qty.toFixed(2));
+    return lang === 'ur' ? `${clean} درجن` : `${clean} doz`;
+  }
+  const clean = Number(qty.toFixed(2));
+  return lang === 'ur' ? `${clean} گٹھی` : `${clean} bunch`;
+}
+
+export function calculateLineTotal(pricePerUnit: number, qty: number): number {
+  if (!Number.isFinite(pricePerUnit) || !Number.isFinite(qty) || pricePerUnit < 0 || qty <= 0) {
+    return 0;
+  }
+  return Math.round(pricePerUnit * qty);
+}
+
+export function calculateCartTotals(
+  cartItems: CartItem[],
+  deliveryFee: number,
+  freeDeliveryAbove: number
+): { items: OrderItem[]; subtotal: number; deliveryFee: number; total: number } {
+  const items: OrderItem[] = cartItems
+    .filter((c) => c.qty > 0 && c.product.pricePerUnit > 0)
+    .map((c) => ({
+      productId: c.product.id,
+      nameEn: c.product.nameEn,
+      nameUr: c.product.nameUr,
+      unit: c.product.unit,
+      qty: Number(c.qty.toFixed(3)),
+      pricePerUnit: c.product.pricePerUnit,
+      lineTotal: calculateLineTotal(c.product.pricePerUnit, c.qty),
+    }));
+
+  const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const appliedDeliveryFee =
+    subtotal === 0 ? 0 : freeDeliveryAbove > 0 && subtotal >= freeDeliveryAbove ? 0 : Math.max(0, deliveryFee);
+  return {
+    items,
+    subtotal,
+    deliveryFee: appliedDeliveryFee,
+    total: subtotal + appliedDeliveryFee,
+  };
+}
+
+export interface MandiShoppingRow {
+  productId: string;
+  nameEn: string;
+  nameUr: string;
+  unit: 'kg' | 'dozen' | 'bunch';
+  totalQty: number;
+  orderCount: number;
+}
+
+export function aggregateMandiShoppingList(orders: Pick<Order, 'items' | 'status'>[]): MandiShoppingRow[] {
+  const map = new Map<string, MandiShoppingRow>();
+  for (const order of orders) {
+    const seenInOrder = new Set<string>();
+    for (const item of order.items) {
+      const existing = map.get(item.productId);
+      if (existing) {
+        existing.totalQty = Number((existing.totalQty + item.qty).toFixed(3));
+        if (!seenInOrder.has(item.productId)) {
+          existing.orderCount += 1;
+          seenInOrder.add(item.productId);
+        }
+      } else {
+        map.set(item.productId, {
+          productId: item.productId,
+          nameEn: item.nameEn,
+          nameUr: item.nameUr,
+          unit: item.unit,
+          totalQty: Number(item.qty.toFixed(3)),
+          orderCount: 1,
+        });
+        seenInOrder.add(item.productId);
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.totalQty - a.totalQty);
+}
+
+export function calculateMandiDailyResult(
+  orders: Pick<Order, 'total'>[],
+  purchases: Pick<Purchase, 'totalAmount' | 'amountPaidNow'>[],
+  paymentsToday: Pick<SupplierPayment, 'amount'>[]
+): {
+  totalSales: number;
+  totalMandiCost: number;
+  grossProfit: number;
+  paidToMandi: number;
+  dueToMandi: number;
+} {
+  const totalSales = orders.reduce((s, o) => s + (o.total || 0), 0);
+  const totalMandiCost = purchases.reduce((s, p) => s + (p.totalAmount || 0), 0);
+  const paidInPurchases = purchases.reduce((s, p) => s + (p.amountPaidNow || 0), 0);
+  const extraPayments = paymentsToday.reduce((s, p) => s + (p.amount || 0), 0);
+  const paidToMandi = paidInPurchases + extraPayments;
+  const dueToMandi = Math.max(0, totalMandiCost - paidToMandi);
+  return {
+    totalSales,
+    totalMandiCost,
+    grossProfit: totalSales - totalMandiCost,
+    paidToMandi,
+    dueToMandi,
+  };
+}
+
+export function buildDailySummaryPayload(
+  dateKey: string,
+  orders: Pick<Order, 'total'>[],
+  purchases: Pick<Purchase, 'totalAmount' | 'amountPaidNow'>[],
+  expenses: Pick<Expense, 'amount'>[],
+  paymentsToday: Pick<SupplierPayment, 'amount'>[] = []
+): Omit<DailySummary, 'id' | 'updatedAt'> {
+  const mandi = calculateMandiDailyResult(orders, purchases, paymentsToday);
+  const totalOtherExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+  return {
+    dateKey,
+    ordersCount: orders.length,
+    totalSales: mandi.totalSales,
+    totalMandiPurchases: mandi.totalMandiCost,
+    totalMandiPaid: mandi.paidToMandi,
+    totalOtherExpenses,
+    grossProfit: mandi.grossProfit,
+    netProfit: mandi.grossProfit - totalOtherExpenses,
+  };
+}
+
+export function aggregateSummaryTotals(summaries: Pick<DailySummary, 'ordersCount' | 'totalSales' | 'totalMandiPurchases' | 'totalOtherExpenses' | 'grossProfit' | 'netProfit'>[]) {
+  return summaries.reduce(
+    (acc, s) => ({
+      ordersCount: acc.ordersCount + (s.ordersCount || 0),
+      totalSales: acc.totalSales + (s.totalSales || 0),
+      totalMandiPurchases: acc.totalMandiPurchases + (s.totalMandiPurchases || 0),
+      totalOtherExpenses: acc.totalOtherExpenses + (s.totalOtherExpenses || 0),
+      grossProfit: acc.grossProfit + (s.grossProfit || 0),
+      netProfit: acc.netProfit + (s.netProfit || 0),
+    }),
+    {
+      ordersCount: 0,
+      totalSales: 0,
+      totalMandiPurchases: 0,
+      totalOtherExpenses: 0,
+      grossProfit: 0,
+      netProfit: 0,
+    }
+  );
+}
+
+export function buildGoogleMapsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+}
+
+export function buildWhatsAppOrderUrl(
+  businessWhatsappRaw: string,
+  order: {
+    orderNumber: string;
+    colonyName: string;
+    customerName: string;
+    customerPhone: string;
+    houseNo: string;
+    deliverySlot: 'morning' | 'evening';
+    note: string;
+    lat: number | null;
+    lng: number | null;
+    items: OrderItem[];
+    total: number;
+    paymentMethod?: 'cod' | 'jazzcash' | 'easypaisa';
+    transactionId?: string;
+  },
+  businessName: string
+): string {
+  const digits = sanitizePhone(businessWhatsappRaw);
+  const paymentLabel =
+    order.paymentMethod === 'jazzcash'
+      ? `JazzCash (TxID: ${order.transactionId || 'N/A'})`
+      : order.paymentMethod === 'easypaisa'
+      ? `Easypaisa (TxID: ${order.transactionId || 'N/A'})`
+      : 'Cash on Delivery (COD)';
+  const lines = [
+    `*${businessName} - New Order #${order.orderNumber}*`,
+    `Colony: ${order.colonyName}`,
+    `House/Flat: ${order.houseNo}`,
+    `Customer: ${order.customerName} (${order.customerPhone})`,
+    `Slot: ${order.deliverySlot === 'morning' ? 'Morning (8AM - 12PM)' : 'Evening (4PM - 8PM)'}`,
+    '',
+    '*Items:*',
+    ...order.items.map(
+      (i) => `- ${i.nameEn} (${i.nameUr}): ${formatQtyLabel(i.qty, i.unit, 'en')} = ${formatRs(i.lineTotal)}`
+    ),
+    '',
+    `*Total: ${formatRs(order.total)}*`,
+    `Payment: ${paymentLabel}`,
+  ];
+  if (order.lat != null && order.lng != null) {
+    lines.push(`Map Pin: ${buildGoogleMapsUrl(order.lat, order.lng)}`);
+  }
+  if (order.note.trim()) {
+    lines.push(`Note: ${order.note.trim()}`);
+  }
+  const encodedText = encodeURIComponent(lines.join('\n'));
+  return digits ? `https://wa.me/${digits}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+}
+
+export function buildWhatsAppContactUrl(
+  businessWhatsappRaw: string,
+  colonyName?: string
+): string | null {
+  const digits = sanitizePhone(businessWhatsappRaw);
+  if (!digits) return null;
+  const greeting = colonyName
+    ? `Assalam-o-Alaikum! Mujhe ${colonyName} ke liye fresh sabzi order ya maloomat chahiye.`
+    : `Assalam-o-Alaikum! Mujhe fresh sabzi order ya maloomat chahiye.`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
+}
+
+export function escapeCsvCell(val: unknown): string {
+  const str = String(val ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function toCsvString(headers: string[], rows: (string | number | boolean)[][]): string {
+  const headerLine = headers.map(escapeCsvCell).join(',');
+  const dataLines = rows.map((row) => row.map(escapeCsvCell).join(','));
+  return [headerLine, ...dataLines].join('\n');
+}
+
+export function downloadCsv(filename: string, headers: string[], rows: (string | number | boolean)[][]): void {
+  const csv = '\uFEFF' + toCsvString(headers, rows);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
