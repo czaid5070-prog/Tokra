@@ -19,7 +19,19 @@ export default {
       return handleApiRequest(request, env);
     }
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      const headers = new Headers(assetRes.headers);
+      if (!headers.has('X-Content-Type-Options')) {
+        headers.set('X-Content-Type-Options', 'nosniff');
+      }
+      if (!headers.has('Referrer-Policy')) {
+        headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      }
+      return new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      });
     }
     return new Response('Not Found', { status: 404 });
   },

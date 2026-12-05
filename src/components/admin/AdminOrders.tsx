@@ -577,7 +577,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   )}
 
                   <a
-                    href={`tel:${ord.customerPhone}`}
+                    href={`tel:${ord.customerPhone.replace(/[^\d+]/g, '')}`}
                     className="min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
                   >
                     <Phone className="w-4 h-4 text-[#15803d]" />

@@ -388,7 +388,10 @@ export function buildWhatsAppContactUrl(
 }
 
 export function escapeCsvCell(val: unknown): string {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  if (/^[=+@\t\r]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str))) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

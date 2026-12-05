@@ -154,21 +154,128 @@ function matchesIfNoneMatch(headerVal: string | null, currentEtag: string): bool
 }
 
 const PHONE_REGEX = /^03\d{9}$/;
-const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling to cleanly support 60m idle timeout + sliding refresh
-const orderSubmissionTracker = new Map<string, number[]>();
+const ORDER_ID_REGEX = /^ord_[A-Za-z0-9_-]{18,64}$/;
+const ORDER_NUMBER_REGEX = /^[A-Za-z0-9-]{4,24}$/;
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_PRODUCT_CATEGORIES = new Set<ProductCategory>(['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits']);
+const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch']);
+const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>(['petrol', 'rider_salary', 'packing', 'mobile_load', 'other']);
 
-function checkOrderRateLimit(clientKey: string): boolean {
+const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling to cleanly support 60m idle timeout + sliding refresh
+const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
+const AUTH_JSON_MAX_BYTES = 16 * 1024;
+const ADMIN_JSON_MAX_BYTES = 1024 * 1024;
+const MAX_IMAGE_DATA_LEN = 400_000;
+
+class RequestValidationError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = 'RequestValidationError';
+    this.status = status;
+  }
+}
+
+class SlidingWindowLimiter {
+  private readonly store = new Map<string, number[]>();
+  private readonly maxKeys: number;
+  private readonly windowMs: number;
+  private readonly maxHits: number;
+
+  constructor(windowMs: number, maxHits: number, maxKeys = 5000) {
+    this.windowMs = windowMs;
+    this.maxHits = maxHits;
+    this.maxKeys = maxKeys;
+  }
+
+  private pruneOldestIfNeeded(now: number): void {
+    if (this.store.size < this.maxKeys) return;
+    for (const [k, list] of this.store.entries()) {
+      const fresh = list.filter((t) => now - t < this.windowMs);
+      if (fresh.length === 0) {
+        this.store.delete(k);
+      } else {
+        this.store.set(k, fresh);
+      }
+      if (this.store.size < this.maxKeys) return;
+    }
+    // Evict oldest insertion if still at capacity
+    const firstKey = this.store.keys().next().value;
+    if (firstKey !== undefined) {
+      this.store.delete(firstKey);
+    }
+  }
+
+  allow(key: string): boolean {
+    const now = Date.now();
+    this.pruneOldestIfNeeded(now);
+    const prev = this.store.get(key) ?? [];
+    const active = prev.filter((t) => now - t < this.windowMs);
+    if (active.length >= this.maxHits) {
+      this.store.set(key, active);
+      return false;
+    }
+    active.push(now);
+    this.store.set(key, active);
+    return true;
+  }
+}
+
+const orderIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 10);
+const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
+const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
+const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
+const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
+const orderFingerprintCache = new Map<string, number>();
+
+function checkDuplicateOrderFingerprint(fingerprint: string): boolean {
   const now = Date.now();
-  const windowMs = 15 * 60 * 1000; // 15 minutes
-  const maxOrders = 5;
-  let timestamps = orderSubmissionTracker.get(clientKey) || [];
-  timestamps = timestamps.filter((t) => now - t < windowMs);
-  if (timestamps.length >= maxOrders) {
+  const cooldownMs = 60_000;
+  if (orderFingerprintCache.size > 2000) {
+    for (const [k, ts] of orderFingerprintCache.entries()) {
+      if (now - ts >= cooldownMs) orderFingerprintCache.delete(k);
+    }
+  }
+  const prevTs = orderFingerprintCache.get(fingerprint);
+  if (prevTs !== undefined && now - prevTs < cooldownMs) {
     return false;
   }
-  timestamps.push(now);
-  orderSubmissionTracker.set(clientKey, timestamps);
+  orderFingerprintCache.set(fingerprint, now);
   return true;
+}
+
+function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return '127.0.0.1';
+}
+
+function parseBoundedInt(raw: string | null, fallback: number, min: number, max: number): number {
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const floored = Math.floor(n);
+  return Math.min(max, Math.max(min, floored));
+}
+
+function isValidDateKey(dateKey: string): boolean {
+  if (!DATE_KEY_REGEX.test(dateKey)) return false;
+  const parsed = Date.parse(`${dateKey}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return false;
+  return new Date(parsed).toISOString().slice(0, 10) === dateKey;
+}
+
+function isReasonableOrderDateKey(dateKey: string): boolean {
+  if (!isValidDateKey(dateKey)) return false;
+  const submittedMs = Date.parse(`${dateKey}T12:00:00Z`);
+  const nowMs = Date.now();
+  // Allow -36h to +36h around UTC now to support PKT (UTC+5) and global client clocks safely
+  return Math.abs(submittedMs - nowMs) <= 36 * 60 * 60 * 1000;
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -215,12 +322,18 @@ async function getSigningSecret(env: WorkerEnv): Promise<string> {
   return ephemeralSecretHex;
 }
 
+const SECURITY_RESPONSE_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...SECURITY_RESPONSE_HEADERS,
     },
   });
 }
@@ -380,18 +493,40 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
 function isSafeImageUrl(url: string): boolean {
   if (!url) return true;
   const trimmed = url.trim();
-  return (
-    trimmed.startsWith('data:image/') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
-  );
+  if (!trimmed) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return true;
+  }
+  if (/^\/(?!\/)/.test(trimmed)) {
+    return true;
+  }
+  return trimmed.startsWith('https://') || trimmed.startsWith('http://');
 }
 
-async function readJsonBody<T = Record<string, unknown>>(request: Request): Promise<T | null> {
+async function readJsonBody<T = Record<string, unknown>>(
+  request: Request,
+  maxBytes = PUBLIC_JSON_MAX_BYTES
+): Promise<T | null> {
+  const contentLen = request.headers.get('content-length');
+  if (contentLen) {
+    const parsedLen = Number(contentLen);
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      throw new RequestValidationError('Request payload is too large.', 413);
+    }
+  }
+  let rawText: string;
   try {
-    const body = await request.json();
-    if (!body || typeof body !== 'object') return null;
+    rawText = await request.text();
+  } catch {
+    return null;
+  }
+  if (!rawText) return null;
+  if (new TextEncoder().encode(rawText).byteLength > maxBytes) {
+    throw new RequestValidationError('Request payload is too large.', 413);
+  }
+  try {
+    const body = JSON.parse(rawText);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
     return body as T;
   } catch {
     return null;
@@ -424,6 +559,26 @@ function mapColonyRow(row: Record<string, unknown>): Colony {
     defaultLng: Number(row.default_lng ?? 0),
     active: Boolean(row.active),
     createdAt: row.created_at,
+  };
+}
+
+function maskPhoneForPublic(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (s.length <= 4) return '••••';
+  return `${s.slice(0, 4)}••••${s.slice(-3)}`;
+}
+
+function mapPublicOrderRow(row: Record<string, unknown>): Order {
+  const mapped = mapOrderRow(row);
+  return {
+    ...mapped,
+    customerPhone: maskPhoneForPublic(mapped.customerPhone),
+    lat: null,
+    lng: null,
+    transactionId: '',
+    senderNumber: '',
+    riderId: '',
+    riderName: '',
   };
 }
 
@@ -644,17 +799,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/auth/setup-admin' && method === 'POST') {
+      const clientIp = getClientIp(request);
+      if (!authIpLimiter.allow(`setup:${clientIp}`)) {
+        return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
+      }
       if (env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD) {
         return errorResponse('Admin credentials are already configured via environment variables.', 409);
       }
-      const body = await readJsonBody<{ email?: string; password?: string }>(request);
+      const existingCheck = await env.DB.prepare('SELECT 1 AS ok FROM admin_credentials LIMIT 1').first<{ ok: number }>();
+      if (existingCheck) {
+        return errorResponse('Admin account is already claimed.', 409);
+      }
+
+      const body = await readJsonBody<{ email?: string; password?: string }>(request, AUTH_JSON_MAX_BYTES);
       const email = body?.email?.trim().toLowerCase() ?? '';
-      const password = body?.password ?? '';
-      if (!email || !email.includes('@')) {
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!email || email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return errorResponse('Valid admin email is required.');
       }
-      if (password.length < 6) {
-        return errorResponse('Password must be at least 6 characters.');
+      if (password.length < 6 || password.length > 128) {
+        return errorResponse('Password must be between 6 and 128 characters.');
       }
 
       const passwordHash = await hashPassword(password);
@@ -679,11 +843,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/auth/login' && method === 'POST') {
-      const body = await readJsonBody<{ email?: string; password?: string }>(request);
+      const clientIp = getClientIp(request);
+      if (!authIpLimiter.allow(`login:${clientIp}`)) {
+        return errorResponse('Too many login attempts. Please wait 15 minutes and try again.', 429);
+      }
+      const body = await readJsonBody<{ email?: string; password?: string }>(request, AUTH_JSON_MAX_BYTES);
       const email = body?.email?.trim() ?? '';
-      const password = body?.password ?? '';
-      if (!email || !password) {
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!email || !password || email.length > 150 || password.length > 128) {
         return errorResponse('Email and password are required.', 400);
+      }
+      if (!authAccountLimiter.allow(`login:${clientIp}::${email.toLowerCase()}`)) {
+        return errorResponse('Too many login attempts for this account. Please wait 15 minutes.', 429);
       }
 
       const envAdminEmail = env.ADMIN_EMAIL?.trim();
@@ -808,6 +979,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             headers: {
               ETag: productsMemoryCache.etag,
               'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              ...SECURITY_RESPONSE_HEADERS,
             },
           });
         }
@@ -817,6 +989,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             'Content-Type': 'application/json; charset=utf-8',
             ETag: productsMemoryCache.etag,
             'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ...SECURITY_RESPONSE_HEADERS,
           },
         });
       }
@@ -834,6 +1007,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                 headers: {
                   ETag: edgeEtag,
                   'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                  ...SECURITY_RESPONSE_HEADERS,
                 },
               });
             }
@@ -843,6 +1017,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                 'Content-Type': 'application/json; charset=utf-8',
                 ETag: edgeEtag,
                 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                ...SECURITY_RESPONSE_HEADERS,
               },
             });
           }
@@ -864,6 +1039,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           'Content-Type': 'application/json; charset=utf-8',
           ETag: etag,
           'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          ...SECURITY_RESPONSE_HEADERS,
         },
       });
 
@@ -881,6 +1057,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           headers: {
             ETag: etag,
             'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ...SECURITY_RESPONSE_HEADERS,
           },
         });
       }
@@ -903,65 +1080,180 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/orders' && method === 'POST') {
-      const body = await readJsonBody<{ id?: string } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>>(request);
-      if (!body || typeof body.id !== 'string' || body.id.length < 12) {
+      const clientIp = getClientIp(request);
+      const body = await readJsonBody<{ id?: string } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>>(
+        request,
+        PUBLIC_JSON_MAX_BYTES
+      );
+      if (!body || typeof body.id !== 'string' || !ORDER_ID_REGEX.test(body.id)) {
         return errorResponse('Valid unguessable order ID is required.');
       }
+      const orderNumber = typeof body.orderNumber === 'string' ? body.orderNumber.trim() : '';
+      if (!ORDER_NUMBER_REGEX.test(orderNumber)) {
+        return errorResponse('Valid order number is required.');
+      }
+      const colonyIdInput = typeof body.colonyId === 'string' ? body.colonyId.trim() : '';
+      const colonySlugInput = typeof body.colonySlug === 'string' ? body.colonySlug.trim() : '';
+      const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
+      const customerPhoneRaw = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
+      const houseNo = typeof body.houseNo === 'string' ? body.houseNo.trim() : '';
+      const note = typeof body.note === 'string' ? body.note.trim() : '';
+      const dateKey = typeof body.dateKey === 'string' ? body.dateKey.trim() : '';
+
       if (
-        !body.colonyId ||
-        !body.colonySlug ||
-        !body.customerName?.trim() ||
-        !body.customerPhone?.trim() ||
-        !body.houseNo?.trim() ||
+        !colonyIdInput ||
+        !colonySlugInput ||
+        colonyIdInput.length > 80 ||
+        colonySlugInput.length > 80 ||
+        customerName.length < 2 ||
+        customerName.length > 100 ||
+        !customerPhoneRaw ||
+        houseNo.length === 0 ||
+        houseNo.length > 200 ||
+        note.length > 300 ||
         !Array.isArray(body.items) ||
         body.items.length === 0
       ) {
-        return errorResponse('Missing required order fields.');
+        return errorResponse('Invalid or missing required order fields.');
+      }
+
+      if (body.items.length > 60) {
+        return errorResponse('Maximum 60 items are allowed per order.');
+      }
+
+      if (!isReasonableOrderDateKey(dateKey)) {
+        return errorResponse('Invalid order date.');
       }
 
       // Phone number validation: valid 11-digit Pakistani mobile starting with 03
-      const phoneClean = String(body.customerPhone).replace(/\D/g, '');
+      const phoneClean = customerPhoneRaw.replace(/\D/g, '');
       if (!PHONE_REGEX.test(phoneClean)) {
         return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03 (e.g. 03001234567).');
       }
 
-      // Address sanity check
-      if (body.houseNo.trim().length === 0) {
-        return errorResponse('Flat / House address is required.');
+      // Validate optional GPS coordinates (must be both null/undefined or valid finite coordinates)
+      let latVal: number | null = null;
+      let lngVal: number | null = null;
+      if (body.lat != null || body.lng != null) {
+        const parsedLat = Number(body.lat);
+        const parsedLng = Number(body.lng);
+        if (
+          !Number.isFinite(parsedLat) ||
+          !Number.isFinite(parsedLng) ||
+          parsedLat < -90 ||
+          parsedLat > 90 ||
+          parsedLng < -180 ||
+          parsedLng > 180
+        ) {
+          return errorResponse('Invalid GPS coordinates.');
+        }
+        latVal = Number(parsedLat.toFixed(6));
+        lngVal = Number(parsedLng.toFixed(6));
       }
 
-      // Rate limiting check
-      const clientIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '127.0.0.1';
-      const rateKey = `${clientIp}::${phoneClean}`;
-      if (!checkOrderRateLimit(rateKey)) {
+      // Multi-dimensional rate limiting BEFORE hitting D1 (blocks IP phone-rotation and phone flooding)
+      if (!orderIpLimiter.allow(`ip:${clientIp}`) || !orderPhoneLimiter.allow(`phone:${phoneClean}`)) {
         return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
       }
 
-      const cleanItems: OrderItem[] = body.items
-        .filter((i) => i && Number(i.qty) > 0 && Number(i.pricePerUnit) > 0)
-        .map((i) => {
-          const qty = Number(Number(i.qty).toFixed(3));
-          const pricePerUnit = Number(i.pricePerUnit);
-          return {
-            productId: String(i.productId),
-            nameEn: String(i.nameEn),
-            nameUr: String(i.nameUr),
-            unit: (i.unit === 'dozen' || i.unit === 'bunch' ? i.unit : 'kg') as ProductUnit,
-            qty,
-            pricePerUnit,
-            lineTotal: Math.round(pricePerUnit * qty),
-          };
-        });
-
-      if (cleanItems.length === 0) {
-        return errorResponse('Order must contain at least one valid item with positive quantity and price.');
+      // Aggregate and validate requested items & quantities (0.05..200)
+      const requestedQtyByProduct = new Map<string, number>();
+      for (const rawItem of body.items) {
+        if (!rawItem || typeof rawItem.productId !== 'string') {
+          return errorResponse('Invalid item in basket.');
+        }
+        const pid = rawItem.productId.trim();
+        const qtyNum = Number(rawItem.qty);
+        if (!pid || pid.length > 80 || !Number.isFinite(qtyNum) || qtyNum < 0.05 || qtyNum > 200) {
+          return errorResponse('Order contains an invalid product or quantity.');
+        }
+        const prevQty = requestedQtyByProduct.get(pid) ?? 0;
+        const combinedQty = Number((prevQty + qtyNum).toFixed(3));
+        if (combinedQty > 200) {
+          return errorResponse('Item quantity exceeds maximum allowed per order.');
+        }
+        requestedQtyByProduct.set(pid, combinedQty);
       }
 
-      const settingsRow = await env.DB.prepare(
-        'SELECT delivery_fee, free_delivery_above, urgent_delivery_fee FROM business_settings WHERE id = ?'
-      )
-        .bind('business')
-        .first<{ delivery_fee: number; free_delivery_above: number; urgent_delivery_fee: number }>();
+      const productIds = Array.from(requestedQtyByProduct.keys());
+      if (productIds.length === 0) {
+        return errorResponse('Order must contain at least one valid item.');
+      }
+
+      // Authoritative D1 lookup for Colony, Products (prices + stock), and Business Settings
+      const placeholders = productIds.map(() => '?').join(', ');
+      const [colonyRow, productsRes, settingsRow] = await Promise.all([
+        env.DB.prepare('SELECT id, name_en, slug, active FROM colonies WHERE id = ? AND slug = ? LIMIT 1')
+          .bind(colonyIdInput, colonySlugInput)
+          .first<{ id: string; name_en: string; slug: string; active: number }>(),
+        env.DB.prepare(
+          `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock FROM products WHERE id IN (${placeholders})`
+        )
+          .bind(...productIds)
+          .all<{
+            id: string;
+            name_en: string;
+            name_ur: string;
+            price_per_unit: number;
+            unit: string;
+            in_stock: number;
+          }>(),
+        env.DB.prepare(
+          `SELECT delivery_fee, free_delivery_above, urgent_delivery_fee,
+                  online_payment_enabled, jazzcash_enabled, easypaisa_enabled
+           FROM business_settings WHERE id = ?`
+        )
+          .bind('business')
+          .first<{
+            delivery_fee: number;
+            free_delivery_above: number;
+            urgent_delivery_fee: number;
+            online_payment_enabled?: number;
+            jazzcash_enabled?: number;
+            easypaisa_enabled?: number;
+          }>(),
+      ]);
+
+      if (!colonyRow || !colonyRow.active) {
+        return errorResponse('Selected delivery colony is currently unavailable.', 400);
+      }
+
+      const dbProductMap = new Map<
+        string,
+        { id: string; name_en: string; name_ur: string; price_per_unit: number; unit: string; in_stock: number }
+      >();
+      for (const row of productsRes.results ?? []) {
+        dbProductMap.set(String(row.id), row);
+      }
+
+      const cleanItems: OrderItem[] = [];
+      for (const [pid, qty] of requestedQtyByProduct.entries()) {
+        const dbProd = dbProductMap.get(pid);
+        if (!dbProd || !dbProd.in_stock || !(Number(dbProd.price_per_unit) > 0)) {
+          return errorResponse('One or more items in your basket are unavailable or out of stock. Please refresh.', 400);
+        }
+        const pricePerUnit = Number(dbProd.price_per_unit);
+        const lineTotal = Math.round(pricePerUnit * qty);
+        if (lineTotal <= 0) {
+          return errorResponse('Order item quantity is too small to calculate a valid total.', 400);
+        }
+        const unit: ProductUnit =
+          dbProd.unit === 'dozen' || dbProd.unit === 'bunch' ? dbProd.unit : 'kg';
+        cleanItems.push({
+          productId: dbProd.id,
+          nameEn: String(dbProd.name_en),
+          nameUr: String(dbProd.name_ur),
+          unit,
+          qty,
+          pricePerUnit,
+          lineTotal,
+        });
+      }
+
+      const subtotal = cleanItems.reduce((s, item) => s + item.lineTotal, 0);
+      if (cleanItems.length === 0 || subtotal <= 0) {
+        return errorResponse('Order subtotal must be greater than Rs 0.', 400);
+      }
 
       const cfgFee = Number(settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.deliveryFee);
       const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
@@ -969,7 +1261,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         settingsRow?.urgent_delivery_fee == null
           ? DEFAULT_SETTINGS.urgentDeliveryFee
           : Number(settingsRow.urgent_delivery_fee);
-      const subtotal = cleanItems.reduce((s, item) => s + item.lineTotal, 0);
+
       const deliveryFee = cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
       const isUrgent = Boolean(body.isUrgent);
       const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
@@ -985,11 +1277,30 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const paymentMethod: PaymentMethod = validPaymentMethods.has(body.paymentMethod)
         ? body.paymentMethod
         : 'cod';
+      const onlinePaymentAllowed = settingsRow
+        ? Boolean(
+            settingsRow.online_payment_enabled ||
+              settingsRow.jazzcash_enabled ||
+              settingsRow.easypaisa_enabled
+          )
+        : Boolean(DEFAULT_SETTINGS.onlinePaymentEnabled);
+      if (paymentMethod !== 'cod' && !onlinePaymentAllowed) {
+        return errorResponse('Online payment is currently disabled. Please choose Cash on Delivery.', 400);
+      }
+
+      const itemsSig = cleanItems.map((i) => `${i.productId}:${i.qty}`).join(',');
+      const dupFingerprint = `${phoneClean}|${colonyRow.slug}|${total}|${isUrgent ? 1 : 0}|${itemsSig}`;
+      if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
+        return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
+      }
+
       const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
       const deliverySlot: DeliverySlot = body.deliverySlot === 'evening' ? 'evening' : 'morning';
 
       await ensureCustomerColumns(env.DB);
-      const cleanCustomerId = sanitizePhone(body.customerPhone) || phoneClean;
+      const cleanCustomerId = sanitizePhone(customerPhoneRaw) || phoneClean;
+      const safeTxId = paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim().slice(0, 64);
+      const safeSender = paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim().slice(0, 32);
 
       const orderInsertStmt = env.DB.prepare(
         `INSERT INTO orders (
@@ -1002,73 +1313,85 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', '', ?, datetime('now'), datetime('now'))`
       ).bind(
         body.id,
-        String(body.orderNumber || ''),
-        String(body.colonyId),
-        String(body.colonySlug),
-        String(body.colonyName),
-        body.customerName.trim(),
-        body.customerPhone.trim(),
-        body.houseNo.trim(),
+        orderNumber,
+        colonyRow.id,
+        colonyRow.slug,
+        String(colonyRow.name_en),
+        customerName,
+        phoneClean,
+        houseNo,
         deliverySlot,
-        String(body.note ?? '').trim(),
-        body.lat == null ? null : Number(body.lat),
-        body.lng == null ? null : Number(body.lng),
+        note,
+        latVal,
+        lngVal,
         JSON.stringify(cleanItems),
         subtotal,
         deliveryFee,
         total,
         paymentMethod,
         paymentStatus,
-        paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim(),
-        paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim(),
+        safeTxId,
+        safeSender,
         isUrgent ? 1 : 0,
         urgentFee,
-        String(body.dateKey)
+        dateKey
       );
 
-      if (cleanCustomerId.length >= 7) {
-        const customerUpsertStmt = env.DB.prepare(
-          `INSERT INTO customers (
-            id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
-            total_orders, total_spent, last_order_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
-          ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            phone = excluded.phone,
-            last_house_no = excluded.last_house_no,
-            last_colony_slug = excluded.last_colony_slug,
-            last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-            last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-            total_orders = customers.total_orders + 1,
-            total_spent = customers.total_spent + excluded.total_spent,
-            last_order_at = datetime('now'),
-            updated_at = datetime('now')`
-        ).bind(
-          cleanCustomerId,
-          body.customerName.trim(),
-          body.customerPhone.trim(),
-          body.houseNo.trim(),
-          String(body.colonySlug),
-          body.lat == null ? null : Number(body.lat),
-          body.lng == null ? null : Number(body.lng),
-          total
-        );
-        await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
-      } else {
-        await orderInsertStmt.run();
+      try {
+        if (cleanCustomerId.length >= 7) {
+          const customerUpsertStmt = env.DB.prepare(
+            `INSERT INTO customers (
+              id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
+              total_orders, total_spent, last_order_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
+            ON CONFLICT(id) DO UPDATE SET
+              name = excluded.name,
+              phone = excluded.phone,
+              last_house_no = excluded.last_house_no,
+              last_colony_slug = excluded.last_colony_slug,
+              last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+              last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+              total_orders = customers.total_orders + 1,
+              total_spent = customers.total_spent + excluded.total_spent,
+              last_order_at = datetime('now'),
+              updated_at = datetime('now')`
+          ).bind(
+            cleanCustomerId,
+            customerName,
+            phoneClean,
+            houseNo,
+            colonyRow.slug,
+            latVal,
+            lngVal,
+            total
+          );
+          await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
+        } else {
+          await orderInsertStmt.run();
+        }
+      } catch (insertErr) {
+        const msg = insertErr instanceof Error ? insertErr.message : '';
+        if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('constraint')) {
+          return errorResponse('An order with this ID already exists.', 409);
+        }
+        throw insertErr;
       }
 
-      return jsonResponse({ ok: true, id: body.id, total, deliveryFee, urgentFee, isUrgent }, 201);
+      return jsonResponse({ ok: true, id: body.id, subtotal, total, deliveryFee, urgentFee, isUrgent }, 201);
     }
 
     if (path.startsWith('/api/orders/') && method === 'GET') {
+      const clientIp = getClientIp(request);
+      if (!orderLookupIpLimiter.allow(`lookup:${clientIp}`)) {
+        return errorResponse('Too many lookup requests. Please wait a moment.', 429);
+      }
       const orderId = decodeURIComponent(path.slice('/api/orders/'.length));
-      if (!orderId || orderId.length < 12) {
+      if (!orderId || !ORDER_ID_REGEX.test(orderId)) {
         return errorResponse('Invalid order ID', 400);
       }
       const row = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
       if (!row) return errorResponse('Order not found', 404);
-      return jsonResponse({ order: mapOrderRow(row) });
+      return jsonResponse({ order: mapPublicOrderRow(row) });
     }
 
     // ---------- RIDER PROTECTED ROUTES ----------
@@ -1145,17 +1468,35 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       // Products CRUD
       if (path.startsWith('/api/admin/products/')) {
-        const id = decodeURIComponent(path.slice('/api/admin/products/'.length));
-        if (!id) return errorResponse('Product ID required');
+        const id = decodeURIComponent(path.slice('/api/admin/products/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Valid product ID required');
 
         if (method === 'PUT') {
-          const body = await readJsonBody<Omit<Product, 'id' | 'updatedAt'>>(request);
-          if (!body || !body.nameEn?.trim() || !body.nameUr?.trim() || !(Number(body.pricePerUnit) > 0)) {
+          const body = await readJsonBody<Omit<Product, 'id' | 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
+          const price = Number(body?.pricePerUnit);
+          if (
+            !body ||
+            !body.nameEn?.trim() ||
+            !body.nameUr?.trim() ||
+            body.nameEn.trim().length > 120 ||
+            body.nameUr.trim().length > 120 ||
+            !Number.isFinite(price) ||
+            price <= 0 ||
+            price > 1_000_000
+          ) {
             return errorResponse('Valid product name and positive price required');
           }
-          const img = String(body.imageUrl ?? '');
+          const category = VALID_PRODUCT_CATEGORIES.has(body.category) ? body.category : 'everyday';
+          const unit = VALID_PRODUCT_UNITS.has(body.unit) ? body.unit : 'kg';
+          const sortOrder = Number.isFinite(Number(body.sortOrder))
+            ? Math.min(10000, Math.max(0, Math.round(Number(body.sortOrder))))
+            : 10;
+          const img = String(body.imageUrl ?? '').trim();
+          if (img.length > MAX_IMAGE_DATA_LEN) {
+            return errorResponse('Product image is too large.');
+          }
           if (!isSafeImageUrl(img)) {
-            return errorResponse('Invalid image URL scheme');
+            return errorResponse('Invalid image URL format');
           }
           await env.DB.prepare(
             `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, image_url, sort_order, updated_at)
@@ -1175,12 +1516,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               id,
               body.nameEn.trim(),
               body.nameUr.trim(),
-              String(body.category || 'everyday'),
-              Number(body.pricePerUnit),
-              String(body.unit || 'kg'),
+              category,
+              price,
+              unit,
               body.inStock ? 1 : 0,
               img,
-              Number(body.sortOrder ?? 10)
+              sortOrder
             )
             .run();
           await invalidateProductsCache(url.origin);
@@ -1196,14 +1537,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       // Colonies CRUD
       if (path.startsWith('/api/admin/colonies/')) {
-        const id = decodeURIComponent(path.slice('/api/admin/colonies/'.length));
-        if (!id) return errorResponse('Colony ID required');
+        const id = decodeURIComponent(path.slice('/api/admin/colonies/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Valid colony ID required');
 
         if (method === 'PUT') {
-          const body = await readJsonBody<Omit<Colony, 'id' | 'createdAt'>>(request);
-          if (!body || !body.nameEn?.trim() || !body.nameUr?.trim() || !body.slug?.trim()) {
-            return errorResponse('Colony name and slug required');
+          const body = await readJsonBody<Omit<Colony, 'id' | 'createdAt'>>(request, ADMIN_JSON_MAX_BYTES);
+          const slug = body?.slug?.trim() ?? '';
+          if (
+            !body ||
+            !body.nameEn?.trim() ||
+            !body.nameUr?.trim() ||
+            !slug ||
+            !/^[a-z0-9-]{1,80}$/.test(slug)
+          ) {
+            return errorResponse('Valid colony name and slug required');
           }
+          const rawLat = Number(body.defaultLat);
+          const rawLng = Number(body.defaultLng);
+          const defaultLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : 0;
+          const defaultLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : 0;
+
           await env.DB.prepare(
             `INSERT INTO colonies (id, name_en, name_ur, slug, city, default_lat, default_lng, active, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
@@ -1218,12 +1571,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           )
             .bind(
               id,
-              body.nameEn.trim(),
-              body.nameUr.trim(),
-              body.slug.trim(),
-              String(body.city || 'Pakistan').trim(),
-              Number(body.defaultLat) || 0,
-              Number(body.defaultLng) || 0,
+              body.nameEn.trim().slice(0, 120),
+              body.nameUr.trim().slice(0, 120),
+              slug,
+              String(body.city || 'Pakistan').trim().slice(0, 80),
+              defaultLat,
+              defaultLng,
               body.active === false ? 0 : 1
             )
             .run();
@@ -1238,11 +1591,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       // Settings
       if (path === '/api/admin/settings' && method === 'PUT') {
-        const body = await readJsonBody<Omit<BusinessSettings, 'updatedAt'>>(request);
+        const body = await readJsonBody<Omit<BusinessSettings, 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid settings payload');
-        const onlineQr = String(body.onlineQrCode ?? '');
-        const jcQr = String(body.jazzcashQr ?? '');
-        const epQr = String(body.easypaisaQr ?? '');
+        const onlineQr = String(body.onlineQrCode ?? '').trim();
+        const jcQr = String(body.jazzcashQr ?? '').trim();
+        const epQr = String(body.easypaisaQr ?? '').trim();
         if (!isSafeImageUrl(onlineQr) || !isSafeImageUrl(jcQr) || !isSafeImageUrl(epQr)) {
           return errorResponse('Invalid QR image URL');
         }
@@ -1289,9 +1642,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
              updated_at = datetime('now')`
         )
           .bind(
-            String(body.businessNameEn || 'TazaSabzi').trim(),
-            String(body.businessNameUr || 'تازہ سبزی').trim(),
-            String(body.whatsappNumber || '').trim(),
+            String(body.businessNameEn || 'TazaSabzi').trim().slice(0, 100),
+            String(body.businessNameUr || 'تازہ سبزی').trim().slice(0, 100),
+            String(body.whatsappNumber || '').trim().slice(0, 32),
             Number.isFinite(Number(body.deliveryFee)) ? Math.max(0, Number(body.deliveryFee)) : DEFAULT_SETTINGS.deliveryFee,
             Number.isFinite(Number(body.freeDeliveryAbove))
               ? Math.max(0, Number(body.freeDeliveryAbove))
@@ -1301,18 +1654,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               : DEFAULT_SETTINGS.urgentDeliveryFee,
             onlineEnabled,
             onlineMode,
-            String(body.onlineAccountName || '').trim(),
-            String(body.onlineAccountNumber || '').trim(),
-            String(body.onlineBusinessName || '').trim(),
+            String(body.onlineAccountName || '').trim().slice(0, 100),
+            String(body.onlineAccountNumber || '').trim().slice(0, 40),
+            String(body.onlineBusinessName || '').trim().slice(0, 100),
             onlineQr,
-            String(body.onlineTillId || '').trim(),
+            String(body.onlineTillId || '').trim().slice(0, 50),
             body.jazzcashEnabled ? 1 : 0,
-            String(body.jazzcashTitle || '').trim(),
-            String(body.jazzcashNumber || '').trim(),
+            String(body.jazzcashTitle || '').trim().slice(0, 100),
+            String(body.jazzcashNumber || '').trim().slice(0, 40),
             jcQr,
             body.easypaisaEnabled ? 1 : 0,
-            String(body.easypaisaTitle || '').trim(),
-            String(body.easypaisaNumber || '').trim(),
+            String(body.easypaisaTitle || '').trim().slice(0, 100),
+            String(body.easypaisaNumber || '').trim().slice(0, 40),
             epQr
           )
           .run();
@@ -1324,8 +1677,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
         const colonySlug = url.searchParams.get('colonySlug')?.trim() || '';
         const status = url.searchParams.get('status')?.trim() || '';
-        const limitVal = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 25)));
-        const offsetVal = Math.max(0, Number(url.searchParams.get('offset') || 0));
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 25, 1, 200);
+        const offsetVal = parseBoundedInt(url.searchParams.get('offset'), 0, 0, 100_000);
+
+        if (dateKey && !isValidDateKey(dateKey)) {
+          return errorResponse('Invalid dateKey format (expected YYYY-MM-DD)', 400);
+        }
 
         const clauses: string[] = [];
         const bindings: unknown[] = [];
@@ -1359,13 +1716,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/orders/') && method === 'PATCH') {
-        const orderId = decodeURIComponent(path.slice('/api/admin/orders/'.length));
+        const orderId = decodeURIComponent(path.slice('/api/admin/orders/'.length)).trim();
+        if (!orderId || orderId.length > 100) {
+          return errorResponse('Invalid order ID', 400);
+        }
         const body = await readJsonBody<{
           status?: OrderStatus;
           riderId?: string;
           riderName?: string;
           paymentStatus?: PaymentStatus;
-        }>(request);
+        }>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid update payload');
 
         const validStatuses = new Set<OrderStatus>(['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']);
@@ -1382,12 +1742,23 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(body.status);
         }
         if (body.riderId !== undefined) {
-          sets.push('rider_id = ?');
-          vals.push(String(body.riderId));
-        }
-        if (body.riderName !== undefined) {
+          const requestedRiderId = String(body.riderId).trim();
+          if (requestedRiderId === '') {
+            sets.push('rider_id = ?', 'rider_name = ?');
+            vals.push('', '');
+          } else {
+            const riderRow = await env.DB.prepare('SELECT uid, name, active FROM riders WHERE uid = ?')
+              .bind(requestedRiderId)
+              .first<{ uid: string; name: string; active: number }>();
+            if (!riderRow || !riderRow.active) {
+              return errorResponse('Selected rider is invalid or disabled.', 400);
+            }
+            sets.push('rider_id = ?', 'rider_name = ?');
+            vals.push(riderRow.uid, String(riderRow.name));
+          }
+        } else if (body.riderName !== undefined) {
           sets.push('rider_name = ?');
-          vals.push(String(body.riderName));
+          vals.push(String(body.riderName).trim().slice(0, 100));
         }
         if (body.paymentStatus !== undefined) {
           if (!validPaymentStatuses.has(body.paymentStatus)) {
@@ -1397,19 +1768,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(body.paymentStatus);
         }
 
-        let existingOrderForStats: { status: string; customer_phone: string; total: number } | null = null;
-        if (body.status !== undefined) {
-          existingOrderForStats = await env.DB.prepare(
-            'SELECT status, customer_phone, total FROM orders WHERE id = ?'
-          )
-            .bind(orderId)
-            .first<{ status: string; customer_phone: string; total: number }>();
+        const existingOrderForStats = await env.DB.prepare(
+          'SELECT status, customer_phone, total FROM orders WHERE id = ?'
+        )
+          .bind(orderId)
+          .first<{ status: string; customer_phone: string; total: number }>();
+        if (!existingOrderForStats) {
+          return errorResponse('Order not found', 404);
         }
 
         vals.push(orderId);
         await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
 
-        if (body.status !== undefined && existingOrderForStats && existingOrderForStats.status !== body.status) {
+        if (body.status !== undefined && existingOrderForStats.status !== body.status) {
           const customerId =
             sanitizePhone(existingOrderForStats.customer_phone) ||
             existingOrderForStats.customer_phone.replace(/\W/g, '');
@@ -1451,13 +1822,24 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/riders' && method === 'POST') {
-        const body = await readJsonBody<{ name?: string; email?: string; password?: string; phone?: string }>(request);
+        const body = await readJsonBody<{ name?: string; email?: string; password?: string; phone?: string }>(
+          request,
+          AUTH_JSON_MAX_BYTES
+        );
         const name = body?.name?.trim() ?? '';
         const email = body?.email?.trim().toLowerCase() ?? '';
-        const password = body?.password ?? '';
+        const password = typeof body?.password === 'string' ? body.password : '';
         const phone = body?.phone?.trim() ?? '';
-        if (!name || !email || !email.includes('@') || password.length < 6) {
-          return errorResponse('Name, valid email, and password (6+ chars) are required.');
+        if (
+          !name ||
+          name.length > 100 ||
+          !email ||
+          email.length > 150 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          password.length < 6 ||
+          password.length > 128
+        ) {
+          return errorResponse('Name, valid email, and password (6-128 chars) are required.');
         }
 
         const existing = await env.DB.prepare('SELECT id FROM riders WHERE LOWER(email) = LOWER(?)')
@@ -1475,15 +1857,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         await env.DB.prepare(
           "INSERT INTO riders (id, uid, name, email, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now'))"
         )
-          .bind(uid, uid, name, email, phone, passwordHash)
+          .bind(uid, uid, name, email, phone.slice(0, 32), passwordHash)
           .run();
 
         return jsonResponse({ ok: true, uid }, 201);
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'PATCH') {
-        const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length));
-        const body = await readJsonBody<{ active?: boolean }>(request);
+        const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
+        if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
+        const body = await readJsonBody<{ active?: boolean }>(request, AUTH_JSON_MAX_BYTES);
         await env.DB.prepare('UPDATE riders SET active = ? WHERE uid = ?')
           .bind(body?.active ? 1 : 0, uid)
           .run();
@@ -1491,14 +1874,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'DELETE') {
-        const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length));
+        const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
+        if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
         await env.DB.prepare('DELETE FROM riders WHERE uid = ?').bind(uid).run();
         return jsonResponse({ ok: true });
       }
 
       // Customers directory
       if (path === '/api/admin/customers' && method === 'GET') {
-        const limitVal = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 60)));
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 60, 1, 200);
         const res = await env.DB.prepare(
           'SELECT * FROM customers ORDER BY updated_at DESC LIMIT ?'
         )
@@ -1509,8 +1893,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path === '/api/admin/customers/sync' && method === 'POST') {
         await ensureCustomerColumns(env.DB);
-        const body = await readJsonBody<{ orders?: Order[] }>(request);
-        let ordersToSync: Order[] = Array.isArray(body?.orders) ? body.orders : [];
+        const body = await readJsonBody<{ orders?: Order[] }>(request, ADMIN_JSON_MAX_BYTES);
+        let ordersToSync: Order[] = Array.isArray(body?.orders) ? body.orders.slice(0, 500) : [];
         if (ordersToSync.length === 0) {
           const ordRes = await env.DB.prepare(
             "SELECT * FROM orders WHERE status != 'cancelled' ORDER BY created_at DESC LIMIT 200"
@@ -1580,8 +1964,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/suppliers/') && method === 'PUT') {
-        const id = decodeURIComponent(path.slice('/api/admin/suppliers/'.length));
-        const body = await readJsonBody<Omit<Supplier, 'id' | 'updatedAt'>>(request);
+        const id = decodeURIComponent(path.slice('/api/admin/suppliers/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Valid supplier ID required');
+        const body = await readJsonBody<Omit<Supplier, 'id' | 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
         if (!body || !body.name?.trim()) return errorResponse('Supplier name is required');
         await env.DB.prepare(
           `INSERT INTO suppliers (id, name, phone, mandi_location, total_bought, total_paid, balance, updated_at)
@@ -1597,12 +1982,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         )
           .bind(
             id,
-            body.name.trim(),
-            String(body.phone || '').trim(),
-            String(body.mandiLocation || 'Sabzi Mandi').trim(),
-            Number(body.totalBought) || 0,
-            Number(body.totalPaid) || 0,
-            Number(body.balance) || 0
+            body.name.trim().slice(0, 120),
+            String(body.phone || '').trim().slice(0, 32),
+            String(body.mandiLocation || 'Sabzi Mandi').trim().slice(0, 120),
+            Number.isFinite(Number(body.totalBought)) ? Number(body.totalBought) : 0,
+            Number.isFinite(Number(body.totalPaid)) ? Number(body.totalPaid) : 0,
+            Number.isFinite(Number(body.balance)) ? Number(body.balance) : 0
           )
           .run();
         return jsonResponse({ ok: true });
@@ -1617,6 +2002,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path === '/api/admin/purchases' && method === 'GET') {
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         const res = dateKey
           ? await env.DB.prepare('SELECT * FROM purchases WHERE date_key = ? ORDER BY created_at DESC LIMIT 200')
               .bind(dateKey)
@@ -1626,14 +2012,31 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/purchases' && method === 'POST') {
-        const body = await readJsonBody<{ id?: string; purchase?: Omit<Purchase, 'id' | 'createdAt'> }>(request);
-        const id = body?.id;
+        const body = await readJsonBody<{ id?: string; purchase?: Omit<Purchase, 'id' | 'createdAt'> }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const id = body?.id?.trim();
         const p = body?.purchase;
-        if (!id || !p || !p.supplierId || !p.vegetableName?.trim()) {
+        if (!id || id.length > 100 || !p || !p.supplierId || !p.vegetableName?.trim() || !isValidDateKey(String(p.dateKey || ''))) {
           return errorResponse('Invalid purchase payload');
         }
-        const totalAmount = Number(p.totalAmount) || 0;
+        const kgBought = Number(p.kgBought);
+        const ratePerKg = Number(p.ratePerKg);
+        const totalAmount = Number(p.totalAmount);
         const paidNow = Number(p.amountPaidNow) || 0;
+        if (
+          !Number.isFinite(kgBought) ||
+          kgBought <= 0 ||
+          !Number.isFinite(ratePerKg) ||
+          ratePerKg < 0 ||
+          !Number.isFinite(totalAmount) ||
+          totalAmount < 0 ||
+          !Number.isFinite(paidNow) ||
+          paidNow < 0
+        ) {
+          return errorResponse('Invalid numeric values in purchase payload');
+        }
 
         await env.DB.batch([
           env.DB.prepare(
@@ -1644,15 +2047,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           ).bind(
             id,
             p.dateKey,
-            p.vegetableName.trim(),
-            String(p.productId || ''),
-            Number(p.kgBought) || 0,
-            Number(p.ratePerKg) || 0,
+            p.vegetableName.trim().slice(0, 120),
+            String(p.productId || '').slice(0, 80),
+            kgBought,
+            ratePerKg,
             totalAmount,
             p.supplierId,
-            p.supplierName,
+            String(p.supplierName || '').slice(0, 120),
             paidNow,
-            String(p.note || '').trim()
+            String(p.note || '').trim().slice(0, 300)
           ),
           env.DB.prepare(
             `UPDATE suppliers
@@ -1668,6 +2071,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path === '/api/admin/supplier-payments' && method === 'GET') {
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         const res = dateKey
           ? await env.DB.prepare('SELECT * FROM supplier_payments WHERE date_key = ? ORDER BY created_at DESC LIMIT 100')
               .bind(dateKey)
@@ -1677,19 +2081,38 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/supplier-payments' && method === 'POST') {
-        const body = await readJsonBody<{ id?: string; payment?: Omit<SupplierPayment, 'id' | 'createdAt'> }>(request);
-        const id = body?.id;
+        const body = await readJsonBody<{ id?: string; payment?: Omit<SupplierPayment, 'id' | 'createdAt'> }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const id = body?.id?.trim();
         const pay = body?.payment;
-        if (!id || !pay || !pay.supplierId || !(Number(pay.amount) > 0)) {
+        const amt = Number(pay?.amount);
+        if (
+          !id ||
+          id.length > 100 ||
+          !pay ||
+          !pay.supplierId ||
+          !isValidDateKey(String(pay.dateKey || '')) ||
+          !Number.isFinite(amt) ||
+          amt <= 0 ||
+          amt > 10_000_000
+        ) {
           return errorResponse('Invalid supplier payment payload');
         }
-        const amt = Number(pay.amount);
 
         await env.DB.batch([
           env.DB.prepare(
             `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, note, created_at)
              VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
-          ).bind(id, pay.supplierId, pay.supplierName, pay.dateKey, amt, String(pay.note || '').trim()),
+          ).bind(
+            id,
+            pay.supplierId,
+            String(pay.supplierName || '').slice(0, 120),
+            pay.dateKey,
+            amt,
+            String(pay.note || '').trim().slice(0, 300)
+          ),
           env.DB.prepare(
             `UPDATE suppliers
              SET total_paid = total_paid + ?,
@@ -1704,6 +2127,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       // Expenses
       if (path === '/api/admin/expenses' && method === 'GET') {
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         const res = dateKey
           ? await env.DB.prepare('SELECT * FROM expenses WHERE date_key = ? ORDER BY created_at DESC LIMIT 100')
               .bind(dateKey)
@@ -1713,26 +2137,41 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/expenses' && method === 'POST') {
-        const body = await readJsonBody<{ id?: string; expense?: Omit<Expense, 'id' | 'createdAt'> }>(request);
-        const id = body?.id;
+        const body = await readJsonBody<{ id?: string; expense?: Omit<Expense, 'id' | 'createdAt'> }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const id = body?.id?.trim();
         const ex = body?.expense;
-        if (!id || !ex || !(Number(ex.amount) > 0)) {
+        const amt = Number(ex?.amount);
+        if (
+          !id ||
+          id.length > 100 ||
+          !ex ||
+          !isValidDateKey(String(ex.dateKey || '')) ||
+          !Number.isFinite(amt) ||
+          amt <= 0 ||
+          amt > 10_000_000
+        ) {
           return errorResponse('Invalid expense payload');
         }
-        const receiptImg = String(ex.receiptImage || '');
+        const category = VALID_EXPENSE_CATEGORIES.has(ex.category) ? ex.category : 'other';
+        const receiptImg = String(ex.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.prepare(
           `INSERT INTO expenses (id, date_key, category, amount, note, receipt_image, created_at)
            VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
         )
-          .bind(id, ex.dateKey, ex.category, Number(ex.amount), String(ex.note || '').trim(), receiptImg)
+          .bind(id, ex.dateKey, category, amt, String(ex.note || '').trim().slice(0, 300), receiptImg)
           .run();
         return jsonResponse({ ok: true }, 201);
       }
 
       if (path.startsWith('/api/admin/expenses/') && method === 'DELETE') {
-        const id = decodeURIComponent(path.slice('/api/admin/expenses/'.length));
+        const id = decodeURIComponent(path.slice('/api/admin/expenses/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid expense ID');
         await env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(id).run();
         return jsonResponse({ ok: true });
       }
@@ -1746,11 +2185,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/credits/') && method === 'PUT') {
-        const id = decodeURIComponent(path.slice('/api/admin/credits/'.length));
-        const body = await readJsonBody<Omit<CustomerCredit, 'id' | 'updatedAt'>>(request);
-        if (!body || !body.customerName?.trim() || !body.customerPhone?.trim()) {
-          return errorResponse('Customer name and phone required');
+        const id = decodeURIComponent(path.slice('/api/admin/credits/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid credit ID');
+        const body = await readJsonBody<Omit<CustomerCredit, 'id' | 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
+        if (!body || !body.customerName?.trim() || !body.customerPhone?.trim() || !isValidDateKey(String(body.dateKey || ''))) {
+          return errorResponse('Customer name, phone, and valid date are required');
         }
+        const due = Number.isFinite(Number(body.amountDue)) ? Number(body.amountDue) : 0;
+        const paid = Number.isFinite(Number(body.amountPaid)) ? Number(body.amountPaid) : 0;
+        const balance = Number.isFinite(Number(body.balance)) ? Number(body.balance) : due - paid;
         await env.DB.prepare(
           `INSERT INTO customer_credit (id, customer_name, customer_phone, amount_due, amount_paid, balance, note, date_key, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
@@ -1766,12 +2209,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         )
           .bind(
             id,
-            body.customerName.trim(),
-            body.customerPhone.trim(),
-            Number(body.amountDue) || 0,
-            Number(body.amountPaid) || 0,
-            Number(body.balance) || 0,
-            String(body.note || '').trim(),
+            body.customerName.trim().slice(0, 100),
+            body.customerPhone.trim().slice(0, 32),
+            due,
+            paid,
+            balance,
+            String(body.note || '').trim().slice(0, 300),
             body.dateKey
           )
           .run();
@@ -1779,14 +2222,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/credits/') && method === 'DELETE') {
-        const id = decodeURIComponent(path.slice('/api/admin/credits/'.length));
+        const id = decodeURIComponent(path.slice('/api/admin/credits/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid credit ID');
         await env.DB.prepare('DELETE FROM customer_credit WHERE id = ?').bind(id).run();
         return jsonResponse({ ok: true });
       }
 
       // Daily Summaries (Mandi Accounting)
       if (path === '/api/admin/daily-summaries' && method === 'GET') {
-        const maxDays = Math.min(90, Math.max(1, Number(url.searchParams.get('limit') || 31)));
+        const maxDays = parseBoundedInt(url.searchParams.get('limit'), 31, 1, 90);
         const res = await env.DB.prepare(
           'SELECT * FROM daily_summary ORDER BY date_key DESC LIMIT ?'
         )
@@ -1797,7 +2241,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       const recomputeMatch = path.match(/^\/api\/admin\/daily-summaries\/([^/]+)\/recompute$/);
       if (recomputeMatch && method === 'POST') {
-        const dateKey = decodeURIComponent(recomputeMatch[1]);
+        const dateKey = decodeURIComponent(recomputeMatch[1]).trim();
+        if (!isValidDateKey(dateKey)) {
+          return errorResponse('Invalid dateKey format (expected YYYY-MM-DD)', 400);
+        }
         const [ordAgg, purAgg, expAgg, payAgg] = await Promise.all([
           env.DB.prepare(
             "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status != 'cancelled'"
@@ -1871,7 +2318,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ summary: { id: dateKey, ...payload } });
       }
 
-      // Data Export & Danger Zone Reset (strictly allowlisted tables)
+      // Data Export & Danger Zone Reset (strictly allowlisted tables using own-property lookup)
       const TABLE_ALLOWLIST: Record<string, string> = {
         orders: 'orders',
         customers: 'customers',
@@ -1888,9 +2335,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path.startsWith('/api/admin/export/') && method === 'GET') {
         const key = decodeURIComponent(path.slice('/api/admin/export/'.length));
-        const tableName = TABLE_ALLOWLIST[key];
+        const tableName = Object.hasOwn(TABLE_ALLOWLIST, key) ? TABLE_ALLOWLIST[key] : undefined;
         if (!tableName) return errorResponse('Invalid table name', 400);
-        const maxDocs = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit') || 2000)));
+        const maxDocs = parseBoundedInt(url.searchParams.get('limit'), 2000, 1, 5000);
         const selectSql =
           tableName === 'riders'
             ? `SELECT id, uid, name, email, phone, active, created_at FROM riders LIMIT ?`
@@ -1901,7 +2348,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path.startsWith('/api/admin/reset/') && method === 'DELETE') {
         const key = decodeURIComponent(path.slice('/api/admin/reset/'.length));
-        const tableName = TABLE_ALLOWLIST[key];
+        const tableName = Object.hasOwn(TABLE_ALLOWLIST, key) ? TABLE_ALLOWLIST[key] : undefined;
         if (!tableName) return errorResponse('Invalid table name', 400);
         const res = await env.DB.prepare(`DELETE FROM ${tableName}`).run();
         if (tableName === 'products') {
@@ -1915,7 +2362,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     return errorResponse('API route not found', 404);
   } catch (err) {
+    if (err instanceof RequestValidationError) {
+      return errorResponse(err.message, err.status);
+    }
     console.error('API Handler Error:', err);
-    return errorResponse(err instanceof Error ? err.message : 'Internal server error', 500);
+    return errorResponse('Internal server error', 500);
   }
 }

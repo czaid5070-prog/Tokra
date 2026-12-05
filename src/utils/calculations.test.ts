@@ -249,3 +249,19 @@ test('Online payment helpers support Personal/Business configs, labels, and What
   assert.ok(decodedReceipt.includes('Total Amount: Rs 850'));
 });
 
+test('toCsvString neutralizes spreadsheet formula prefixes while keeping plain negative numbers', () => {
+  const csv = toCsvString(
+    ['Customer', 'Note', 'NetProfit'],
+    [
+      ['=CMD("calc")', '+1+1', -250],
+      ['@SUM(A1:A2)', '-1+1', 500],
+      ['\t=HYPERLINK("https://x")', 'Normal note', -12.5],
+    ]
+  );
+  const lines = csv.split('\n');
+  assert.equal(lines[1], '"\'=CMD(""calc"")",\'+1+1,-250');
+  assert.equal(lines[2], '\'@SUM(A1:A2),\'-1+1,500');
+  assert.ok(lines[3].startsWith('"\'\t=HYPERLINK'));
+  assert.ok(lines[3].endsWith(',-12.5'));
+});
+
