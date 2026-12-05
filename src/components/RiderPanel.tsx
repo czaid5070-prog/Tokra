@@ -1,37 +1,126 @@
-// v2
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, LogOut, MapPin, Phone, RefreshCw, Truck } from 'lucide-react';
+// v3 - Rider Panel with 35s visibility-aware polling, Urgent badges, and order notifications
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  BellRing,
+  CheckCircle2,
+  LogOut,
+  MapPin,
+  Phone,
+  RefreshCw,
+  Truck,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchRiderAssignedOrders, riderMarkDelivered } from '../lib/apiService';
 import type { Order } from '../types';
 import { buildGoogleMapsUrl, formatQtyLabel, formatRs } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
+import {
+  getAlertsMuted,
+  getBrowserNotificationPermission,
+  playOrderAlertSound,
+  requestBrowserNotificationPermission,
+  setAlertsMuted,
+  triggerOrderBrowserNotification,
+} from '../utils/notifications';
 
 export const RiderPanel: React.FC = () => {
   const { user, riderProfile, signOut } = useAuth();
   const { lang, t } = useLanguage();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadDeliveries = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const list = await fetchRiderAssignedOrders(user.uid);
-      setOrders(list);
-    } catch {
-      setErrorMsg(lang === 'ur' ? 'ڈیلیوری لسٹ لوڈ نہیں ہو سکی۔' : 'Could not load assigned deliveries.');
-    } finally {
-      setLoading(false);
-    }
-  }, [user, lang]);
+  // Order Notification State
+  const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
+  const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getBrowserNotificationPermission()
+  );
 
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setAlertsMuted(next);
+  };
+
+  const handleEnableBrowserNotifs = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPermission(res);
+  };
+
+  const loadDeliveries = useCallback(
+    async (isBackground = false) => {
+      if (!user) return;
+      if (isBackground) setRefreshing(true);
+      else setLoading(true);
+      setErrorMsg(null);
+      try {
+        const list = await fetchRiderAssignedOrders(user.uid);
+        setOrders(list);
+
+        if (knownOrderIdsRef.current === null) {
+          knownOrderIdsRef.current = new Set(list.map((o) => o.id));
+        } else {
+          const freshlyAssigned = list.filter((o) => !knownOrderIdsRef.current!.has(o.id));
+          if (freshlyAssigned.length > 0) {
+            freshlyAssigned.forEach((o) => knownOrderIdsRef.current!.add(o.id));
+            setNewOrderAlerts((prev) => [...freshlyAssigned, ...prev].slice(0, 6));
+            const hasUrgent = freshlyAssigned.some((o) => o.isUrgent);
+            playOrderAlertSound(hasUrgent);
+            freshlyAssigned.forEach((o) => triggerOrderBrowserNotification(o, lang));
+          }
+        }
+      } catch {
+        setErrorMsg(lang === 'ur' ? 'ڈیلیوری لسٹ لوڈ نہیں ہو سکی۔' : 'Could not load assigned deliveries.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, lang]
+  );
+
+  // Initial load + 35s interval auto-refresh paused when tab hidden
   useEffect(() => {
-    void loadDeliveries();
+    void loadDeliveries(false);
+
+    let timer: number | null = null;
+
+    const scheduleNext = () => {
+      if (timer) window.clearInterval(timer);
+      timer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          void loadDeliveries(true);
+        }
+      }, 35_000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadDeliveries(true);
+        scheduleNext();
+      } else if (timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (timer) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [loadDeliveries]);
 
   const groupedByColony = useMemo(() => {
@@ -101,13 +190,37 @@ export const RiderPanel: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {notifPermission === 'default' && (
+            <button
+              type="button"
+              onClick={handleEnableBrowserNotifs}
+              className="min-h-[42px] px-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 flex items-center gap-1.5 hover:bg-amber-100"
+            >
+              <Bell className="w-4 h-4" />
+              <span>{lang === 'ur' ? 'الرٹ آن کریں' : 'Alerts'}</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={loadDeliveries}
-            className="min-h-[42px] px-3 rounded-xl border border-stone-200 text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50"
+            onClick={toggleMute}
+            aria-label={muted ? 'Unmute order alerts' : 'Mute order alerts'}
+            className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+              muted
+                ? 'border-stone-200 bg-stone-100 text-[#5C665F]'
+                : 'border-emerald-200 bg-emerald-50 text-[#15803d]'
+            }`}
           >
-            <RefreshCw className="w-4 h-4" />
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            <span>{muted ? (lang === 'ur' ? 'خاموش' : 'Muted') : lang === 'ur' ? 'آواز آن' : 'Sound'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void loadDeliveries(true)}
+            className="min-h-[42px] px-3 rounded-xl border border-stone-200 text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             <span>{lang === 'ur' ? 'تازہ' : 'Refresh'}</span>
           </button>
           <button
@@ -120,6 +233,65 @@ export const RiderPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* New Assigned Delivery Notifications */}
+      {newOrderAlerts.length > 0 && (
+        <div className="space-y-2" role="status" aria-live="polite">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1.5">
+              <BellRing className="w-4 h-4 text-[#15803d]" />
+              <span>
+                {lang === 'ur'
+                  ? `نئی تفویض کردہ ڈیلیوریز (${newOrderAlerts.length})`
+                  : `New Assigned Deliveries (${newOrderAlerts.length})`}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setNewOrderAlerts([])}
+              className="text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+            >
+              {lang === 'ur' ? 'سب بند کریں' : 'Dismiss All'}
+            </button>
+          </div>
+          {newOrderAlerts.map((ord) => (
+            <div
+              key={ord.id}
+              className={`rounded-2xl border p-3.5 shadow-sm flex items-center justify-between gap-2 ${
+                ord.isUrgent
+                  ? 'bg-red-50 border-red-300 text-red-950'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                    ord.isUrgent ? 'bg-red-600 text-white' : 'bg-[#15803d] text-white'
+                  }`}
+                >
+                  {ord.isUrgent && <Zap className="w-3 h-3" />}
+                  <span>{ord.isUrgent ? t.urgentBadge : t.normalBadge}</span>
+                </span>
+                <span className="font-mono font-bold">{ord.orderNumber}</span>
+                <span>·</span>
+                <span className="font-bold">{ord.customerName}</span>
+                <span>·</span>
+                <span>{ord.colonyName}</span>
+                <span>·</span>
+                <span className="font-extrabold tabular-nums">{formatRs(ord.total)}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setNewOrderAlerts((prev) => prev.filter((a) => a.id !== ord.id))}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-white/70 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-700">
@@ -156,19 +328,32 @@ export const RiderPanel: React.FC = () => {
               <div className="space-y-3">
                 {list.map((order) => {
                   const isDelivered = order.status === 'delivered';
+                  const isActiveUrgent = order.isUrgent && !isDelivered;
                   const payBanner = getRiderPaymentBanner(order);
                   const hasPin = order.lat != null && order.lng != null;
                   return (
                     <div
                       key={order.id}
                       className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3.5 shadow-sm ${
-                        isDelivered ? 'border-stone-200 opacity-75' : 'border-emerald-200'
+                        isDelivered
+                          ? 'border-stone-200 opacity-75'
+                          : isActiveUrgent
+                          ? 'border-red-400 ring-1 ring-red-100 bg-red-50/15'
+                          : 'border-emerald-200'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-xs text-[#5C665F] font-mono">
-                            {order.orderNumber} · {getOrderStatusLabel(order.status, lang)}
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
+                            <span>
+                              {order.orderNumber} · {getOrderStatusLabel(order.status, lang)}
+                            </span>
+                            {order.isUrgent && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-red-600 text-white px-2 py-0.5 text-[11px] font-sans font-extrabold">
+                                <Zap className="w-3 h-3" />
+                                <span>{t.urgentBadge}</span>
+                              </span>
+                            )}
                           </div>
                           <h3 className="text-base font-extrabold text-[#1A201C] mt-0.5">{order.houseNo}</h3>
                           <p className="text-sm text-[#5C665F]">{order.customerName}</p>
@@ -194,6 +379,12 @@ export const RiderPanel: React.FC = () => {
                             </span>
                           </div>
                         ))}
+                        {order.isUrgent && order.urgentFee > 0 && (
+                          <div className="pt-1 border-t border-stone-200 flex justify-between font-semibold text-amber-800">
+                            <span>{t.urgentFeeLabel}</span>
+                            <span className="tabular-nums">+{formatRs(order.urgentFee)}</span>
+                          </div>
+                        )}
                         {order.note && (
                           <p className="pt-1.5 mt-1.5 border-t border-stone-200 text-[#5C665F]">
                             Note: {order.note}

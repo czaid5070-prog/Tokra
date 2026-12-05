@@ -49,16 +49,24 @@ test('calculateLineTotal computes 250g, 500g, and 1kg prices accurately', () => 
   assert.equal(calculateLineTotal(140, 1.5), 210);
 });
 
-test('calculateCartTotals applies delivery fee below threshold and waives above threshold', () => {
+test('calculateCartTotals applies delivery fee below threshold and waives above threshold, plus urgent fee', () => {
   const below = calculateCartTotals([{ product: sampleTomato, qty: 1 }], 50, 500);
   assert.equal(below.subtotal, 140);
   assert.equal(below.deliveryFee, 50);
+  assert.equal(below.urgentFee, 0);
   assert.equal(below.total, 190);
 
   const above = calculateCartTotals([{ product: sampleTomato, qty: 4 }], 50, 500);
   assert.equal(above.subtotal, 560);
   assert.equal(above.deliveryFee, 0);
+  assert.equal(above.urgentFee, 0);
   assert.equal(above.total, 560);
+
+  const urgentAbove = calculateCartTotals([{ product: sampleTomato, qty: 4 }], 50, 500, true, 50);
+  assert.equal(urgentAbove.subtotal, 560);
+  assert.equal(urgentAbove.deliveryFee, 0);
+  assert.equal(urgentAbove.urgentFee, 50);
+  assert.equal(urgentAbove.total, 610);
 });
 
 test('aggregateMandiShoppingList sums required kg across multiple orders', () => {

@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   whatsappNumber: '',
   deliveryFee: 50,
   freeDeliveryAbove: 1200,
+  urgentDeliveryFee: 50,
   jazzcashEnabled: false,
   jazzcashTitle: '',
   jazzcashNumber: '',

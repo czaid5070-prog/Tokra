@@ -39,15 +39,81 @@ if (typeof window !== 'undefined') {
   }
 }
 
-// In-memory Bearer token (never persisted to localStorage/sessionStorage)
+export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
+const STAFF_SESSION_KEY = 'tazasabzi_staff_session_v1';
+
+interface StoredStaffSession {
+  token: string;
+  lastActivity: number;
+}
+
+function readStoredSession(): StoredStaffSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STAFF_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredStaffSession>;
+    if (!parsed || typeof parsed.token !== 'string' || typeof parsed.lastActivity !== 'number') {
+      localStorage.removeItem(STAFF_SESSION_KEY);
+      return null;
+    }
+    return { token: parsed.token, lastActivity: parsed.lastActivity };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSession(session: StoredStaffSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      localStorage.removeItem(STAFF_SESSION_KEY);
+    } else {
+      localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 let authToken: string | null = null;
 
 export function setApiAuthToken(token: string | null): void {
   authToken = token;
+  if (token) {
+    writeStoredSession({ token, lastActivity: Date.now() });
+  } else {
+    writeStoredSession(null);
+  }
 }
 
 export function getApiAuthToken(): string | null {
+  if (authToken) return authToken;
+  const stored = readStoredSession();
+  if (!stored) return null;
+  if (Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS) {
+    writeStoredSession(null);
+    return null;
+  }
+  authToken = stored.token;
   return authToken;
+}
+
+export function getStoredStaffSessionInfo(): { token: string; lastActivity: number; expired: boolean } | null {
+  const stored = readStoredSession();
+  if (!stored) return null;
+  const expired = Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS;
+  return { ...stored, expired };
+}
+
+export function touchStaffSessionActivity(timestamp: number = Date.now()): void {
+  const token = authToken || readStoredSession()?.token || null;
+  if (!token) return;
+  writeStoredSession({ token, lastActivity: timestamp });
+}
+
+export function getStaffSessionStorageKey(): string {
+  return STAFF_SESSION_KEY;
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -55,8 +121,9 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
+  const activeToken = getApiAuthToken();
+  if (activeToken) {
+    headers.set('Authorization', `Bearer ${activeToken}`);
   }
 
   const res = await fetch(path, { ...init, headers });
@@ -158,8 +225,12 @@ export async function loginStaff(
   });
 }
 
-export async function fetchCurrentStaff(): Promise<{ user: AuthUser; riderProfile: Rider | null }> {
+export async function fetchCurrentStaff(): Promise<{ token?: string; user: AuthUser; riderProfile: Rider | null }> {
   return apiRequest('/api/auth/me');
+}
+
+export async function refreshStaffSession(): Promise<{ token: string; user: AuthUser; riderProfile: Rider | null }> {
+  return apiRequest('/api/auth/refresh', { method: 'POST' });
 }
 
 export async function logoutStaff(): Promise<void> {

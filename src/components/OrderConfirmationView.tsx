@@ -1,6 +1,6 @@
 // v2
 import React from 'react';
-import { CheckCircle2, MessageCircle, Navigation } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Navigation, Zap } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, LocalOrderRecord } from '../types';
 import { buildWhatsAppOrderUrl, formatQtyLabel, formatRs } from '../utils/calculations';
@@ -57,8 +57,16 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
 
         {/* Receipt Summary */}
         <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 text-start space-y-2.5">
-          <div className="text-xs text-[#5C665F]">
-            {order.colonyName} · {order.houseNo}
+          <div className="flex items-center justify-between gap-2 text-xs text-[#5C665F]">
+            <span>
+              {order.colonyName} · {order.houseNo}
+            </span>
+            {order.isUrgent && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[11px] font-extrabold">
+                <Zap className="w-3 h-3" />
+                <span>{t.urgentBadge}</span>
+              </span>
+            )}
           </div>
           <div className="divide-y divide-stone-200/70">
             {order.items.map((item) => (
@@ -70,6 +78,12 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
               </div>
             ))}
           </div>
+          {order.isUrgent && (order.urgentFee ?? 0) > 0 && (
+            <div className="pt-1 flex justify-between text-xs font-semibold text-amber-700">
+              <span>{t.urgentFeeLabel}</span>
+              <span className="tabular-nums">+{formatRs(order.urgentFee ?? 0)}</span>
+            </div>
+          )}
           <div className="pt-2 border-t border-stone-200 flex justify-between font-extrabold text-[#1A201C] gap-2">
             <span className="text-xs sm:text-sm">
               {t.total} ({paymentSummaryLabel})

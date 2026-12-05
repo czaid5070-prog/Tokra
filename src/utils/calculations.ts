@@ -89,8 +89,10 @@ export function calculateLineTotal(pricePerUnit: number, qty: number): number {
 export function calculateCartTotals(
   cartItems: CartItem[],
   deliveryFee: number,
-  freeDeliveryAbove: number
-): { items: OrderItem[]; subtotal: number; deliveryFee: number; total: number } {
+  freeDeliveryAbove: number,
+  isUrgent = false,
+  urgentDeliveryFee = 0
+): { items: OrderItem[]; subtotal: number; deliveryFee: number; urgentFee: number; total: number } {
   const items: OrderItem[] = cartItems
     .filter((c) => c.qty > 0 && c.product.pricePerUnit > 0)
     .map((c) => ({
@@ -106,11 +108,13 @@ export function calculateCartTotals(
   const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
   const appliedDeliveryFee =
     subtotal === 0 ? 0 : freeDeliveryAbove > 0 && subtotal >= freeDeliveryAbove ? 0 : Math.max(0, deliveryFee);
+  const appliedUrgentFee = subtotal === 0 || !isUrgent ? 0 : Math.max(0, urgentDeliveryFee);
   return {
     items,
     subtotal,
     deliveryFee: appliedDeliveryFee,
-    total: subtotal + appliedDeliveryFee,
+    urgentFee: appliedUrgentFee,
+    total: subtotal + appliedDeliveryFee + appliedUrgentFee,
   };
 }
 
@@ -237,6 +241,8 @@ export function buildWhatsAppOrderUrl(
     lng: number | null;
     items: OrderItem[];
     total: number;
+    isUrgent?: boolean;
+    urgentFee?: number;
     paymentMethod?: 'cod' | 'jazzcash' | 'easypaisa';
     transactionId?: string;
   },
@@ -250,11 +256,12 @@ export function buildWhatsAppOrderUrl(
       ? `Easypaisa (TxID: ${order.transactionId || 'N/A'})`
       : 'Cash on Delivery (COD)';
   const lines = [
-    `*${businessName} - New Order #${order.orderNumber}*`,
+    `*${businessName} - ${order.isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
     `Colony: ${order.colonyName}`,
     `House/Flat: ${order.houseNo}`,
     `Customer: ${order.customerName} (${order.customerPhone})`,
     `Slot: ${order.deliverySlot === 'morning' ? 'Morning (8AM - 12PM)' : 'Evening (4PM - 8PM)'}`,
+    `Speed: ${order.isUrgent ? `URGENT (+${formatRs(order.urgentFee ?? 0)})` : 'Normal'}`,
     '',
     '*Items:*',
     ...order.items.map(

@@ -1,6 +1,6 @@
 // v2
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Download, Info, MapPin, Phone } from 'lucide-react';
+import { CheckCircle2, Download, Info, MapPin, Phone, Zap } from 'lucide-react';
 import { adminUpdateOrder, fetchOrdersPage } from '../../lib/apiService';
 import type { Colony, Order, OrderStatus, Rider } from '../../types';
 import { buildGoogleMapsUrl, downloadCsv, formatQtyLabel, formatRs, getTodayDateKey } from '../../utils/calculations';
@@ -8,6 +8,7 @@ import { buildGoogleMapsUrl, downloadCsv, formatQtyLabel, formatRs, getTodayDate
 interface AdminOrdersProps {
   colonies: Colony[];
   riders: Rider[];
+  syncVersion?: number;
   onOrderUpdated: () => Promise<void>;
 }
 
@@ -39,7 +40,12 @@ function getPaymentBadge(ord: Order): { label: string; className: string } {
   };
 }
 
-export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOrderUpdated }) => {
+export const AdminOrders: React.FC<AdminOrdersProps> = ({
+  colonies,
+  riders,
+  syncVersion = 0,
+  onOrderUpdated,
+}) => {
   const [dateFilter, setDateFilter] = useState(getTodayDateKey());
   const [colonyFilter, setColonyFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
@@ -72,7 +78,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOr
 
   useEffect(() => {
     void loadOrders(false, 0);
-  }, [loadOrders]);
+  }, [loadOrders, syncVersion]);
 
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     setSavingId(orderId);
@@ -134,6 +140,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOr
         'Phone',
         'House/Flat',
         'Slot',
+        'Speed',
+        'Urgent Fee (Rs)',
         'Items',
         'Total (Rs)',
         'Payment Method',
@@ -150,6 +158,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOr
         o.customerPhone,
         o.houseNo,
         o.deliverySlot,
+        o.isUrgent ? 'Urgent' : 'Normal',
+        o.urgentFee ?? 0,
         o.items.map((i) => `${i.nameEn} ${formatQtyLabel(i.qty, i.unit)}`).join('; '),
         o.total,
         o.paymentMethod,
@@ -255,14 +265,30 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOr
           {orders.map((ord) => {
             const payBadge = getPaymentBadge(ord);
             const hasPin = ord.lat != null && ord.lng != null;
+            const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered';
             return (
-              <div key={ord.id} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 shadow-sm">
+              <div
+                key={ord.id}
+                className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3 shadow-sm ${
+                  isActiveUrgent ? 'border-red-300 ring-1 ring-red-100 bg-red-50/15' : 'border-stone-200'
+                }`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs text-[#5C665F] font-mono">
-                      {ord.orderNumber} · {ord.dateKey} · {ord.deliverySlot}
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
+                      <span>
+                        {ord.orderNumber} · {ord.dateKey} · {ord.deliverySlot}
+                      </span>
+                      {ord.isUrgent && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-red-600 text-white px-2 py-0.5 text-[11px] font-sans font-extrabold tracking-wide">
+                          <Zap className="w-3 h-3" />
+                          <span>
+                            URGENT{ord.urgentFee > 0 ? ` (+${formatRs(ord.urgentFee)})` : ''}
+                          </span>
+                        </span>
+                      )}
                     </div>
-                    <h3 className="text-base font-bold text-[#1A201C]">
+                    <h3 className="text-base font-bold text-[#1A201C] mt-0.5">
                       {ord.customerName} — {ord.houseNo}
                     </h3>
                     <p className="text-xs text-[#5C665F]">
@@ -330,6 +356,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({ colonies, riders, onOr
                       <span className="tabular-nums font-semibold">{formatRs(item.lineTotal)}</span>
                     </div>
                   ))}
+                  {ord.isUrgent && ord.urgentFee > 0 && (
+                    <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-stone-200">
+                      <span>Urgent Delivery Fee</span>
+                      <span className="tabular-nums">+{formatRs(ord.urgentFee)}</span>
+                    </div>
+                  )}
                   {ord.note && <div className="text-[#5C665F] pt-1 border-t border-stone-200">Note: {ord.note}</div>}
                 </div>
 

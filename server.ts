@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { createServer as createViteServer } from 'vite';
@@ -66,12 +67,40 @@ function createLocalD1Adapter(sqliteDb: DatabaseSync): D1DatabaseLike {
   };
 }
 
+function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
+  const hasOrdersTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()
+  );
+  if (hasOrdersTable) {
+    const orderCols = sqliteDb.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>;
+    const orderColNames = new Set(orderCols.map((c) => c.name));
+    if (!orderColNames.has('is_urgent')) {
+      sqliteDb.exec('ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!orderColNames.has('urgent_fee')) {
+      sqliteDb.exec('ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0;');
+    }
+  }
+
+  const hasSettingsTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='business_settings'").get()
+  );
+  if (hasSettingsTable) {
+    const settingCols = sqliteDb.prepare('PRAGMA table_info(business_settings)').all() as Array<{ name: string }>;
+    const settingColNames = new Set(settingCols.map((c) => c.name));
+    if (!settingColNames.has('urgent_delivery_fee')) {
+      sqliteDb.exec('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50;');
+    }
+  }
+}
+
 async function startServer() {
   const dataDir = path.resolve(process.cwd(), '.data');
   fs.mkdirSync(dataDir, { recursive: true });
   const dbPath = path.join(dataDir, 'tazasabzi.sqlite');
 
   const sqliteDb = new DatabaseSync(dbPath);
+  ensureSqliteMigrations(sqliteDb);
   const schemaSql = fs.readFileSync(path.resolve(process.cwd(), 'schema.sql'), 'utf-8');
   sqliteDb.exec(schemaSql);
 
@@ -84,6 +113,7 @@ async function startServer() {
   };
 
   const app = express();
+  const httpServer = http.createServer(app);
 
   // Route all /api/* requests through the exact same Web-Standard Worker handler
   app.use('/api', express.raw({ type: '*/*', limit: '5mb' }), async (req, res) => {
@@ -123,7 +153,11 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -136,7 +170,7 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`TazaSabzi D1 local server running on http://0.0.0.0:${port}`);
   });
 }

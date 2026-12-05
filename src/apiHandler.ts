@@ -61,6 +61,7 @@ export interface AuthTokenPayload {
 let ephemeralSecretHex: string | null = null;
 
 const PHONE_REGEX = /^03\d{9}$/;
+const SESSION_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour matching idle timeout
 const orderSubmissionTracker = new Map<string, number[]>();
 
 function checkOrderRateLimit(clientKey: string): boolean {
@@ -331,6 +332,8 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     paymentStatus: String(row.payment_status ?? 'pending') as PaymentStatus,
     transactionId: String(row.transaction_id ?? ''),
     senderNumber: String(row.sender_number ?? ''),
+    isUrgent: Boolean(row.is_urgent),
+    urgentFee: Number(row.urgent_fee ?? 0),
     status: String(row.status ?? 'new') as OrderStatus,
     riderId: String(row.rider_id ?? ''),
     riderName: String(row.rider_name ?? ''),
@@ -458,6 +461,10 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
     whatsappNumber: String(row.whatsapp_number ?? ''),
     deliveryFee: Number(row.delivery_fee ?? DEFAULT_SETTINGS.deliveryFee),
     freeDeliveryAbove: Number(row.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove),
+    urgentDeliveryFee:
+      row.urgent_delivery_fee == null
+        ? DEFAULT_SETTINGS.urgentDeliveryFee
+        : Number(row.urgent_delivery_fee),
     jazzcashEnabled: Boolean(row.jazzcash_enabled),
     jazzcashTitle: String(row.jazzcash_title ?? ''),
     jazzcashNumber: String(row.jazzcash_number ?? ''),
@@ -514,7 +521,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       const token = await signAuthToken(
-        { uid: 'admin', email, role: 'admin', exp: Date.now() + 24 * 60 * 60 * 1000 },
+        { uid: 'admin', email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
         getSigningSecret(env)
       );
       return jsonResponse({
@@ -540,7 +547,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const valid = await timingSafeCompareStrings(password, envAdminPass);
           if (!valid) return errorResponse('Invalid email or password.', 401);
           const token = await signAuthToken(
-            { uid: 'admin', email: envAdminEmail, role: 'admin', exp: Date.now() + 24 * 60 * 60 * 1000 },
+            { uid: 'admin', email: envAdminEmail, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
             getSigningSecret(env)
           );
           return jsonResponse({
@@ -560,7 +567,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const valid = await verifyPassword(password, adminRow.password_hash);
           if (!valid) return errorResponse('Invalid email or password.', 401);
           const token = await signAuthToken(
-            { uid: 'admin', email: adminRow.email, role: 'admin', exp: Date.now() + 24 * 60 * 60 * 1000 },
+            { uid: 'admin', email: adminRow.email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
             getSigningSecret(env)
           );
           return jsonResponse({
@@ -593,7 +600,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Your rider account has been disabled by admin.', 403);
         }
         const token = await signAuthToken(
-          { uid: riderRow.uid, email: riderRow.email, role: 'rider', exp: Date.now() + 24 * 60 * 60 * 1000 },
+          { uid: riderRow.uid, email: riderRow.email, role: 'rider', exp: Date.now() + SESSION_TOKEN_TTL_MS },
           getSigningSecret(env)
         );
         return jsonResponse({
@@ -606,9 +613,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       return errorResponse('Invalid email or password.', 401);
     }
 
-    if (path === '/api/auth/me' && method === 'GET') {
+    if ((path === '/api/auth/me' && method === 'GET') || (path === '/api/auth/refresh' && method === 'POST')) {
       const authUser = await authenticateRequest(request, env);
       if (!authUser) return errorResponse('Unauthorized', 401);
+      const refreshedToken = await signAuthToken(
+        { uid: authUser.uid, email: authUser.email, role: authUser.role, exp: Date.now() + SESSION_TOKEN_TTL_MS },
+        getSigningSecret(env)
+      );
       if (authUser.role === 'rider') {
         const riderRow = await env.DB.prepare(
           'SELECT id, uid, name, email, phone, active, created_at FROM riders WHERE uid = ? AND active = 1'
@@ -617,11 +628,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           .first();
         if (!riderRow) return errorResponse('Unauthorized', 401);
         return jsonResponse({
+          token: refreshedToken,
           user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
           riderProfile: mapRiderRow(riderRow),
         });
       }
       return jsonResponse({
+        token: refreshedToken,
         user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
         riderProfile: null,
       });
@@ -709,15 +722,23 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Order must contain at least one valid item with positive quantity and price.');
       }
 
-      const settingsRow = await env.DB.prepare('SELECT delivery_fee, free_delivery_above FROM business_settings WHERE id = ?')
+      const settingsRow = await env.DB.prepare(
+        'SELECT delivery_fee, free_delivery_above, urgent_delivery_fee FROM business_settings WHERE id = ?'
+      )
         .bind('business')
-        .first<{ delivery_fee: number; free_delivery_above: number }>();
+        .first<{ delivery_fee: number; free_delivery_above: number; urgent_delivery_fee: number }>();
 
       const cfgFee = Number(settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.deliveryFee);
       const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
+      const cfgUrgentFee =
+        settingsRow?.urgent_delivery_fee == null
+          ? DEFAULT_SETTINGS.urgentDeliveryFee
+          : Number(settingsRow.urgent_delivery_fee);
       const subtotal = cleanItems.reduce((s, item) => s + item.lineTotal, 0);
       const deliveryFee = cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
-      const total = subtotal + deliveryFee;
+      const isUrgent = Boolean(body.isUrgent);
+      const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
+      const total = subtotal + deliveryFee + urgentFee;
 
       const paymentMethod: PaymentMethod =
         body.paymentMethod === 'jazzcash' || body.paymentMethod === 'easypaisa' ? body.paymentMethod : 'cod';
@@ -730,8 +751,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           customer_name, customer_phone, house_no, delivery_slot, note,
           lat, lng, items_json, subtotal, delivery_fee, total,
           payment_method, payment_status, transaction_id, sender_number,
+          is_urgent, urgent_fee,
           status, rider_id, rider_name, date_key, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', '', ?, datetime('now'), datetime('now'))`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', '', ?, datetime('now'), datetime('now'))`
       )
         .bind(
           body.id,
@@ -754,11 +776,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           paymentStatus,
           paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim(),
           paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim(),
+          isUrgent ? 1 : 0,
+          urgentFee,
           String(body.dateKey)
         )
         .run();
 
-      return jsonResponse({ ok: true, id: body.id }, 201);
+      return jsonResponse({ ok: true, id: body.id, total, deliveryFee, urgentFee, isUrgent }, 201);
     }
 
     if (path.startsWith('/api/orders/') && method === 'GET') {
@@ -782,7 +806,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path === '/api/rider/orders' && method === 'GET') {
         const res = await env.DB.prepare(
           `SELECT * FROM orders WHERE rider_id = ?
-           ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, created_at DESC LIMIT 80`
+           ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC LIMIT 80`
         )
           .bind(user.uid)
           .all();
@@ -917,15 +941,17 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         await env.DB.prepare(
           `INSERT INTO business_settings (
              id, business_name_en, business_name_ur, whatsapp_number, delivery_fee, free_delivery_above,
+             urgent_delivery_fee,
              jazzcash_enabled, jazzcash_title, jazzcash_number, jazzcash_qr,
              easypaisa_enabled, easypaisa_title, easypaisa_number, easypaisa_qr, updated_at
-           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              business_name_en = excluded.business_name_en,
              business_name_ur = excluded.business_name_ur,
              whatsapp_number = excluded.whatsapp_number,
              delivery_fee = excluded.delivery_fee,
              free_delivery_above = excluded.free_delivery_above,
+             urgent_delivery_fee = excluded.urgent_delivery_fee,
              jazzcash_enabled = excluded.jazzcash_enabled,
              jazzcash_title = excluded.jazzcash_title,
              jazzcash_number = excluded.jazzcash_number,
@@ -940,8 +966,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             String(body.businessNameEn || 'TazaSabzi').trim(),
             String(body.businessNameUr || 'تازہ سبزی').trim(),
             String(body.whatsappNumber || '').trim(),
-            Math.max(0, Number(body.deliveryFee) || 0),
-            Math.max(0, Number(body.freeDeliveryAbove) || 0),
+            Number.isFinite(Number(body.deliveryFee)) ? Math.max(0, Number(body.deliveryFee)) : DEFAULT_SETTINGS.deliveryFee,
+            Number.isFinite(Number(body.freeDeliveryAbove))
+              ? Math.max(0, Number(body.freeDeliveryAbove))
+              : DEFAULT_SETTINGS.freeDeliveryAbove,
+            Number.isFinite(Number(body.urgentDeliveryFee))
+              ? Math.max(0, Number(body.urgentDeliveryFee))
+              : DEFAULT_SETTINGS.urgentDeliveryFee,
             body.jazzcashEnabled ? 1 : 0,
             String(body.jazzcashTitle || '').trim(),
             String(body.jazzcashNumber || '').trim(),

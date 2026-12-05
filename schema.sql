@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_status TEXT NOT NULL DEFAULT 'pending',
   transaction_id TEXT NOT NULL DEFAULT '',
   sender_number TEXT NOT NULL DEFAULT '',
+  is_urgent INTEGER NOT NULL DEFAULT 0,
+  urgent_fee REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'new',
   rider_id TEXT NOT NULL DEFAULT '',
   rider_name TEXT NOT NULL DEFAULT '',
@@ -69,6 +71,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
+CREATE INDEX IF NOT EXISTS idx_orders_urgent ON orders(is_urgent, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS riders (
   id TEXT PRIMARY KEY,
@@ -189,6 +192,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   whatsapp_number TEXT NOT NULL DEFAULT '',
   delivery_fee REAL NOT NULL DEFAULT 50,
   free_delivery_above REAL NOT NULL DEFAULT 1200,
+  urgent_delivery_fee REAL NOT NULL DEFAULT 50,
   jazzcash_enabled INTEGER NOT NULL DEFAULT 0,
   jazzcash_title TEXT NOT NULL DEFAULT '',
   jazzcash_number TEXT NOT NULL DEFAULT '',

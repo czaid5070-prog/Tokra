@@ -1,6 +1,6 @@
 // v2
 import React from 'react';
-import { Clock, RotateCcw, ShoppingBag } from 'lucide-react';
+import { Clock, RotateCcw, ShoppingBag, Zap } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { Product } from '../types';
@@ -52,7 +52,15 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       <span>·</span>
                       <span>{ord.colonyName}</span>
                     </div>
-                    <div className="text-base font-bold text-[#1A201C] font-mono mt-0.5">{ord.orderNumber}</div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-base font-bold text-[#1A201C] font-mono">{ord.orderNumber}</span>
+                      {ord.isUrgent && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[10px] font-extrabold">
+                          <Zap className="w-3 h-3" />
+                          <span>{t.urgentBadge}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="text-end">
                     <div className="text-base font-extrabold text-[#15803d] tabular-nums">{formatRs(ord.total)}</div>

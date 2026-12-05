@@ -72,6 +72,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber);
   const [deliveryFee, setDeliveryFee] = useState(String(settings.deliveryFee));
   const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(String(settings.freeDeliveryAbove));
+  const [urgentDeliveryFee, setUrgentDeliveryFee] = useState(String(settings.urgentDeliveryFee ?? 50));
 
   // JazzCash / Easypaisa state
   const [jazzcashEnabled, setJazzcashEnabled] = useState(settings.jazzcashEnabled);
@@ -114,6 +115,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setWhatsappNumber(settings.whatsappNumber);
     setDeliveryFee(String(settings.deliveryFee));
     setFreeDeliveryAbove(String(settings.freeDeliveryAbove));
+    setUrgentDeliveryFee(String(settings.urgentDeliveryFee ?? 50));
     setJazzcashEnabled(settings.jazzcashEnabled);
     setJazzcashTitle(settings.jazzcashTitle);
     setJazzcashNumber(settings.jazzcashNumber);
@@ -151,6 +153,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         whatsappNumber: whatsappNumber.trim(),
         deliveryFee: Math.max(0, Number(deliveryFee) || 0),
         freeDeliveryAbove: Math.max(0, Number(freeDeliveryAbove) || 0),
+        urgentDeliveryFee:
+          urgentDeliveryFee.trim() === ''
+            ? 50
+            : Math.max(0, Number(urgentDeliveryFee) || 0),
         jazzcashEnabled,
         jazzcashTitle: jazzcashTitle.trim(),
         jazzcashNumber: jazzcashNumber.trim(),
@@ -334,7 +340,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 Powers the floating WhatsApp contact button and order confirmation links; hidden if blank and never shown raw.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="s-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
                   Delivery Fee (Rs)
@@ -358,6 +364,19 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   min="0"
                   value={freeDeliveryAbove}
                   onChange={(e) => setFreeDeliveryAbove(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="s-urgent-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  Urgent Fee (Rs)
+                </label>
+                <input
+                  id="s-urgent-fee"
+                  type="number"
+                  min="0"
+                  value={urgentDeliveryFee}
+                  onChange={(e) => setUrgentDeliveryFee(e.target.value)}
                   className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
                 />
               </div>

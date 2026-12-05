@@ -13,6 +13,7 @@ import {
   Smartphone,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -70,6 +71,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState(savedProfile?.phone ?? '');
   const [houseNo, setHouseNo] = useState(savedProfile?.houseNo ?? '');
   const [deliverySlot, setDeliverySlot] = useState<DeliverySlot>(savedProfile?.deliverySlot ?? 'morning');
+  const [isUrgent, setIsUrgent] = useState(false);
   const [note, setNote] = useState('');
 
   // Optional GPS coordinates — never defaulted to colony coords; map hidden until captured
@@ -88,9 +90,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const urgentFeeAmount = Math.max(0, settings.urgentDeliveryFee ?? 50);
+
   const summary = useMemo(
-    () => calculateCartTotals(items, settings.deliveryFee, settings.freeDeliveryAbove),
-    [items, settings.deliveryFee, settings.freeDeliveryAbove]
+    () =>
+      calculateCartTotals(
+        items,
+        settings.deliveryFee,
+        settings.freeDeliveryAbove,
+        isUrgent,
+        urgentFeeAmount
+      ),
+    [items, settings.deliveryFee, settings.freeDeliveryAbove, isUrgent, urgentFeeAmount]
   );
 
   if (!open) return null;
@@ -223,6 +234,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         paymentStatus,
         transactionId: activeMethod === 'cod' ? '' : cleanTid,
         senderNumber: activeMethod === 'cod' ? '' : cleanSender,
+        isUrgent,
+        urgentFee: summary.urgentFee,
         status: 'new',
         riderId: '',
         riderName: '',
@@ -249,6 +262,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         paymentStatus,
         transactionId: activeMethod === 'cod' ? '' : cleanTid,
         senderNumber: activeMethod === 'cod' ? '' : cleanSender,
+        isUrgent,
+        urgentFee: summary.urgentFee,
         status: 'new',
         dateKey,
         createdAtIso: new Date().toISOString(),
@@ -491,6 +506,39 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
 
                   <div>
+                    <span className="block text-xs font-semibold text-[#5C665F] mb-1.5">{t.deliverySpeed}</span>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsUrgent(false)}
+                        className={`min-h-[44px] rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
+                          !isUrgent
+                            ? 'bg-[#15803d] text-white border-[#15803d]'
+                            : 'bg-[#FAF9F6] text-[#1A201C] border-stone-200'
+                        }`}
+                      >
+                        <span>{t.normalDelivery}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsUrgent(true)}
+                        className={`min-h-[44px] rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
+                          isUrgent
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                            : 'bg-amber-50/50 text-[#1A201C] border-amber-200 hover:border-amber-400'
+                        }`}
+                      >
+                        <Zap className="w-4 h-4 shrink-0" />
+                        <span>
+                          {t.urgentDelivery}
+                          {urgentFeeAmount > 0 ? ` (+${formatRs(urgentFeeAmount)})` : ''}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
                     <label htmlFor="cust-note" className="block text-xs font-semibold text-[#5C665F] mb-1">
                       {t.orderNote}
                     </label>
@@ -728,6 +776,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       {summary.deliveryFee === 0 ? t.free : formatRs(summary.deliveryFee)}
                     </span>
                   </div>
+                  {isUrgent && (
+                    <div className="flex justify-between text-amber-700 font-semibold">
+                      <span className="inline-flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>{t.urgentFeeLabel}</span>
+                      </span>
+                      <span className="tabular-nums">+{formatRs(summary.urgentFee)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-base font-extrabold text-[#1A201C] pt-2 border-t border-stone-100">
                     <span>{t.total}</span>
                     <span className="tabular-nums text-[#15803d]">{formatRs(summary.total)}</span>

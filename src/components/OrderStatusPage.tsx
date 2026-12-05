@@ -1,6 +1,6 @@
 // v2
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, PackageCheck, RefreshCw, Truck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, PackageCheck, RefreshCw, Truck, Zap } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchOrderById } from '../lib/apiService';
@@ -37,6 +37,8 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBac
       paymentStatus: local.paymentStatus ?? 'pending',
       transactionId: local.transactionId ?? '',
       senderNumber: local.senderNumber ?? '',
+      isUrgent: Boolean(local.isUrgent),
+      urgentFee: Number(local.urgentFee ?? 0),
       riderId: '',
       riderName: '',
     };
@@ -117,7 +119,15 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBac
           <div className="flex items-start justify-between gap-4 border-b border-stone-100 pb-4">
             <div>
               <p className="text-xs text-[#5C665F]">{t.orderStatusTitle}</p>
-              <h1 className="text-xl font-extrabold text-[#1A201C] font-mono">{order.orderNumber}</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-extrabold text-[#1A201C] font-mono">{order.orderNumber}</h1>
+                {order.isUrgent && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[11px] font-extrabold">
+                    <Zap className="w-3 h-3" />
+                    <span>{t.urgentBadge}</span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-[#5C665F] mt-1">
                 {order.colonyName} · {order.houseNo}
               </p>

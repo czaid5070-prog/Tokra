@@ -1,7 +1,9 @@
-// v2
-import React, { useCallback, useEffect, useState } from 'react';
+// v3 - Admin Panel with new/urgent order sound & visual/browser notifications
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Bell,
+  BellRing,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -11,6 +13,10 @@ import {
   Settings,
   ShoppingBasket,
   Users,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -20,7 +26,15 @@ import {
   syncCustomersFromOrders,
 } from '../lib/apiService';
 import type { BusinessSettings, Colony, DailySummary, Order, Product, Rider } from '../types';
-import { getTodayDateKey } from '../utils/calculations';
+import { formatRs, getTodayDateKey } from '../utils/calculations';
+import {
+  getAlertsMuted,
+  getBrowserNotificationPermission,
+  playOrderAlertSound,
+  requestBrowserNotificationPermission,
+  setAlertsMuted,
+  triggerOrderBrowserNotification,
+} from '../utils/notifications';
 import { AdminColonies } from './admin/AdminColonies';
 import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
 import { AdminDashboard } from './admin/AdminDashboard';
@@ -43,7 +57,7 @@ type AdminTab = 'dashboard' | 'orders' | 'products' | 'colonies' | 'mandi' | 'ex
 const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
-  { id: 'products', label: 'Vegetables', icon: Package },
+  { id: 'products', label: 'Items', icon: Package },
   { id: 'colonies', label: 'Colonies & QR', icon: MapPin },
   { id: 'mandi', label: 'Mandi Account', icon: ShoppingBasket },
   { id: 'expenses', label: 'Expenses & P&L', icon: BarChart3 },
@@ -66,6 +80,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date>(new Date());
+  const [syncVersion, setSyncVersion] = useState(0);
+
+  // Order Notification State
+  const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
+  const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getBrowserNotificationPermission()
+  );
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setAlertsMuted(next);
+  };
+
+  const handleEnableBrowserNotifs = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPermission(res);
+  };
 
   const syncTodayAndLoad = useCallback(async () => {
     setSyncError(null);
@@ -75,12 +109,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       const [riderList, ordList] = await Promise.all([fetchRiders(), fetchOrdersByDate(today)]);
       setRiders(riderList);
       setTodayOrders(ordList);
+
+      // Detect newly arrived orders after initial panel load
+      if (knownOrderIdsRef.current === null) {
+        knownOrderIdsRef.current = new Set(ordList.map((o) => o.id));
+      } else {
+        const freshlyArrived = ordList.filter((o) => !knownOrderIdsRef.current!.has(o.id));
+        if (freshlyArrived.length > 0) {
+          freshlyArrived.forEach((o) => knownOrderIdsRef.current!.add(o.id));
+          setNewOrderAlerts((prev) => [...freshlyArrived, ...prev].slice(0, 8));
+          const hasUrgent = freshlyArrived.some((o) => o.isUrgent);
+          playOrderAlertSound(hasUrgent);
+          freshlyArrived.forEach((o) => triggerOrderBrowserNotification(o, 'en'));
+        }
+      }
+
       if (ordList.length > 0) {
         await syncCustomersFromOrders(ordList);
       }
       const sum = await recomputeAndSaveDailySummary(today);
       setTodaySummary(sum);
       setLastSynced(new Date());
+      setSyncVersion((v) => v + 1);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to sync admin data.';
       setSyncError(msg);
@@ -184,16 +234,105 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {lastSynced.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
             </div>
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={syncTodayAndLoad}
-              className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#15803d] ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>{isRefreshing ? 'Refreshing...' : 'Manual Refresh'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {notifPermission === 'default' && (
+                <button
+                  type="button"
+                  onClick={handleEnableBrowserNotifs}
+                  className="min-h-[38px] px-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 flex items-center gap-1.5 hover:bg-amber-100"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Enable Alerts</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? 'Unmute order alerts' : 'Mute order alerts'}
+                className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+                  muted
+                    ? 'border-stone-300 bg-stone-100 text-[#5C665F]'
+                    : 'border-emerald-200 bg-emerald-50 text-[#15803d]'
+                }`}
+              >
+                {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span>{muted ? 'Muted' : 'Sound On'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isRefreshing}
+                onClick={syncTodayAndLoad}
+                className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#15803d] ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>{isRefreshing ? 'Refreshing...' : 'Manual Refresh'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Visual New Order Notifications */}
+          {newOrderAlerts.length > 0 && (
+            <div className="space-y-2 no-print" role="status" aria-live="polite">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1.5">
+                  <BellRing className="w-4 h-4 text-[#15803d]" />
+                  <span>New Orders Received ({newOrderAlerts.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNewOrderAlerts([])}
+                  className="text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                >
+                  Dismiss All
+                </button>
+              </div>
+              {newOrderAlerts.map((ord) => (
+                <div
+                  key={ord.id}
+                  className={`rounded-2xl border p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 ${
+                    ord.isUrgent
+                      ? 'bg-red-50 border-red-300 text-red-950'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                        ord.isUrgent ? 'bg-red-600 text-white' : 'bg-[#15803d] text-white'
+                      }`}
+                    >
+                      {ord.isUrgent && <Zap className="w-3 h-3" />}
+                      <span>{ord.isUrgent ? 'URGENT' : 'Normal'}</span>
+                    </span>
+                    <span className="font-mono font-bold">{ord.orderNumber}</span>
+                    <span>·</span>
+                    <span className="font-bold">{ord.customerName}</span>
+                    <span>·</span>
+                    <span>{ord.colonyName}</span>
+                    <span>·</span>
+                    <span className="font-extrabold tabular-nums">{formatRs(ord.total)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orders')}
+                      className="min-h-[32px] px-3 rounded-lg bg-white border border-stone-200 text-xs font-bold text-[#1A201C] hover:bg-stone-50"
+                    >
+                      View Orders
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss notification"
+                      onClick={() => setNewOrderAlerts((prev) => prev.filter((a) => a.id !== ord.id))}
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-white/70"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {syncError && (
             <div className="rounded-2xl bg-red-50 border border-red-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
@@ -220,7 +359,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             />
           )}
           {activeTab === 'orders' && (
-            <AdminOrders colonies={colonies} riders={riders} onOrderUpdated={syncTodayAndLoad} />
+            <AdminOrders
+              colonies={colonies}
+              riders={riders}
+              syncVersion={syncVersion}
+              onOrderUpdated={syncTodayAndLoad}
+            />
           )}
           {activeTab === 'products' && (
             <AdminProducts products={products} onRefresh={onRefreshPublic} />

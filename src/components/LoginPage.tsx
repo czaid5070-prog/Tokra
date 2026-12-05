@@ -10,7 +10,7 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const { t, lang } = useLanguage();
-  const { adminConfigured, signIn, claimAdmin } = useAuth();
+  const { adminConfigured, sessionExpiredNotice, dismissSessionExpiredNotice, signIn, claimAdmin } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +21,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    dismissSessionExpiredNotice();
     if (!email.trim() || !password) {
       setErrorMsg(
         lang === 'ur' ? 'ای میل اور پاس ورڈ دونوں درج کریں۔' : 'Please enter both email and password.'
@@ -173,6 +174,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               <h1 className="text-2xl font-extrabold text-[#1A201C]">{t.loginTitle}</h1>
               <p className="text-sm text-[#5C665F]">{t.loginSubtitle}</p>
             </div>
+
+            {sessionExpiredNotice && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-medium text-amber-900">
+                {lang === 'ur'
+                  ? '1 گھنٹہ غیر فعال رہنے کی وجہ سے آپ کا سیشن ختم ہو گیا ہے۔ براہِ کرم دوبارہ لاگ ان کریں۔'
+                  : 'Your session expired after 1 hour of inactivity. Please sign in again.'}
+              </div>
+            )}
 
             <form onSubmit={handleLogin} className="space-y-4">
               <div>

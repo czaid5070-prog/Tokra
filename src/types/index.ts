@@ -65,6 +65,8 @@ export interface Order {
   paymentStatus: PaymentStatus;
   transactionId: string;
   senderNumber: string;
+  isUrgent: boolean;
+  urgentFee: number;
   status: OrderStatus;
   riderId: string;
   riderName: string;
@@ -173,6 +175,7 @@ export interface BusinessSettings {
   whatsappNumber: string;
   deliveryFee: number;
   freeDeliveryAbove: number;
+  urgentDeliveryFee: number;
   jazzcashEnabled: boolean;
   jazzcashTitle: string;
   jazzcashNumber: string;
@@ -219,6 +222,8 @@ export interface LocalOrderRecord {
   paymentStatus: PaymentStatus;
   transactionId: string;
   senderNumber: string;
+  isUrgent?: boolean;
+  urgentFee?: number;
   status: OrderStatus;
   dateKey: string;
   createdAtIso: string;
