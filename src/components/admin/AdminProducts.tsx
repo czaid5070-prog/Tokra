@@ -10,7 +10,7 @@ interface AdminProductsProps {
   onRefresh: () => Promise<void>;
 }
 
-const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'seasonal'];
+const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits'];
 const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
 
 export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
@@ -72,7 +72,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       resetForm();
       await onRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save vegetable.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save product.');
     } finally {
       setSaving(false);
     }
@@ -128,7 +128,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-[#1A201C]">Products &amp; Daily Rates</h2>
+      <h2 className="text-xl font-extrabold text-[#1A201C]">Products, Vegetables &amp; Fruits Rates</h2>
 
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
@@ -140,7 +140,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       <form onSubmit={handleSave} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-[#1A201C]">
-            {editingId ? 'Edit Vegetable' : 'Add New Vegetable'}
+            {editingId ? 'Edit Item' : 'Add New Vegetable or Fruit'}
           </h3>
           {editingId && (
             <button type="button" onClick={resetForm} className="text-xs font-semibold text-[#5C665F] hover:underline">

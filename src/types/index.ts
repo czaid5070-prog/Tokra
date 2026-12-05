@@ -1,7 +1,7 @@
 // v2
 export type Language = 'en' | 'ur';
 
-export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal';
+export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal' | 'fruits';
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
 export type DeliverySlot = 'morning' | 'evening';
 export type OrderStatus = 'new' | 'preparing' | 'out_for_delivery' | 'delivered';

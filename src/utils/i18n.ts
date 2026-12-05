@@ -7,8 +7,10 @@ export const translations = {
     tagline: 'Fresh Mandi Sabzi to Your Colony',
     deliveringTo: 'Delivering to',
     selectColony: 'Select Colony',
-    searchPlaceholder: 'Search vegetables (tomato, aloo, palak...)',
+    searchPlaceholder: 'Search vegetables & fruits (tomato, apple, banana...)',
     allCategories: 'All',
+    vegetablesTab: 'Vegetables',
+    fruitsTab: 'Fruits',
     outOfStock: 'Out of Stock',
     inStock: 'Fresh Today',
     add: 'Add',
@@ -89,8 +91,10 @@ export const translations = {
     tagline: 'منڈی کی تازہ سبزی آپ کی کالونی کے دروازے پر',
     deliveringTo: 'ڈیلیوری کالونی',
     selectColony: 'کالونی منتخب کریں',
-    searchPlaceholder: 'سبزی تلاش کریں (ٹماٹر، آلو، پالک...)',
+    searchPlaceholder: 'سبزی اور پھل تلاش کریں (ٹماٹر، سیب، کیلا...)',
     allCategories: 'سب',
+    vegetablesTab: 'سبزیاں',
+    fruitsTab: 'پھل',
     outOfStock: 'ختم ہو چکی',
     inStock: 'تازہ دستیاب',
     add: 'شامل کریں',
@@ -175,6 +179,7 @@ export function getCategoryLabel(cat: ProductCategory, lang: Language): string {
     root: { en: 'Root & Tubers', ur: 'جڑ والی سبزیاں' },
     herbs: { en: 'Herbs & Spice', ur: 'دھنیا، مرچ، لیموں' },
     seasonal: { en: 'Seasonal Fresh', ur: 'موسمی سبزیاں' },
+    fruits: { en: 'Fresh Fruits', ur: 'تازہ پھل' },
   };
   return map[cat]?.[lang] ?? cat;
 }

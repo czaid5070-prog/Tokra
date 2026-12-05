@@ -22,7 +22,16 @@ interface CustomerStorefrontProps {
   onOpenCart: () => void;
 }
 
-const CATEGORIES: (ProductCategory | 'all')[] = ['all', 'everyday', 'leafy', 'root', 'herbs', 'seasonal'];
+const CATEGORIES: (ProductCategory | 'all' | 'vegetables' | 'fruits')[] = [
+  'all',
+  'vegetables',
+  'fruits',
+  'everyday',
+  'leafy',
+  'root',
+  'herbs',
+  'seasonal',
+];
 
 export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   products,
@@ -39,7 +48,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const { lang, t } = useLanguage();
   const { items, addOrUpdateItem } = useCart();
   const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all'>('all');
+  const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all' | 'vegetables' | 'fruits'>('all');
   const [customInputOpen, setCustomInputOpen] = useState<Record<string, boolean>>({});
   const [customGrams, setCustomGrams] = useState<Record<string, string>>({});
 
@@ -48,7 +57,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (activeCategory !== 'all' && p.category !== activeCategory) return false;
+      if (activeCategory === 'vegetables' && p.category === 'fruits') return false;
+      if (activeCategory === 'fruits' && p.category !== 'fruits') return false;
+      if (
+        activeCategory !== 'all' &&
+        activeCategory !== 'vegetables' &&
+        activeCategory !== 'fruits' &&
+        p.category !== activeCategory
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.nameEn.toLowerCase().includes(q) ||
@@ -236,7 +254,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     : 'bg-white border border-stone-200 text-[#5C665F] hover:text-[#1A201C]'
                 }`}
               >
-                {cat === 'all' ? t.allCategories : getCategoryLabel(cat, lang)}
+                {cat === 'all'
+                  ? t.allCategories
+                  : cat === 'vegetables'
+                  ? t.vegetablesTab
+                  : cat === 'fruits'
+                  ? t.fruitsTab
+                  : getCategoryLabel(cat, lang)}
               </button>
             );
           })}
@@ -261,7 +285,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         <div className="bg-white rounded-3xl border border-stone-200 p-10 text-center space-y-2">
           <Sprout className="w-8 h-8 text-stone-400 mx-auto" />
           <p className="text-base font-bold text-[#1A201C]">
-            {lang === 'ur' ? 'کوئی سبزی نہیں ملی' : 'No vegetables found'}
+            {lang === 'ur' ? 'کوئی سبزی یا پھل نہیں ملا' : 'No vegetables or fruits found'}
           </p>
           <p className="text-sm text-[#5C665F]">
             {products.length === 0
