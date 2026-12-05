@@ -60,6 +60,23 @@ export interface AuthTokenPayload {
 // Ephemeral fallback signing key if SESSION_SECRET env var is not configured
 let ephemeralSecretHex: string | null = null;
 
+const PHONE_REGEX = /^03\d{9}$/;
+const orderSubmissionTracker = new Map<string, number[]>();
+
+function checkOrderRateLimit(clientKey: string): boolean {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000; // 15 minutes
+  const maxOrders = 5;
+  let timestamps = orderSubmissionTracker.get(clientKey) || [];
+  timestamps = timestamps.filter((t) => now - t < windowMs);
+  if (timestamps.length >= maxOrders) {
+    return false;
+  }
+  timestamps.push(now);
+  orderSubmissionTracker.set(clientKey, timestamps);
+  return true;
+}
+
 function getSigningSecret(env: WorkerEnv): string {
   const configured = env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
@@ -654,8 +671,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Missing required order fields.');
       }
 
+      // Phone number validation: valid 11-digit Pakistani mobile starting with 03
+      const phoneClean = String(body.customerPhone).replace(/\D/g, '');
+      if (!PHONE_REGEX.test(phoneClean)) {
+        return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03 (e.g. 03001234567).');
+      }
+
+      // Address sanity check
+      if (body.houseNo.trim().length === 0) {
+        return errorResponse('Flat / House address is required.');
+      }
+
+      // Rate limiting check
+      const clientIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '127.0.0.1';
+      const rateKey = `${clientIp}::${phoneClean}`;
+      if (!checkOrderRateLimit(rateKey)) {
+        return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
+      }
+
       const cleanItems: OrderItem[] = body.items
-        .filter((i) => i && Number(i.qty) > 0 && Number(i.pricePerUnit) >= 0)
+        .filter((i) => i && Number(i.qty) > 0 && Number(i.pricePerUnit) > 0)
         .map((i) => {
           const qty = Number(Number(i.qty).toFixed(3));
           const pricePerUnit = Number(i.pricePerUnit);
@@ -671,7 +706,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         });
 
       if (cleanItems.length === 0) {
-        return errorResponse('Order must contain at least one valid item.');
+        return errorResponse('Order must contain at least one valid item with positive quantity and price.');
       }
 
       const settingsRow = await env.DB.prepare('SELECT delivery_fee, free_delivery_above FROM business_settings WHERE id = ?')

@@ -152,24 +152,35 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setErrorMsg(lang === 'ur' ? 'براہِ کرم اپنی کالونی منتخب کریں۔' : 'Please select your delivery colony.');
       return;
     }
-    if (summary.items.length === 0) {
-      setErrorMsg(lang === 'ur' ? 'آپ کی ٹوکری خالی ہے۔' : 'Your basket is empty.');
+    if (summary.items.length === 0 || summary.items.some((i) => i.qty <= 0 || i.pricePerUnit <= 0)) {
+      setErrorMsg(
+        lang === 'ur'
+          ? 'آپ کی ٹوکری میں درست اشیاء یا قیمتیں موجود نہیں ہیں۔'
+          : 'Cart contains invalid items or prices.'
+      );
       return;
     }
     if (customerName.trim().length < 2) {
       setErrorMsg(lang === 'ur' ? 'براہِ کرم اپنا پورا نام درج کریں۔' : 'Please enter your full name.');
       return;
     }
-    if (customerPhone.replace(/\D/g, '').length < 10) {
+
+    const PHONE_REGEX = /^03\d{9}$/;
+    const phoneClean = customerPhone.replace(/\D/g, '');
+    if (!PHONE_REGEX.test(phoneClean)) {
       setErrorMsg(
         lang === 'ur'
-          ? 'براہِ کرم درست موبائل نمبر درج کریں۔'
-          : 'Please enter a valid mobile number (e.g. 03001234567).'
+          ? 'براہِ کرم درست 11 ہندسوں کا پاکستانی موبائل نمبر درج کریں جو 03 سے شروع ہو (مثلاً 03001234567)۔'
+          : 'Please enter a valid 11-digit Pakistani mobile number starting with 03 (e.g. 03001234567).'
       );
       return;
     }
-    if (houseNo.trim().length < 1) {
-      setErrorMsg(lang === 'ur' ? 'فلیٹ یا مکان نمبر لازمی ہے۔' : 'Flat / House number is required.');
+    if (houseNo.trim().length === 0) {
+      setErrorMsg(
+        lang === 'ur'
+          ? 'براہِ کرم مکان یا فلیٹ کا پتہ درج کریں۔'
+          : 'Flat or house address is required.'
+      );
       return;
     }
 
