@@ -1,6 +1,7 @@
-// v4 - Worker / D1 Bearer token authentication with localStorage persistence & 1-hour idle timeout
+// v5 - Worker / D1 Bearer token authentication with resilient localStorage persistence & 1-hour idle timeout
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
   fetchAuthStatus,
   fetchCurrentStaff,
   getApiAuthToken,
@@ -9,9 +10,10 @@ import {
   loginStaff,
   logoutStaff,
   refreshStaffSession,
-  setApiAuthToken,
+  setApiAuthSession,
   setupFirstAdmin,
   STAFF_IDLE_TIMEOUT_MS,
+  syncApiAuthTokenFromStorage,
   touchStaffSessionActivity,
   type AuthUser,
 } from '../lib/apiService';
@@ -35,7 +37,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const TOKEN_SLIDING_REFRESH_INTERVAL_MS = 10 * 60 * 1000; // Refresh backend token every 10m while active
+const TOKEN_SLIDING_REFRESH_INTERVAL_MS = 5 * 60 * 1000; // Slide backend token every 5m while active
+
+function isAuthRejection(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -49,7 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastBackendRefreshRef = useRef<number>(Date.now());
 
   const clearSessionState = useCallback((expired = false) => {
-    setApiAuthToken(null);
+    setApiAuthSession(null);
     setUser(null);
     setRole(null);
     setRiderProfile(null);
@@ -67,7 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  // Restore persisted session on page load / reload if within 1-hour idle window
+  // Restore persisted session on page load / reload / PWA launch if within 1-hour idle window
   useEffect(() => {
     let active = true;
 
@@ -84,13 +90,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        // Token exists and is within 1-hour idle window; verify & slide token on backend
-        setApiAuthToken(stored.token);
+        // Hydrate immediately from valid non-expired localStorage session so PWA reloads/route changes don't bounce
+        syncApiAuthTokenFromStorage();
+        if (stored.user && active) {
+          setUser(stored.user);
+          setRole(stored.user.role);
+          setRiderProfile(stored.riderProfile ?? null);
+          setAdminConfigured(true);
+          setSessionExpiredNotice(false);
+          setLoading(false);
+        }
+
+        // Verify and slide token against backend without wiping valid session on transient network/5xx errors
         try {
           const me = await fetchCurrentStaff();
           if (!active) return;
           if (me.token) {
-            setApiAuthToken(me.token);
+            setApiAuthSession(
+              { token: me.token, user: me.user, riderProfile: me.riderProfile },
+              Date.now()
+            );
+            lastTouchWriteRef.current = Date.now();
             lastBackendRefreshRef.current = Date.now();
           }
           setUser(me.user);
@@ -98,10 +118,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setRiderProfile(me.riderProfile);
           setAdminConfigured(true);
           setSessionExpiredNotice(false);
-        } catch {
+        } catch (err) {
           if (!active) return;
-          clearSessionState(true);
-          await checkStatus();
+          if (isAuthRejection(err)) {
+            clearSessionState(true);
+            await checkStatus();
+          }
+          // For offline / transient network errors, preserve hydrated session until connectivity resumes
         }
       } finally {
         if (active) setLoading(false);
@@ -114,9 +137,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [checkStatus, clearSessionState]);
 
+  const userUid = user?.uid ?? null;
+
   // 1-hour inactivity/idle timeout & sliding backend token refresh while user is active
   useEffect(() => {
-    if (!user) return;
+    if (!userUid) return;
+
+    const checkIdleAndRefresh = async (fromResume = false) => {
+      const stored = getStoredStaffSessionInfo();
+      if (!stored) {
+        clearSessionState(false);
+        return;
+      }
+      const idleMs = Date.now() - stored.lastActivity;
+      if (idleMs >= STAFF_IDLE_TIMEOUT_MS) {
+        clearSessionState(true);
+        return;
+      }
+
+      const sinceBackendRefresh = Date.now() - lastBackendRefreshRef.current;
+      if (
+        sinceBackendRefresh >= TOKEN_SLIDING_REFRESH_INTERVAL_MS ||
+        (fromResume && sinceBackendRefresh >= 60_000)
+      ) {
+        try {
+          const refreshed = await refreshStaffSession();
+          if (refreshed.token) {
+            // Preserve real user lastActivity timestamp unless triggered by resume/activity
+            setApiAuthSession(
+              { token: refreshed.token, user: refreshed.user, riderProfile: refreshed.riderProfile },
+              stored.lastActivity
+            );
+            lastBackendRefreshRef.current = Date.now();
+            setUser(refreshed.user);
+            setRole(refreshed.user.role);
+            setRiderProfile(refreshed.riderProfile);
+          }
+        } catch (err) {
+          if (isAuthRejection(err)) {
+            clearSessionState(true);
+          }
+          // Ignore transient offline/network errors so PWA doesn't log out on spotty mobile data
+        }
+      }
+    };
 
     const recordActivity = () => {
       const now = Date.now();
@@ -129,36 +193,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastTouchWriteRef.current = now;
         touchStaffSessionActivity(now);
       }
-    };
-
-    const checkIdleAndRefresh = async (fromVisibilityResume = false) => {
-      const stored = getStoredStaffSessionInfo();
-      if (!stored) {
-        clearSessionState(false);
-        return;
-      }
-      const idleMs = Date.now() - stored.lastActivity;
-      if (idleMs >= STAFF_IDLE_TIMEOUT_MS) {
-        clearSessionState(true);
-        return;
-      }
-
-      // If active within the idle window, keep backend token fresh periodically or on tab resume
-      const sinceBackendRefresh = Date.now() - lastBackendRefreshRef.current;
-      if (sinceBackendRefresh >= TOKEN_SLIDING_REFRESH_INTERVAL_MS || (fromVisibilityResume && sinceBackendRefresh >= 60_000)) {
-        try {
-          const refreshed = await refreshStaffSession();
-          if (refreshed.token) {
-            setApiAuthToken(refreshed.token);
-            touchStaffSessionActivity(stored.lastActivity); // preserve real user idle timestamp
-            lastBackendRefreshRef.current = Date.now();
-            setUser(refreshed.user);
-            setRole(refreshed.user.role);
-            setRiderProfile(refreshed.riderProfile);
-          }
-        } catch {
-          clearSessionState(true);
-        }
+      if (now - lastBackendRefreshRef.current >= TOKEN_SLIDING_REFRESH_INTERVAL_MS) {
+        void checkIdleAndRefresh(false);
       }
     };
 
@@ -174,16 +210,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.addEventListener(ev, recordActivity, { passive: true });
     }
 
-    const onVisibilityChange = () => {
+    const onVisibilityOrResume = () => {
       if (document.visibilityState === 'visible') {
         void checkIdleAndRefresh(true);
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    const onFocusOrPageShow = () => {
+      void checkIdleAndRefresh(true);
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrResume);
+    window.addEventListener('focus', onFocusOrPageShow);
+    window.addEventListener('pageshow', onFocusOrPageShow);
 
     const onStorageChange = (e: StorageEvent) => {
-      if (e.key === getStaffSessionStorageKey() && !e.newValue) {
+      if (e.key !== getStaffSessionStorageKey()) return;
+      if (!e.newValue) {
         clearSessionState(false);
+      } else {
+        const nextToken = syncApiAuthTokenFromStorage();
+        if (!nextToken) {
+          clearSessionState(true);
+        }
       }
     };
     window.addEventListener('storage', onStorageChange);
@@ -196,17 +243,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       for (const ev of activityEvents) {
         window.removeEventListener(ev, recordActivity);
       }
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onVisibilityOrResume);
+      window.removeEventListener('focus', onFocusOrPageShow);
+      window.removeEventListener('pageshow', onFocusOrPageShow);
       window.removeEventListener('storage', onStorageChange);
       window.clearInterval(intervalId);
     };
-  }, [user, clearSessionState]);
+  }, [userUid, clearSessionState]);
 
   const signIn = async (email: string, password: string) => {
     const res = await loginStaff(email.trim(), password);
-    setApiAuthToken(res.token);
-    lastTouchWriteRef.current = Date.now();
-    lastBackendRefreshRef.current = Date.now();
+    const now = Date.now();
+    setApiAuthSession(
+      { token: res.token, user: res.user, riderProfile: res.riderProfile ?? null },
+      now
+    );
+    lastTouchWriteRef.current = now;
+    lastBackendRefreshRef.current = now;
     setUser(res.user);
     setRole(res.user.role);
     setRiderProfile(res.riderProfile ?? null);
@@ -216,9 +269,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const claimAdmin = async (email: string, password: string) => {
     const res = await setupFirstAdmin(email.trim(), password);
-    setApiAuthToken(res.token);
-    lastTouchWriteRef.current = Date.now();
-    lastBackendRefreshRef.current = Date.now();
+    const now = Date.now();
+    setApiAuthSession({ token: res.token, user: res.user, riderProfile: null }, now);
+    lastTouchWriteRef.current = now;
+    lastBackendRefreshRef.current = now;
     setUser(res.user);
     setRole('admin');
     setRiderProfile(null);
@@ -241,15 +295,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const me = await fetchCurrentStaff();
       if (me.token) {
-        setApiAuthToken(me.token);
+        setApiAuthSession(
+          { token: me.token, user: me.user, riderProfile: me.riderProfile },
+          Date.now()
+        );
+        lastTouchWriteRef.current = Date.now();
         lastBackendRefreshRef.current = Date.now();
       }
       setUser(me.user);
       setRole(me.user.role);
       setRiderProfile(me.riderProfile);
       setSessionExpiredNotice(false);
-    } catch {
-      clearSessionState(true);
+    } catch (err) {
+      if (isAuthRejection(err)) {
+        clearSessionState(true);
+      }
     }
   };
 

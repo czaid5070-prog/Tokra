@@ -57,11 +57,13 @@ export interface AuthTokenPayload {
   exp: number;
 }
 
-// Ephemeral fallback signing key if SESSION_SECRET env var is not configured
+// Ephemeral fallback signing key only if no env vars AND no claimed admin exist yet
 let ephemeralSecretHex: string | null = null;
+let cachedEnvSecretHex: string | null = null;
+let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
 
 const PHONE_REGEX = /^03\d{9}$/;
-const SESSION_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour matching idle timeout
+const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling to cleanly support 60m idle timeout + sliding refresh
 const orderSubmissionTracker = new Map<string, number[]>();
 
 function checkOrderRateLimit(clientKey: string): boolean {
@@ -78,13 +80,42 @@ function checkOrderRateLimit(clientKey: string): boolean {
   return true;
 }
 
-function getSigningSecret(env: WorkerEnv): string {
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function getSigningSecret(env: WorkerEnv): Promise<string> {
   const configured = env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
-  // Derive consistent secret across worker isolates when ADMIN_PASSWORD is set
+
+  // Derive consistent secret across all worker isolates when ADMIN_PASSWORD is set
   if (env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD) {
-    return `${env.ADMIN_EMAIL.trim().toLowerCase()}::${env.ADMIN_PASSWORD}`;
+    if (!cachedEnvSecretHex) {
+      cachedEnvSecretHex = await sha256Hex(
+        `tazasabzi-env-session::${env.ADMIN_EMAIL.trim().toLowerCase()}::${env.ADMIN_PASSWORD}`
+      );
+    }
+    return cachedEnvSecretHex;
   }
+
+  // Derive persistent secret from claimed admin_credentials in D1 so tokens survive isolate restarts
+  try {
+    const adminRow = await env.DB.prepare(
+      "SELECT password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+    ).first<{ password_hash: string }>();
+    if (adminRow?.password_hash) {
+      if (cachedDbSecretKey && cachedDbSecretKey.sourceHash === adminRow.password_hash) {
+        return cachedDbSecretKey.derivedHex;
+      }
+      const derivedHex = await sha256Hex(`tazasabzi-d1-session::${adminRow.password_hash}`);
+      cachedDbSecretKey = { sourceHash: adminRow.password_hash, derivedHex };
+      return derivedHex;
+    }
+  } catch {
+    // Fallback below if admin_credentials cannot be queried
+  }
+
   if (!ephemeralSecretHex) {
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
@@ -243,7 +274,8 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
   if (!authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
-  const payload = await verifyAuthToken(token, getSigningSecret(env));
+  const secret = await getSigningSecret(env);
+  const payload = await verifyAuthToken(token, secret);
   if (!payload) return null;
   if (payload.role === 'rider') {
     const rider = await env.DB.prepare('SELECT uid, active FROM riders WHERE uid = ?')
@@ -522,7 +554,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       const token = await signAuthToken(
         { uid: 'admin', email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-        getSigningSecret(env)
+        await getSigningSecret(env)
       );
       return jsonResponse({
         token,
@@ -548,7 +580,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           if (!valid) return errorResponse('Invalid email or password.', 401);
           const token = await signAuthToken(
             { uid: 'admin', email: envAdminEmail, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-            getSigningSecret(env)
+            await getSigningSecret(env)
           );
           return jsonResponse({
             token,
@@ -568,7 +600,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           if (!valid) return errorResponse('Invalid email or password.', 401);
           const token = await signAuthToken(
             { uid: 'admin', email: adminRow.email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-            getSigningSecret(env)
+            await getSigningSecret(env)
           );
           return jsonResponse({
             token,
@@ -601,7 +633,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
         const token = await signAuthToken(
           { uid: riderRow.uid, email: riderRow.email, role: 'rider', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-          getSigningSecret(env)
+          await getSigningSecret(env)
         );
         return jsonResponse({
           token,
@@ -618,7 +650,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!authUser) return errorResponse('Unauthorized', 401);
       const refreshedToken = await signAuthToken(
         { uid: authUser.uid, email: authUser.email, role: authUser.role, exp: Date.now() + SESSION_TOKEN_TTL_MS },
-        getSigningSecret(env)
+        await getSigningSecret(env)
       );
       if (authUser.role === 'rider') {
         const riderRow = await env.DB.prepare(

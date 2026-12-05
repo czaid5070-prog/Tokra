@@ -1,4 +1,4 @@
-// v3 - Rider Panel with 35s visibility-aware polling, Urgent badges, and order notifications
+// v4 - Rider Panel with stable userUid polling, PWA Web Audio unlock, and reliable new-delivery alerts
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
@@ -23,10 +23,12 @@ import { getOrderStatusLabel } from '../utils/i18n';
 import {
   getAlertsMuted,
   getBrowserNotificationPermission,
+  isOrderAudioUnlocked,
   playOrderAlertSound,
   requestBrowserNotificationPermission,
   setAlertsMuted,
   triggerOrderBrowserNotification,
+  unlockOrderAlertAudio,
 } from '../utils/notifications';
 
 export const RiderPanel: React.FC = () => {
@@ -38,18 +40,65 @@ export const RiderPanel: React.FC = () => {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Order Notification State
+  // Order Notification & Audio Unlock State
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const inFlightRef = useRef<boolean>(false);
+  const pendingSoundUrgentRef = useRef<boolean | null>(null);
+
   const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
   const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
+  const [audioReady, setAudioReady] = useState<boolean>(() => isOrderAudioUnlocked());
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     getBrowserNotificationPermission()
   );
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    setAlertsMuted(next);
+  // Auto-unlock Web Audio on first user tap/click/key anywhere in Rider panel or PWA
+  useEffect(() => {
+    if (muted) return;
+
+    const handleGestureUnlock = async () => {
+      const unlocked = await unlockOrderAlertAudio();
+      if (unlocked) {
+        setAudioReady(true);
+        if (pendingSoundUrgentRef.current !== null) {
+          const urgent = pendingSoundUrgentRef.current;
+          pendingSoundUrgentRef.current = null;
+          void playOrderAlertSound(urgent);
+        }
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'touchstart', 'keydown', 'click'];
+    for (const ev of events) {
+      window.addEventListener(ev, handleGestureUnlock, { passive: true });
+    }
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, handleGestureUnlock);
+      }
+    };
+  }, [muted]);
+
+  const toggleMute = async () => {
+    if (!muted && !audioReady) {
+      const unlocked = await unlockOrderAlertAudio();
+      setAudioReady(unlocked);
+      if (unlocked) {
+        await playOrderAlertSound(false);
+      }
+      return;
+    }
+
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    setAlertsMuted(nextMuted);
+    if (!nextMuted) {
+      const unlocked = await unlockOrderAlertAudio();
+      setAudioReady(unlocked);
+      if (unlocked) {
+        await playOrderAlertSound(false);
+      }
+    }
   };
 
   const handleEnableBrowserNotifs = async () => {
@@ -57,14 +106,17 @@ export const RiderPanel: React.FC = () => {
     setNotifPermission(res);
   };
 
+  const userUid = user?.uid ?? null;
+
   const loadDeliveries = useCallback(
     async (isBackground = false) => {
-      if (!user) return;
+      if (!userUid || inFlightRef.current) return;
+      inFlightRef.current = true;
       if (isBackground) setRefreshing(true);
       else setLoading(true);
       setErrorMsg(null);
       try {
-        const list = await fetchRiderAssignedOrders(user.uid);
+        const list = await fetchRiderAssignedOrders(userUid);
         setOrders(list);
 
         if (knownOrderIdsRef.current === null) {
@@ -73,20 +125,35 @@ export const RiderPanel: React.FC = () => {
           const freshlyAssigned = list.filter((o) => !knownOrderIdsRef.current!.has(o.id));
           if (freshlyAssigned.length > 0) {
             freshlyAssigned.forEach((o) => knownOrderIdsRef.current!.add(o.id));
-            setNewOrderAlerts((prev) => [...freshlyAssigned, ...prev].slice(0, 6));
+            setNewOrderAlerts((prev) => {
+              const seen = new Set<string>();
+              const merged: Order[] = [];
+              for (const o of [...freshlyAssigned, ...prev]) {
+                if (!seen.has(o.id)) {
+                  seen.add(o.id);
+                  merged.push(o);
+                }
+              }
+              return merged.slice(0, 6);
+            });
             const hasUrgent = freshlyAssigned.some((o) => o.isUrgent);
-            playOrderAlertSound(hasUrgent);
+            const played = await playOrderAlertSound(hasUrgent);
+            setAudioReady(isOrderAudioUnlocked());
+            if (!played && !getAlertsMuted()) {
+              pendingSoundUrgentRef.current = hasUrgent;
+            }
             freshlyAssigned.forEach((o) => triggerOrderBrowserNotification(o, lang));
           }
         }
       } catch {
         setErrorMsg(lang === 'ur' ? 'ڈیلیوری لسٹ لوڈ نہیں ہو سکی۔' : 'Could not load assigned deliveries.');
       } finally {
+        inFlightRef.current = false;
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [user, lang]
+    [userUid, lang]
   );
 
   // Initial load + 35s interval auto-refresh paused when tab hidden
@@ -203,16 +270,30 @@ export const RiderPanel: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={toggleMute}
+            onClick={() => void toggleMute()}
             aria-label={muted ? 'Unmute order alerts' : 'Mute order alerts'}
             className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
               muted
                 ? 'border-stone-200 bg-stone-100 text-[#5C665F]'
+                : !audioReady
+                ? 'border-amber-300 bg-amber-50 text-amber-900'
                 : 'border-emerald-200 bg-emerald-50 text-[#15803d]'
             }`}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span>{muted ? (lang === 'ur' ? 'خاموش' : 'Muted') : lang === 'ur' ? 'آواز آن' : 'Sound'}</span>
+            <span>
+              {muted
+                ? lang === 'ur'
+                  ? 'خاموش'
+                  : 'Muted'
+                : !audioReady
+                ? lang === 'ur'
+                  ? 'آواز چالو کریں'
+                  : 'Tap for Sound'
+                : lang === 'ur'
+                ? 'آواز آن'
+                : 'Sound On'}
+            </span>
           </button>
           <button
             type="button"

@@ -42,9 +42,47 @@ if (typeof window !== 'undefined') {
 export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
 const STAFF_SESSION_KEY = 'tazasabzi_staff_session_v1';
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export interface AuthUser {
+  uid: string;
+  email: string;
+  role: 'admin' | 'rider';
+}
+
 interface StoredStaffSession {
   token: string;
   lastActivity: number;
+  user?: AuthUser;
+  riderProfile?: Rider | null;
+}
+
+function decodeTokenUserFallback(token: string): AuthUser | undefined {
+  try {
+    const payloadB64 = token.split('.')[0];
+    if (!payloadB64) return undefined;
+    const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((payloadB64.length + 3) % 4);
+    const json = atob(padded);
+    const parsed = JSON.parse(json) as { uid?: string; email?: string; role?: string };
+    if (
+      parsed &&
+      typeof parsed.uid === 'string' &&
+      typeof parsed.email === 'string' &&
+      (parsed.role === 'admin' || parsed.role === 'rider')
+    ) {
+      return { uid: parsed.uid, email: parsed.email, role: parsed.role };
+    }
+  } catch {
+    // ignore malformed token
+  }
+  return undefined;
 }
 
 function readStoredSession(): StoredStaffSession | null {
@@ -57,7 +95,12 @@ function readStoredSession(): StoredStaffSession | null {
       localStorage.removeItem(STAFF_SESSION_KEY);
       return null;
     }
-    return { token: parsed.token, lastActivity: parsed.lastActivity };
+    return {
+      token: parsed.token,
+      lastActivity: parsed.lastActivity,
+      user: parsed.user ?? decodeTokenUserFallback(parsed.token),
+      riderProfile: parsed.riderProfile ?? null,
+    };
   } catch {
     return null;
   }
@@ -77,21 +120,38 @@ function writeStoredSession(session: StoredStaffSession | null): void {
 }
 
 let authToken: string | null = null;
+let lastApiActivityTouch = 0;
 
-export function setApiAuthToken(token: string | null): void {
-  authToken = token;
-  if (token) {
-    writeStoredSession({ token, lastActivity: Date.now() });
+export function setApiAuthSession(
+  session: { token: string; user?: AuthUser; riderProfile?: Rider | null } | null,
+  lastActivityTimestamp: number = Date.now()
+): void {
+  authToken = session?.token ?? null;
+  if (session?.token) {
+    const existing = readStoredSession();
+    writeStoredSession({
+      token: session.token,
+      lastActivity: lastActivityTimestamp,
+      user: session.user ?? existing?.user ?? decodeTokenUserFallback(session.token),
+      riderProfile: session.riderProfile !== undefined ? session.riderProfile : existing?.riderProfile ?? null,
+    });
   } else {
     writeStoredSession(null);
   }
 }
 
-export function getApiAuthToken(): string | null {
-  if (authToken) return authToken;
+export function setApiAuthToken(token: string | null): void {
+  setApiAuthSession(token ? { token } : null);
+}
+
+export function syncApiAuthTokenFromStorage(): string | null {
   const stored = readStoredSession();
-  if (!stored) return null;
+  if (!stored) {
+    authToken = null;
+    return null;
+  }
   if (Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS) {
+    authToken = null;
     writeStoredSession(null);
     return null;
   }
@@ -99,7 +159,27 @@ export function getApiAuthToken(): string | null {
   return authToken;
 }
 
-export function getStoredStaffSessionInfo(): { token: string; lastActivity: number; expired: boolean } | null {
+export function getApiAuthToken(): string | null {
+  const stored = readStoredSession();
+  if (stored) {
+    if (Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS) {
+      authToken = null;
+      writeStoredSession(null);
+      return null;
+    }
+    authToken = stored.token;
+    return authToken;
+  }
+  return authToken;
+}
+
+export function getStoredStaffSessionInfo(): {
+  token: string;
+  lastActivity: number;
+  expired: boolean;
+  user?: AuthUser;
+  riderProfile?: Rider | null;
+} | null {
   const stored = readStoredSession();
   if (!stored) return null;
   const expired = Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS;
@@ -107,9 +187,16 @@ export function getStoredStaffSessionInfo(): { token: string; lastActivity: numb
 }
 
 export function touchStaffSessionActivity(timestamp: number = Date.now()): void {
-  const token = authToken || readStoredSession()?.token || null;
+  const existing = readStoredSession();
+  const token = existing?.token || authToken || null;
   if (!token) return;
-  writeStoredSession({ token, lastActivity: timestamp });
+  authToken = token;
+  writeStoredSession({
+    token,
+    lastActivity: timestamp,
+    user: existing?.user ?? decodeTokenUserFallback(token),
+    riderProfile: existing?.riderProfile ?? null,
+  });
 }
 
 export function getStaffSessionStorageKey(): string {
@@ -126,7 +213,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${activeToken}`);
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, cache: 'no-store' });
   let payload: unknown = null;
   try {
     payload = await res.json();
@@ -139,7 +226,16 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
       payload && typeof payload === 'object' && 'error' in payload
         ? String((payload as { error: unknown }).error)
         : `Request failed (${res.status})`;
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, res.status);
+  }
+
+  // Keep 1-hour idle timer fresh on successful authenticated API activity
+  if (activeToken && !path.startsWith('/api/auth/')) {
+    const now = Date.now();
+    if (now - lastApiActivityTouch >= 5_000) {
+      lastApiActivityTouch = now;
+      touchStaffSessionActivity(now);
+    }
   }
 
   return payload as T;
@@ -194,12 +290,6 @@ export function getCachedSettings(): BusinessSettings {
 }
 
 // ---------- AUTHENTICATION ----------
-
-export interface AuthUser {
-  uid: string;
-  email: string;
-  role: 'admin' | 'rider';
-}
 
 export async function fetchAuthStatus(): Promise<{ adminConfigured: boolean; mode: string }> {
   return apiRequest('/api/auth/status');

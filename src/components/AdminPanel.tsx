@@ -1,4 +1,4 @@
-// v3 - Admin Panel with new/urgent order sound & visual/browser notifications
+// v4 - Admin Panel with reliable cross-timezone new-order detection, PWA Web Audio unlock, and minimal D1 writes
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  ApiError,
   fetchOrdersByDate,
+  fetchOrdersPage,
   fetchRiders,
   recomputeAndSaveDailySummary,
   syncCustomersFromOrders,
@@ -30,10 +32,12 @@ import { formatRs, getTodayDateKey } from '../utils/calculations';
 import {
   getAlertsMuted,
   getBrowserNotificationPermission,
+  isOrderAudioUnlocked,
   playOrderAlertSound,
   requestBrowserNotificationPermission,
   setAlertsMuted,
   triggerOrderBrowserNotification,
+  unlockOrderAlertAudio,
 } from '../utils/notifications';
 import { AdminColonies } from './admin/AdminColonies';
 import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
@@ -82,18 +86,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lastSynced, setLastSynced] = useState<Date>(new Date());
   const [syncVersion, setSyncVersion] = useState(0);
 
-  // Order Notification State
+  // Order Notification & Audio Unlock State
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const lastTodaySignatureRef = useRef<string>('');
+  const hasTodaySummaryRef = useRef<boolean>(false);
+  const inFlightRef = useRef<boolean>(false);
+  const pendingSoundUrgentRef = useRef<boolean | null>(null);
+
   const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
   const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
+  const [audioReady, setAudioReady] = useState<boolean>(() => isOrderAudioUnlocked());
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     getBrowserNotificationPermission()
   );
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    setAlertsMuted(next);
+  // Auto-unlock Web Audio on first user tap/click/key anywhere in the Admin panel or PWA
+  useEffect(() => {
+    if (muted) return;
+
+    const handleGestureUnlock = async () => {
+      const unlocked = await unlockOrderAlertAudio();
+      if (unlocked) {
+        setAudioReady(true);
+        if (pendingSoundUrgentRef.current !== null) {
+          const urgent = pendingSoundUrgentRef.current;
+          pendingSoundUrgentRef.current = null;
+          void playOrderAlertSound(urgent);
+        }
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'touchstart', 'keydown', 'click'];
+    for (const ev of events) {
+      window.addEventListener(ev, handleGestureUnlock, { passive: true });
+    }
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, handleGestureUnlock);
+      }
+    };
+  }, [muted]);
+
+  const toggleMute = async () => {
+    if (!muted && !audioReady) {
+      const unlocked = await unlockOrderAlertAudio();
+      setAudioReady(unlocked);
+      if (unlocked) {
+        await playOrderAlertSound(false);
+      }
+      return;
+    }
+
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    setAlertsMuted(nextMuted);
+    if (!nextMuted) {
+      const unlocked = await unlockOrderAlertAudio();
+      setAudioReady(unlocked);
+      if (unlocked) {
+        await playOrderAlertSound(false);
+      }
+    }
   };
 
   const handleEnableBrowserNotifs = async () => {
@@ -102,42 +155,80 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const syncTodayAndLoad = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setSyncError(null);
     setIsRefreshing(true);
     try {
       const today = getTodayDateKey();
-      const [riderList, ordList] = await Promise.all([fetchRiders(), fetchOrdersByDate(today)]);
+      const [riderList, latestRes] = await Promise.all([
+        fetchRiders(),
+        fetchOrdersPage({ pageSize: 50, offset: 0 }),
+      ]);
       setRiders(riderList);
-      setTodayOrders(ordList);
 
-      // Detect newly arrived orders after initial panel load
+      const latestOrders = latestRes.orders;
+
+      // Detect newly arrived orders across all recent orders (avoids timezone dateKey misses)
       if (knownOrderIdsRef.current === null) {
-        knownOrderIdsRef.current = new Set(ordList.map((o) => o.id));
+        knownOrderIdsRef.current = new Set(latestOrders.map((o) => o.id));
       } else {
-        const freshlyArrived = ordList.filter((o) => !knownOrderIdsRef.current!.has(o.id));
+        const freshlyArrived = latestOrders.filter((o) => !knownOrderIdsRef.current!.has(o.id));
         if (freshlyArrived.length > 0) {
           freshlyArrived.forEach((o) => knownOrderIdsRef.current!.add(o.id));
-          setNewOrderAlerts((prev) => [...freshlyArrived, ...prev].slice(0, 8));
+          setNewOrderAlerts((prev) => {
+            const seen = new Set<string>();
+            const merged: Order[] = [];
+            for (const o of [...freshlyArrived, ...prev]) {
+              if (!seen.has(o.id)) {
+                seen.add(o.id);
+                merged.push(o);
+              }
+            }
+            return merged.slice(0, 8);
+          });
           const hasUrgent = freshlyArrived.some((o) => o.isUrgent);
-          playOrderAlertSound(hasUrgent);
+          const played = await playOrderAlertSound(hasUrgent);
+          setAudioReady(isOrderAudioUnlocked());
+          if (!played && !getAlertsMuted()) {
+            pendingSoundUrgentRef.current = hasUrgent;
+          }
           freshlyArrived.forEach((o) => triggerOrderBrowserNotification(o, 'en'));
         }
       }
 
-      if (ordList.length > 0) {
-        await syncCustomersFromOrders(ordList);
+      // Reuse latest 50 rows for today's orders unless more than 50 orders exist today
+      let todayOrdList = latestOrders.filter((o) => o.dateKey === today);
+      if (latestRes.hasMore && latestOrders.length === 50 && latestOrders[49]?.dateKey === today) {
+        todayOrdList = await fetchOrdersByDate(today);
       }
-      const sum = await recomputeAndSaveDailySummary(today);
-      setTodaySummary(sum);
+      setTodayOrders(todayOrdList);
+
+      // Only run D1 customer sync & summary write when today's orders state changed
+      const sig = todayOrdList.map((o) => `${o.id}:${o.status}:${o.total}:${o.isUrgent ? 1 : 0}`).join('|');
+      if (sig !== lastTodaySignatureRef.current || !hasTodaySummaryRef.current) {
+        lastTodaySignatureRef.current = sig;
+        if (todayOrdList.length > 0) {
+          await syncCustomersFromOrders(todayOrdList);
+        }
+        const sum = await recomputeAndSaveDailySummary(today);
+        hasTodaySummaryRef.current = true;
+        setTodaySummary(sum);
+      }
+
       setLastSynced(new Date());
       setSyncVersion((v) => v + 1);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await refreshAuthRole();
+      }
       const msg = err instanceof Error ? err.message : 'Failed to sync admin data.';
       setSyncError(msg);
     } finally {
+      inFlightRef.current = false;
       setIsRefreshing(false);
     }
-  }, []);
+  }, [refreshAuthRole]);
 
   // 35-second interval auto-refresh with page visibility pause/resume
   useEffect(() => {
@@ -247,21 +338,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               )}
               <button
                 type="button"
-                onClick={toggleMute}
+                onClick={() => void toggleMute()}
                 aria-label={muted ? 'Unmute order alerts' : 'Mute order alerts'}
                 className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
                   muted
                     ? 'border-stone-300 bg-stone-100 text-[#5C665F]'
+                    : !audioReady
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
                     : 'border-emerald-200 bg-emerald-50 text-[#15803d]'
                 }`}
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                <span>{muted ? 'Muted' : 'Sound On'}</span>
+                <span>{muted ? 'Muted' : !audioReady ? 'Tap to Enable Sound' : 'Sound On'}</span>
               </button>
               <button
                 type="button"
                 disabled={isRefreshing}
-                onClick={syncTodayAndLoad}
+                onClick={() => void syncTodayAndLoad()}
                 className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[#15803d] ${isRefreshing ? 'animate-spin' : ''}`} />

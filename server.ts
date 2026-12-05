@@ -68,6 +68,14 @@ function createLocalD1Adapter(sqliteDb: DatabaseSync): D1DatabaseLike {
 }
 
 function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
+  const safeAlter = (sql: string) => {
+    try {
+      sqliteDb.exec(sql);
+    } catch {
+      // Column already exists or table cannot be altered
+    }
+  };
+
   const hasOrdersTable = Boolean(
     sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()
   );
@@ -75,10 +83,10 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     const orderCols = sqliteDb.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>;
     const orderColNames = new Set(orderCols.map((c) => c.name));
     if (!orderColNames.has('is_urgent')) {
-      sqliteDb.exec('ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0;');
+      safeAlter('ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0;');
     }
     if (!orderColNames.has('urgent_fee')) {
-      sqliteDb.exec('ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0;');
+      safeAlter('ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0;');
     }
   }
 
@@ -89,7 +97,7 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     const settingCols = sqliteDb.prepare('PRAGMA table_info(business_settings)').all() as Array<{ name: string }>;
     const settingColNames = new Set(settingCols.map((c) => c.name));
     if (!settingColNames.has('urgent_delivery_fee')) {
-      sqliteDb.exec('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50;');
+      safeAlter('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50;');
     }
   }
 }

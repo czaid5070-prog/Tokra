@@ -377,10 +377,14 @@ function AppContent() {
               else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
               else navigateTo('/login', { name: 'login' });
             }}
-            className="flex flex-col items-center justify-center h-full gap-0.5 text-[#5C665F]"
+            className={`flex flex-col items-center justify-center h-full gap-0.5 ${
+              isStaffView ? 'text-[#15803d]' : 'text-[#5C665F]'
+            }`}
           >
             <KeyRound className="w-5 h-5" />
-            <span className="text-[11px] font-semibold">{t.staffLogin}</span>
+            <span className="text-[11px] font-semibold">
+              {role === 'admin' ? t.adminPanel : role === 'rider' ? t.riderPanel : t.staffLogin}
+            </span>
           </button>
         </nav>
       )}
