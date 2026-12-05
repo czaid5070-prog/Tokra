@@ -1,5 +1,5 @@
 // v3
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -10,7 +10,18 @@ interface LoginPageProps {
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const { t, lang } = useLanguage();
-  const { adminConfigured, sessionExpiredNotice, dismissSessionExpiredNotice, signIn, claimAdmin } = useAuth();
+  const {
+    adminConfigured,
+    sessionExpiredNotice,
+    dismissSessionExpiredNotice,
+    signIn,
+    claimAdmin,
+    ensureAuthStatusChecked,
+  } = useAuth();
+
+  useEffect(() => {
+    void ensureAuthStatusChecked();
+  }, [ensureAuthStatusChecked]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

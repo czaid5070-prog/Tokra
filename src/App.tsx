@@ -98,10 +98,10 @@ function AppContent() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const loadPublicCatalog = useCallback(async () => {
+  const loadPublicCatalog = useCallback(async (forceFresh = false) => {
     try {
       const [prodRes, colRes, setRes] = await Promise.all([
-        fetchProducts(),
+        fetchProducts(forceFresh),
         fetchColonies(),
         fetchBusinessSettings(),
       ]);
@@ -115,7 +115,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    void loadPublicCatalog();
+    void loadPublicCatalog(false);
   }, [loadPublicCatalog]);
 
   // Automatic role-based redirect when logging in or visiting /admin or /rider
@@ -299,7 +299,7 @@ function AppContent() {
                 products={products}
                 colonies={colonies}
                 settings={settings}
-                onRefreshPublic={loadPublicCatalog}
+                onRefreshPublic={() => loadPublicCatalog(true)}
                 onSettingsUpdated={setSettings}
               />
             </Suspense>

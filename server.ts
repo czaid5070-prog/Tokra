@@ -88,6 +88,20 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!orderColNames.has('urgent_fee')) {
       safeAlter('ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0;');
     }
+    if (orderColNames.has('rider_id') && orderColNames.has('status') && orderColNames.has('created_at')) {
+      safeAlter('CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);');
+    }
+  }
+
+  const hasCustomersTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='customers'").get()
+  );
+  if (hasCustomersTable) {
+    const custCols = sqliteDb.prepare('PRAGMA table_info(customers)').all() as Array<{ name: string }>;
+    const custColNames = new Set(custCols.map((c) => c.name));
+    if (!custColNames.has('last_order_at')) {
+      safeAlter("ALTER TABLE customers ADD COLUMN last_order_at TEXT NOT NULL DEFAULT '';");
+    }
   }
 
   const hasSettingsTable = Boolean(

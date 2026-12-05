@@ -25,6 +25,7 @@ const LEGACY_CACHE_KEYS = [
 
 const CACHE_KEYS = {
   PRODUCTS: 'tazasabzi_products_cache_v2',
+  PRODUCTS_META: 'tazasabzi_products_meta_v1',
   COLONIES: 'tazasabzi_colonies_cache_v2',
   SETTINGS: 'tazasabzi_settings_cache_v2',
 };
@@ -261,6 +262,7 @@ function writeCache<T>(key: string, val: T): void {
 export function clearCatalogCaches(): void {
   try {
     localStorage.removeItem(CACHE_KEYS.PRODUCTS);
+    localStorage.removeItem(CACHE_KEYS.PRODUCTS_META);
     localStorage.removeItem(CACHE_KEYS.COLONIES);
     localStorage.removeItem(CACHE_KEYS.SETTINGS);
   } catch {
@@ -333,11 +335,47 @@ export async function logoutStaff(): Promise<void> {
 
 // ---------- PUBLIC CATALOG & SETTINGS ----------
 
-export async function fetchProducts(): Promise<{ products: Product[]; fromServer: boolean }> {
+export async function fetchProducts(
+  forceFresh = false
+): Promise<{ products: Product[]; fromServer: boolean; notModified?: boolean }> {
   try {
-    const res = await apiRequest<{ products: Product[] }>('/api/products');
-    writeCache(CACHE_KEYS.PRODUCTS, res.products);
-    return { products: res.products, fromServer: true };
+    const cachedMeta = readCache<{ etag?: string; cachedAt?: number }>(CACHE_KEYS.PRODUCTS_META);
+    const existingProducts = readCache<Product[]>(CACHE_KEYS.PRODUCTS);
+    const headers = new Headers();
+    if (!forceFresh && cachedMeta?.etag && existingProducts !== null) {
+      headers.set('If-None-Match', cachedMeta.etag);
+    }
+
+    const url = forceFresh ? `/api/products?fresh=1&_=${Date.now()}` : '/api/products';
+    const res = await fetch(url, {
+      headers,
+      cache: forceFresh ? 'no-store' : 'no-cache',
+    });
+
+    if (res.status === 304 && existingProducts !== null) {
+      const nextEtag = res.headers.get('ETag') || cachedMeta?.etag || '';
+      if (nextEtag) {
+        writeCache(CACHE_KEYS.PRODUCTS_META, { etag: nextEtag, cachedAt: Date.now() });
+      }
+      return { products: existingProducts, fromServer: true, notModified: true };
+    }
+
+    if (!res.ok) {
+      let errMsg = `Request failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody?.error) errMsg = errBody.error;
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new ApiError(errMsg, res.status);
+    }
+
+    const data = (await res.json()) as { products: Product[] };
+    const etag = res.headers.get('ETag') || '';
+    writeCache(CACHE_KEYS.PRODUCTS, data.products);
+    writeCache(CACHE_KEYS.PRODUCTS_META, { etag, cachedAt: Date.now() });
+    return { products: data.products, fromServer: true };
   } catch (err) {
     console.warn('Using cached products:', err);
     return { products: getCachedProducts(), fromServer: false };
@@ -402,6 +440,11 @@ export async function saveProduct(id: string, data: Omit<Product, 'id' | 'update
   const nextItem: Product = { id, ...data };
   const nextList = idx >= 0 ? cached.map((p) => (p.id === id ? nextItem : p)) : [...cached, nextItem];
   writeCache(CACHE_KEYS.PRODUCTS, nextList);
+  try {
+    localStorage.removeItem(CACHE_KEYS.PRODUCTS_META);
+  } catch {
+    // ignore
+  }
 }
 
 export async function deleteProduct(id: string): Promise<void> {
@@ -410,6 +453,11 @@ export async function deleteProduct(id: string): Promise<void> {
   });
   const cached = getCachedProducts().filter((p) => p.id !== id);
   writeCache(CACHE_KEYS.PRODUCTS, cached);
+  try {
+    localStorage.removeItem(CACHE_KEYS.PRODUCTS_META);
+  } catch {
+    // ignore
+  }
 }
 
 export async function saveColony(
@@ -675,6 +723,11 @@ export async function batchDeleteCollection(
 
     if (collectionName === 'products') {
       writeCache(CACHE_KEYS.PRODUCTS, []);
+      try {
+        localStorage.removeItem(CACHE_KEYS.PRODUCTS_META);
+      } catch {
+        // ignore
+      }
     } else if (collectionName === 'colonies') {
       writeCache(CACHE_KEYS.COLONIES, []);
     } else if (collectionName === 'settings') {

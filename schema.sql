@@ -72,6 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
 CREATE INDEX IF NOT EXISTS idx_orders_urgent ON orders(is_urgent, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS riders (
   id TEXT PRIMARY KEY,
@@ -97,6 +98,7 @@ CREATE TABLE IF NOT EXISTS customers (
   last_lng REAL, 
   total_orders INTEGER NOT NULL DEFAULT 0,
   total_spent REAL NOT NULL DEFAULT 0,
+  last_order_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

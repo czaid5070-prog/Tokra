@@ -25,7 +25,6 @@ import {
   fetchOrdersPage,
   fetchRiders,
   recomputeAndSaveDailySummary,
-  syncCustomersFromOrders,
 } from '../lib/apiService';
 import type { BusinessSettings, Colony, DailySummary, Order, Product, Rider } from '../types';
 import { formatRs, getTodayDateKey } from '../utils/calculations';
@@ -79,7 +78,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const { user, signOut, refreshAuthRole } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [riders, setRiders] = useState<Rider[]>([]);
+  const [latestOrders, setLatestOrders] = useState<Order[]>([]);
+  const [latestOrdersHasMore, setLatestOrdersHasMore] = useState<boolean>(false);
+  const [todayKeyState, setTodayKeyState] = useState<string>(() => getTodayDateKey());
   const [todayOrders, setTodayOrders] = useState<Order[]>([]);
+  const [todayOverflowed, setTodayOverflowed] = useState<boolean>(false);
   const [todaySummary, setTodaySummary] = useState<DailySummary | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -92,6 +95,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const hasTodaySummaryRef = useRef<boolean>(false);
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
+  const lastRidersFetchRef = useRef<number>(0);
 
   const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
   const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
@@ -154,83 +158,127 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setNotifPermission(res);
   };
 
-  const syncTodayAndLoad = useCallback(async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setSyncError(null);
-    setIsRefreshing(true);
-    try {
-      const today = getTodayDateKey();
-      const [riderList, latestRes] = await Promise.all([
-        fetchRiders(),
-        fetchOrdersPage({ pageSize: 50, offset: 0 }),
-      ]);
-      setRiders(riderList);
+  const syncTodayAndLoad = useCallback(
+    async (forceRiders = false) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      setSyncError(null);
+      setIsRefreshing(true);
+      try {
+        const today = getTodayDateKey();
+        setTodayKeyState(today);
 
-      const latestOrders = latestRes.orders;
+        const shouldFetchRiders = forceRiders || Date.now() - lastRidersFetchRef.current >= 5 * 60_000;
+        const [riderList, latestRes] = await Promise.all([
+          shouldFetchRiders ? fetchRiders() : Promise.resolve(null),
+          fetchOrdersPage({ pageSize: 50, offset: 0 }),
+        ]);
 
-      // Detect newly arrived orders across all recent orders (avoids timezone dateKey misses)
-      if (knownOrderIdsRef.current === null) {
-        knownOrderIdsRef.current = new Set(latestOrders.map((o) => o.id));
-      } else {
-        const freshlyArrived = latestOrders.filter((o) => !knownOrderIdsRef.current!.has(o.id));
-        if (freshlyArrived.length > 0) {
-          freshlyArrived.forEach((o) => knownOrderIdsRef.current!.add(o.id));
-          setNewOrderAlerts((prev) => {
-            const seen = new Set<string>();
-            const merged: Order[] = [];
-            for (const o of [...freshlyArrived, ...prev]) {
-              if (!seen.has(o.id)) {
-                seen.add(o.id);
-                merged.push(o);
+        if (riderList !== null) {
+          lastRidersFetchRef.current = Date.now();
+          setRiders(riderList);
+        }
+
+        const fetchedOrders = latestRes.orders;
+        setLatestOrders(fetchedOrders);
+        setLatestOrdersHasMore(latestRes.hasMore);
+
+        // Detect newly arrived orders across all recent orders (avoids timezone dateKey misses)
+        if (knownOrderIdsRef.current === null) {
+          knownOrderIdsRef.current = new Set(fetchedOrders.map((o) => o.id));
+        } else {
+          const freshlyArrived = fetchedOrders.filter((o) => !knownOrderIdsRef.current!.has(o.id));
+          if (freshlyArrived.length > 0) {
+            freshlyArrived.forEach((o) => knownOrderIdsRef.current!.add(o.id));
+            setNewOrderAlerts((prev) => {
+              const seen = new Set<string>();
+              const merged: Order[] = [];
+              for (const o of [...freshlyArrived, ...prev]) {
+                if (!seen.has(o.id)) {
+                  seen.add(o.id);
+                  merged.push(o);
+                }
               }
+              return merged.slice(0, 8);
+            });
+            const hasUrgent = freshlyArrived.some((o) => o.isUrgent);
+            const played = await playOrderAlertSound(hasUrgent);
+            setAudioReady(isOrderAudioUnlocked());
+            if (!played && !getAlertsMuted()) {
+              pendingSoundUrgentRef.current = hasUrgent;
             }
-            return merged.slice(0, 8);
-          });
-          const hasUrgent = freshlyArrived.some((o) => o.isUrgent);
-          const played = await playOrderAlertSound(hasUrgent);
-          setAudioReady(isOrderAudioUnlocked());
-          if (!played && !getAlertsMuted()) {
-            pendingSoundUrgentRef.current = hasUrgent;
+            freshlyArrived.forEach((o) => triggerOrderBrowserNotification(o, 'en'));
           }
-          freshlyArrived.forEach((o) => triggerOrderBrowserNotification(o, 'en'));
+        }
+
+        // Reuse latest 50 rows for today's orders unless more than 50 orders exist today
+        let todayOrdList = fetchedOrders.filter((o) => o.dateKey === today);
+        let overflowed = false;
+        if (latestRes.hasMore && fetchedOrders.length === 50 && fetchedOrders[49]?.dateKey === today) {
+          todayOrdList = await fetchOrdersByDate(today);
+          overflowed = todayOrdList.length >= 200;
+        }
+        setTodayOrders(todayOrdList);
+        setTodayOverflowed(overflowed);
+
+        // Recompute daily summary only when active order sales signature changed (zero customer-sync loops)
+        const sig = todayOrdList
+          .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
+          .join('|');
+        if (sig !== lastTodaySignatureRef.current || !hasTodaySummaryRef.current) {
+          lastTodaySignatureRef.current = sig;
+          const sum = await recomputeAndSaveDailySummary(today);
+          hasTodaySummaryRef.current = true;
+          setTodaySummary(sum);
+        }
+
+        setLastSynced(new Date());
+        setSyncVersion((v) => v + 1);
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          await refreshAuthRole();
+        }
+        const msg = err instanceof Error ? err.message : 'Failed to sync admin data.';
+        setSyncError(msg);
+      } finally {
+        inFlightRef.current = false;
+        setIsRefreshing(false);
+      }
+    },
+    [refreshAuthRole]
+  );
+
+  const handleOrderMutatedLocally = useCallback(
+    async (
+      orderId: string,
+      patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
+    ) => {
+      let nextTodayList: Order[] = [];
+      setLatestOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+      setTodayOrders((prev) => {
+        nextTodayList = prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o));
+        return nextTodayList;
+      });
+
+      if (patch.status !== undefined) {
+        const today = getTodayDateKey();
+        const sig = nextTodayList
+          .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
+          .join('|');
+        if (sig !== lastTodaySignatureRef.current) {
+          lastTodaySignatureRef.current = sig;
+          try {
+            const sum = await recomputeAndSaveDailySummary(today);
+            hasTodaySummaryRef.current = true;
+            setTodaySummary(sum);
+          } catch {
+            // Will reconcile on next sync tick
+          }
         }
       }
-
-      // Reuse latest 50 rows for today's orders unless more than 50 orders exist today
-      let todayOrdList = latestOrders.filter((o) => o.dateKey === today);
-      if (latestRes.hasMore && latestOrders.length === 50 && latestOrders[49]?.dateKey === today) {
-        todayOrdList = await fetchOrdersByDate(today);
-      }
-      setTodayOrders(todayOrdList);
-
-      // Only run D1 customer sync & summary write when today's orders state changed
-      const sig = todayOrdList
-        .map((o) => `${o.id}:${o.status}:${o.paymentStatus}:${o.total}:${o.isUrgent ? 1 : 0}`)
-        .join('|');
-      if (sig !== lastTodaySignatureRef.current || !hasTodaySummaryRef.current) {
-        lastTodaySignatureRef.current = sig;
-        if (todayOrdList.length > 0) {
-          await syncCustomersFromOrders(todayOrdList);
-        }
-        const sum = await recomputeAndSaveDailySummary(today);
-        hasTodaySummaryRef.current = true;
-        setTodaySummary(sum);
-      }
-
-      setLastSynced(new Date());
-      setSyncVersion((v) => v + 1);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        await refreshAuthRole();
-      }
-      const msg = err instanceof Error ? err.message : 'Failed to sync admin data.';
-      setSyncError(msg);
-    } finally {
-      inFlightRef.current = false;
-      setIsRefreshing(false);
-    }
-  }, [refreshAuthRole]);
+    },
+    []
+  );
 
   // 35-second interval auto-refresh with page visibility pause/resume
   useEffect(() => {
@@ -356,7 +404,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="button"
                 disabled={isRefreshing}
-                onClick={() => void syncTodayAndLoad()}
+                onClick={() => void syncTodayAndLoad(true)}
                 className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-[#15803d] ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -436,7 +484,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 type="button"
                 onClick={async () => {
                   await refreshAuthRole();
-                  await syncTodayAndLoad();
+                  await syncTodayAndLoad(true);
                 }}
                 className="min-h-[36px] px-3.5 rounded-xl bg-red-700 text-white text-xs font-bold hover:bg-red-800"
               >
@@ -449,7 +497,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <AdminDashboard
               todaySummary={todaySummary}
               todayOrders={todayOrders}
-              onRefreshSync={syncTodayAndLoad}
+              onRefreshSync={() => syncTodayAndLoad(false)}
               onNavigateTab={(t) => setActiveTab(t as AdminTab)}
             />
           )}
@@ -457,8 +505,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <AdminOrders
               colonies={colonies}
               riders={riders}
+              todayKey={todayKeyState}
+              todayOrders={todayOrders}
+              todayOverflowed={todayOverflowed}
+              latestOrders={latestOrders}
+              latestHasMore={latestOrdersHasMore}
               syncVersion={syncVersion}
-              onOrderUpdated={syncTodayAndLoad}
+              onOrderUpdated={() => syncTodayAndLoad(false)}
+              onOrderMutated={handleOrderMutatedLocally}
             />
           )}
           {activeTab === 'products' && (
@@ -468,15 +522,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <AdminColonies colonies={colonies} onRefresh={onRefreshPublic} />
           )}
           {activeTab === 'mandi' && (
-            <AdminMandiAccount products={products} onDataChanged={syncTodayAndLoad} />
+            <AdminMandiAccount products={products} onDataChanged={() => syncTodayAndLoad(false)} />
           )}
           {activeTab === 'expenses' && (
-            <AdminExpensesReports onDataChanged={syncTodayAndLoad} />
+            <AdminExpensesReports onDataChanged={() => syncTodayAndLoad(false)} />
           )}
           {activeTab === 'riders' && (
             <AdminRiders
               riders={riders}
               onRefresh={async () => {
+                lastRidersFetchRef.current = Date.now();
                 setRiders(await fetchRiders());
               }}
             />
@@ -487,7 +542,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               onSettingsSaved={onSettingsUpdated}
               onDataReset={async () => {
                 await onRefreshPublic();
-                await syncTodayAndLoad();
+                await syncTodayAndLoad(true);
               }}
             />
           )}

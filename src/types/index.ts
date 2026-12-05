@@ -86,6 +86,7 @@ export interface Customer {
   lastLng: number | null;
   totalOrders: number;
   totalSpent: number;
+  lastOrderAt?: unknown;
   updatedAt?: unknown;
 }
 

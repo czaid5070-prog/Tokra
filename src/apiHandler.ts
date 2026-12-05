@@ -63,6 +63,16 @@ let ephemeralSecretHex: string | null = null;
 let cachedEnvSecretHex: string | null = null;
 let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
 let settingsColumnsEnsured = false;
+let customerColumnsEnsured = false;
+let riderOrderIndexEnsured = false;
+
+interface ProductsCacheEntry {
+  etag: string;
+  bodyJson: string;
+  expiresAt: number;
+}
+const PRODUCTS_CACHE_TTL_MS = 60_000;
+let productsMemoryCache: ProductsCacheEntry | null = null;
 
 async function ensureBusinessSettingsColumns(db: D1DatabaseLike): Promise<void> {
   if (settingsColumnsEnsured) return;
@@ -84,6 +94,63 @@ async function ensureBusinessSettingsColumns(db: D1DatabaseLike): Promise<void> 
     }
   }
   settingsColumnsEnsured = true;
+}
+
+async function ensureCustomerColumns(db: D1DatabaseLike): Promise<void> {
+  if (customerColumnsEnsured) return;
+  try {
+    await db.prepare("ALTER TABLE customers ADD COLUMN last_order_at TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Column already exists on D1 table
+  }
+  customerColumnsEnsured = true;
+}
+
+async function ensureRiderOrderIndex(db: D1DatabaseLike): Promise<void> {
+  if (riderOrderIndexEnsured) return;
+  try {
+    await db
+      .prepare('CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC)')
+      .run();
+  } catch {
+    // Ignore if index already exists or cannot be created on partial table
+  }
+  riderOrderIndexEnsured = true;
+}
+
+function getEdgeCache(): Cache | null {
+  try {
+    const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
+    return cfCaches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getProductsCacheKey(origin: string): Request {
+  return new Request(`${origin}/api/products`, { method: 'GET' });
+}
+
+async function invalidateProductsCache(origin: string): Promise<void> {
+  productsMemoryCache = null;
+  const edgeCache = getEdgeCache();
+  if (edgeCache) {
+    try {
+      await edgeCache.delete(getProductsCacheKey(origin));
+    } catch {
+      // Ignore edge cache delete failures
+    }
+  }
+}
+
+function matchesIfNoneMatch(headerVal: string | null, currentEtag: string): boolean {
+  if (!headerVal) return false;
+  if (headerVal.trim() === '*') return true;
+  const cleanTarget = currentEtag.replace(/^W\//, '').replace(/^"|"$/g, '');
+  return headerVal
+    .split(',')
+    .map((part) => part.trim().replace(/^W\//, '').replace(/^"|"$/g, ''))
+    .includes(cleanTarget);
 }
 
 const PHONE_REGEX = /^03\d{9}$/;
@@ -422,6 +489,7 @@ function mapCustomerRow(row: Record<string, unknown>): Customer {
     lastLng: row.last_lng == null ? null : Number(row.last_lng),
     totalOrders: Number(row.total_orders ?? 0),
     totalSpent: Number(row.total_spent ?? 0),
+    lastOrderAt: row.last_order_at ? String(row.last_order_at) : row.updated_at,
     updatedAt: row.updated_at,
   };
 }
@@ -727,10 +795,97 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     // ---------- PUBLIC CATALOG & ORDERING ----------
 
     if (path === '/api/products' && method === 'GET') {
+      const bypassCache = url.searchParams.get('fresh') === '1';
+      const ifNoneMatch = request.headers.get('If-None-Match');
+      const now = Date.now();
+      const cacheKey = getProductsCacheKey(url.origin);
+      const edgeCache = getEdgeCache();
+
+      if (!bypassCache && productsMemoryCache && productsMemoryCache.expiresAt > now) {
+        if (matchesIfNoneMatch(ifNoneMatch, productsMemoryCache.etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: productsMemoryCache.etag,
+              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            },
+          });
+        }
+        return new Response(productsMemoryCache.bodyJson, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ETag: productsMemoryCache.etag,
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          },
+        });
+      }
+
+      if (!bypassCache && edgeCache) {
+        try {
+          const edgeHit = await edgeCache.match(cacheKey);
+          if (edgeHit) {
+            const bodyJson = await edgeHit.text();
+            const edgeEtag = edgeHit.headers.get('ETag') || `"prod-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+            productsMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+            if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
+              return new Response(null, {
+                status: 304,
+                headers: {
+                  ETag: edgeEtag,
+                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                },
+              });
+            }
+            return new Response(bodyJson, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                ETag: edgeEtag,
+                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              },
+            });
+          }
+        } catch {
+          // Fall back to D1 query if edge cache read fails
+        }
+      }
+
       const res = await env.DB.prepare(
         'SELECT * FROM products ORDER BY sort_order ASC, name_en ASC LIMIT 200'
       ).all();
-      return jsonResponse({ products: (res.results ?? []).map(mapProductRow) });
+      const bodyJson = JSON.stringify({ products: (res.results ?? []).map(mapProductRow) });
+      const etag = `"prod-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+      productsMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+
+      const response = new Response(bodyJson, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          ETag: etag,
+          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+        },
+      });
+
+      if (edgeCache) {
+        try {
+          await edgeCache.put(cacheKey, response.clone());
+        } catch {
+          // Ignore edge cache write failures
+        }
+      }
+
+      if (!bypassCache && matchesIfNoneMatch(ifNoneMatch, etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          },
+        });
+      }
+
+      return response;
     }
 
     if (path === '/api/colonies' && method === 'GET') {
@@ -833,7 +988,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
       const deliverySlot: DeliverySlot = body.deliverySlot === 'evening' ? 'evening' : 'morning';
 
-      await env.DB.prepare(
+      await ensureCustomerColumns(env.DB);
+      const cleanCustomerId = sanitizePhone(body.customerPhone) || phoneClean;
+
+      const orderInsertStmt = env.DB.prepare(
         `INSERT INTO orders (
           id, order_number, colony_id, colony_slug, colony_name,
           customer_name, customer_phone, house_no, delivery_slot, note,
@@ -842,33 +1000,63 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           is_urgent, urgent_fee,
           status, rider_id, rider_name, date_key, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', '', ?, datetime('now'), datetime('now'))`
-      )
-        .bind(
-          body.id,
-          String(body.orderNumber || ''),
-          String(body.colonyId),
-          String(body.colonySlug),
-          String(body.colonyName),
+      ).bind(
+        body.id,
+        String(body.orderNumber || ''),
+        String(body.colonyId),
+        String(body.colonySlug),
+        String(body.colonyName),
+        body.customerName.trim(),
+        body.customerPhone.trim(),
+        body.houseNo.trim(),
+        deliverySlot,
+        String(body.note ?? '').trim(),
+        body.lat == null ? null : Number(body.lat),
+        body.lng == null ? null : Number(body.lng),
+        JSON.stringify(cleanItems),
+        subtotal,
+        deliveryFee,
+        total,
+        paymentMethod,
+        paymentStatus,
+        paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim(),
+        paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim(),
+        isUrgent ? 1 : 0,
+        urgentFee,
+        String(body.dateKey)
+      );
+
+      if (cleanCustomerId.length >= 7) {
+        const customerUpsertStmt = env.DB.prepare(
+          `INSERT INTO customers (
+            id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
+            total_orders, total_spent, last_order_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            phone = excluded.phone,
+            last_house_no = excluded.last_house_no,
+            last_colony_slug = excluded.last_colony_slug,
+            last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+            last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+            total_orders = customers.total_orders + 1,
+            total_spent = customers.total_spent + excluded.total_spent,
+            last_order_at = datetime('now'),
+            updated_at = datetime('now')`
+        ).bind(
+          cleanCustomerId,
           body.customerName.trim(),
           body.customerPhone.trim(),
           body.houseNo.trim(),
-          deliverySlot,
-          String(body.note ?? '').trim(),
+          String(body.colonySlug),
           body.lat == null ? null : Number(body.lat),
           body.lng == null ? null : Number(body.lng),
-          JSON.stringify(cleanItems),
-          subtotal,
-          deliveryFee,
-          total,
-          paymentMethod,
-          paymentStatus,
-          paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim(),
-          paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim(),
-          isUrgent ? 1 : 0,
-          urgentFee,
-          String(body.dateKey)
-        )
-        .run();
+          total
+        );
+        await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
+      } else {
+        await orderInsertStmt.run();
+      }
 
       return jsonResponse({ ok: true, id: body.id, total, deliveryFee, urgentFee, isUrgent }, 201);
     }
@@ -892,11 +1080,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/rider/orders' && method === 'GET') {
+        await ensureRiderOrderIndex(env.DB);
         const res = await env.DB.prepare(
-          `SELECT * FROM orders WHERE rider_id = ? AND status != 'cancelled'
-           ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC LIMIT 80`
+          `SELECT * FROM (
+             SELECT * FROM orders
+             WHERE rider_id = ? AND status IN ('new', 'preparing', 'out_for_delivery')
+             UNION ALL
+             SELECT * FROM (
+               SELECT * FROM orders
+               WHERE rider_id = ?
+                 AND status = 'delivered'
+                 AND created_at >= datetime('now', '-3 days')
+                 AND date_key >= date('now', '-2 days')
+               ORDER BY created_at DESC
+               LIMIT 40
+             )
+           )
+           ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC
+           LIMIT 80`
         )
-          .bind(user.uid)
+          .bind(user.uid, user.uid)
           .all();
         return jsonResponse({ orders: (res.results ?? []).map(mapOrderRow) });
       }
@@ -980,11 +1183,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               Number(body.sortOrder ?? 10)
             )
             .run();
+          await invalidateProductsCache(url.origin);
           return jsonResponse({ ok: true });
         }
 
         if (method === 'DELETE') {
           await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
+          await invalidateProductsCache(url.origin);
           return jsonResponse({ ok: true });
         }
       }
@@ -1192,8 +1397,48 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(body.paymentStatus);
         }
 
+        let existingOrderForStats: { status: string; customer_phone: string; total: number } | null = null;
+        if (body.status !== undefined) {
+          existingOrderForStats = await env.DB.prepare(
+            'SELECT status, customer_phone, total FROM orders WHERE id = ?'
+          )
+            .bind(orderId)
+            .first<{ status: string; customer_phone: string; total: number }>();
+        }
+
         vals.push(orderId);
         await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+
+        if (body.status !== undefined && existingOrderForStats && existingOrderForStats.status !== body.status) {
+          const customerId =
+            sanitizePhone(existingOrderForStats.customer_phone) ||
+            existingOrderForStats.customer_phone.replace(/\W/g, '');
+          const orderTotal = Number(existingOrderForStats.total ?? 0);
+          if (customerId.length >= 7) {
+            if (existingOrderForStats.status !== 'cancelled' && body.status === 'cancelled') {
+              await env.DB.prepare(
+                `UPDATE customers
+                 SET total_orders = MAX(0, total_orders - 1),
+                     total_spent = MAX(0, total_spent - ?),
+                     updated_at = datetime('now')
+                 WHERE id = ?`
+              )
+                .bind(orderTotal, customerId)
+                .run();
+            } else if (existingOrderForStats.status === 'cancelled' && body.status !== 'cancelled') {
+              await env.DB.prepare(
+                `UPDATE customers
+                 SET total_orders = total_orders + 1,
+                     total_spent = total_spent + ?,
+                     updated_at = datetime('now')
+                 WHERE id = ?`
+              )
+                .bind(orderTotal, customerId)
+                .run();
+            }
+          }
+        }
+
         return jsonResponse({ ok: true });
       }
 
@@ -1263,10 +1508,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/customers/sync' && method === 'POST') {
+        await ensureCustomerColumns(env.DB);
         const body = await readJsonBody<{ orders?: Order[] }>(request);
         let ordersToSync: Order[] = Array.isArray(body?.orders) ? body.orders : [];
         if (ordersToSync.length === 0) {
-          const ordRes = await env.DB.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 200').all();
+          const ordRes = await env.DB.prepare(
+            "SELECT * FROM orders WHERE status != 'cancelled' ORDER BY created_at DESC LIMIT 200"
+          ).all();
           ordersToSync = (ordRes.results ?? []).map(mapOrderRow);
         }
 
@@ -1275,6 +1523,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           { name: string; phone: string; houseNo: string; slug: string; lat: number | null; lng: number | null; count: number; spent: number }
         >();
         for (const o of ordersToSync) {
+          if (o.status === 'cancelled') continue;
           const cleanPhone = sanitizePhone(o.customerPhone) || o.customerPhone.replace(/\W/g, '');
           if (cleanPhone.length < 7) continue;
           const prev = byPhone.get(cleanPhone);
@@ -1304,17 +1553,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         for (const [phoneId, c] of byPhone.entries()) {
           await env.DB.prepare(
-            `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                phone = excluded.phone,
                last_house_no = excluded.last_house_no,
                last_colony_slug = excluded.last_colony_slug,
-               last_lat = excluded.last_lat,
-               last_lng = excluded.last_lng,
+               last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+               last_lng = COALESCE(excluded.last_lng, customers.last_lng),
                total_orders = excluded.total_orders,
                total_spent = excluded.total_spent,
+               last_order_at = excluded.last_order_at,
                updated_at = datetime('now')`
           )
             .bind(phoneId, c.name, c.phone, c.houseNo, c.slug, c.lat, c.lng, c.count, c.spent)
@@ -1629,6 +1879,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const tableName = TABLE_ALLOWLIST[key];
         if (!tableName) return errorResponse('Invalid table name', 400);
         const res = await env.DB.prepare(`DELETE FROM ${tableName}`).run();
+        if (tableName === 'products') {
+          await invalidateProductsCache(url.origin);
+        }
         return jsonResponse({ ok: true, deleted: res.meta?.changes ?? 0 });
       }
 

@@ -33,6 +33,7 @@ interface AuthContextValue {
   claimAdmin: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshAuthRole: () => Promise<void>;
+  ensureAuthStatusChecked: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -53,6 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const lastTouchWriteRef = useRef<number>(Date.now());
   const lastBackendRefreshRef = useRef<number>(Date.now());
+  const authStatusCheckedRef = useRef<boolean>(false);
 
   const clearSessionState = useCallback((expired = false) => {
     setApiAuthSession(null);
@@ -67,11 +69,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const checkStatus = useCallback(async () => {
     try {
       const status = await fetchAuthStatus();
+      authStatusCheckedRef.current = true;
       setAdminConfigured(status.adminConfigured);
     } catch {
       // keep default
     }
   }, []);
+
+  const ensureAuthStatusChecked = useCallback(async () => {
+    if (authStatusCheckedRef.current) return;
+    await checkStatus();
+  }, [checkStatus]);
 
   // Restore persisted session on page load / reload / PWA launch if within 1-hour idle window
   useEffect(() => {
@@ -81,12 +89,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const stored = getStoredStaffSessionInfo();
         if (!stored) {
-          await checkStatus();
+          // Skip /api/auth/status on normal customer storefront visits; LoginPage checks lazily if opened
           return;
         }
         if (stored.expired) {
           if (active) clearSessionState(true);
-          await checkStatus();
           return;
         }
 
@@ -327,6 +334,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         claimAdmin,
         signOut,
         refreshAuthRole,
+        ensureAuthStatusChecked,
       }}
     >
       {children}

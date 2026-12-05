@@ -1,5 +1,5 @@
 // v3 - Admin Orders with Pending -> Confirm / Preparing, Cancel Order, and Online/Cash Payment Verification
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -26,8 +26,17 @@ import {
 interface AdminOrdersProps {
   colonies: Colony[];
   riders: Rider[];
+  todayKey?: string;
+  todayOrders?: Order[];
+  todayOverflowed?: boolean;
+  latestOrders?: Order[];
+  latestHasMore?: boolean;
   syncVersion?: number;
   onOrderUpdated: () => Promise<void>;
+  onOrderMutated?: (
+    orderId: string,
+    patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
+  ) => Promise<void>;
 }
 
 const STATUS_OPTIONS: OrderStatus[] = ['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
@@ -89,20 +98,46 @@ function getPaymentBadge(ord: Order): { label: string; className: string } {
 export const AdminOrders: React.FC<AdminOrdersProps> = ({
   colonies,
   riders,
+  todayKey,
+  todayOrders,
+  todayOverflowed = false,
+  latestOrders,
+  latestHasMore = true,
   syncVersion = 0,
   onOrderUpdated,
+  onOrderMutated,
 }) => {
-  const [dateFilter, setDateFilter] = useState(getTodayDateKey());
+  const effectiveToday = todayKey || getTodayDateKey();
+  const [dateFilter, setDateFilter] = useState(effectiveToday);
   const [colonyFilter, setColonyFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [remoteOrders, setRemoteOrders] = useState<Order[]>([]);
   const [nextOffset, setNextOffset] = useState<number>(0);
   const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
-  const loadOrders = useCallback(
+  // Use live orders already fetched by AdminPanel whenever covered (0 duplicate /api/admin/orders calls on 35s tick)
+  const canUseTodayProp =
+    todayOrders !== undefined && dateFilter === effectiveToday && !todayOverflowed;
+  const canUseLatestProp = !canUseTodayProp && latestOrders !== undefined && !latestHasMore;
+  const usesLiveProps = canUseTodayProp || canUseLatestProp;
+
+  const liveFilteredOrders = useMemo(() => {
+    if (!usesLiveProps) return [];
+    const source = canUseTodayProp ? todayOrders ?? [] : latestOrders ?? [];
+    return source.filter((o) => {
+      if (dateFilter && o.dateKey !== dateFilter) return false;
+      if (colonyFilter !== 'all' && o.colonySlug !== colonyFilter) return false;
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      return true;
+    });
+  }, [usesLiveProps, canUseTodayProp, todayOrders, latestOrders, dateFilter, colonyFilter, statusFilter]);
+
+  const orders = usesLiveProps ? liveFilteredOrders : remoteOrders;
+
+  const loadRemoteOrders = useCallback(
     async (append = false, offsetVal = 0) => {
       setLoading(true);
       try {
@@ -113,7 +148,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           pageSize: 20,
           offset: offsetVal,
         });
-        setOrders((prev) => (append ? [...prev, ...res.orders] : res.orders));
+        setRemoteOrders((prev) => (append ? [...prev, ...res.orders] : res.orders));
         setNextOffset(res.nextOffset);
         setHasMore(res.hasMore);
       } finally {
@@ -124,16 +159,33 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   );
 
   useEffect(() => {
-    void loadOrders(false, 0);
-  }, [loadOrders, syncVersion]);
+    if (usesLiveProps) {
+      setLoading(false);
+      return;
+    }
+    void loadRemoteOrders(false, 0);
+  }, [usesLiveProps, loadRemoteOrders]);
+
+  const notifyOrderPatch = async (
+    orderId: string,
+    patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
+  ) => {
+    if (onOrderMutated) {
+      await onOrderMutated(orderId, patch);
+    } else {
+      await onOrderUpdated();
+    }
+  };
 
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     setSavingId(orderId);
     setConfirmCancelId(null);
     try {
       await adminUpdateOrder(orderId, { status });
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
-      await onOrderUpdated();
+      if (!usesLiveProps) {
+        setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+      }
+      await notifyOrderPatch(orderId, { status });
     } finally {
       setSavingId(null);
     }
@@ -143,10 +195,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     setSavingId(orderId);
     try {
       await adminUpdateOrder(orderId, { paymentStatus: 'paid' });
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o))
-      );
-      await onOrderUpdated();
+      if (!usesLiveProps) {
+        setRemoteOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o))
+        );
+      }
+      await notifyOrderPatch(orderId, { paymentStatus: 'paid' });
     } finally {
       setSavingId(null);
     }
@@ -154,17 +208,17 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const handleAssignRider = async (orderId: string, riderUid: string) => {
     const rider = riders.find((r) => r.uid === riderUid);
+    const patch = {
+      riderId: rider ? rider.uid : '',
+      riderName: rider ? rider.name : '',
+    };
     setSavingId(orderId);
     try {
-      await adminUpdateOrder(orderId, {
-        riderId: rider ? rider.uid : '',
-        riderName: rider ? rider.name : '',
-      });
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId ? { ...o, riderId: rider ? rider.uid : '', riderName: rider ? rider.name : '' } : o
-        )
-      );
+      await adminUpdateOrder(orderId, patch);
+      if (!usesLiveProps) {
+        setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+      }
+      await notifyOrderPatch(orderId, patch);
     } finally {
       setSavingId(null);
     }
@@ -292,7 +346,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       </div>
 
       {/* Orders List */}
-      {loading && orders.length === 0 ? (
+      {(loading || (usesLiveProps && syncVersion === 0)) && orders.length === 0 ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="bg-white rounded-2xl border border-stone-200 p-5 h-28 animate-pulse" />
@@ -534,10 +588,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             );
           })}
 
-          {hasMore && (
+          {!usesLiveProps && hasMore && (
             <button
               type="button"
-              onClick={() => loadOrders(true, nextOffset)}
+              onClick={() => loadRemoteOrders(true, nextOffset)}
               className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white text-sm font-semibold text-[#1A201C] hover:bg-stone-50"
             >
               Load More Orders
