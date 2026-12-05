@@ -22,7 +22,7 @@ import type {
   Supplier,
   SupplierPayment,
 } from './types';
-import { buildDailySummaryPayload, sanitizePhone } from './utils/calculations';
+import { sanitizePhone } from './utils/calculations';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -1798,22 +1798,47 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const recomputeMatch = path.match(/^\/api\/admin\/daily-summaries\/([^/]+)\/recompute$/);
       if (recomputeMatch && method === 'POST') {
         const dateKey = decodeURIComponent(recomputeMatch[1]);
-        const [ordRes, purRes, expRes, payRes] = await Promise.all([
-          env.DB.prepare("SELECT total FROM orders WHERE date_key = ? AND status != 'cancelled'").bind(dateKey).all(),
-          env.DB.prepare('SELECT total_amount, amount_paid_now FROM purchases WHERE date_key = ?').bind(dateKey).all(),
-          env.DB.prepare('SELECT amount FROM expenses WHERE date_key = ?').bind(dateKey).all(),
-          env.DB.prepare('SELECT amount FROM supplier_payments WHERE date_key = ?').bind(dateKey).all(),
+        const [ordAgg, purAgg, expAgg, payAgg] = await Promise.all([
+          env.DB.prepare(
+            "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status != 'cancelled'"
+          )
+            .bind(dateKey)
+            .first<{ orders_count: number; total_sales: number }>(),
+          env.DB.prepare(
+            'SELECT COALESCE(SUM(total_amount), 0) AS total_mandi_purchases, COALESCE(SUM(amount_paid_now), 0) AS purchases_paid FROM purchases WHERE date_key = ?'
+          )
+            .bind(dateKey)
+            .first<{ total_mandi_purchases: number; purchases_paid: number }>(),
+          env.DB.prepare(
+            'SELECT COALESCE(SUM(amount), 0) AS total_other_expenses FROM expenses WHERE date_key = ?'
+          )
+            .bind(dateKey)
+            .first<{ total_other_expenses: number }>(),
+          env.DB.prepare(
+            'SELECT COALESCE(SUM(amount), 0) AS extra_paid FROM supplier_payments WHERE date_key = ?'
+          )
+            .bind(dateKey)
+            .first<{ extra_paid: number }>(),
         ]);
 
-        const orders = (ordRes.results ?? []).map((r) => ({ total: Number(r.total ?? 0) }));
-        const purchases = (purRes.results ?? []).map((r) => ({
-          totalAmount: Number(r.total_amount ?? 0),
-          amountPaidNow: Number(r.amount_paid_now ?? 0),
-        }));
-        const expenses = (expRes.results ?? []).map((r) => ({ amount: Number(r.amount ?? 0) }));
-        const payments = (payRes.results ?? []).map((r) => ({ amount: Number(r.amount ?? 0) }));
+        const ordersCount = Number(ordAgg?.orders_count ?? 0);
+        const totalSales = Number(ordAgg?.total_sales ?? 0);
+        const totalMandiPurchases = Number(purAgg?.total_mandi_purchases ?? 0);
+        const totalMandiPaid = Number(purAgg?.purchases_paid ?? 0) + Number(payAgg?.extra_paid ?? 0);
+        const totalOtherExpenses = Number(expAgg?.total_other_expenses ?? 0);
+        const grossProfit = totalSales - totalMandiPurchases;
+        const netProfit = grossProfit - totalOtherExpenses;
 
-        const payload = buildDailySummaryPayload(dateKey, orders, purchases, expenses, payments);
+        const payload = {
+          dateKey,
+          ordersCount,
+          totalSales,
+          totalMandiPurchases,
+          totalMandiPaid,
+          totalOtherExpenses,
+          grossProfit,
+          netProfit,
+        };
 
         await env.DB.prepare(
           `INSERT INTO daily_summary (

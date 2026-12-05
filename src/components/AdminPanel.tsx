@@ -96,6 +96,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
   const lastRidersFetchRef = useRef<number>(0);
+  const lastSummaryRecomputeAtRef = useRef<number>(0);
+  const summaryDirtyRef = useRef<boolean>(true);
+  const summaryInFlightRef = useRef<boolean>(false);
+  const todayOrdersRef = useRef<Order[]>([]);
+
+  const SUMMARY_RECOMPUTE_INTERVAL_MS = 3.5 * 60 * 1000; // ~6-7 active 35s ticks
 
   const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
   const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
@@ -158,9 +164,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setNotifPermission(res);
   };
 
+  const runSummaryRecompute = useCallback(async (dateKey: string) => {
+    if (summaryInFlightRef.current) return;
+    summaryInFlightRef.current = true;
+    try {
+      const sum = await recomputeAndSaveDailySummary(dateKey);
+      hasTodaySummaryRef.current = true;
+      lastSummaryRecomputeAtRef.current = Date.now();
+      summaryDirtyRef.current = false;
+      setTodaySummary(sum);
+    } finally {
+      summaryInFlightRef.current = false;
+    }
+  }, []);
+
   const syncTodayAndLoad = useCallback(
-    async (forceRiders = false) => {
+    async (options: boolean | { forceRiders?: boolean; forceSummary?: boolean } = false) => {
       if (inFlightRef.current) return;
+      const forceRiders = typeof options === 'boolean' ? options : Boolean(options.forceRiders);
+      const forceSummary = typeof options === 'boolean' ? options : Boolean(options.forceSummary);
       inFlightRef.current = true;
       setSyncError(null);
       setIsRefreshing(true);
@@ -218,18 +240,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           todayOrdList = await fetchOrdersByDate(today);
           overflowed = todayOrdList.length >= 200;
         }
+        todayOrdersRef.current = todayOrdList;
         setTodayOrders(todayOrdList);
         setTodayOverflowed(overflowed);
 
-        // Recompute daily summary only when active order sales signature changed (zero customer-sync loops)
+        // Track whether active sales/cancellation state changed since last summary recompute
         const sig = todayOrdList
           .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
           .join('|');
-        if (sig !== lastTodaySignatureRef.current || !hasTodaySummaryRef.current) {
+        if (sig !== lastTodaySignatureRef.current) {
           lastTodaySignatureRef.current = sig;
-          const sum = await recomputeAndSaveDailySummary(today);
-          hasTodaySummaryRef.current = true;
-          setTodaySummary(sum);
+          summaryDirtyRef.current = true;
+        }
+
+        const intervalElapsed =
+          Date.now() - lastSummaryRecomputeAtRef.current >= SUMMARY_RECOMPUTE_INTERVAL_MS;
+        if (
+          forceSummary ||
+          !hasTodaySummaryRef.current ||
+          (summaryDirtyRef.current && intervalElapsed)
+        ) {
+          await runSummaryRecompute(today);
         }
 
         setLastSynced(new Date());
@@ -245,35 +276,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setIsRefreshing(false);
       }
     },
-    [refreshAuthRole]
+    [refreshAuthRole, runSummaryRecompute, SUMMARY_RECOMPUTE_INTERVAL_MS]
   );
+
+  // Immediately sync daily summary when Admin switches to Dashboard tab if changes occurred
+  useEffect(() => {
+    if (activeTab === 'dashboard' && summaryDirtyRef.current && hasTodaySummaryRef.current) {
+      void runSummaryRecompute(getTodayDateKey());
+    }
+  }, [activeTab, runSummaryRecompute]);
 
   const handleOrderMutatedLocally = useCallback(
     async (
       orderId: string,
       patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
     ) => {
-      let nextTodayList: Order[] = [];
+      const prevOrder = todayOrdersRef.current.find((o) => o.id === orderId);
+      const nextTodayList = todayOrdersRef.current.map((o) =>
+        o.id === orderId ? { ...o, ...patch } : o
+      );
+      todayOrdersRef.current = nextTodayList;
       setLatestOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
-      setTodayOrders((prev) => {
-        nextTodayList = prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o));
-        return nextTodayList;
-      });
+      setTodayOrders(nextTodayList);
 
-      if (patch.status !== undefined) {
-        const today = getTodayDateKey();
-        const sig = nextTodayList
-          .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
-          .join('|');
-        if (sig !== lastTodaySignatureRef.current) {
-          lastTodaySignatureRef.current = sig;
-          try {
-            const sum = await recomputeAndSaveDailySummary(today);
-            hasTodaySummaryRef.current = true;
-            setTodaySummary(sum);
-          } catch {
-            // Will reconcile on next sync tick
-          }
+      if (patch.status !== undefined && prevOrder && prevOrder.status !== patch.status) {
+        const wasCancelled = prevOrder.status === 'cancelled';
+        const isCancelled = patch.status === 'cancelled';
+        if (wasCancelled !== isCancelled) {
+          const deltaCount = isCancelled ? -1 : 1;
+          const deltaSales = isCancelled ? -prevOrder.total : prevOrder.total;
+          summaryDirtyRef.current = true;
+          lastTodaySignatureRef.current = nextTodayList
+            .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
+            .join('|');
+          setTodaySummary((prevSum) =>
+            prevSum
+              ? {
+                  ...prevSum,
+                  ordersCount: Math.max(0, prevSum.ordersCount + deltaCount),
+                  totalSales: Math.max(0, prevSum.totalSales + deltaSales),
+                  grossProfit: prevSum.grossProfit + deltaSales,
+                  netProfit: prevSum.netProfit + deltaSales,
+                }
+              : prevSum
+          );
         }
       }
     },
@@ -497,7 +543,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <AdminDashboard
               todaySummary={todaySummary}
               todayOrders={todayOrders}
-              onRefreshSync={() => syncTodayAndLoad(false)}
+              onRefreshSync={() => syncTodayAndLoad({ forceSummary: true })}
               onNavigateTab={(t) => setActiveTab(t as AdminTab)}
             />
           )}
@@ -522,10 +568,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <AdminColonies colonies={colonies} onRefresh={onRefreshPublic} />
           )}
           {activeTab === 'mandi' && (
-            <AdminMandiAccount products={products} onDataChanged={() => syncTodayAndLoad(false)} />
+            <AdminMandiAccount
+              products={products}
+              onDataChanged={() => syncTodayAndLoad({ forceSummary: true })}
+            />
           )}
           {activeTab === 'expenses' && (
-            <AdminExpensesReports onDataChanged={() => syncTodayAndLoad(false)} />
+            <AdminExpensesReports onDataChanged={() => syncTodayAndLoad({ forceSummary: true })} />
           )}
           {activeTab === 'riders' && (
             <AdminRiders
