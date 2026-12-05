@@ -205,7 +205,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setTodayOrders(todayOrdList);
 
       // Only run D1 customer sync & summary write when today's orders state changed
-      const sig = todayOrdList.map((o) => `${o.id}:${o.status}:${o.total}:${o.isUrgent ? 1 : 0}`).join('|');
+      const sig = todayOrdList
+        .map((o) => `${o.id}:${o.status}:${o.paymentStatus}:${o.total}:${o.isUrgent ? 1 : 0}`)
+        .join('|');
       if (sig !== lastTodaySignatureRef.current || !hasTodaySummaryRef.current) {
         lastTodaySignatureRef.current = sig;
         if (todayOrdList.length > 0) {

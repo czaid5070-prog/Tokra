@@ -1,6 +1,16 @@
-// v2
+// v3 - Admin Orders with Pending -> Confirm / Preparing, Cancel Order, and Online/Cash Payment Verification
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Download, Info, MapPin, Phone, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  Download,
+  Info,
+  MapPin,
+  PackageCheck,
+  Phone,
+  ShieldCheck,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { adminUpdateOrder, fetchOrdersPage } from '../../lib/apiService';
 import type { Colony, Order, OrderStatus, Rider } from '../../types';
 import { buildGoogleMapsUrl, downloadCsv, formatQtyLabel, formatRs, getTodayDateKey } from '../../utils/calculations';
@@ -12,23 +22,41 @@ interface AdminOrdersProps {
   onOrderUpdated: () => Promise<void>;
 }
 
-const STATUS_OPTIONS: OrderStatus[] = ['new', 'preparing', 'out_for_delivery', 'delivered'];
+const STATUS_OPTIONS: OrderStatus[] = ['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+
+function getStatusBadge(status: OrderStatus): { label: string; className: string } {
+  switch (status) {
+    case 'new':
+      return { label: 'Pending', className: 'bg-amber-100 text-amber-900 border-amber-300' };
+    case 'preparing':
+      return { label: 'Confirmed / Preparing', className: 'bg-blue-100 text-blue-900 border-blue-300' };
+    case 'out_for_delivery':
+      return { label: 'Out for Delivery', className: 'bg-indigo-100 text-indigo-900 border-indigo-300' };
+    case 'delivered':
+      return { label: 'Delivered', className: 'bg-emerald-100 text-emerald-900 border-emerald-300' };
+    case 'cancelled':
+      return { label: 'Cancelled', className: 'bg-red-100 text-red-900 border-red-300' };
+    default:
+      return { label: status, className: 'bg-stone-100 text-stone-700 border-stone-200' };
+  }
+}
 
 function getPaymentBadge(ord: Order): { label: string; className: string } {
+  const isOnline = ord.paymentMethod === 'jazzcash' || ord.paymentMethod === 'easypaisa';
   const methodLabel =
     ord.paymentMethod === 'jazzcash'
-      ? 'JazzCash'
+      ? 'Online · JazzCash'
       : ord.paymentMethod === 'easypaisa'
-      ? 'Easypaisa'
-      : 'COD';
+      ? 'Online · Easypaisa'
+      : 'Cash (COD)';
 
   if (ord.paymentStatus === 'paid') {
     return {
-      label: `${methodLabel} · Payment Received`,
+      label: isOnline ? `${methodLabel} · Verified / Received` : `${methodLabel} · Payment Received`,
       className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
     };
   }
-  if (ord.paymentStatus === 'pending_verification') {
+  if (isOnline || ord.paymentStatus === 'pending_verification') {
     return {
       label: `${methodLabel} · Pending Verification`,
       className: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -54,6 +82,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
   const loadOrders = useCallback(
     async (append = false, offsetVal = 0) => {
@@ -82,16 +111,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     setSavingId(orderId);
+    setConfirmCancelId(null);
     try {
-      await adminUpdateOrder(orderId, {
-        status,
-        ...(status === 'delivered' ? { paymentStatus: 'paid' } : {}),
-      });
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId ? { ...o, status, paymentStatus: status === 'delivered' ? 'paid' : o.paymentStatus } : o
-        )
-      );
+      await adminUpdateOrder(orderId, { status });
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
       await onOrderUpdated();
     } finally {
       setSavingId(null);
@@ -162,10 +185,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         o.urgentFee ?? 0,
         o.items.map((i) => `${i.nameEn} ${formatQtyLabel(i.qty, i.unit)}`).join('; '),
         o.total,
-        o.paymentMethod,
+        o.paymentMethod === 'cod' ? 'Cash (COD)' : `Online (${o.paymentMethod})`,
         o.paymentStatus,
         o.transactionId || '',
-        o.status,
+        getStatusBadge(o.status).label,
         o.riderName || 'Unassigned',
       ])
     );
@@ -185,13 +208,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </button>
       </div>
 
-      {/* Manual Verification Notice */}
+      {/* Workflow & Verification Notice */}
       <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900">
         <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
         <p>
-          <strong>Manual Payment Verification:</strong> Automatic verification of JazzCash/Easypaisa transfers is not
-          possible without paid gateway APIs. Please match the customer&apos;s Transaction ID (TID) against your
-          JazzCash/Easypaisa SMS or app, then tap <strong>Mark payment received</strong> before dispatching.
+          <strong>Order &amp; Payment Workflow:</strong> New orders arrive as <strong>Pending</strong>. Tap{' '}
+          <strong>Confirm &amp; Start Preparing</strong> to accept, or <strong>Cancel Order</strong> to cancel. For
+          JazzCash/Easypaisa transfers, check the Transaction ID (TID) and tap{' '}
+          <strong>Online Payment Verified / Received</strong> so the Rider sees it is already paid.
         </p>
       </div>
 
@@ -242,7 +266,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <option value="all">All Statuses</option>
             {STATUS_OPTIONS.map((s) => (
               <option key={s} value={s}>
-                {s.replace(/_/g, ' ')}
+                {getStatusBadge(s).label}
               </option>
             ))}
           </select>
@@ -263,14 +287,22 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       ) : (
         <div className="space-y-3">
           {orders.map((ord) => {
+            const statusBadge = getStatusBadge(ord.status);
             const payBadge = getPaymentBadge(ord);
+            const isOnline = ord.paymentMethod === 'jazzcash' || ord.paymentMethod === 'easypaisa';
             const hasPin = ord.lat != null && ord.lng != null;
-            const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered';
+            const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered' && ord.status !== 'cancelled';
+            const isCancelled = ord.status === 'cancelled';
+
             return (
               <div
                 key={ord.id}
                 className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3 shadow-sm ${
-                  isActiveUrgent ? 'border-red-300 ring-1 ring-red-100 bg-red-50/15' : 'border-stone-200'
+                  isCancelled
+                    ? 'border-stone-200 bg-stone-50/60 opacity-80'
+                    : isActiveUrgent
+                    ? 'border-red-300 ring-1 ring-red-100 bg-red-50/15'
+                    : 'border-stone-200'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -278,6 +310,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
                       <span>
                         {ord.orderNumber} · {ord.dateKey} · {ord.deliverySlot}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-sans font-bold ${statusBadge.className}`}
+                      >
+                        {statusBadge.label}
                       </span>
                       {ord.isUrgent && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-red-600 text-white px-2 py-0.5 text-[11px] font-sans font-extrabold tracking-wide">
@@ -288,7 +325,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                         </span>
                       )}
                     </div>
-                    <h3 className="text-base font-bold text-[#1A201C] mt-0.5">
+                    <h3 className="text-base font-bold text-[#1A201C] mt-1">
                       {ord.customerName} — {ord.houseNo}
                     </h3>
                     <p className="text-xs text-[#5C665F]">
@@ -296,7 +333,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     </p>
                   </div>
                   <div className="text-end space-y-1.5">
-                    <div className="text-base font-extrabold text-[#15803d] tabular-nums">{formatRs(ord.total)}</div>
+                    <div
+                      className={`text-base font-extrabold tabular-nums ${
+                        isCancelled ? 'text-stone-400 line-through' : 'text-[#15803d]'
+                      }`}
+                    >
+                      {formatRs(ord.total)}
+                    </div>
                     <div
                       className={`inline-block rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${payBadge.className}`}
                     >
@@ -306,7 +349,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 </div>
 
                 {(ord.transactionId || ord.senderNumber) && (
-                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="space-x-3">
                       {ord.transactionId && (
                         <span>
@@ -319,31 +362,79 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                         </span>
                       )}
                     </div>
-                    {ord.paymentStatus !== 'paid' && (
+                    {ord.paymentStatus !== 'paid' && !isCancelled && (
                       <button
                         type="button"
                         disabled={savingId === ord.id}
                         onClick={() => handleMarkPaymentReceived(ord.id)}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
+                        className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Mark payment received</span>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Online Payment Verified / Received</span>
                       </button>
                     )}
                   </div>
                 )}
 
-                {!ord.transactionId && ord.paymentStatus !== 'paid' && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={savingId === ord.id}
-                      onClick={() => handleMarkPaymentReceived(ord.id)}
-                      className="min-h-[34px] px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Mark payment received</span>
-                    </button>
+                {/* Quick Pending / Cancel / Payment Actions */}
+                {!isCancelled && (ord.status === 'new' || ord.status !== 'delivered' || ord.paymentStatus !== 'paid') && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {ord.status === 'new' && (
+                      <button
+                        type="button"
+                        disabled={savingId === ord.id}
+                        onClick={() => handleStatusChange(ord.id, 'preparing')}
+                        className="min-h-[42px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60 shadow-sm"
+                      >
+                        <PackageCheck className="w-4 h-4" />
+                        <span>Confirm &amp; Start Preparing</span>
+                      </button>
+                    )}
+
+                    {ord.paymentStatus !== 'paid' && !ord.transactionId && (
+                      <button
+                        type="button"
+                        disabled={savingId === ord.id}
+                        onClick={() => handleMarkPaymentReceived(ord.id)}
+                        className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{isOnline ? 'Online Payment Verified / Received' : 'Mark Cash Received'}</span>
+                      </button>
+                    )}
+
+                    {ord.status !== 'delivered' && (
+                      confirmCancelId === ord.id ? (
+                        <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1">
+                          <span className="text-xs font-semibold text-red-800">Cancel order?</span>
+                          <button
+                            type="button"
+                            disabled={savingId === ord.id}
+                            onClick={() => handleStatusChange(ord.id, 'cancelled')}
+                            className="min-h-[34px] px-3 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-60"
+                          >
+                            Yes, Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelId(null)}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-white border border-stone-200 text-xs font-semibold text-stone-600"
+                          >
+                            Keep
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingId === ord.id}
+                          onClick={() => setConfirmCancelId(ord.id)}
+                          className="min-h-[42px] px-3.5 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-red-50 disabled:opacity-60"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>Cancel Order</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 )}
 
@@ -375,7 +466,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   >
                     {STATUS_OPTIONS.map((s) => (
                       <option key={s} value={s}>
-                        {s.replace(/_/g, ' ')}
+                        {getStatusBadge(s).label}
                       </option>
                     ))}
                   </select>
@@ -383,9 +474,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   <select
                     aria-label={`Assign rider for ${ord.orderNumber}`}
                     value={ord.riderId}
-                    disabled={savingId === ord.id}
+                    disabled={savingId === ord.id || isCancelled}
                     onChange={(e) => handleAssignRider(ord.id, e.target.value)}
-                    className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-xs font-semibold bg-white"
+                    className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-xs font-semibold bg-white disabled:opacity-60"
                   >
                     <option value="">Unassigned Rider</option>
                     {riders

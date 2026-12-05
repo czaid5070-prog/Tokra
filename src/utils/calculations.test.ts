@@ -84,6 +84,12 @@ test('aggregateMandiShoppingList sums required kg across multiple orders', () =>
         { productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 1.5, pricePerUnit: 140, lineTotal: 210 },
       ],
     },
+    {
+      status: 'cancelled',
+      items: [
+        { productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 5, pricePerUnit: 140, lineTotal: 700 },
+      ],
+    },
   ]);
 
   assert.equal(list.length, 2);
@@ -93,7 +99,7 @@ test('aggregateMandiShoppingList sums required kg across multiple orders', () =>
 });
 
 test('calculateMandiDailyResult and buildDailySummaryPayload compute gross and net profit', () => {
-  const orders = [{ total: 1000 }, { total: 500 }];
+  const orders = [{ total: 1000, status: 'delivered' as const }, { total: 500, status: 'new' as const }, { total: 900, status: 'cancelled' as const }];
   const purchases = [{ totalAmount: 800, amountPaidNow: 500 }];
   const payments = [{ amount: 100 }];
   const expenses = [{ amount: 150 }];
@@ -106,6 +112,7 @@ test('calculateMandiDailyResult and buildDailySummaryPayload compute gross and n
   assert.equal(mandi.dueToMandi, 200);
 
   const summary = buildDailySummaryPayload('2026-12-04', orders, purchases, expenses, payments);
+  assert.equal(summary.ordersCount, 2);
   assert.equal(summary.netProfit, 550);
 });
 

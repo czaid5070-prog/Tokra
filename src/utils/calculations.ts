@@ -130,6 +130,7 @@ export interface MandiShoppingRow {
 export function aggregateMandiShoppingList(orders: Pick<Order, 'items' | 'status'>[]): MandiShoppingRow[] {
   const map = new Map<string, MandiShoppingRow>();
   for (const order of orders) {
+    if (order.status === 'cancelled') continue;
     const seenInOrder = new Set<string>();
     for (const item of order.items) {
       const existing = map.get(item.productId);
@@ -156,7 +157,7 @@ export function aggregateMandiShoppingList(orders: Pick<Order, 'items' | 'status
 }
 
 export function calculateMandiDailyResult(
-  orders: Pick<Order, 'total'>[],
+  orders: (Pick<Order, 'total'> & Partial<Pick<Order, 'status'>>)[],
   purchases: Pick<Purchase, 'totalAmount' | 'amountPaidNow'>[],
   paymentsToday: Pick<SupplierPayment, 'amount'>[]
 ): {
@@ -166,7 +167,8 @@ export function calculateMandiDailyResult(
   paidToMandi: number;
   dueToMandi: number;
 } {
-  const totalSales = orders.reduce((s, o) => s + (o.total || 0), 0);
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const totalSales = activeOrders.reduce((s, o) => s + (o.total || 0), 0);
   const totalMandiCost = purchases.reduce((s, p) => s + (p.totalAmount || 0), 0);
   const paidInPurchases = purchases.reduce((s, p) => s + (p.amountPaidNow || 0), 0);
   const extraPayments = paymentsToday.reduce((s, p) => s + (p.amount || 0), 0);
@@ -183,16 +185,17 @@ export function calculateMandiDailyResult(
 
 export function buildDailySummaryPayload(
   dateKey: string,
-  orders: Pick<Order, 'total'>[],
+  orders: (Pick<Order, 'total'> & Partial<Pick<Order, 'status'>>)[],
   purchases: Pick<Purchase, 'totalAmount' | 'amountPaidNow'>[],
   expenses: Pick<Expense, 'amount'>[],
   paymentsToday: Pick<SupplierPayment, 'amount'>[] = []
 ): Omit<DailySummary, 'id' | 'updatedAt'> {
-  const mandi = calculateMandiDailyResult(orders, purchases, paymentsToday);
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const mandi = calculateMandiDailyResult(activeOrders, purchases, paymentsToday);
   const totalOtherExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0);
   return {
     dateKey,
-    ordersCount: orders.length,
+    ordersCount: activeOrders.length,
     totalSales: mandi.totalSales,
     totalMandiPurchases: mandi.totalMandiCost,
     totalMandiPaid: mandi.paidToMandi,

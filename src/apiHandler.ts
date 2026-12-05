@@ -837,7 +837,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path === '/api/rider/orders' && method === 'GET') {
         const res = await env.DB.prepare(
-          `SELECT * FROM orders WHERE rider_id = ?
+          `SELECT * FROM orders WHERE rider_id = ? AND status != 'cancelled'
            ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC LIMIT 80`
         )
           .bind(user.uid)
@@ -849,12 +849,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (deliveredMatch && method === 'PATCH') {
         const orderId = decodeURIComponent(deliveredMatch[1]);
         const res = await env.DB.prepare(
-          "UPDATE orders SET status = 'delivered', updated_at = datetime('now') WHERE id = ? AND rider_id = ?"
+          "UPDATE orders SET status = 'delivered', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled'"
         )
           .bind(orderId, user.uid)
           .run();
         if ((res.meta?.changes ?? 0) === 0) {
-          return errorResponse('Order not found or not assigned to you', 404);
+          return errorResponse('Order not found, cancelled, or not assigned to you', 404);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      const paymentReceivedMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/payment-received$/);
+      if (paymentReceivedMatch && method === 'PATCH') {
+        const orderId = decodeURIComponent(paymentReceivedMatch[1]);
+        const res = await env.DB.prepare(
+          "UPDATE orders SET payment_status = 'paid', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled'"
+        )
+          .bind(orderId, user.uid)
+          .run();
+        if ((res.meta?.changes ?? 0) === 0) {
+          return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
         return jsonResponse({ ok: true });
       }
@@ -1067,22 +1081,31 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }>(request);
         if (!body) return errorResponse('Invalid update payload');
 
+        const validStatuses = new Set<OrderStatus>(['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']);
+        const validPaymentStatuses = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid']);
+
         const sets: string[] = ["updated_at = datetime('now')"];
         const vals: unknown[] = [];
 
         if (body.status !== undefined) {
+          if (!validStatuses.has(body.status)) {
+            return errorResponse('Invalid order status', 400);
+          }
           sets.push('status = ?');
           vals.push(body.status);
         }
         if (body.riderId !== undefined) {
           sets.push('rider_id = ?');
-          vals.push(body.riderId);
+          vals.push(String(body.riderId));
         }
         if (body.riderName !== undefined) {
           sets.push('rider_name = ?');
-          vals.push(body.riderName);
+          vals.push(String(body.riderName));
         }
         if (body.paymentStatus !== undefined) {
+          if (!validPaymentStatuses.has(body.paymentStatus)) {
+            return errorResponse('Invalid payment status', 400);
+          }
           sets.push('payment_status = ?');
           vals.push(body.paymentStatus);
         }
@@ -1444,7 +1467,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (recomputeMatch && method === 'POST') {
         const dateKey = decodeURIComponent(recomputeMatch[1]);
         const [ordRes, purRes, expRes, payRes] = await Promise.all([
-          env.DB.prepare('SELECT total FROM orders WHERE date_key = ?').bind(dateKey).all(),
+          env.DB.prepare("SELECT total FROM orders WHERE date_key = ? AND status != 'cancelled'").bind(dateKey).all(),
           env.DB.prepare('SELECT total_amount, amount_paid_now FROM purchases WHERE date_key = ?').bind(dateKey).all(),
           env.DB.prepare('SELECT amount FROM expenses WHERE date_key = ?').bind(dateKey).all(),
           env.DB.prepare('SELECT amount FROM supplier_payments WHERE date_key = ?').bind(dateKey).all(),

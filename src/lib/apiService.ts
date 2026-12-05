@@ -489,6 +489,12 @@ export async function riderMarkDelivered(orderId: string): Promise<void> {
   });
 }
 
+export async function riderMarkPaymentReceived(orderId: string): Promise<void> {
+  await apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/payment-received`, {
+    method: 'PATCH',
+  });
+}
+
 // ---------- ADMIN RIDERS ----------
 
 export async function fetchRiders(): Promise<Rider[]> {

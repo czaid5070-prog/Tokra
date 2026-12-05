@@ -1,6 +1,7 @@
 // v4 - Rider Panel with stable userUid polling, PWA Web Audio unlock, and reliable new-delivery alerts
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Banknote,
   Bell,
   BellRing,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   MapPin,
   Phone,
   RefreshCw,
+  ShieldCheck,
   Truck,
   Volume2,
   VolumeX,
@@ -16,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { fetchRiderAssignedOrders, riderMarkDelivered } from '../lib/apiService';
+import { fetchRiderAssignedOrders, riderMarkDelivered, riderMarkPaymentReceived } from '../lib/apiService';
 import type { Order } from '../types';
 import { buildGoogleMapsUrl, formatQtyLabel, formatRs } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
@@ -213,28 +215,48 @@ export const RiderPanel: React.FC = () => {
     }
   };
 
-  const getRiderPaymentBanner = (order: Order): { label: string; className: string } => {
-    if (order.paymentStatus === 'paid') {
+  const handleMarkPaymentReceived = async (orderId: string) => {
+    setUpdatingId(orderId);
+    try {
+      await riderMarkPaymentReceived(orderId);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o)));
+    } catch {
+      setErrorMsg(lang === 'ur' ? 'ادائیگی اپڈیٹ نہیں ہو سکی۔' : 'Failed to mark payment received.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const getRiderPaymentBanner = (order: Order): { label: string; className: string; isOnlineVerified: boolean } => {
+    const isOnline = order.paymentMethod === 'jazzcash' || order.paymentMethod === 'easypaisa';
+    if (isOnline && order.paymentStatus === 'paid') {
       return {
-        label: lang === 'ur' ? 'پہلے سے ادا شدہ (Paid)' : 'Already paid',
-        className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
+        label: t.onlineVerifiedRiderNote,
+        className: 'bg-emerald-50 text-[#15803d] border-emerald-300',
+        isOnlineVerified: true,
       };
     }
-    if (order.paymentMethod === 'jazzcash' || order.paymentMethod === 'easypaisa') {
+    if (isOnline) {
       return {
-        label:
-          lang === 'ur'
-            ? 'آن لائن ادائیگی کی تصدیق جاری ہے'
-            : 'Payment pending verification',
-        className: 'bg-amber-50 text-amber-800 border-amber-200',
+        label: t.onlinePendingRiderNote,
+        className: 'bg-amber-50 text-amber-800 border-amber-300',
+        isOnlineVerified: false,
+      };
+    }
+    if (order.paymentStatus === 'paid') {
+      return {
+        label: t.cashPaidRiderNote,
+        className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
+        isOnlineVerified: false,
       };
     }
     return {
       label:
         lang === 'ur'
           ? `نقد رقم وصول کریں: ${formatRs(order.total)}`
-          : `Collect cash ${formatRs(order.total)}`,
+          : `Collect Cash: ${formatRs(order.total)}`,
       className: 'bg-stone-900 text-white border-stone-900',
+      isOnlineVerified: false,
     };
   };
 
@@ -439,14 +461,15 @@ export const RiderPanel: React.FC = () => {
                           <h3 className="text-base font-extrabold text-[#1A201C] mt-0.5">{order.houseNo}</h3>
                           <p className="text-sm text-[#5C665F]">{order.customerName}</p>
                         </div>
-                        <div className="text-end shrink-0 space-y-1">
+                        <div className="text-end shrink-0 space-y-1 max-w-[55%]">
                           <div className="text-base font-extrabold text-[#15803d] tabular-nums">
                             {formatRs(order.total)}
                           </div>
                           <span
-                            className={`inline-block rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${payBanner.className}`}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold text-start ${payBanner.className}`}
                           >
-                            {payBanner.label}
+                            {payBanner.isOnlineVerified && <ShieldCheck className="w-3.5 h-3.5 shrink-0" />}
+                            <span>{payBanner.label}</span>
                           </span>
                         </div>
                       </div>
@@ -473,7 +496,7 @@ export const RiderPanel: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {hasPin ? (
                           <a
                             href={buildGoogleMapsUrl(order.lat as number, order.lng as number)}
@@ -496,11 +519,27 @@ export const RiderPanel: React.FC = () => {
                           <Phone className="w-4 h-4 text-[#15803d]" />
                           <span>{lang === 'ur' ? 'کال کریں' : 'Call'}</span>
                         </a>
+                        {order.paymentStatus !== 'paid' ? (
+                          <button
+                            type="button"
+                            disabled={updatingId === order.id}
+                            onClick={() => handleMarkPaymentReceived(order.id)}
+                            className="min-h-[44px] rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                          >
+                            <Banknote className="w-4 h-4 shrink-0" />
+                            <span>{t.paymentReceivedBtn}</span>
+                          </button>
+                        ) : (
+                          <div className="min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/70 text-[#15803d] px-3 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span>{lang === 'ur' ? 'ادائیگی مکمل' : 'Paid'}</span>
+                          </div>
+                        )}
                         <button
                           type="button"
                           disabled={isDelivered || updatingId === order.id}
                           onClick={() => handleMarkDelivered(order.id)}
-                          className={`col-span-2 sm:col-span-1 min-h-[44px] rounded-xl px-4 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                          className={`min-h-[44px] rounded-xl px-4 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                             isDelivered
                               ? 'bg-stone-100 text-stone-500 cursor-default'
                               : 'bg-[#15803d] text-white hover:bg-[#166534]'
@@ -514,9 +553,7 @@ export const RiderPanel: React.FC = () => {
                                 : 'Delivered'
                               : updatingId === order.id
                               ? '...'
-                              : lang === 'ur'
-                              ? 'ڈیلیور ہو گیا'
-                              : 'Delivered'}
+                              : t.markDeliveredBtn}
                           </span>
                         </button>
                       </div>

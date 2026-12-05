@@ -1,6 +1,6 @@
 // v2
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, PackageCheck, RefreshCw, Truck, Zap } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, PackageCheck, RefreshCw, Truck, XCircle, Zap } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchOrderById } from '../lib/apiService';
@@ -143,42 +143,58 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBac
             </div>
           </div>
 
-          {/* 4-Step Progress Timeline */}
-          <div className="space-y-3">
-            {STEPS.map((step, idx) => {
-              const Icon = step.icon;
-              const done = idx <= currentIndex;
-              const isCurrent = idx === currentIndex;
-              return (
-                <div
-                  key={step.key}
-                  className={`flex items-center gap-3.5 p-3 rounded-2xl border ${
-                    isCurrent
-                      ? 'bg-emerald-50 border-emerald-300 text-[#15803d]'
-                      : done
-                      ? 'bg-[#FAF9F6] border-stone-200 text-[#1A201C]'
-                      : 'bg-white border-stone-100 text-stone-400'
-                  }`}
-                >
+          {/* Cancelled Banner or 4-Step Progress Timeline */}
+          {order.status === 'cancelled' ? (
+            <div className="rounded-2xl bg-red-50 border border-red-200 p-5 flex items-center gap-3.5 text-red-900">
+              <div className="w-11 h-11 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                <XCircle className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-base font-extrabold">{getOrderStatusLabel('cancelled', lang)}</p>
+                <p className="text-xs text-red-700 mt-0.5">
+                  {lang === 'ur'
+                    ? 'یہ آرڈر منسوخ کر دیا گیا ہے۔ مزید معلومات کے لیے واٹس ایپ پر رابطہ کریں۔'
+                    : 'This order has been cancelled. Please contact us on WhatsApp if you have any questions.'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {STEPS.map((step, idx) => {
+                const Icon = step.icon;
+                const done = idx <= currentIndex;
+                const isCurrent = idx === currentIndex;
+                return (
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      done ? 'bg-[#15803d] text-white' : 'bg-stone-100 text-stone-400'
+                    key={step.key}
+                    className={`flex items-center gap-3.5 p-3 rounded-2xl border ${
+                      isCurrent
+                        ? 'bg-emerald-50 border-emerald-300 text-[#15803d]'
+                        : done
+                        ? 'bg-[#FAF9F6] border-stone-200 text-[#1A201C]'
+                        : 'bg-white border-stone-100 text-stone-400'
                     }`}
                   >
-                    <Icon className="w-5 h-5" />
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        done ? 'bg-[#15803d] text-white' : 'bg-stone-100 text-stone-400'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-bold">{getOrderStatusLabel(step.key, lang)}</p>
+                    </div>
+                    {isCurrent && (
+                      <span className="text-xs font-semibold text-[#15803d]">
+                        {lang === 'ur' ? 'موجودہ مرحلہ' : 'Current'}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-bold">{getOrderStatusLabel(step.key, lang)}</p>
-                  </div>
-                  {isCurrent && (
-                    <span className="text-xs font-semibold text-[#15803d]">
-                      {lang === 'ur' ? 'موجودہ مرحلہ' : 'Current'}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Items */}
           <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 space-y-2">

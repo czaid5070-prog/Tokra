@@ -20,12 +20,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [syncing, setSyncing] = useState(false);
   const today = getTodayDateKey();
 
-  const sales = todaySummary?.totalSales ?? todayOrders.reduce((s, o) => s + o.total, 0);
-  const ordersCount = todaySummary?.ordersCount ?? todayOrders.length;
+  const activeTodayOrders = todayOrders.filter((o) => o.status !== 'cancelled');
+  const sales = todaySummary?.totalSales ?? activeTodayOrders.reduce((s, o) => s + o.total, 0);
+  const ordersCount = todaySummary?.ordersCount ?? activeTodayOrders.length;
   const mandiCost = todaySummary?.totalMandiPurchases ?? 0;
   const expenses = todaySummary?.totalOtherExpenses ?? 0;
   const netProfit = sales - mandiCost - expenses;
-  const pendingOrders = todayOrders.filter((o) => o.status !== 'delivered').length;
+  const pendingOrders = activeTodayOrders.filter((o) => o.status !== 'delivered').length;
+  const pendingConfirmation = activeTodayOrders.filter((o) => o.status === 'new').length;
 
   return (
     <div className="space-y-6">
@@ -62,7 +64,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <ShoppingBag className="w-4 h-4 text-[#15803d]" />
           </div>
           <div className="text-2xl font-extrabold text-[#1A201C] tabular-nums">{ordersCount}</div>
-          <div className="text-xs text-[#5C665F]">{pendingOrders} pending delivery</div>
+          <div className="text-xs text-[#5C665F]">
+            {pendingOrders} active · {pendingConfirmation} pending confirm
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-2">

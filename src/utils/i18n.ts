@@ -74,10 +74,16 @@ export const translations = {
     noOrdersYet: 'No orders on this device yet',
     noOrdersDesc: 'Your recent orders will appear here for 1-tap reordering.',
     orderStatusTitle: 'Live Order Status',
-    statusNew: 'Placed',
-    statusPreparing: 'Preparing',
+    statusNew: 'Pending',
+    statusPreparing: 'Confirmed / Preparing',
     statusOut: 'Out for Delivery',
     statusDelivered: 'Delivered',
+    statusCancelled: 'Cancelled',
+    onlineVerifiedRiderNote: 'Online Payment Verified / Received by Admin — Already Paid',
+    onlinePendingRiderNote: 'Online Payment Pending Admin Verification',
+    cashPaidRiderNote: 'Cash Payment Received',
+    paymentReceivedBtn: 'Payment Received',
+    markDeliveredBtn: 'Mark Delivered',
     installApp: 'Install App',
     offlineBanner: 'Offline Mode — Showing saved vegetable list',
     loginTitle: 'Staff Portal Login',
@@ -164,10 +170,16 @@ export const translations = {
     noOrdersYet: 'اس موبائل پر ابھی کوئی آرڈر نہیں',
     noOrdersDesc: 'آپ کے آرڈرز یہاں محفوظ ہوں گے تاکہ دوبارہ آسانی سے منگوا سکیں۔',
     orderStatusTitle: 'آرڈر کا لائیو اسٹیٹس',
-    statusNew: 'موصول ہوا',
-    statusPreparing: 'تیار ہو رہا ہے',
+    statusNew: 'زیرِ التواء (Pending)',
+    statusPreparing: 'کنفرم / تیار ہو رہا ہے',
     statusOut: 'راستے میں ہے',
     statusDelivered: 'پہنچا دیا گیا',
+    statusCancelled: 'منسوخ (Cancelled)',
+    onlineVerifiedRiderNote: 'آن لائن ادائیگی ایڈمن کو موصول / تصدیق شدہ — نقد نہ لیں',
+    onlinePendingRiderNote: 'آن لائن ادائیگی کی ایڈمن سے تصدیق باقی ہے',
+    cashPaidRiderNote: 'نقد رقم وصول ہو گئی',
+    paymentReceivedBtn: 'رقم موصول ہو گئی',
+    markDeliveredBtn: 'ڈیلیور ہو گیا',
     installApp: 'ایپ انسٹال کریں',
     offlineBanner: 'آف لائن موڈ — محفوظ شدہ فہرست دکھائی جا رہی ہے',
     loginTitle: 'اسٹاف لاگ ان',
@@ -207,12 +219,13 @@ export function getUnitLabel(unit: ProductUnit, lang: Language): string {
 
 export function getOrderStatusLabel(status: OrderStatus, lang: Language): string {
   const map: Record<OrderStatus, { en: string; ur: string }> = {
-    new: { en: 'Placed', ur: 'موصول ہوا' },
-    preparing: { en: 'Preparing', ur: 'تیار ہو رہا ہے' },
+    new: { en: 'Pending', ur: 'زیرِ التواء' },
+    preparing: { en: 'Confirmed / Preparing', ur: 'کنفرم / تیار ہو رہا ہے' },
     out_for_delivery: { en: 'Out for Delivery', ur: 'راستے میں ہے' },
     delivered: { en: 'Delivered', ur: 'پہنچا دیا گیا' },
+    cancelled: { en: 'Cancelled', ur: 'منسوخ' },
   };
-  return map[status][lang];
+  return map[status]?.[lang] ?? status;
 }
 
 export function getExpenseCategoryLabel(cat: ExpenseCategory, lang: Language): string {
