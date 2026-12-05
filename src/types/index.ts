@@ -5,8 +5,9 @@ export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasona
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
 export type DeliverySlot = 'morning' | 'evening';
 export type OrderStatus = 'new' | 'preparing' | 'out_for_delivery' | 'delivered' | 'cancelled';
-export type PaymentMethod = 'cod' | 'jazzcash' | 'easypaisa';
+export type PaymentMethod = 'cod' | 'online_now' | 'online_on_delivery' | 'jazzcash' | 'easypaisa';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid';
+export type OnlinePaymentMode = 'personal' | 'business';
 export type ExpenseCategory = 'petrol' | 'rider_salary' | 'packing' | 'mobile_load' | 'other';
 
 export interface Colony {
@@ -176,6 +177,13 @@ export interface BusinessSettings {
   deliveryFee: number;
   freeDeliveryAbove: number;
   urgentDeliveryFee: number;
+  onlinePaymentEnabled: boolean;
+  onlinePaymentMode: OnlinePaymentMode;
+  onlineAccountName: string;
+  onlineAccountNumber: string;
+  onlineBusinessName: string;
+  onlineQrCode: string;
+  onlineTillId: string;
   jazzcashEnabled: boolean;
   jazzcashTitle: string;
   jazzcashNumber: string;

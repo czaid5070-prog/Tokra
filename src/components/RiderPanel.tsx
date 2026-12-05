@@ -20,7 +20,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchRiderAssignedOrders, riderMarkDelivered, riderMarkPaymentReceived } from '../lib/apiService';
 import type { Order } from '../types';
-import { buildGoogleMapsUrl, formatQtyLabel, formatRs } from '../utils/calculations';
+import { buildGoogleMapsUrl, formatQtyLabel, formatRs, isOnlinePaymentMethod } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
 import {
   getAlertsMuted,
@@ -228,12 +228,19 @@ export const RiderPanel: React.FC = () => {
   };
 
   const getRiderPaymentBanner = (order: Order): { label: string; className: string; isOnlineVerified: boolean } => {
-    const isOnline = order.paymentMethod === 'jazzcash' || order.paymentMethod === 'easypaisa';
+    const isOnline = isOnlinePaymentMethod(order.paymentMethod);
     if (isOnline && order.paymentStatus === 'paid') {
       return {
         label: t.onlineVerifiedRiderNote,
         className: 'bg-emerald-50 text-[#15803d] border-emerald-300',
         isOnlineVerified: true,
+      };
+    }
+    if (order.paymentMethod === 'online_on_delivery') {
+      return {
+        label: `${t.onlineOnDeliveryRiderNote} (${formatRs(order.total)})`,
+        className: 'bg-blue-50 text-blue-900 border-blue-300',
+        isOnlineVerified: false,
       };
     }
     if (isOnline) {

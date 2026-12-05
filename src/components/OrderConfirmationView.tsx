@@ -1,9 +1,17 @@
-// v2
+// v3
 import React from 'react';
 import { CheckCircle2, MessageCircle, Navigation, Zap } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, LocalOrderRecord } from '../types';
-import { buildWhatsAppOrderUrl, formatQtyLabel, formatRs } from '../utils/calculations';
+import {
+  buildWhatsAppOrderUrl,
+  buildWhatsAppPaymentReceiptUrl,
+  formatQtyLabel,
+  formatRs,
+  getPaymentMethodDisplayLabel,
+  isOnlinePaymentMethod,
+} from '../utils/calculations';
+import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 interface OrderConfirmationViewProps {
   order: LocalOrderRecord;
@@ -21,13 +29,22 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   const { lang, t } = useLanguage();
   const businessName = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
   const waHref = buildWhatsAppOrderUrl(settings.whatsappNumber, order, businessName);
+  const isOnline = isOnlinePaymentMethod(order.paymentMethod);
+  const receiptWaHref = buildWhatsAppPaymentReceiptUrl(
+    settings.whatsappNumber,
+    {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      paymentMethod: order.paymentMethod,
+      total: order.total,
+      customerName: order.customerName,
+    },
+    businessName
+  );
 
-  const paymentSummaryLabel =
-    order.paymentMethod === 'jazzcash'
-      ? `${t.jazzcashLabel} · ${t.pendingVerificationBadge}`
-      : order.paymentMethod === 'easypaisa'
-      ? `${t.easypaisaLabel} · ${t.pendingVerificationBadge}`
-      : t.codBadge;
+  const paymentSummaryLabel = isOnline
+    ? `${getPaymentMethodDisplayLabel(order.paymentMethod, lang)} · ${t.pendingVerificationBadge}`
+    : t.codBadge;
 
   return (
     <div className="max-w-lg mx-auto py-8 px-4 pb-24">
@@ -44,14 +61,14 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
           </p>
         </div>
 
-        {order.paymentMethod !== 'cod' && (
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 space-y-1">
-            <p className="font-bold">{t.paymentVerificationNote}</p>
-            {order.transactionId && (
-              <p className="font-mono">
-                TID: <span className="font-bold">{order.transactionId}</span>
-              </p>
-            )}
+        {isOnline && (
+          <div className="text-start space-y-3">
+            <OnlinePaymentDetailsCard settings={settings} />
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 font-medium">
+              {order.paymentMethod === 'online_on_delivery'
+                ? t.onlineOnDeliveryHint
+                : t.paymentVerificationNote}
+            </div>
           </div>
         )}
 
@@ -94,11 +111,27 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
 
         {/* WhatsApp & Track CTAs */}
         <div className="space-y-3">
+          {isOnline && (
+            <a
+              href={receiptWaHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[50px] rounded-2xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition shadow-sm"
+            >
+              <MessageCircle className="w-5 h-5" />
+              <span>{t.sendReceiptOnWhatsApp}</span>
+            </a>
+          )}
+
           <a
             href={waHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[50px] rounded-2xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition shadow-sm"
+            className={`w-full min-h-[48px] rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition ${
+              isOnline
+                ? 'bg-white border border-stone-300 text-[#1A201C] hover:bg-stone-50'
+                : 'bg-[#15803d] text-white hover:bg-[#166534] shadow-sm'
+            }`}
           >
             <MessageCircle className="w-5 h-5" />
             <span>{t.sendOnWhatsApp}</span>

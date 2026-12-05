@@ -8,14 +8,19 @@ import {
   buildGoogleMapsUrl,
   buildWhatsAppContactUrl,
   buildWhatsAppOrderUrl,
+  buildWhatsAppPaymentReceiptUrl,
   calculateCartTotals,
   calculateLineTotal,
   calculateMandiDailyResult,
   generateUnguessableOrderId,
+  getActiveOnlinePaymentConfig,
+  getPaymentMethodDisplayLabel,
+  isOnlinePaymentMethod,
   sanitizePhone,
   slugifyColony,
   toCsvString,
 } from './calculations';
+import { DEFAULT_SETTINGS } from '../data/defaultSettings';
 import type { Product } from '../types';
 
 const sampleTomato: Product = {
@@ -159,7 +164,7 @@ test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV w
   assert.ok(waWithPin.startsWith('https://wa.me/923001234567?text='));
   assert.ok(decodeURIComponent(waWithPin).includes('Map Pin:'));
 
-  const waNoPinJazz = buildWhatsAppOrderUrl(
+  const waOnlineNow = buildWhatsAppOrderUrl(
     '03001234567',
     {
       orderNumber: 'TS-1204-9900',
@@ -173,14 +178,14 @@ test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV w
       lng: null,
       items: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 1, pricePerUnit: 140, lineTotal: 140 }],
       total: 190,
-      paymentMethod: 'jazzcash',
-      transactionId: 'TID889911',
+      paymentMethod: 'online_now',
     },
     'TazaSabzi'
   );
-  const decodedNoPin = decodeURIComponent(waNoPinJazz);
-  assert.ok(!decodedNoPin.includes('Map Pin:'));
-  assert.ok(decodedNoPin.includes('JazzCash (TxID: TID889911)'));
+  const decodedOnlineNow = decodeURIComponent(waOnlineNow);
+  assert.ok(!decodedOnlineNow.includes('Map Pin:'));
+  assert.ok(decodedOnlineNow.includes('Online Payment (Pay Now)'));
+  assert.ok(!decodedOnlineNow.includes('TxID'));
 
   assert.equal(buildWhatsAppContactUrl('', 'Model Town'), null);
   const contactUrl = buildWhatsAppContactUrl('03001234567', 'Model Town');
@@ -191,3 +196,56 @@ test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV w
   const csv = toCsvString(['Name', 'Note'], [['Ali', 'Line, 1']]);
   assert.equal(csv, 'Name,Note\nAli,"Line, 1"');
 });
+
+test('Online payment helpers support Personal/Business configs, labels, and WhatsApp receipt links', () => {
+  assert.equal(isOnlinePaymentMethod('cod'), false);
+  assert.equal(isOnlinePaymentMethod('online_now'), true);
+  assert.equal(isOnlinePaymentMethod('online_on_delivery'), true);
+  assert.equal(isOnlinePaymentMethod('jazzcash'), true);
+
+  assert.equal(getPaymentMethodDisplayLabel('online_now', 'en'), 'Online Payment (Pay Now)');
+  assert.equal(getPaymentMethodDisplayLabel('online_on_delivery', 'en'), 'Online Payment on Order Received');
+  assert.equal(getPaymentMethodDisplayLabel('cod', 'en'), 'Cash on Delivery (COD)');
+
+  const personalCfg = getActiveOnlinePaymentConfig({
+    ...DEFAULT_SETTINGS,
+    onlinePaymentEnabled: true,
+    onlinePaymentMode: 'personal',
+    onlineAccountName: 'Usman Khan',
+    onlineAccountNumber: '03001234567',
+  });
+  assert.equal(personalCfg.enabled, true);
+  assert.equal(personalCfg.mode, 'personal');
+  assert.equal(personalCfg.accountName, 'Usman Khan');
+  assert.equal(personalCfg.accountNumber, '03001234567');
+
+  const businessCfg = getActiveOnlinePaymentConfig({
+    ...DEFAULT_SETTINGS,
+    onlinePaymentEnabled: true,
+    onlinePaymentMode: 'business',
+    onlineBusinessName: 'TazaSabzi Mart',
+    onlineQrCode: 'data:image/webp;base64,AAA',
+    onlineTillId: 'TILL-9001',
+  });
+  assert.equal(businessCfg.enabled, true);
+  assert.equal(businessCfg.mode, 'business');
+  assert.equal(businessCfg.businessName, 'TazaSabzi Mart');
+  assert.equal(businessCfg.tillId, 'TILL-9001');
+
+  const receiptUrl = buildWhatsAppPaymentReceiptUrl(
+    '03001234567',
+    {
+      orderNumber: 'TS-1205-4455',
+      paymentMethod: 'online_on_delivery',
+      total: 850,
+      customerName: 'Bilal',
+    },
+    'TazaSabzi'
+  );
+  const decodedReceipt = decodeURIComponent(receiptUrl);
+  assert.ok(receiptUrl.startsWith('https://wa.me/923001234567?text='));
+  assert.ok(decodedReceipt.includes('Order ID: TS-1205-4455'));
+  assert.ok(decodedReceipt.includes('Payment Type: Online Payment on Order Received'));
+  assert.ok(decodedReceipt.includes('Total Amount: Rs 850'));
+});
+

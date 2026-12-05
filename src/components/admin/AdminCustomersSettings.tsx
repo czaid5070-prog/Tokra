@@ -2,12 +2,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Download,
   Info,
   Save,
   Smartphone,
   Trash2,
   Upload,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { DEFAULT_SETTINGS } from '../../data/seedData';
@@ -19,7 +21,7 @@ import {
   resetSupplierBalancesInBatches,
   saveBusinessSettings,
 } from '../../lib/apiService';
-import type { BusinessSettings, Customer } from '../../types';
+import type { BusinessSettings, Customer, OnlinePaymentMode } from '../../types';
 import { downloadCsv, formatRs } from '../../utils/calculations';
 import { compressImageFile } from '../../utils/imageCompress';
 
@@ -74,16 +76,24 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(String(settings.freeDeliveryAbove));
   const [urgentDeliveryFee, setUrgentDeliveryFee] = useState(String(settings.urgentDeliveryFee ?? 50));
 
-  // JazzCash / Easypaisa state
-  const [jazzcashEnabled, setJazzcashEnabled] = useState(settings.jazzcashEnabled);
-  const [jazzcashTitle, setJazzcashTitle] = useState(settings.jazzcashTitle);
-  const [jazzcashNumber, setJazzcashNumber] = useState(settings.jazzcashNumber);
-  const [jazzcashQr, setJazzcashQr] = useState(settings.jazzcashQr);
-
-  const [easypaisaEnabled, setEasypaisaEnabled] = useState(settings.easypaisaEnabled);
-  const [easypaisaTitle, setEasypaisaTitle] = useState(settings.easypaisaTitle);
-  const [easypaisaNumber, setEasypaisaNumber] = useState(settings.easypaisaNumber);
-  const [easypaisaQr, setEasypaisaQr] = useState(settings.easypaisaQr);
+  // Online Payment Setup (Personal vs Business)
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(
+    Boolean(settings.onlinePaymentEnabled || settings.jazzcashEnabled || settings.easypaisaEnabled)
+  );
+  const [onlinePaymentMode, setOnlinePaymentMode] = useState<OnlinePaymentMode>(
+    settings.onlinePaymentMode === 'business' ? 'business' : 'personal'
+  );
+  const [onlineAccountName, setOnlineAccountName] = useState(
+    settings.onlineAccountName || settings.jazzcashTitle || settings.easypaisaTitle || ''
+  );
+  const [onlineAccountNumber, setOnlineAccountNumber] = useState(
+    settings.onlineAccountNumber || settings.jazzcashNumber || settings.easypaisaNumber || ''
+  );
+  const [onlineBusinessName, setOnlineBusinessName] = useState(settings.onlineBusinessName || '');
+  const [onlineQrCode, setOnlineQrCode] = useState(
+    settings.onlineQrCode || settings.jazzcashQr || settings.easypaisaQr || ''
+  );
+  const [onlineTillId, setOnlineTillId] = useState(settings.onlineTillId || '');
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -116,14 +126,19 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setDeliveryFee(String(settings.deliveryFee));
     setFreeDeliveryAbove(String(settings.freeDeliveryAbove));
     setUrgentDeliveryFee(String(settings.urgentDeliveryFee ?? 50));
-    setJazzcashEnabled(settings.jazzcashEnabled);
-    setJazzcashTitle(settings.jazzcashTitle);
-    setJazzcashNumber(settings.jazzcashNumber);
-    setJazzcashQr(settings.jazzcashQr);
-    setEasypaisaEnabled(settings.easypaisaEnabled);
-    setEasypaisaTitle(settings.easypaisaTitle);
-    setEasypaisaNumber(settings.easypaisaNumber);
-    setEasypaisaQr(settings.easypaisaQr);
+    setOnlinePaymentEnabled(
+      Boolean(settings.onlinePaymentEnabled || settings.jazzcashEnabled || settings.easypaisaEnabled)
+    );
+    setOnlinePaymentMode(settings.onlinePaymentMode === 'business' ? 'business' : 'personal');
+    setOnlineAccountName(
+      settings.onlineAccountName || settings.jazzcashTitle || settings.easypaisaTitle || ''
+    );
+    setOnlineAccountNumber(
+      settings.onlineAccountNumber || settings.jazzcashNumber || settings.easypaisaNumber || ''
+    );
+    setOnlineBusinessName(settings.onlineBusinessName || '');
+    setOnlineQrCode(settings.onlineQrCode || settings.jazzcashQr || settings.easypaisaQr || '');
+    setOnlineTillId(settings.onlineTillId || '');
   }, [settings]);
 
   useEffect(() => {
@@ -136,8 +151,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Compress aggressively to WebP for fast customer loading & clean D1 storage
-    const compressed = await compressImageFile(file, 480, 180_000);
+    // Compress aggressively to lightweight WebP (~<= 120KB) so GET /api/settings stays fast on D1
+    const compressed = await compressImageFile(file, 420, 120_000);
     setter(compressed);
   };
 
@@ -157,14 +172,21 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           urgentDeliveryFee.trim() === ''
             ? 50
             : Math.max(0, Number(urgentDeliveryFee) || 0),
-        jazzcashEnabled,
-        jazzcashTitle: jazzcashTitle.trim(),
-        jazzcashNumber: jazzcashNumber.trim(),
-        jazzcashQr,
-        easypaisaEnabled,
-        easypaisaTitle: easypaisaTitle.trim(),
-        easypaisaNumber: easypaisaNumber.trim(),
-        easypaisaQr,
+        onlinePaymentEnabled,
+        onlinePaymentMode,
+        onlineAccountName: onlineAccountName.trim(),
+        onlineAccountNumber: onlineAccountNumber.trim(),
+        onlineBusinessName: onlineBusinessName.trim(),
+        onlineQrCode,
+        onlineTillId: onlineTillId.trim(),
+        jazzcashEnabled: settings.jazzcashEnabled,
+        jazzcashTitle: settings.jazzcashTitle,
+        jazzcashNumber: settings.jazzcashNumber,
+        jazzcashQr: settings.jazzcashQr,
+        easypaisaEnabled: settings.easypaisaEnabled,
+        easypaisaTitle: settings.easypaisaTitle,
+        easypaisaNumber: settings.easypaisaNumber,
+        easypaisaQr: settings.easypaisaQr,
       };
       await saveBusinessSettings(next);
       onSettingsSaved(next);
@@ -326,18 +348,18 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
             <div>
               <label htmlFor="s-wa" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                Business WhatsApp Number (e.g. 923001234567)
+                WhatsApp Number for Receipts &amp; Orders (e.g. 03001234567 or 923001234567)
               </label>
               <input
                 id="s-wa"
                 type="tel"
-                placeholder="923001234567"
+                placeholder="03001234567"
                 value={whatsappNumber}
                 onChange={(e) => setWhatsappNumber(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
               />
               <p className="text-[11px] text-[#5C665F] mt-1">
-                Powers the floating WhatsApp contact button and order confirmation links; hidden if blank and never shown raw.
+                Customers send payment receipt screenshots and order messages to this WhatsApp number.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -383,167 +405,163 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
           </div>
 
-          {/* Payment Methods Configuration */}
+          {/* Online Payment Mode Configuration (Personal vs Business) */}
           <div className="border-t border-stone-200 pt-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-extrabold text-[#1A201C] flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-[#15803d]" />
-                <span>Payment Methods (JazzCash &amp; Easypaisa)</span>
+                <span>Online Payment Setup (Personal vs Business Mode)</span>
               </h3>
+              <label className="inline-flex items-center gap-2.5 cursor-pointer bg-[#FAF9F6] border border-stone-200 rounded-xl px-3.5 py-2">
+                <input
+                  type="checkbox"
+                  checked={onlinePaymentEnabled}
+                  onChange={(e) => setOnlinePaymentEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-[#15803d]"
+                />
+                <span className="text-xs font-bold text-[#1A201C]">Enable Online Payments at Checkout</span>
+              </label>
             </div>
 
             <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2 text-xs text-blue-900">
               <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
               <p>
-                <strong>Note on Verification:</strong> Automatic verification of JazzCash/Easypaisa payments is not
-                possible without paid merchant APIs. Customers see your QR/account number and enter their Transaction ID
-                (TID); you verify the SMS/app notification manually in Orders.
+                <strong>Frictionless Flow:</strong> Customers do not enter any Transaction ID (TID). They choose{' '}
+                <strong>Online Payment (Pay Now)</strong> or <strong>Online Payment on Order Received</strong>, see
+                your active Personal or Business QR details at checkout &amp; order tracking, and tap{' '}
+                <strong>Send Receipt on WhatsApp</strong>.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* JazzCash Card */}
-              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-sm font-bold text-[#1A201C]">Enable JazzCash</span>
-                  <input
-                    type="checkbox"
-                    checked={jazzcashEnabled}
-                    onChange={(e) => setJazzcashEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-[#15803d]"
-                  />
-                </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setOnlinePaymentMode('personal')}
+                className={`min-h-[54px] rounded-2xl border-2 px-4 py-3 text-start flex items-center gap-3 transition ${
+                  onlinePaymentMode === 'personal'
+                    ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
+                    : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
+                }`}
+              >
+                <UserCheck className="w-5 h-5 shrink-0" />
                 <div>
-                  <label htmlFor="jc-title" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    JazzCash Account Title
+                  <div className="text-sm font-extrabold">Personal Account Mode</div>
+                  <div className="text-[11px] opacity-80">Account Holder Name + Mobile / Account Number</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOnlinePaymentMode('business')}
+                className={`min-h-[54px] rounded-2xl border-2 px-4 py-3 text-start flex items-center gap-3 transition ${
+                  onlinePaymentMode === 'business'
+                    ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
+                    : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
+                }`}
+              >
+                <Building2 className="w-5 h-5 shrink-0" />
+                <div>
+                  <div className="text-sm font-extrabold">Business Account Mode</div>
+                  <div className="text-[11px] opacity-80">Business Name + Business QR Code + Optional Till ID</div>
+                </div>
+              </button>
+            </div>
+
+            {onlinePaymentMode === 'personal' ? (
+              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="online-acc-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                    Account Holder Name
                   </label>
                   <input
-                    id="jc-title"
+                    id="online-acc-name"
                     type="text"
                     placeholder="e.g. Muhammad Ali"
-                    value={jazzcashTitle}
-                    onChange={(e) => setJazzcashTitle(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    value={onlineAccountName}
+                    onChange={(e) => setOnlineAccountName(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="jc-number" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    JazzCash Account Number
+                  <label htmlFor="online-acc-num" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                    Mobile / Account Number (JazzCash / Easypaisa / Raast)
                   </label>
                   <input
-                    id="jc-number"
+                    id="online-acc-num"
                     type="tel"
                     placeholder="03001234567"
-                    value={jazzcashNumber}
-                    onChange={(e) => setJazzcashNumber(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
+                    value={onlineAccountNumber}
+                    onChange={(e) => setOnlineAccountNumber(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono tabular-nums"
                   />
-                </div>
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-[#5C665F]">JazzCash QR Image (compressed WebP)</span>
-                  <div className="flex items-center gap-3">
-                    <label className="min-h-[38px] px-3 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{jazzcashQr ? 'Change QR' : 'Upload QR'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleQrUpload(e, setJazzcashQr)}
-                        className="hidden"
-                      />
-                    </label>
-                    {jazzcashQr && (
-                      <>
-                        <img
-                          src={jazzcashQr}
-                          alt="JazzCash QR preview"
-                          className="w-12 h-12 rounded-lg border border-stone-200 object-contain bg-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setJazzcashQr('')}
-                          className="text-xs font-semibold text-red-600 hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                  </div>
                 </div>
               </div>
+            ) : (
+              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="online-biz-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Business Name
+                    </label>
+                    <input
+                      id="online-biz-name"
+                      type="text"
+                      placeholder="e.g. TazaSabzi Fresh Mart"
+                      value={onlineBusinessName}
+                      onChange={(e) => setOnlineBusinessName(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="online-till-id" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Till / Account ID (Optional)
+                    </label>
+                    <input
+                      id="online-till-id"
+                      type="text"
+                      placeholder="e.g. 98765432"
+                      value={onlineTillId}
+                      onChange={(e) => setOnlineTillId(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
 
-              {/* Easypaisa Card */}
-              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-sm font-bold text-[#1A201C]">Enable Easypaisa</span>
-                  <input
-                    type="checkbox"
-                    checked={easypaisaEnabled}
-                    onChange={(e) => setEasypaisaEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-[#15803d]"
-                  />
-                </label>
-                <div>
-                  <label htmlFor="ep-title" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    Easypaisa Account Title
-                  </label>
-                  <input
-                    id="ep-title"
-                    type="text"
-                    placeholder="e.g. Muhammad Ali"
-                    value={easypaisaTitle}
-                    onChange={(e) => setEasypaisaTitle(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ep-number" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    Easypaisa Account Number
-                  </label>
-                  <input
-                    id="ep-number"
-                    type="tel"
-                    placeholder="03451234567"
-                    value={easypaisaNumber}
-                    onChange={(e) => setEasypaisaNumber(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
-                  />
-                </div>
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-[#5C665F]">
-                    Easypaisa QR Image (compressed WebP)
+                    Business QR Code (auto-compressed WebP for fast D1 loading)
                   </span>
-                  <div className="flex items-center gap-3">
-                    <label className="min-h-[38px] px-3 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{easypaisaQr ? 'Change QR' : 'Upload QR'}</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="min-h-[42px] px-4 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
+                      <Upload className="w-4 h-4" />
+                      <span>{onlineQrCode ? 'Change Business QR' : 'Upload Business QR'}</span>
                       <input
                         type="file"
                         accept="image/*"
-                        onChange={(e) => handleQrUpload(e, setEasypaisaQr)}
+                        onChange={(e) => handleQrUpload(e, setOnlineQrCode)}
                         className="hidden"
                       />
                     </label>
-                    {easypaisaQr && (
+                    {onlineQrCode && (
                       <>
                         <img
-                          src={easypaisaQr}
-                          alt="Easypaisa QR preview"
-                          className="w-12 h-12 rounded-lg border border-stone-200 object-contain bg-white"
+                          src={onlineQrCode}
+                          alt="Business QR preview"
+                          className="w-16 h-16 rounded-xl border border-stone-200 object-contain bg-white p-1"
                         />
                         <button
                           type="button"
-                          onClick={() => setEasypaisaQr('')}
+                          onClick={() => setOnlineQrCode('')}
                           className="text-xs font-semibold text-red-600 hover:underline"
                         >
-                          Remove
+                          Remove QR
                         </button>
                       </>
                     )}
                   </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           {settingsError && (

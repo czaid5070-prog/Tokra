@@ -2,9 +2,7 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import {
   Banknote,
-  Check,
   CheckCircle2,
-  Copy,
   Crosshair,
   MapPin,
   Minus,
@@ -12,6 +10,7 @@ import {
   ShoppingBasket,
   Smartphone,
   Trash2,
+  Truck,
   X,
   Zap,
 } from 'lucide-react';
@@ -32,8 +31,11 @@ import {
   formatRs,
   generateOrderNumber,
   generateUnguessableOrderId,
+  getActiveOnlinePaymentConfig,
   getTodayDateKey,
+  isOnlinePaymentMethod,
 } from '../utils/calculations';
+import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 const LazyLeafletPinMap = React.lazy(() => import('./LeafletPinMap'));
 
@@ -81,16 +83,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
-  // Payment state
+  // Payment state (3 frictionless choices — no TID or sender number needed)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
-  const [transactionId, setTransactionId] = useState('');
-  const [senderNumber, setSenderNumber] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const urgentFeeAmount = Math.max(0, settings.urgentDeliveryFee ?? 50);
+  const onlineConfig = useMemo(() => getActiveOnlinePaymentConfig(settings), [settings]);
 
   const summary = useMemo(
     () =>
@@ -108,10 +108,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const activeColonies = colonies.filter((c) => c.active);
   const activeMethod: PaymentMethod =
-    (paymentMethod === 'jazzcash' && !settings.jazzcashEnabled) ||
-    (paymentMethod === 'easypaisa' && !settings.easypaisaEnabled)
-      ? 'cod'
-      : paymentMethod;
+    !onlineConfig.enabled && isOnlinePaymentMethod(paymentMethod) ? 'cod' : paymentMethod;
 
   const handleUseCurrentLocation = () => {
     setGeoError(null);
@@ -143,16 +140,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
-  };
-
-  const handleCopyAccount = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -195,17 +182,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       return;
     }
 
-    const cleanTid = transactionId.trim();
-    const cleanSender = senderNumber.trim();
-    if ((activeMethod === 'jazzcash' || activeMethod === 'easypaisa') && cleanTid.length < 4) {
-      setErrorMsg(
-        lang === 'ur'
-          ? 'براہِ کرم ادائیگی کی ٹرانزیکشن آئی ڈی (TID) درج کریں۔'
-          : 'Please enter the payment Transaction ID (TID) after sending.'
-      );
-      return;
-    }
-
     setSubmitting(true);
     const orderId = generateUnguessableOrderId();
     const orderNumber = generateOrderNumber();
@@ -232,8 +208,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         total: summary.total,
         paymentMethod: activeMethod,
         paymentStatus,
-        transactionId: activeMethod === 'cod' ? '' : cleanTid,
-        senderNumber: activeMethod === 'cod' ? '' : cleanSender,
+        transactionId: '',
+        senderNumber: '',
         isUrgent,
         urgentFee: summary.urgentFee,
         status: 'new',
@@ -260,8 +236,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         total: summary.total,
         paymentMethod: activeMethod,
         paymentStatus,
-        transactionId: activeMethod === 'cod' ? '' : cleanTid,
-        senderNumber: activeMethod === 'cod' ? '' : cleanSender,
+        transactionId: '',
+        senderNumber: '',
         isUrgent,
         urgentFee: summary.urgentFee,
         status: 'new',
@@ -292,23 +268,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setSubmitting(false);
     }
   };
-
-  const selectedOnlineDetails =
-    activeMethod === 'jazzcash'
-      ? {
-          label: t.jazzcashLabel,
-          title: settings.jazzcashTitle,
-          number: settings.jazzcashNumber,
-          qr: settings.jazzcashQr,
-        }
-      : activeMethod === 'easypaisa'
-      ? {
-          label: t.easypaisaLabel,
-          title: settings.easypaisaTitle,
-          number: settings.easypaisaNumber,
-          qr: settings.easypaisaQr,
-        }
-      : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end md:items-center justify-center">
@@ -629,14 +588,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   )}
                 </div>
 
-                {/* Payment Method (COD + enabled JazzCash / Easypaisa) */}
+                {/* Payment Method (3 Frictionless Choices: COD, Online Pay Now, Online on Delivery) */}
                 <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3.5">
                   <span className="block text-xs font-semibold text-[#5C665F]">{t.paymentMethod}</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2.5">
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cod')}
-                      className={`min-h-[44px] flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold border-2 transition ${
+                      className={`min-h-[48px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold border-2 text-start transition ${
                         activeMethod === 'cod'
                           ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
                           : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
@@ -646,119 +605,44 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span>{t.codLabel}</span>
                     </button>
 
-                    {settings.jazzcashEnabled && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('jazzcash')}
-                        className={`min-h-[44px] flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold border-2 transition ${
-                          activeMethod === 'jazzcash'
-                            ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
-                            : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
-                        }`}
-                      >
-                        <Smartphone className="w-4 h-4 shrink-0 text-red-600" />
-                        <span>{t.jazzcashLabel}</span>
-                      </button>
-                    )}
+                    {onlineConfig.enabled && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('online_now')}
+                          className={`min-h-[48px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold border-2 text-start transition ${
+                            activeMethod === 'online_now'
+                              ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
+                              : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
+                          }`}
+                        >
+                          <Smartphone className="w-4 h-4 shrink-0" />
+                          <span>{t.onlineNowLabel}</span>
+                        </button>
 
-                    {settings.easypaisaEnabled && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('easypaisa')}
-                        className={`min-h-[44px] flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold border-2 transition ${
-                          activeMethod === 'easypaisa'
-                            ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
-                            : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
-                        }`}
-                      >
-                        <Smartphone className="w-4 h-4 shrink-0 text-emerald-600" />
-                        <span>{t.easypaisaLabel}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('online_on_delivery')}
+                          className={`min-h-[48px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold border-2 text-start transition ${
+                            activeMethod === 'online_on_delivery'
+                              ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
+                              : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
+                          }`}
+                        >
+                          <Truck className="w-4 h-4 shrink-0" />
+                          <span>{t.onlineOnDeliveryLabel}</span>
+                        </button>
+                      </>
                     )}
                   </div>
 
-                  {selectedOnlineDetails && (
-                    <div className="rounded-2xl bg-[#FAF9F6] border border-stone-200 p-4 space-y-3">
-                      <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
-                        {selectedOnlineDetails.qr && (
-                          <img
-                            src={selectedOnlineDetails.qr}
-                            alt={`${selectedOnlineDetails.label} QR`}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-36 h-36 object-contain rounded-xl border border-stone-200 bg-white p-1.5 shrink-0"
-                          />
-                        )}
-                        <div className="flex-1 w-full space-y-2 text-start">
-                          <div className="text-xs font-bold text-[#1A201C]">
-                            {selectedOnlineDetails.label}
-                          </div>
-                          {selectedOnlineDetails.title && (
-                            <div className="text-xs text-[#5C665F]">
-                              {lang === 'ur' ? 'اکاؤنٹ ٹائٹل:' : 'Account Title:'}{' '}
-                              <span className="font-bold text-[#1A201C]">{selectedOnlineDetails.title}</span>
-                            </div>
-                          )}
-                          {selectedOnlineDetails.number && (
-                            <div className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded-xl px-3 py-2">
-                              <span className="font-mono text-sm font-bold text-[#1A201C] tabular-nums">
-                                {selectedOnlineDetails.number}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyAccount(activeMethod, selectedOnlineDetails.number)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-[#15803d] hover:bg-emerald-100"
-                              >
-                                {copiedKey === activeMethod ? (
-                                  <>
-                                    <Check className="w-3.5 h-3.5" />
-                                    <span>{t.copied}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3.5 h-3.5" />
-                                    <span>{t.copyNumber}</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <div>
-                          <label htmlFor="pay-tid" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                            {t.transactionIdLabel} *
-                          </label>
-                          <input
-                            id="pay-tid"
-                            type="text"
-                            required
-                            minLength={4}
-                            placeholder={lang === 'ur' ? 'مثال: 0123456789' : 'e.g. 0123456789'}
-                            value={transactionId}
-                            onChange={(e) => setTransactionId(e.target.value)}
-                            className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="pay-sender" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                            {t.senderNumberLabel}
-                          </label>
-                          <input
-                            id="pay-sender"
-                            type="tel"
-                            placeholder="03001234567"
-                            value={senderNumber}
-                            onChange={(e) => setSenderNumber(e.target.value)}
-                            className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                          />
-                        </div>
-                      </div>
-
-                      <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                        {t.paymentVerificationNote}
+                  {isOnlinePaymentMethod(activeMethod) && (
+                    <div className="space-y-3">
+                      <OnlinePaymentDetailsCard settings={settings} />
+                      <p className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                        {activeMethod === 'online_on_delivery'
+                          ? t.onlineOnDeliveryHint
+                          : t.onlinePayNowHint}
                       </p>
                     </div>
                   )}

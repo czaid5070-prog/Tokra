@@ -265,6 +265,7 @@ function AppContent() {
           <Suspense fallback={<PanelSkeleton />}>
             <LazyOrderStatusPage
               orderId={route.orderId}
+              settings={settings}
               onBack={() => navigateTo('/', { name: 'shop' })}
             />
           </Suspense>

@@ -8,6 +8,7 @@ import type {
   DeliverySlot,
   Expense,
   ExpenseCategory,
+  OnlinePaymentMode,
   Order,
   OrderItem,
   OrderStatus,
@@ -61,6 +62,29 @@ export interface AuthTokenPayload {
 let ephemeralSecretHex: string | null = null;
 let cachedEnvSecretHex: string | null = null;
 let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
+let settingsColumnsEnsured = false;
+
+async function ensureBusinessSettingsColumns(db: D1DatabaseLike): Promise<void> {
+  if (settingsColumnsEnsured) return;
+  const alterStatements = [
+    'ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50',
+    'ALTER TABLE business_settings ADD COLUMN online_payment_enabled INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE business_settings ADD COLUMN online_payment_mode TEXT NOT NULL DEFAULT 'personal'",
+    "ALTER TABLE business_settings ADD COLUMN online_account_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE business_settings ADD COLUMN online_account_number TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE business_settings ADD COLUMN online_business_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE business_settings ADD COLUMN online_qr_code TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT ''",
+  ];
+  for (const sql of alterStatements) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Column already exists on D1 table
+    }
+  }
+  settingsColumnsEnsured = true;
+}
 
 const PHONE_REGEX = /^03\d{9}$/;
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling to cleanly support 60m idle timeout + sliding refresh
@@ -487,6 +511,23 @@ function mapSummaryRow(row: Record<string, unknown>): DailySummary {
 
 function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
   if (!row) return { ...DEFAULT_SETTINGS };
+  const legacyEnabled = Boolean(row.jazzcash_enabled || row.easypaisa_enabled);
+  const legacyTitle = String(row.jazzcash_title ?? '') || String(row.easypaisa_title ?? '');
+  const legacyNumber = String(row.jazzcash_number ?? '') || String(row.easypaisa_number ?? '');
+  const legacyQr = String(row.jazzcash_qr ?? '') || String(row.easypaisa_qr ?? '');
+
+  const onlinePaymentEnabled =
+    row.online_payment_enabled != null ? Boolean(row.online_payment_enabled) : legacyEnabled;
+  const rawMode = String(row.online_payment_mode ?? '');
+  const onlinePaymentMode: OnlinePaymentMode =
+    rawMode === 'business'
+      ? 'business'
+      : rawMode === 'personal'
+      ? 'personal'
+      : legacyQr && !legacyNumber
+      ? 'business'
+      : 'personal';
+
   return {
     businessNameEn: String(row.business_name_en ?? DEFAULT_SETTINGS.businessNameEn),
     businessNameUr: String(row.business_name_ur ?? DEFAULT_SETTINGS.businessNameUr),
@@ -497,6 +538,13 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
       row.urgent_delivery_fee == null
         ? DEFAULT_SETTINGS.urgentDeliveryFee
         : Number(row.urgent_delivery_fee),
+    onlinePaymentEnabled,
+    onlinePaymentMode,
+    onlineAccountName: String(row.online_account_name ?? '') || legacyTitle,
+    onlineAccountNumber: String(row.online_account_number ?? '') || legacyNumber,
+    onlineBusinessName: String(row.online_business_name ?? ''),
+    onlineQrCode: String(row.online_qr_code ?? '') || legacyQr,
+    onlineTillId: String(row.online_till_id ?? ''),
     jazzcashEnabled: Boolean(row.jazzcash_enabled),
     jazzcashTitle: String(row.jazzcash_title ?? ''),
     jazzcashNumber: String(row.jazzcash_number ?? ''),
@@ -772,8 +820,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
       const total = subtotal + deliveryFee + urgentFee;
 
-      const paymentMethod: PaymentMethod =
-        body.paymentMethod === 'jazzcash' || body.paymentMethod === 'easypaisa' ? body.paymentMethod : 'cod';
+      const validPaymentMethods = new Set<PaymentMethod>([
+        'cod',
+        'online_now',
+        'online_on_delivery',
+        'jazzcash',
+        'easypaisa',
+      ]);
+      const paymentMethod: PaymentMethod = validPaymentMethods.has(body.paymentMethod)
+        ? body.paymentMethod
+        : 'cod';
       const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
       const deliverySlot: DeliverySlot = body.deliverySlot === 'evening' ? 'evening' : 'morning';
 
@@ -979,18 +1035,30 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path === '/api/admin/settings' && method === 'PUT') {
         const body = await readJsonBody<Omit<BusinessSettings, 'updatedAt'>>(request);
         if (!body) return errorResponse('Invalid settings payload');
+        const onlineQr = String(body.onlineQrCode ?? '');
         const jcQr = String(body.jazzcashQr ?? '');
         const epQr = String(body.easypaisaQr ?? '');
-        if (!isSafeImageUrl(jcQr) || !isSafeImageUrl(epQr)) {
+        if (!isSafeImageUrl(onlineQr) || !isSafeImageUrl(jcQr) || !isSafeImageUrl(epQr)) {
           return errorResponse('Invalid QR image URL');
         }
+        if (onlineQr.length > 260_000 || jcQr.length > 260_000 || epQr.length > 260_000) {
+          return errorResponse('QR image is too large. Please upload a smaller or compressed QR image.');
+        }
+
+        await ensureBusinessSettingsColumns(env.DB);
+
+        const onlineMode: OnlinePaymentMode = body.onlinePaymentMode === 'business' ? 'business' : 'personal';
+        const onlineEnabled = body.onlinePaymentEnabled ? 1 : 0;
+
         await env.DB.prepare(
           `INSERT INTO business_settings (
              id, business_name_en, business_name_ur, whatsapp_number, delivery_fee, free_delivery_above,
              urgent_delivery_fee,
+             online_payment_enabled, online_payment_mode, online_account_name, online_account_number,
+             online_business_name, online_qr_code, online_till_id,
              jazzcash_enabled, jazzcash_title, jazzcash_number, jazzcash_qr,
              easypaisa_enabled, easypaisa_title, easypaisa_number, easypaisa_qr, updated_at
-           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              business_name_en = excluded.business_name_en,
              business_name_ur = excluded.business_name_ur,
@@ -998,6 +1066,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
              delivery_fee = excluded.delivery_fee,
              free_delivery_above = excluded.free_delivery_above,
              urgent_delivery_fee = excluded.urgent_delivery_fee,
+             online_payment_enabled = excluded.online_payment_enabled,
+             online_payment_mode = excluded.online_payment_mode,
+             online_account_name = excluded.online_account_name,
+             online_account_number = excluded.online_account_number,
+             online_business_name = excluded.online_business_name,
+             online_qr_code = excluded.online_qr_code,
+             online_till_id = excluded.online_till_id,
              jazzcash_enabled = excluded.jazzcash_enabled,
              jazzcash_title = excluded.jazzcash_title,
              jazzcash_number = excluded.jazzcash_number,
@@ -1019,6 +1094,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             Number.isFinite(Number(body.urgentDeliveryFee))
               ? Math.max(0, Number(body.urgentDeliveryFee))
               : DEFAULT_SETTINGS.urgentDeliveryFee,
+            onlineEnabled,
+            onlineMode,
+            String(body.onlineAccountName || '').trim(),
+            String(body.onlineAccountNumber || '').trim(),
+            String(body.onlineBusinessName || '').trim(),
+            onlineQr,
+            String(body.onlineTillId || '').trim(),
             body.jazzcashEnabled ? 1 : 0,
             String(body.jazzcashTitle || '').trim(),
             String(body.jazzcashNumber || '').trim(),

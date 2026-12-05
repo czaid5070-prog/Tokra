@@ -13,7 +13,15 @@ import {
 } from 'lucide-react';
 import { adminUpdateOrder, fetchOrdersPage } from '../../lib/apiService';
 import type { Colony, Order, OrderStatus, Rider } from '../../types';
-import { buildGoogleMapsUrl, downloadCsv, formatQtyLabel, formatRs, getTodayDateKey } from '../../utils/calculations';
+import {
+  buildGoogleMapsUrl,
+  downloadCsv,
+  formatQtyLabel,
+  formatRs,
+  getPaymentMethodDisplayLabel,
+  getTodayDateKey,
+  isOnlinePaymentMethod,
+} from '../../utils/calculations';
 
 interface AdminOrdersProps {
   colonies: Colony[];
@@ -42,9 +50,13 @@ function getStatusBadge(status: OrderStatus): { label: string; className: string
 }
 
 function getPaymentBadge(ord: Order): { label: string; className: string } {
-  const isOnline = ord.paymentMethod === 'jazzcash' || ord.paymentMethod === 'easypaisa';
+  const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
   const methodLabel =
-    ord.paymentMethod === 'jazzcash'
+    ord.paymentMethod === 'online_now'
+      ? 'Online (Pay Now)'
+      : ord.paymentMethod === 'online_on_delivery'
+      ? 'Online on Delivery'
+      : ord.paymentMethod === 'jazzcash'
       ? 'Online · JazzCash'
       : ord.paymentMethod === 'easypaisa'
       ? 'Online · Easypaisa'
@@ -52,8 +64,14 @@ function getPaymentBadge(ord: Order): { label: string; className: string } {
 
   if (ord.paymentStatus === 'paid') {
     return {
-      label: isOnline ? `${methodLabel} · Verified / Received` : `${methodLabel} · Payment Received`,
+      label: isOnline ? `${methodLabel} · Verified / Paid` : `${methodLabel} · Payment Received`,
       className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
+    };
+  }
+  if (ord.paymentMethod === 'online_on_delivery') {
+    return {
+      label: `${methodLabel} · Pay on Arrival`,
+      className: 'bg-blue-50 text-blue-800 border-blue-200',
     };
   }
   if (isOnline || ord.paymentStatus === 'pending_verification') {
@@ -185,7 +203,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         o.urgentFee ?? 0,
         o.items.map((i) => `${i.nameEn} ${formatQtyLabel(i.qty, i.unit)}`).join('; '),
         o.total,
-        o.paymentMethod === 'cod' ? 'Cash (COD)' : `Online (${o.paymentMethod})`,
+        getPaymentMethodDisplayLabel(o.paymentMethod, 'en'),
         o.paymentStatus,
         o.transactionId || '',
         getStatusBadge(o.status).label,
@@ -213,9 +231,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
         <p>
           <strong>Order &amp; Payment Workflow:</strong> New orders arrive as <strong>Pending</strong>. Tap{' '}
-          <strong>Confirm &amp; Start Preparing</strong> to accept, or <strong>Cancel Order</strong> to cancel. For
-          JazzCash/Easypaisa transfers, check the Transaction ID (TID) and tap{' '}
-          <strong>Online Payment Verified / Received</strong> so the Rider sees it is already paid.
+          <strong>Confirm &amp; Start Preparing</strong> to accept, or <strong>Cancel Order</strong> to cancel. For{' '}
+          <strong>Online (Pay Now)</strong> or <strong>Online on Delivery</strong> orders, verify the receipt on
+          WhatsApp and tap <strong>Online Payment Verified / Received</strong> so the Rider sees it is already paid.
         </p>
       </div>
 
@@ -289,7 +307,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           {orders.map((ord) => {
             const statusBadge = getStatusBadge(ord.status);
             const payBadge = getPaymentBadge(ord);
-            const isOnline = ord.paymentMethod === 'jazzcash' || ord.paymentMethod === 'easypaisa';
+            const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
             const hasPin = ord.lat != null && ord.lng != null;
             const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered' && ord.status !== 'cancelled';
             const isCancelled = ord.status === 'cancelled';

@@ -4,7 +4,7 @@ import { Clock, RotateCcw, ShoppingBag, Zap } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { Product } from '../types';
-import { formatQtyLabel, formatRs } from '../utils/calculations';
+import { formatQtyLabel, formatRs, getPaymentMethodDisplayLabel } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
 
 interface OrderHistoryPageProps {
@@ -36,12 +36,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
       ) : (
         <div className="space-y-4">
           {orderHistory.map((ord) => {
-            const methodLabel =
-              ord.paymentMethod === 'jazzcash'
-                ? t.jazzcashLabel
-                : ord.paymentMethod === 'easypaisa'
-                ? t.easypaisaLabel
-                : t.codBadge;
+            const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod, lang);
             return (
               <div key={ord.id} className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-stone-100 pb-3">

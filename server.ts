@@ -99,6 +99,27 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!settingColNames.has('urgent_delivery_fee')) {
       safeAlter('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50;');
     }
+    if (!settingColNames.has('online_payment_enabled')) {
+      safeAlter('ALTER TABLE business_settings ADD COLUMN online_payment_enabled INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!settingColNames.has('online_payment_mode')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_payment_mode TEXT NOT NULL DEFAULT 'personal';");
+    }
+    if (!settingColNames.has('online_account_name')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_account_name TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('online_account_number')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_account_number TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('online_business_name')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_business_name TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('online_qr_code')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_qr_code TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('online_till_id')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT '';");
+    }
   }
 }
 

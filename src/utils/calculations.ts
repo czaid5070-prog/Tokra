@@ -1,10 +1,13 @@
 // v2
 import type {
+  BusinessSettings,
   CartItem,
   DailySummary,
   Expense,
+  OnlinePaymentMode,
   Order,
   OrderItem,
+  PaymentMethod,
   Purchase,
   SupplierPayment,
 } from '../types';
@@ -230,6 +233,72 @@ export function buildGoogleMapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
 }
 
+export function isOnlinePaymentMethod(method?: PaymentMethod | string): boolean {
+  return (
+    method === 'online_now' ||
+    method === 'online_on_delivery' ||
+    method === 'jazzcash' ||
+    method === 'easypaisa'
+  );
+}
+
+export function getPaymentMethodDisplayLabel(method?: PaymentMethod | string, lang: 'en' | 'ur' = 'en'): string {
+  if (method === 'online_now') {
+    return lang === 'ur' ? 'آن لائن ادائیگی (ابھی ادا کریں)' : 'Online Payment (Pay Now)';
+  }
+  if (method === 'online_on_delivery') {
+    return lang === 'ur' ? 'ڈیلیوری پر آن لائن ادائیگی' : 'Online Payment on Order Received';
+  }
+  if (method === 'jazzcash') {
+    return lang === 'ur' ? 'آن لائن (JazzCash)' : 'Online (JazzCash)';
+  }
+  if (method === 'easypaisa') {
+    return lang === 'ur' ? 'آن لائن (Easypaisa)' : 'Online (Easypaisa)';
+  }
+  return lang === 'ur' ? 'کیش آن ڈیلیوری (نقد)' : 'Cash on Delivery (COD)';
+}
+
+export function getActiveOnlinePaymentConfig(settings: BusinessSettings): {
+  enabled: boolean;
+  mode: OnlinePaymentMode;
+  accountName: string;
+  accountNumber: string;
+  businessName: string;
+  qrCode: string;
+  tillId: string;
+} {
+  const legacyEnabled = Boolean(settings.jazzcashEnabled || settings.easypaisaEnabled);
+  const enabled = Boolean(settings.onlinePaymentEnabled || legacyEnabled);
+  const mode: OnlinePaymentMode = settings.onlinePaymentMode === 'business' ? 'business' : 'personal';
+  const accountName =
+    settings.onlineAccountName?.trim() ||
+    settings.jazzcashTitle?.trim() ||
+    settings.easypaisaTitle?.trim() ||
+    '';
+  const accountNumber =
+    settings.onlineAccountNumber?.trim() ||
+    settings.jazzcashNumber?.trim() ||
+    settings.easypaisaNumber?.trim() ||
+    '';
+  const businessName = settings.onlineBusinessName?.trim() || settings.businessNameEn?.trim() || 'TazaSabzi';
+  const qrCode =
+    settings.onlineQrCode?.trim() ||
+    settings.jazzcashQr?.trim() ||
+    settings.easypaisaQr?.trim() ||
+    '';
+  const tillId = settings.onlineTillId?.trim() || '';
+
+  return {
+    enabled,
+    mode,
+    accountName,
+    accountNumber,
+    businessName,
+    qrCode,
+    tillId,
+  };
+}
+
 export function buildWhatsAppOrderUrl(
   businessWhatsappRaw: string,
   order: {
@@ -246,18 +315,13 @@ export function buildWhatsAppOrderUrl(
     total: number;
     isUrgent?: boolean;
     urgentFee?: number;
-    paymentMethod?: 'cod' | 'jazzcash' | 'easypaisa';
+    paymentMethod?: PaymentMethod;
     transactionId?: string;
   },
   businessName: string
 ): string {
   const digits = sanitizePhone(businessWhatsappRaw);
-  const paymentLabel =
-    order.paymentMethod === 'jazzcash'
-      ? `JazzCash (TxID: ${order.transactionId || 'N/A'})`
-      : order.paymentMethod === 'easypaisa'
-      ? `Easypaisa (TxID: ${order.transactionId || 'N/A'})`
-      : 'Cash on Delivery (COD)';
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
   const lines = [
     `*${businessName} - ${order.isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
     `Colony: ${order.colonyName}`,
@@ -280,6 +344,33 @@ export function buildWhatsAppOrderUrl(
   if (order.note.trim()) {
     lines.push(`Note: ${order.note.trim()}`);
   }
+  const encodedText = encodeURIComponent(lines.join('\n'));
+  return digits ? `https://wa.me/${digits}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+}
+
+export function buildWhatsAppPaymentReceiptUrl(
+  businessWhatsappRaw: string,
+  order: {
+    id?: string;
+    orderNumber: string;
+    paymentMethod?: PaymentMethod;
+    total: number;
+    customerName?: string;
+  },
+  businessName: string
+): string {
+  const digits = sanitizePhone(businessWhatsappRaw);
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
+  const lines = [
+    `*${businessName} - Payment Receipt*`,
+    `Order ID: ${order.orderNumber || order.id || ''}`,
+    `Payment Type: ${paymentLabel}`,
+    `Total Amount: ${formatRs(order.total)}`,
+  ];
+  if (order.customerName?.trim()) {
+    lines.push(`Customer: ${order.customerName.trim()}`);
+  }
+  lines.push('', 'Please find my payment receipt/screenshot attached.');
   const encodedText = encodeURIComponent(lines.join('\n'));
   return digits ? `https://wa.me/${digits}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
 }

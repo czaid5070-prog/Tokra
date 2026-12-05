@@ -1,15 +1,34 @@
-// v2
+// v3
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, PackageCheck, RefreshCw, Truck, XCircle, Zap } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+  PackageCheck,
+  RefreshCw,
+  ShieldCheck,
+  Truck,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchOrderById } from '../lib/apiService';
-import type { Order, OrderStatus } from '../types';
-import { formatQtyLabel, formatRs } from '../utils/calculations';
+import type { BusinessSettings, Order, OrderStatus } from '../types';
+import {
+  buildWhatsAppPaymentReceiptUrl,
+  formatQtyLabel,
+  formatRs,
+  getPaymentMethodDisplayLabel,
+  isOnlinePaymentMethod,
+} from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
+import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 interface OrderStatusPageProps {
   orderId: string;
+  settings: BusinessSettings;
   onBack: () => void;
 }
 
@@ -20,7 +39,7 @@ const STEPS: { key: OrderStatus; icon: React.FC<{ className?: string }> }[] = [
   { key: 'delivered', icon: CheckCircle2 },
 ];
 
-export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBack }) => {
+export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, settings, onBack }) => {
   const { lang, t } = useLanguage();
   const { orderHistory, updateLocalOrderStatus } = useCart();
   const [order, setOrder] = useState<Order | null>(null);
@@ -72,15 +91,31 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBac
   }, [orderId]);
 
   const currentIndex = order ? STEPS.findIndex((s) => s.key === order.status) : 0;
+  const isOnline = order ? isOnlinePaymentMethod(order.paymentMethod) : false;
+  const isPaid = order?.paymentStatus === 'paid';
+  const businessName = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
 
+  const paymentMethodLabel = order ? getPaymentMethodDisplayLabel(order.paymentMethod, lang) : '';
   const paymentStatusLabel = order
     ? order.paymentMethod === 'cod'
-      ? order.paymentStatus === 'paid'
-        ? `${t.codBadge} · ${t.paymentReceivedBadge}`
-        : t.codBadge
-      : `${order.paymentMethod === 'jazzcash' ? t.jazzcashLabel : t.easypaisaLabel} · ${
-          order.paymentStatus === 'paid' ? t.paymentReceivedBadge : t.pendingVerificationBadge
-        }`
+      ? isPaid
+        ? `${paymentMethodLabel} · ${t.paymentReceivedBadge}`
+        : paymentMethodLabel
+      : `${paymentMethodLabel} · ${isPaid ? t.paymentVerifiedBadge : t.pendingVerificationBadge}`
+    : '';
+
+  const receiptWhatsAppHref = order
+    ? buildWhatsAppPaymentReceiptUrl(
+        settings.whatsappNumber,
+        {
+          id: order.id,
+          orderNumber: order.orderNumber,
+          paymentMethod: order.paymentMethod,
+          total: order.total,
+          customerName: order.customerName,
+        },
+        businessName
+      )
     : '';
 
   return (
@@ -132,16 +167,58 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, onBac
                 {order.colonyName} · {order.houseNo}
               </p>
             </div>
-            <div className="text-end">
+            <div className="text-end space-y-1">
               <div className="text-base font-extrabold text-[#15803d] tabular-nums">
                 {formatRs(order.total)}
               </div>
               <div className="text-xs text-[#5C665F]">{paymentStatusLabel}</div>
-              {order.transactionId && (
-                <div className="text-[11px] font-mono text-[#5C665F]">TID: {order.transactionId}</div>
+              {isPaid && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 text-[#15803d] px-2 py-0.5 text-[11px] font-extrabold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{t.paymentVerifiedBadge}</span>
+                </span>
               )}
             </div>
           </div>
+
+          {/* Online Payment Details Card + QR Code + WhatsApp Receipt CTA (visible until paid/verified) */}
+          {isOnline && order.status !== 'cancelled' && (
+            isPaid ? (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center gap-3 text-emerald-950">
+                <div className="w-10 h-10 rounded-xl bg-[#15803d] text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold">{t.paymentVerifiedBadge}</p>
+                  <p className="text-xs text-[#15803d]">
+                    {lang === 'ur'
+                      ? 'آپ کی آن لائن ادائیگی موصول اور تصدیق ہو چکی ہے۔ شکریہ!'
+                      : 'Your online payment has been received and verified. Thank you!'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <OnlinePaymentDetailsCard settings={settings} largeQr />
+
+                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 font-medium">
+                  {order.paymentMethod === 'online_on_delivery'
+                    ? t.onlineOnDeliveryHint
+                    : t.onlinePayNowHint}
+                </p>
+
+                <a
+                  href={receiptWhatsAppHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[48px] rounded-2xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition shadow-sm"
+                >
+                  <MessageCircle className="w-5 h-5" />
+                  <span>{t.sendReceiptOnWhatsApp}</span>
+                </a>
+              </div>
+            )
+          )}
 
           {/* Cancelled Banner or 4-Step Progress Timeline */}
           {order.status === 'cancelled' ? (
