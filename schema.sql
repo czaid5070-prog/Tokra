@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_sort ON products(sort_order, name_en);
+CREATE INDEX IF NOT EXISTS idx_products_instock ON products(in_stock);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 
 CREATE TABLE IF NOT EXISTS colonies (
   id TEXT PRIMARY KEY,
@@ -30,6 +32,7 @@ CREATE TABLE IF NOT EXISTS colonies (
 );
 
 CREATE INDEX IF NOT EXISTS idx_colonies_slug ON colonies(slug);
+CREATE INDEX IF NOT EXISTS idx_colonies_active ON colonies(active);
 
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
@@ -65,6 +68,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_colony_slug ON orders(colony_slug);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
 
 CREATE TABLE IF NOT EXISTS riders (
   id TEXT PRIMARY KEY,
@@ -78,6 +82,7 @@ CREATE TABLE IF NOT EXISTS riders (
 );
 
 CREATE INDEX IF NOT EXISTS idx_riders_email ON riders(email);
+CREATE INDEX IF NOT EXISTS idx_riders_active ON riders(active);
 
 CREATE TABLE IF NOT EXISTS customers (
   id TEXT PRIMARY KEY,
@@ -93,6 +98,7 @@ CREATE TABLE IF NOT EXISTS customers (
 );
 
 CREATE INDEX IF NOT EXISTS idx_customers_updated ON customers(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 
 CREATE TABLE IF NOT EXISTS suppliers (
   id TEXT PRIMARY KEY,
@@ -121,6 +127,7 @@ CREATE TABLE IF NOT EXISTS purchases (
 );
 
 CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases(date_key);
+CREATE INDEX IF NOT EXISTS idx_purchases_supplier ON purchases(supplier_id);
 
 CREATE TABLE IF NOT EXISTS supplier_payments (
   id TEXT PRIMARY KEY,
@@ -157,6 +164,8 @@ CREATE TABLE IF NOT EXISTS customer_credit (
   date_key TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_credit_phone ON customer_credit(customer_phone);
 
 CREATE TABLE IF NOT EXISTS daily_summary (
   id TEXT PRIMARY KEY,

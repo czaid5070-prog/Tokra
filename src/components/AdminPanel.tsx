@@ -7,6 +7,7 @@ import {
   LogOut,
   MapPin,
   Package,
+  RefreshCw,
   Settings,
   ShoppingBasket,
   Users,
@@ -63,9 +64,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [todayOrders, setTodayOrders] = useState<Order[]>([]);
   const [todaySummary, setTodaySummary] = useState<DailySummary | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date>(new Date());
 
   const syncTodayAndLoad = useCallback(async () => {
     setSyncError(null);
+    setIsRefreshing(true);
     try {
       const today = getTodayDateKey();
       const [riderList, ordList] = await Promise.all([fetchRiders(), fetchOrdersByDate(today)]);
@@ -76,14 +80,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
       const sum = await recomputeAndSaveDailySummary(today);
       setTodaySummary(sum);
+      setLastSynced(new Date());
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to sync admin data.';
       setSyncError(msg);
+    } finally {
+      setIsRefreshing(false);
     }
   }, []);
 
+  // 35-second interval auto-refresh with page visibility pause/resume
   useEffect(() => {
     void syncTodayAndLoad();
+
+    let timer: number | null = null;
+
+    const scheduleNext = () => {
+      if (timer) window.clearInterval(timer);
+      timer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          void syncTodayAndLoad();
+        }
+      }, 35_000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncTodayAndLoad();
+        scheduleNext();
+      } else if (timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (timer) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [syncTodayAndLoad]);
 
   return (
@@ -140,6 +177,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
         {/* Active Admin Workspace */}
         <div className="flex-1 min-w-0 w-full space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm no-print">
+            <div className="text-xs text-[#5C665F]">
+              Auto-refresh active (every 35s) · Last updated:{' '}
+              <span className="font-semibold text-[#1A201C]">
+                {lastSynced.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={syncTodayAndLoad}
+              className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[#15803d] ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Refreshing...' : 'Manual Refresh'}</span>
+            </button>
+          </div>
+
           {syncError && (
             <div className="rounded-2xl bg-red-50 border border-red-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
               <p className="text-xs font-medium text-red-800">{syncError}</p>
