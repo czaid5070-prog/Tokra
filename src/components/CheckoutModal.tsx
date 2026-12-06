@@ -1,5 +1,5 @@
 // v2
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   CheckCircle2,
@@ -86,6 +86,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [lat, setLat] = useState<number | null>(savedProfile?.lat ?? null);
   const [lng, setLng] = useState<number | null>(savedProfile?.lng ?? null);
   const [showMap, setShowMap] = useState(false);
+  const [mapResizeTick, setMapResizeTick] = useState(0);
   const [locating, setLocating] = useState(false);
   const [geoAccuracy, setGeoAccuracy] = useState<number | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -98,6 +99,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const urgentFeeAmount = Math.max(0, settings.urgentDeliveryFee ?? 50);
   const onlineConfig = useMemo(() => getActiveOnlinePaymentConfig(settings), [settings]);
+
+  useEffect(() => {
+    if (open && showMap) {
+      setMapResizeTick((n) => n + 1);
+    }
+  }, [open, showMap]);
 
   const summary = useMemo(
     () =>
@@ -143,6 +150,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setLng(nextLng);
       setGeoAccuracy(Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null);
       setShowMap(true);
+      setMapResizeTick((n) => n + 1);
       setLocating(false);
     };
 
@@ -623,7 +631,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         {!showMap && (
                           <button
                             type="button"
-                            onClick={() => setShowMap(true)}
+                            onClick={() => {
+                              setShowMap(true);
+                              setMapResizeTick((n) => n + 1);
+                            }}
                             className="font-semibold text-[#15803d] hover:underline"
                           >
                             {t.adjustOnMap}
@@ -650,7 +661,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   {showMap && lat != null && lng != null && (
                     <Suspense
                       fallback={
-                        <div className="w-full h-44 rounded-2xl border border-stone-200 bg-stone-100 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
+                        <div className="w-full h-52 sm:h-56 rounded-2xl border border-stone-200 bg-stone-100 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
                           {lang === 'ur' ? 'نقشہ لوڈ ہو رہا ہے...' : 'Loading map...'}
                         </div>
                       }
@@ -658,6 +669,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <LazyLeafletPinMap
                         lat={lat}
                         lng={lng}
+                        resizeTrigger={mapResizeTick}
                         onChange={(nextLat, nextLng) => {
                           setLat(nextLat);
                           setLng(nextLng);
