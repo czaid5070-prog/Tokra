@@ -1,4 +1,4 @@
-// v3
+// v4 - Clean Username + Password Login for Main Admin, Sub-Admin & Riders
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -8,10 +8,13 @@ interface LoginPageProps {
   onBackToShop: () => void;
 }
 
+const USERNAME_PATTERN = /^[a-z0-9_.-]{3,50}$/;
+
 export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const { t, lang } = useLanguage();
   const {
     adminConfigured,
+    defaultAdminUsername,
     sessionExpiredNotice,
     dismissSessionExpiredNotice,
     signIn,
@@ -23,29 +26,54 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     void ensureAuthStatusChecked();
   }, [ensureAuthStatusChecked]);
 
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [setupUsername, setSetupUsername] = useState('admintokra');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!adminConfigured && defaultAdminUsername) {
+      setSetupUsername(defaultAdminUsername);
+    }
+  }, [adminConfigured, defaultAdminUsername]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     dismissSessionExpiredNotice();
-    if (!email.trim() || !password) {
+    const normalized = username.trim().toLowerCase();
+    if (!normalized || !password) {
       setErrorMsg(
-        lang === 'ur' ? 'ای میل اور پاس ورڈ دونوں درج کریں۔' : 'Please enter both email and password.'
+        lang === 'ur'
+          ? 'یوزر نیم اور پاس ورڈ دونوں درج کریں۔'
+          : 'Please enter both username and password.'
       );
       return;
     }
     setBusy(true);
     try {
-      await signIn(email, password);
+      await signIn(normalized, password);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (msg.toLowerCase().includes('invalid email or password')) {
-        setErrorMsg(lang === 'ur' ? 'ای میل یا پاس ورڈ غلط ہے۔' : 'Invalid email or password.');
+      const lower = msg.toLowerCase();
+      if (lower.includes('invalid username or password') || lower.includes('invalid email or password')) {
+        setErrorMsg(
+          lang === 'ur' ? 'یوزر نیم یا پاس ورڈ غلط ہے۔' : 'Invalid username or password.'
+        );
+      } else if (lower.includes('too many failed login attempts')) {
+        setErrorMsg(
+          lang === 'ur'
+            ? 'اس اکاؤنٹ پر بہت زیادہ ناکام کوششیں کی گئیں۔ براہِ کرم 15 منٹ بعد دوبارہ کوشش کریں۔'
+            : 'Too many failed login attempts for this account. Please wait 15 minutes.'
+        );
+      } else if (lower.includes('disabled by admin')) {
+        setErrorMsg(
+          lang === 'ur'
+            ? 'آپ کا اکاؤنٹ ایڈمن کی جانب سے معطل کر دیا گیا ہے۔'
+            : msg
+        );
       } else {
         setErrorMsg(msg || (lang === 'ur' ? 'لاگ ان نہیں ہو سکا۔' : 'Sign-in failed.'));
       }
@@ -57,8 +85,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const handleClaimAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!email.trim() || !email.includes('@')) {
-      setErrorMsg(lang === 'ur' ? 'درست ای میل درج کریں۔' : 'Please enter a valid admin email.');
+    const normalized = setupUsername.trim().toLowerCase();
+    if (!USERNAME_PATTERN.test(normalized)) {
+      setErrorMsg(
+        lang === 'ur'
+          ? 'درست یوزر نیم درج کریں (کم از کم 3 حروف: انگریزی حروف، اعداد، _ . -)۔'
+          : 'Please enter a valid username (3-50 lowercase letters, numbers, or _ . -).'
+      );
       return;
     }
     if (password.length < 6) {
@@ -73,7 +106,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     }
     setBusy(true);
     try {
-      await claimAdmin(email, password);
+      await claimAdmin(normalized, password);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -106,27 +139,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <h1 className="text-2xl font-extrabold text-[#1A201C]">
-                {lang === 'ur' ? 'ایڈمن اکاؤنٹ سیٹ اپ' : 'First-Time Admin Setup'}
+                {lang === 'ur' ? 'مین ایڈمن اکاؤنٹ سیٹ اپ' : 'First-Time Main Admin Setup'}
               </h1>
               <p className="text-sm text-[#5C665F]">
                 {lang === 'ur'
-                  ? 'ڈیٹا بیس محفوظ کرنے کے لیے اپنا ایڈمن ای میل اور پاس ورڈ سیٹ کریں۔'
-                  : 'Create the primary Admin email & password for your D1 database.'}
+                  ? 'ڈیٹا بیس محفوظ کرنے کے لیے اپنا مین ایڈمن یوزر نیم اور پاس ورڈ سیٹ کریں۔'
+                  : 'Create the primary Main Admin username & password for your D1 database.'}
               </p>
             </div>
 
             <form onSubmit={handleClaimAdmin} className="space-y-4">
               <div>
-                <label htmlFor="setup-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {t.email}
+                <label htmlFor="setup-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {t.username}
                 </label>
                 <input
-                  id="setup-email"
-                  type="email"
-                  autoComplete="email"
+                  id="setup-username"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admintokra"
+                  value={setupUsername}
+                  onChange={(e) => setSetupUsername(e.target.value)}
                   className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                 />
               </div>
@@ -175,10 +211,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                 {busy
                   ? lang === 'ur'
                     ? 'سیٹ اپ ہو رہا ہے...'
-                    : 'Saving Admin...'
+                    : 'Saving Main Admin...'
                   : lang === 'ur'
-                  ? 'ایڈمن اکاؤنٹ بنائیں'
-                  : 'Claim Admin Access'}
+                  ? 'مین ایڈمن اکاؤنٹ بنائیں'
+                  : 'Create Main Admin Account'}
               </button>
             </form>
           </>
@@ -202,17 +238,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label htmlFor="staff-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {lang === 'ur' ? 'ای میل، یوزر نیم یا فون نمبر' : 'Email, Username or Phone'}
+                <label htmlFor="staff-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {t.username}
                 </label>
                 <input
-                  id="staff-email"
+                  id="staff-username"
                   type="text"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   required
-                  placeholder={lang === 'ur' ? 'admin@tazasabzi.pk یا یوزر نیم' : 'admin@tazasabzi.pk or username'}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={lang === 'ur' ? 'admintokra / subadmintokra / ridertokra' : 'admintokra / subadmintokra / ridertokra'}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                 />
               </div>

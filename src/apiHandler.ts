@@ -47,6 +47,7 @@ export interface D1DatabaseLike {
 
 export interface WorkerEnv {
   DB: D1DatabaseLike;
+  ADMIN_USERNAME?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
@@ -54,6 +55,7 @@ export interface WorkerEnv {
 
 export interface AuthTokenPayload {
   uid: string;
+  username: string;
   email: string;
   role: 'admin' | 'sub_admin' | 'rider';
   exp: number;
@@ -66,10 +68,23 @@ let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
 let settingsColumnsEnsured = false;
 let customerColumnsEnsured = false;
 let riderOrderIndexEnsured = false;
-let subAdminsTableEnsured = false;
+const ensuredSubAdminsDbs = new WeakSet<D1DatabaseLike>();
+const ensuredRidersDbs = new WeakSet<D1DatabaseLike>();
+const ensuredAdminCredsDbs = new WeakSet<D1DatabaseLike>();
+
+const USERNAME_REGEX = /^[a-z0-9_.-]{3,50}$/;
+
+function normalizeUsername(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function getEnvAdminUsername(env: WorkerEnv): string {
+  const raw = env.ADMIN_USERNAME?.trim() || env.ADMIN_EMAIL?.trim() || 'admintokra';
+  return raw.toLowerCase();
+}
 
 async function ensureSubAdminsTable(db: D1DatabaseLike): Promise<void> {
-  if (subAdminsTableEnsured) return;
+  if (ensuredSubAdminsDbs.has(db)) return;
   try {
     await db
       .prepare(
@@ -90,7 +105,52 @@ async function ensureSubAdminsTable(db: D1DatabaseLike): Promise<void> {
   } catch {
     // Column or index already exists on D1
   }
-  subAdminsTableEnsured = true;
+  ensuredSubAdminsDbs.add(db);
+}
+
+async function ensureRidersColumns(db: D1DatabaseLike): Promise<void> {
+  if (ensuredRidersDbs.has(db)) return;
+  try {
+    await db.prepare("ALTER TABLE riders ADD COLUMN username TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Column already exists on D1
+  }
+  try {
+    await db
+      .prepare(
+        "UPDATE riders SET username = LOWER(CASE WHEN INSTR(email, '@') > 0 THEN SUBSTR(email, 1, INSTR(email, '@') - 1) ELSE email END) WHERE username = ''"
+      )
+      .run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username)').run();
+  } catch {
+    // Ignore if index already exists or table is empty
+  }
+  ensuredRidersDbs.add(db);
+}
+
+async function ensureAdminCredentialsColumns(db: D1DatabaseLike): Promise<void> {
+  if (ensuredAdminCredsDbs.has(db)) return;
+  try {
+    await db.prepare("ALTER TABLE admin_credentials ADD COLUMN username TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.prepare("ALTER TABLE admin_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db
+      .prepare(
+        "UPDATE admin_credentials SET username = CASE WHEN email != '' AND INSTR(email, '@') = 0 THEN LOWER(email) ELSE 'admintokra' END WHERE username = ''"
+      )
+      .run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username)').run();
+  } catch {
+    // Ignore if index already exists
+  }
+  ensuredAdminCredsDbs.add(db);
 }
 
 interface ProductsCacheEntry {
@@ -246,6 +306,32 @@ class SlidingWindowLimiter {
     this.store.set(key, active);
     return true;
   }
+
+  isAllowed(key: string): boolean {
+    const now = Date.now();
+    const prev = this.store.get(key);
+    if (!prev) return true;
+    const active = prev.filter((t) => now - t < this.windowMs);
+    if (active.length === 0) {
+      this.store.delete(key);
+      return true;
+    }
+    this.store.set(key, active);
+    return active.length < this.maxHits;
+  }
+
+  record(key: string): void {
+    const now = Date.now();
+    this.pruneOldestIfNeeded(now);
+    const prev = this.store.get(key) ?? [];
+    const active = prev.filter((t) => now - t < this.windowMs);
+    active.push(now);
+    this.store.set(key, active);
+  }
+
+  reset(key: string): void {
+    this.store.delete(key);
+  }
 }
 
 const orderIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 10);
@@ -314,17 +400,7 @@ async function getSigningSecret(env: WorkerEnv): Promise<string> {
   const configured = env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
 
-  // Derive consistent secret across all worker isolates when ADMIN_PASSWORD is set
-  if (env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD) {
-    if (!cachedEnvSecretHex) {
-      cachedEnvSecretHex = await sha256Hex(
-        `tazasabzi-env-session::${env.ADMIN_EMAIL.trim().toLowerCase()}::${env.ADMIN_PASSWORD}`
-      );
-    }
-    return cachedEnvSecretHex;
-  }
-
-  // Derive persistent secret from claimed admin_credentials in D1 so tokens survive isolate restarts
+  // Prefer persistent D1 admin_credentials secret when claimed/updated
   try {
     const adminRow = await env.DB.prepare(
       "SELECT password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
@@ -339,6 +415,16 @@ async function getSigningSecret(env: WorkerEnv): Promise<string> {
     }
   } catch {
     // Fallback below if admin_credentials cannot be queried
+  }
+
+  // Derive consistent secret across all worker isolates when ADMIN_PASSWORD is set
+  if (env.ADMIN_PASSWORD) {
+    if (!cachedEnvSecretHex) {
+      cachedEnvSecretHex = await sha256Hex(
+        `tazasabzi-env-session::${getEnvAdminUsername(env)}::${env.ADMIN_PASSWORD}`
+      );
+    }
+    return cachedEnvSecretHex;
   }
 
   if (!ephemeralSecretHex) {
@@ -494,7 +580,13 @@ async function verifyAuthToken(token: string, secret: string): Promise<AuthToken
       return null;
     }
     if (decoded.role !== 'admin' && decoded.role !== 'sub_admin' && decoded.role !== 'rider') return null;
-    return decoded;
+    const uname = normalizeUsername(decoded.username || decoded.email);
+    if (!uname) return null;
+    return {
+      ...decoded,
+      username: uname,
+      email: decoded.email || uname,
+    };
   } catch {
     return null;
   }
@@ -509,6 +601,7 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
   const payload = await verifyAuthToken(token, secret);
   if (!payload) return null;
   if (payload.role === 'rider') {
+    await ensureRidersColumns(env.DB);
     const rider = await env.DB.prepare('SELECT uid, active FROM riders WHERE uid = ?')
       .bind(payload.uid)
       .first<{ uid: string; active: number }>();
@@ -522,6 +615,52 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
     if (!subAdmin || !subAdmin.active) return null;
   }
   return payload;
+}
+
+async function isUsernameTakenAnywhere(
+  env: WorkerEnv,
+  usernameClean: string,
+  exclude?: { role: 'admin' } | { role: 'sub_admin' | 'rider'; uid: string }
+): Promise<boolean> {
+  await Promise.all([
+    ensureAdminCredentialsColumns(env.DB),
+    ensureSubAdminsTable(env.DB),
+    ensureRidersColumns(env.DB),
+  ]);
+
+  if (exclude?.role !== 'admin') {
+    const adminRow = await env.DB.prepare(
+      "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+    ).first<{ username: string; email: string }>();
+    if (adminRow) {
+      const adminUname = normalizeUsername(adminRow.username || adminRow.email);
+      if (adminUname && adminUname === usernameClean) return true;
+    } else if (env.ADMIN_PASSWORD && getEnvAdminUsername(env) === usernameClean) {
+      return true;
+    }
+  }
+
+  const subAdminMatch =
+    exclude?.role === 'sub_admin'
+      ? await env.DB.prepare('SELECT uid FROM sub_admins WHERE LOWER(username) = LOWER(?) AND uid != ? LIMIT 1')
+          .bind(usernameClean, exclude.uid)
+          .first()
+      : await env.DB.prepare('SELECT uid FROM sub_admins WHERE LOWER(username) = LOWER(?) LIMIT 1')
+          .bind(usernameClean)
+          .first();
+  if (subAdminMatch) return true;
+
+  const riderMatch =
+    exclude?.role === 'rider'
+      ? await env.DB.prepare('SELECT uid FROM riders WHERE LOWER(username) = LOWER(?) AND uid != ? LIMIT 1')
+          .bind(usernameClean, exclude.uid)
+          .first()
+      : await env.DB.prepare('SELECT uid FROM riders WHERE LOWER(username) = LOWER(?) LIMIT 1')
+          .bind(usernameClean)
+          .first();
+  if (riderMatch) return true;
+
+  return false;
 }
 
 function isSafeImageUrl(url: string): boolean {
@@ -656,11 +795,13 @@ function mapOrderRow(row: Record<string, unknown>): Order {
 }
 
 function mapRiderRow(row: Record<string, unknown>): Rider {
+  const uname = String(row.username ?? '').trim() || String(row.email ?? '').trim();
   return {
     id: String(row.id),
     uid: String(row.uid),
     name: String(row.name),
-    email: String(row.email),
+    username: uname,
+    email: String(row.email ?? uname),
     phone: String(row.phone ?? ''),
     active: Boolean(row.active),
     createdAt: row.created_at,
@@ -835,13 +976,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     // ---------- AUTHENTICATION ----------
 
     if (path === '/api/auth/status' && method === 'GET') {
-      const hasEnvAdmin = Boolean(env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD);
-      if (hasEnvAdmin) {
-        return jsonResponse({ adminConfigured: true, mode: 'env' });
+      await ensureAdminCredentialsColumns(env.DB);
+      const row = await env.DB.prepare('SELECT username, email FROM admin_credentials WHERE id = ? LIMIT 1')
+        .bind('primary')
+        .first<{ username?: string; email?: string }>();
+      if (row) {
+        return jsonResponse({
+          adminConfigured: true,
+          mode: 'claimed',
+          defaultUsername: normalizeUsername(row.username || row.email) || 'admintokra',
+        });
       }
-      const row = await env.DB.prepare('SELECT COUNT(*) as cnt FROM admin_credentials').first<{ cnt: number }>();
-      const claimed = Number(row?.cnt ?? 0) > 0;
-      return jsonResponse({ adminConfigured: claimed, mode: claimed ? 'claimed' : 'unclaimed' });
+      if (env.ADMIN_PASSWORD) {
+        return jsonResponse({
+          adminConfigured: true,
+          mode: 'env',
+          defaultUsername: getEnvAdminUsername(env),
+        });
+      }
+      return jsonResponse({ adminConfigured: false, mode: 'unclaimed', defaultUsername: 'admintokra' });
     }
 
     if (path === '/api/auth/setup-admin' && method === 'POST') {
@@ -849,7 +1002,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!authIpLimiter.allow(`setup:${clientIp}`)) {
         return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
       }
-      if (env.ADMIN_EMAIL?.trim() && env.ADMIN_PASSWORD) {
+      await ensureAdminCredentialsColumns(env.DB);
+      if (env.ADMIN_PASSWORD) {
         return errorResponse('Admin credentials are already configured via environment variables.', 409);
       }
       const existingCheck = await env.DB.prepare('SELECT 1 AS ok FROM admin_credentials LIMIT 1').first<{ ok: number }>();
@@ -857,21 +1011,27 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Admin account is already claimed.', 409);
       }
 
-      const body = await readJsonBody<{ email?: string; password?: string }>(request, AUTH_JSON_MAX_BYTES);
-      const email = body?.email?.trim().toLowerCase() ?? '';
+      const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
+        request,
+        AUTH_JSON_MAX_BYTES
+      );
+      const username = normalizeUsername(body?.username ?? body?.email ?? 'admintokra');
       const password = typeof body?.password === 'string' ? body.password : '';
-      if (!email || email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return errorResponse('Valid admin email is required.');
+      if (!username || !USERNAME_REGEX.test(username)) {
+        return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.');
       }
       if (password.length < 6 || password.length > 128) {
         return errorResponse('Password must be between 6 and 128 characters.');
       }
+      if (await isUsernameTakenAnywhere(env, username, { role: 'admin' })) {
+        return errorResponse('This username is already used by another account.', 409);
+      }
 
       const passwordHash = await hashPassword(password);
       const res = await env.DB.prepare(
-        "INSERT INTO admin_credentials (id, email, password_hash) SELECT 'primary', ?, ? WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
+        "INSERT INTO admin_credentials (id, username, email, password_hash, updated_at, created_at) SELECT 'primary', ?, ?, ?, datetime('now'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
       )
-        .bind(email, passwordHash)
+        .bind(username, username, passwordHash)
         .run();
 
       if ((res.meta?.changes ?? 0) === 0) {
@@ -879,75 +1039,87 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       const token = await signAuthToken(
-        { uid: 'admin', email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+        { uid: 'admin', username, email: username, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
         await getSigningSecret(env)
       );
       return jsonResponse({
         token,
-        user: { uid: 'admin', email, role: 'admin' },
+        user: { uid: 'admin', username, email: username, role: 'admin' },
       });
     }
 
     if (path === '/api/auth/login' && method === 'POST') {
       const clientIp = getClientIp(request);
-      if (!authIpLimiter.allow(`login:${clientIp}`)) {
-        return errorResponse('Too many login attempts. Please wait 15 minutes and try again.', 429);
-      }
-      const body = await readJsonBody<{ email?: string; password?: string }>(request, AUTH_JSON_MAX_BYTES);
-      const email = body?.email?.trim() ?? '';
+      const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
+        request,
+        AUTH_JSON_MAX_BYTES
+      );
+      const username = normalizeUsername(body?.username ?? body?.email);
       const password = typeof body?.password === 'string' ? body.password : '';
-      if (!email || !password || email.length > 150 || password.length > 128) {
-        return errorResponse('Email and password are required.', 400);
-      }
-      if (!authAccountLimiter.allow(`login:${clientIp}::${email.toLowerCase()}`)) {
-        return errorResponse('Too many login attempts for this account. Please wait 15 minutes.', 429);
+      if (!username || !password || username.length > 100 || password.length > 128) {
+        return errorResponse('Username and password are required.', 400);
       }
 
-      const envAdminEmail = env.ADMIN_EMAIL?.trim();
-      const envAdminPass = env.ADMIN_PASSWORD;
+      // Per-(IP + normalized username) rate limiting so failed attempts on one account never lock out others
+      const accountKey = `login:${clientIp}::${username}`;
+      if (!authAccountLimiter.isAllowed(accountKey)) {
+        return errorResponse('Too many failed login attempts for this account. Please wait 15 minutes.', 429);
+      }
 
-      // 1. Check Admin via env vars (takes precedence when configured)
-      if (envAdminEmail && envAdminPass) {
-        if (email.toLowerCase() === envAdminEmail.toLowerCase()) {
-          const valid = await timingSafeCompareStrings(password, envAdminPass);
-          if (!valid) return errorResponse('Invalid email or password.', 401);
-          const token = await signAuthToken(
-            { uid: 'admin', email: envAdminEmail, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-            await getSigningSecret(env)
-          );
-          return jsonResponse({
-            token,
-            user: { uid: 'admin', email: envAdminEmail, role: 'admin' },
-          });
-        }
-      } else {
-        // Fallback: check claimed admin_credentials table
-        const adminRow = await env.DB.prepare(
-          'SELECT email, password_hash FROM admin_credentials WHERE LOWER(email) = LOWER(?)'
-        )
-          .bind(email)
-          .first<{ email: string; password_hash: string }>();
+      await Promise.all([
+        ensureAdminCredentialsColumns(env.DB),
+        ensureSubAdminsTable(env.DB),
+        ensureRidersColumns(env.DB),
+      ]);
 
-        if (adminRow) {
+      // 1. Check Main Admin (D1 admin_credentials takes precedence once claimed/updated; otherwise env bootstrap)
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email, password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username: string; email: string; password_hash: string }>();
+
+      if (adminRow) {
+        const adminUsername = normalizeUsername(adminRow.username || adminRow.email);
+        if (adminUsername && username === adminUsername) {
           const valid = await verifyPassword(password, adminRow.password_hash);
-          if (!valid) return errorResponse('Invalid email or password.', 401);
+          if (!valid) {
+            authAccountLimiter.record(accountKey);
+            return errorResponse('Invalid username or password.', 401);
+          }
+          authAccountLimiter.reset(accountKey);
           const token = await signAuthToken(
-            { uid: 'admin', email: adminRow.email, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+            { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
             await getSigningSecret(env)
           );
           return jsonResponse({
             token,
-            user: { uid: 'admin', email: adminRow.email, role: 'admin' },
+            user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
+          });
+        }
+      } else if (env.ADMIN_PASSWORD) {
+        const envAdminUsername = getEnvAdminUsername(env);
+        if (username === envAdminUsername) {
+          const valid = await timingSafeCompareStrings(password, env.ADMIN_PASSWORD);
+          if (!valid) {
+            authAccountLimiter.record(accountKey);
+            return errorResponse('Invalid username or password.', 401);
+          }
+          authAccountLimiter.reset(accountKey);
+          const token = await signAuthToken(
+            { uid: 'admin', username: envAdminUsername, email: envAdminUsername, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+            await getSigningSecret(env)
+          );
+          return jsonResponse({
+            token,
+            user: { uid: 'admin', username: envAdminUsername, email: envAdminUsername, role: 'admin' },
           });
         }
       }
 
-      // 2. Check Sub-Admins table
-      await ensureSubAdminsTable(env.DB);
+      // 2. Check Sub-Admins table (strictly by normalized username)
       const subAdminRow = await env.DB.prepare(
-        'SELECT id, uid, name, username, phone, password_hash, active, created_at FROM sub_admins WHERE LOWER(username) = LOWER(?) OR phone = ?'
+        'SELECT id, uid, name, username, phone, password_hash, active, created_at FROM sub_admins WHERE LOWER(username) = LOWER(?)'
       )
-        .bind(email, email)
+        .bind(username)
         .first<{
           id: string;
           uid: string;
@@ -961,30 +1133,36 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (subAdminRow) {
         const valid = await verifyPassword(password, subAdminRow.password_hash);
-        if (!valid) return errorResponse('Invalid email or password.', 401);
+        if (!valid) {
+          authAccountLimiter.record(accountKey);
+          return errorResponse('Invalid username or password.', 401);
+        }
         if (!subAdminRow.active) {
           return errorResponse('Your sub-admin account has been disabled by admin.', 403);
         }
+        authAccountLimiter.reset(accountKey);
+        const subUsername = normalizeUsername(subAdminRow.username);
         const token = await signAuthToken(
-          { uid: subAdminRow.uid, email: subAdminRow.username, role: 'sub_admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+          { uid: subAdminRow.uid, username: subUsername, email: subUsername, role: 'sub_admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
           await getSigningSecret(env)
         );
         return jsonResponse({
           token,
-          user: { uid: subAdminRow.uid, email: subAdminRow.username, role: 'sub_admin' },
+          user: { uid: subAdminRow.uid, username: subUsername, email: subUsername, role: 'sub_admin' },
           subAdminProfile: mapSubAdminRow(subAdminRow as unknown as Record<string, unknown>),
         });
       }
 
-      // 3. Check Rider table
+      // 3. Check Riders table (strictly by normalized username)
       const riderRow = await env.DB.prepare(
-        'SELECT id, uid, name, email, phone, password_hash, active, created_at FROM riders WHERE LOWER(email) = LOWER(?)'
+        'SELECT id, uid, name, username, email, phone, password_hash, active, created_at FROM riders WHERE LOWER(username) = LOWER(?)'
       )
-        .bind(email)
+        .bind(username)
         .first<{
           id: string;
           uid: string;
           name: string;
+          username: string;
           email: string;
           phone: string;
           password_hash: string;
@@ -994,42 +1172,57 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (riderRow) {
         const valid = await verifyPassword(password, riderRow.password_hash);
-        if (!valid) return errorResponse('Invalid email or password.', 401);
+        if (!valid) {
+          authAccountLimiter.record(accountKey);
+          return errorResponse('Invalid username or password.', 401);
+        }
         if (!riderRow.active) {
           return errorResponse('Your rider account has been disabled by admin.', 403);
         }
+        authAccountLimiter.reset(accountKey);
+        const riderUsername = normalizeUsername(riderRow.username || riderRow.email);
         const token = await signAuthToken(
-          { uid: riderRow.uid, email: riderRow.email, role: 'rider', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+          { uid: riderRow.uid, username: riderUsername, email: riderUsername, role: 'rider', exp: Date.now() + SESSION_TOKEN_TTL_MS },
           await getSigningSecret(env)
         );
         return jsonResponse({
           token,
-          user: { uid: riderRow.uid, email: riderRow.email, role: 'rider' },
+          user: { uid: riderRow.uid, username: riderUsername, email: riderUsername, role: 'rider' },
           riderProfile: mapRiderRow(riderRow as unknown as Record<string, unknown>),
         });
       }
 
-      return errorResponse('Invalid email or password.', 401);
+      authAccountLimiter.record(accountKey);
+      return errorResponse('Invalid username or password.', 401);
     }
 
     if ((path === '/api/auth/me' && method === 'GET') || (path === '/api/auth/refresh' && method === 'POST')) {
       const authUser = await authenticateRequest(request, env);
       if (!authUser) return errorResponse('Unauthorized', 401);
-      const refreshedToken = await signAuthToken(
-        { uid: authUser.uid, email: authUser.email, role: authUser.role, exp: Date.now() + SESSION_TOKEN_TTL_MS },
-        await getSigningSecret(env)
-      );
+
       if (authUser.role === 'rider') {
+        await ensureRidersColumns(env.DB);
         const riderRow = await env.DB.prepare(
-          'SELECT id, uid, name, email, phone, active, created_at FROM riders WHERE uid = ? AND active = 1'
+          'SELECT id, uid, name, username, email, phone, active, created_at FROM riders WHERE uid = ? AND active = 1'
         )
           .bind(authUser.uid)
           .first();
         if (!riderRow) return errorResponse('Unauthorized', 401);
+        const mappedRider = mapRiderRow(riderRow);
+        const refreshedToken = await signAuthToken(
+          {
+            uid: authUser.uid,
+            username: mappedRider.username,
+            email: mappedRider.username,
+            role: authUser.role,
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          },
+          await getSigningSecret(env)
+        );
         return jsonResponse({
           token: refreshedToken,
-          user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
-          riderProfile: mapRiderRow(riderRow),
+          user: { uid: authUser.uid, username: mappedRider.username, email: mappedRider.username, role: authUser.role },
+          riderProfile: mappedRider,
         });
       }
       if (authUser.role === 'sub_admin') {
@@ -1040,16 +1233,45 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           .bind(authUser.uid)
           .first();
         if (!subAdminRow) return errorResponse('Unauthorized', 401);
+        const mappedSub = mapSubAdminRow(subAdminRow);
+        const refreshedToken = await signAuthToken(
+          {
+            uid: authUser.uid,
+            username: mappedSub.username,
+            email: mappedSub.username,
+            role: authUser.role,
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          },
+          await getSigningSecret(env)
+        );
         return jsonResponse({
           token: refreshedToken,
-          user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
-          subAdminProfile: mapSubAdminRow(subAdminRow),
+          user: { uid: authUser.uid, username: mappedSub.username, email: mappedSub.username, role: authUser.role },
+          subAdminProfile: mappedSub,
           riderProfile: null,
         });
       }
+
+      await ensureAdminCredentialsColumns(env.DB);
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string }>();
+      const currentAdminUsername = adminRow
+        ? normalizeUsername(adminRow.username || adminRow.email)
+        : authUser.username;
+      const refreshedToken = await signAuthToken(
+        {
+          uid: authUser.uid,
+          username: currentAdminUsername,
+          email: currentAdminUsername,
+          role: authUser.role,
+          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+        },
+        await getSigningSecret(env)
+      );
       return jsonResponse({
         token: refreshedToken,
-        user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
+        user: { uid: authUser.uid, username: currentAdminUsername, email: currentAdminUsername, role: authUser.role },
         riderProfile: null,
       });
     }
@@ -1815,10 +2037,17 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/orders/active-riders' && method === 'GET') {
+        await ensureRidersColumns(env.DB);
         const res = await env.DB.prepare(
-          'SELECT uid, name FROM riders WHERE active = 1 ORDER BY name ASC'
-        ).all<{ uid: string; name: string }>();
-        return jsonResponse({ riders: res.results ?? [] });
+          'SELECT uid, name, username, active FROM riders WHERE active = 1 ORDER BY name ASC'
+        ).all<{ uid: string; name: string; username?: string; active: number }>();
+        const riders = (res.results ?? []).map((r) => ({
+          uid: String(r.uid),
+          name: String(r.name),
+          username: String(r.username ?? ''),
+          active: Boolean(r.active),
+        }));
+        return jsonResponse({ riders });
       }
 
       if (path.startsWith('/api/admin/orders/') && method === 'PATCH') {
@@ -1926,42 +2155,157 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
+      // Main Admin Account management (Main Admin only)
+      if (path === '/api/admin/account' && method === 'GET') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureAdminCredentialsColumns(env.DB);
+        const adminRow = await env.DB.prepare(
+          "SELECT username, email, updated_at FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+        ).first<{ username?: string; email?: string; updated_at?: string }>();
+        if (adminRow) {
+          return jsonResponse({
+            username: normalizeUsername(adminRow.username || adminRow.email) || 'admintokra',
+            source: 'd1',
+            updatedAt: adminRow.updated_at || null,
+          });
+        }
+        return jsonResponse({
+          username: getEnvAdminUsername(env),
+          source: 'env',
+          updatedAt: null,
+        });
+      }
+
+      if (path === '/api/admin/account' && method === 'PUT') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureAdminCredentialsColumns(env.DB);
+        const body = await readJsonBody<{
+          currentPassword?: string;
+          newUsername?: string;
+          newPassword?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+
+        const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+        if (!currentPassword || currentPassword.length > 128) {
+          return errorResponse('Current password is required to update Main Admin account.', 400);
+        }
+
+        const adminRow = await env.DB.prepare(
+          "SELECT username, email, password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+        ).first<{ username: string; email: string; password_hash: string }>();
+
+        let currentUsername = '';
+        let currentHash = '';
+        if (adminRow) {
+          const valid = await verifyPassword(currentPassword, adminRow.password_hash);
+          if (!valid) {
+            return errorResponse('Current password is incorrect.', 401);
+          }
+          currentUsername = normalizeUsername(adminRow.username || adminRow.email) || 'admintokra';
+          currentHash = adminRow.password_hash;
+        } else if (env.ADMIN_PASSWORD) {
+          const valid = await timingSafeCompareStrings(currentPassword, env.ADMIN_PASSWORD);
+          if (!valid) {
+            return errorResponse('Current password is incorrect.', 401);
+          }
+          currentUsername = getEnvAdminUsername(env);
+        } else {
+          return errorResponse('Main Admin credentials are not initialized.', 400);
+        }
+
+        const requestedUsername = body?.newUsername !== undefined ? normalizeUsername(body.newUsername) : currentUsername;
+        if (!requestedUsername || !USERNAME_REGEX.test(requestedUsername)) {
+          return errorResponse(
+            'Valid username (3-50 lowercase letters, numbers, or _ . -) is required.',
+            400
+          );
+        }
+
+        const requestedPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+        if (requestedPassword && (requestedPassword.length < 6 || requestedPassword.length > 128)) {
+          return errorResponse('New password must be between 6 and 128 characters.', 400);
+        }
+
+        if (requestedUsername === currentUsername && !requestedPassword) {
+          return errorResponse('Please change the username or enter a new password to update.', 400);
+        }
+
+        if (requestedUsername !== currentUsername) {
+          if (await isUsernameTakenAnywhere(env, requestedUsername, { role: 'admin' })) {
+            return errorResponse('This username is already used by another account.', 409);
+          }
+        }
+
+        const nextPasswordHash = requestedPassword
+          ? await hashPassword(requestedPassword)
+          : currentHash || (await hashPassword(currentPassword));
+
+        await env.DB.prepare(
+          `INSERT INTO admin_credentials (id, username, email, password_hash, updated_at, created_at)
+           VALUES ('primary', ?, ?, ?, datetime('now'), datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             username = excluded.username,
+             email = excluded.email,
+             password_hash = excluded.password_hash,
+             updated_at = datetime('now')`
+        )
+          .bind(requestedUsername, requestedUsername, nextPasswordHash)
+          .run();
+
+        const nextToken = await signAuthToken(
+          {
+            uid: 'admin',
+            username: requestedUsername,
+            email: requestedUsername,
+            role: 'admin',
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          },
+          await getSigningSecret(env)
+        );
+
+        return jsonResponse({
+          ok: true,
+          token: nextToken,
+          user: { uid: 'admin', username: requestedUsername, email: requestedUsername, role: 'admin' },
+        });
+      }
+
       // Riders management (Main Admin only)
       if (path === '/api/admin/riders' && method === 'GET') {
         if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureRidersColumns(env.DB);
         const res = await env.DB.prepare(
-          'SELECT id, uid, name, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
+          'SELECT id, uid, name, username, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
         ).all();
         return jsonResponse({ riders: (res.results ?? []).map(mapRiderRow) });
       }
 
       if (path === '/api/admin/riders' && method === 'POST') {
         if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        const body = await readJsonBody<{ name?: string; email?: string; password?: string; phone?: string }>(
+        await ensureRidersColumns(env.DB);
+        const body = await readJsonBody<{ name?: string; username?: string; email?: string; password?: string; phone?: string }>(
           request,
           AUTH_JSON_MAX_BYTES
         );
         const name = body?.name?.trim() ?? '';
-        const email = body?.email?.trim().toLowerCase() ?? '';
+        const usernameClean = normalizeUsername(body?.username ?? body?.email);
         const password = typeof body?.password === 'string' ? body.password : '';
         const phone = body?.phone?.trim() ?? '';
         if (
           !name ||
           name.length > 100 ||
-          !email ||
-          email.length > 150 ||
-          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          !usernameClean ||
+          !USERNAME_REGEX.test(usernameClean) ||
           password.length < 6 ||
           password.length > 128
         ) {
-          return errorResponse('Name, valid email, and password (6-128 chars) are required.');
+          return errorResponse(
+            'Name, valid username (3-50 letters, numbers, or _ . -), and password (6-128 chars) are required.'
+          );
         }
 
-        const existing = await env.DB.prepare('SELECT id FROM riders WHERE LOWER(email) = LOWER(?)')
-          .bind(email)
-          .first();
-        if (existing) {
-          return errorResponse('A rider with this email already exists.', 409);
+        if (await isUsernameTakenAnywhere(env, usernameClean)) {
+          return errorResponse('This username is already in use by another account.', 409);
         }
 
         const randBytes = new Uint8Array(8);
@@ -1970,9 +2314,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const passwordHash = await hashPassword(password);
 
         await env.DB.prepare(
-          "INSERT INTO riders (id, uid, name, email, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now'))"
+          "INSERT INTO riders (id, uid, name, username, email, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))"
         )
-          .bind(uid, uid, name, email, phone.slice(0, 32), passwordHash)
+          .bind(uid, uid, name, usernameClean, usernameClean, phone.slice(0, 32), passwordHash)
           .run();
 
         return jsonResponse({ ok: true, uid }, 201);
@@ -1980,12 +2324,80 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (path.startsWith('/api/admin/riders/') && method === 'PATCH') {
         if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureRidersColumns(env.DB);
         const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
-        const body = await readJsonBody<{ active?: boolean }>(request, AUTH_JSON_MAX_BYTES);
-        await env.DB.prepare('UPDATE riders SET active = ? WHERE uid = ?')
-          .bind(body?.active ? 1 : 0, uid)
-          .run();
+
+        const existingRider = await env.DB.prepare(
+          'SELECT uid, name, username, phone, active FROM riders WHERE uid = ? LIMIT 1'
+        )
+          .bind(uid)
+          .first<{ uid: string; name: string; username: string; phone: string; active: number }>();
+        if (!existingRider) {
+          return errorResponse('Rider not found', 404);
+        }
+
+        const body = await readJsonBody<{
+          active?: boolean;
+          name?: string;
+          username?: string;
+          phone?: string;
+          password?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+        if (!body) return errorResponse('Invalid update payload', 400);
+
+        const sets: string[] = [];
+        const vals: unknown[] = [];
+
+        if (body.name !== undefined) {
+          const cleanName = body.name.trim();
+          if (!cleanName || cleanName.length > 100) {
+            return errorResponse('Rider name must be between 1 and 100 characters.', 400);
+          }
+          sets.push('name = ?');
+          vals.push(cleanName);
+        }
+
+        if (body.username !== undefined) {
+          const cleanUname = normalizeUsername(body.username);
+          if (!cleanUname || !USERNAME_REGEX.test(cleanUname)) {
+            return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.', 400);
+          }
+          if (cleanUname !== normalizeUsername(existingRider.username)) {
+            if (await isUsernameTakenAnywhere(env, cleanUname, { role: 'rider', uid })) {
+              return errorResponse('This username is already in use by another account.', 409);
+            }
+          }
+          sets.push('username = ?', 'email = ?');
+          vals.push(cleanUname, cleanUname);
+        }
+
+        if (body.phone !== undefined) {
+          sets.push('phone = ?');
+          vals.push(String(body.phone ?? '').trim().slice(0, 32));
+        }
+
+        if (body.password !== undefined && body.password !== '') {
+          const newPass = typeof body.password === 'string' ? body.password : '';
+          if (newPass.length < 6 || newPass.length > 128) {
+            return errorResponse('Password must be between 6 and 128 characters.', 400);
+          }
+          const passwordHash = await hashPassword(newPass);
+          sets.push('password_hash = ?');
+          vals.push(passwordHash);
+        }
+
+        if (body.active !== undefined) {
+          sets.push('active = ?');
+          vals.push(body.active ? 1 : 0);
+        }
+
+        if (sets.length === 0) {
+          return errorResponse('No update fields provided', 400);
+        }
+
+        vals.push(uid);
+        await env.DB.prepare(`UPDATE riders SET ${sets.join(', ')} WHERE uid = ?`).bind(...vals).run();
         return jsonResponse({ ok: true });
       }
 
@@ -2015,31 +2427,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           AUTH_JSON_MAX_BYTES
         );
         const name = body?.name?.trim() ?? '';
-        const rawUsername = body?.username?.trim() ?? '';
+        const usernameClean = normalizeUsername(body?.username);
         const password = typeof body?.password === 'string' ? body.password : '';
         const phone = body?.phone?.trim() ?? '';
-        const usernameClean = rawUsername.toLowerCase();
 
         if (
           !name ||
           name.length > 100 ||
           !usernameClean ||
-          usernameClean.length < 3 ||
-          usernameClean.length > 50 ||
-          !/^[a-z0-9_.-]+$/.test(usernameClean) ||
+          !USERNAME_REGEX.test(usernameClean) ||
           password.length < 6 ||
           password.length > 128
         ) {
           return errorResponse(
-            'Name, valid username (3-50 alphanumeric characters), and password (6-128 chars) are required.'
+            'Name, valid username (3-50 letters, numbers, or _ . -), and password (6-128 chars) are required.'
           );
         }
 
-        const existing = await env.DB.prepare('SELECT id FROM sub_admins WHERE LOWER(username) = LOWER(?)')
-          .bind(usernameClean)
-          .first();
-        if (existing) {
-          return errorResponse('A sub-admin with this username already exists.', 409);
+        if (await isUsernameTakenAnywhere(env, usernameClean)) {
+          return errorResponse('This username is already in use by another account.', 409);
         }
 
         const randBytes = new Uint8Array(8);
@@ -2061,34 +2467,78 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         await ensureSubAdminsTable(env.DB);
         const uid = decodeURIComponent(path.slice('/api/admin/sub-admins/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid sub-admin ID');
-        const body = await readJsonBody<{ active?: boolean; password?: string }>(request, AUTH_JSON_MAX_BYTES);
 
-        if (body?.password !== undefined) {
+        const existingSubAdmin = await env.DB.prepare(
+          'SELECT uid, name, username, phone, active FROM sub_admins WHERE uid = ? LIMIT 1'
+        )
+          .bind(uid)
+          .first<{ uid: string; name: string; username: string; phone: string; active: number }>();
+        if (!existingSubAdmin) {
+          return errorResponse('Sub-admin not found', 404);
+        }
+
+        const body = await readJsonBody<{
+          active?: boolean;
+          password?: string;
+          name?: string;
+          username?: string;
+          phone?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+        if (!body) return errorResponse('Invalid update payload', 400);
+
+        const sets: string[] = [];
+        const vals: unknown[] = [];
+
+        if (body.name !== undefined) {
+          const cleanName = body.name.trim();
+          if (!cleanName || cleanName.length > 100) {
+            return errorResponse('Name must be between 1 and 100 characters.', 400);
+          }
+          sets.push('name = ?');
+          vals.push(cleanName);
+        }
+
+        if (body.username !== undefined) {
+          const cleanUname = normalizeUsername(body.username);
+          if (!cleanUname || !USERNAME_REGEX.test(cleanUname)) {
+            return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.', 400);
+          }
+          if (cleanUname !== normalizeUsername(existingSubAdmin.username)) {
+            if (await isUsernameTakenAnywhere(env, cleanUname, { role: 'sub_admin', uid })) {
+              return errorResponse('This username is already in use by another account.', 409);
+            }
+          }
+          sets.push('username = ?');
+          vals.push(cleanUname);
+        }
+
+        if (body.phone !== undefined) {
+          sets.push('phone = ?');
+          vals.push(String(body.phone ?? '').trim().slice(0, 32));
+        }
+
+        if (body.password !== undefined && body.password !== '') {
           const newPass = typeof body.password === 'string' ? body.password : '';
           if (newPass.length < 6 || newPass.length > 128) {
             return errorResponse('Password must be between 6 and 128 characters.', 400);
           }
           const passwordHash = await hashPassword(newPass);
-          if (body.active !== undefined) {
-            await env.DB.prepare('UPDATE sub_admins SET password_hash = ?, active = ? WHERE uid = ?')
-              .bind(passwordHash, body.active ? 1 : 0, uid)
-              .run();
-          } else {
-            await env.DB.prepare('UPDATE sub_admins SET password_hash = ? WHERE uid = ?')
-              .bind(passwordHash, uid)
-              .run();
-          }
-          return jsonResponse({ ok: true });
+          sets.push('password_hash = ?');
+          vals.push(passwordHash);
         }
 
-        if (body?.active !== undefined) {
-          await env.DB.prepare('UPDATE sub_admins SET active = ? WHERE uid = ?')
-            .bind(body.active ? 1 : 0, uid)
-            .run();
-          return jsonResponse({ ok: true });
+        if (body.active !== undefined) {
+          sets.push('active = ?');
+          vals.push(body.active ? 1 : 0);
         }
 
-        return errorResponse('No update fields provided', 400);
+        if (sets.length === 0) {
+          return errorResponse('No update fields provided', 400);
+        }
+
+        vals.push(uid);
+        await env.DB.prepare(`UPDATE sub_admins SET ${sets.join(', ')} WHERE uid = ?`).bind(...vals).run();
+        return jsonResponse({ ok: true });
       }
 
       if (path.startsWith('/api/admin/sub-admins/') && method === 'DELETE') {
@@ -2567,7 +3017,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const maxDocs = parseBoundedInt(url.searchParams.get('limit'), 2000, 1, 5000);
         const selectSql =
           tableName === 'riders'
-            ? `SELECT id, uid, name, email, phone, active, created_at FROM riders LIMIT ?`
+            ? 'SELECT id, uid, name, username, phone, active, created_at FROM riders LIMIT ?'
+            : tableName === 'sub_admins'
+            ? 'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins LIMIT ?'
             : `SELECT * FROM ${tableName} LIMIT ?`;
         const res = await env.DB.prepare(selectSql).bind(maxDocs).all();
         return jsonResponse({ rows: res.results ?? [] });

@@ -55,6 +55,7 @@ export class ApiError extends Error {
 
 export interface AuthUser {
   uid: string;
+  username: string;
   email: string;
   role: 'admin' | 'sub_admin' | 'rider';
 }
@@ -73,14 +74,24 @@ function decodeTokenUserFallback(token: string): AuthUser | undefined {
     if (!payloadB64) return undefined;
     const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((payloadB64.length + 3) % 4);
     const json = atob(padded);
-    const parsed = JSON.parse(json) as { uid?: string; email?: string; role?: string };
+    const parsed = JSON.parse(json) as { uid?: string; username?: string; email?: string; role?: string };
+    const uname = typeof parsed?.username === 'string' && parsed.username
+      ? parsed.username
+      : typeof parsed?.email === 'string'
+      ? parsed.email
+      : '';
     if (
       parsed &&
       typeof parsed.uid === 'string' &&
-      typeof parsed.email === 'string' &&
+      uname &&
       (parsed.role === 'admin' || parsed.role === 'sub_admin' || parsed.role === 'rider')
     ) {
-      return { uid: parsed.uid, email: parsed.email, role: parsed.role };
+      return {
+        uid: parsed.uid,
+        username: uname,
+        email: parsed.email || uname,
+        role: parsed.role,
+      };
     }
   } catch {
     // ignore malformed token
@@ -304,27 +315,50 @@ export function getCachedSettings(): BusinessSettings {
 
 // ---------- AUTHENTICATION ----------
 
-export async function fetchAuthStatus(): Promise<{ adminConfigured: boolean; mode: string }> {
+export async function fetchAuthStatus(): Promise<{
+  adminConfigured: boolean;
+  mode: string;
+  defaultUsername?: string;
+}> {
   return apiRequest('/api/auth/status');
 }
 
 export async function setupFirstAdmin(
-  email: string,
+  username: string,
   password: string
 ): Promise<{ token: string; user: AuthUser }> {
   return apiRequest('/api/auth/setup-admin', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ username, password }),
   });
 }
 
 export async function loginStaff(
-  email: string,
+  username: string,
   password: string
 ): Promise<{ token: string; user: AuthUser; riderProfile?: Rider | null; subAdminProfile?: SubAdmin | null }> {
   return apiRequest('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function fetchMainAdminAccount(): Promise<{
+  username: string;
+  source: string;
+  updatedAt: string | null;
+}> {
+  return apiRequest('/api/admin/account');
+}
+
+export async function updateMainAdminAccount(data: {
+  currentPassword: string;
+  newUsername?: string;
+  newPassword?: string;
+}): Promise<{ ok: boolean; token: string; user: AuthUser }> {
+  return apiRequest('/api/admin/account', {
+    method: 'PUT',
+    body: JSON.stringify(data),
   });
 }
 
@@ -573,9 +607,9 @@ export async function fetchRiders(): Promise<Rider[]> {
 
 export async function createRiderAccount(data: {
   name: string;
-  email: string;
+  username: string;
   password: string;
-  phone: string;
+  phone?: string;
 }): Promise<string> {
   const res = await apiRequest<{ ok: boolean; uid: string }>('/api/admin/riders', {
     method: 'POST',
@@ -584,11 +618,24 @@ export async function createRiderAccount(data: {
   return res.uid;
 }
 
-export async function toggleRiderActive(uid: string, active: boolean): Promise<void> {
+export async function updateRiderAccount(
+  uid: string,
+  data: {
+    name?: string;
+    username?: string;
+    phone?: string;
+    password?: string;
+    active?: boolean;
+  }
+): Promise<void> {
   await apiRequest(`/api/admin/riders/${encodeURIComponent(uid)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ active }),
+    body: JSON.stringify(data),
   });
+}
+
+export async function toggleRiderActive(uid: string, active: boolean): Promise<void> {
+  await updateRiderAccount(uid, { active });
 }
 
 export async function deleteRiderProfile(uid: string): Promise<void> {
@@ -597,9 +644,16 @@ export async function deleteRiderProfile(uid: string): Promise<void> {
   });
 }
 
-export async function fetchActiveRidersList(): Promise<{ uid: string; name: string }[]> {
-  const res = await apiRequest<{ riders: { uid: string; name: string }[] }>('/api/admin/orders/active-riders');
-  return res.riders;
+export async function fetchActiveRidersList(): Promise<{ uid: string; name: string; username?: string; active: boolean }[]> {
+  const res = await apiRequest<{ riders: { uid: string; name: string; username?: string; active?: boolean }[] }>(
+    '/api/admin/orders/active-riders'
+  );
+  return (res.riders ?? []).map((r) => ({
+    uid: r.uid,
+    name: r.name,
+    username: r.username,
+    active: r.active !== false,
+  }));
 }
 
 // ---------- SUB-ADMINS / STAFF (MAIN ADMIN ONLY) ----------
@@ -622,18 +676,28 @@ export async function createSubAdminAccount(data: {
   return res.uid;
 }
 
-export async function toggleSubAdminActive(uid: string, active: boolean): Promise<void> {
+export async function updateSubAdminAccount(
+  uid: string,
+  data: {
+    name?: string;
+    username?: string;
+    phone?: string;
+    password?: string;
+    active?: boolean;
+  }
+): Promise<void> {
   await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ active }),
+    body: JSON.stringify(data),
   });
 }
 
+export async function toggleSubAdminActive(uid: string, active: boolean): Promise<void> {
+  await updateSubAdminAccount(uid, { active });
+}
+
 export async function resetSubAdminPassword(uid: string, password: string): Promise<void> {
-  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ password }),
-  });
+  await updateSubAdminAccount(uid, { password });
 }
 
 export async function deleteSubAdminAccount(uid: string): Promise<void> {

@@ -7,6 +7,7 @@ interface FetcherLike {
 interface CloudflareEnv extends WorkerEnv {
   DB: D1DatabaseLike;
   ASSETS: FetcherLike;
+  ADMIN_USERNAME?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;

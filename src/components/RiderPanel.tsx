@@ -286,7 +286,7 @@ export const RiderPanel: React.FC = () => {
           <div>
             <h1 className="text-lg font-extrabold text-[#1A201C]">{t.riderPanel}</h1>
             <p className="text-xs text-[#5C665F]">
-              {riderProfile?.name ?? user?.email} · {pendingCount}{' '}
+              {riderProfile?.name ?? (user?.username ? `@${user.username}` : user?.email)} · {pendingCount}{' '}
               {lang === 'ur' ? 'باقی ڈیلیوریز' : 'pending'}
             </p>
           </div>

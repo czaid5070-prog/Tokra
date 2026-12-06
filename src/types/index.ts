@@ -94,7 +94,8 @@ export interface Rider {
   id: string;
   uid: string;
   name: string;
-  email: string;
+  username: string;
+  email?: string;
   phone: string;
   active: boolean;
   createdAt?: unknown;

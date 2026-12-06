@@ -1,12 +1,12 @@
 // v1 - Bilingual Admin Sub-Admins / Staff Management (English + Urdu)
 import React, { useState } from 'react';
-import { Key, Shield, Trash2, UserCheck, UserPlus, UserX } from 'lucide-react';
+import { Edit3, Shield, Trash2, UserCheck, UserPlus, UserX } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   createSubAdminAccount,
   deleteSubAdminAccount,
-  resetSubAdminPassword,
   toggleSubAdminActive,
+  updateSubAdminAccount,
 } from '../../lib/apiService';
 import type { SubAdmin } from '../../types';
 
@@ -25,8 +25,11 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Reset password modal state
-  const [resetModalUser, setResetModalUser] = useState<SubAdmin | null>(null);
+  // Edit / Password modal state
+  const [editModalUser, setEditModalUser] = useState<SubAdmin | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -70,8 +73,8 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
       });
       setSuccessMsg(
         lang === 'ur'
-          ? `سب ایڈمن "${name.trim()}" کا اکاؤنٹ کامیابی سے بن گیا!`
-          : `Sub-Admin "${name.trim()}" created successfully!`
+          ? `سب ایڈمن "${name.trim()}" (@${cleanUsername}) کا اکاؤنٹ کامیابی سے بن گیا!`
+          : `Sub-Admin "${name.trim()}" (@${cleanUsername}) created successfully!`
       );
       setName('');
       setUsername('');
@@ -91,12 +94,26 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
     }
   };
 
-  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+  const handleEditSubAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetModalUser) return;
+    if (!editModalUser) return;
     setResetError(null);
 
-    if (newPassword.length < 6) {
+    const cleanName = editName.trim();
+    const cleanUname = editUsername.trim().toLowerCase();
+    if (!cleanName) {
+      setResetError(lang === 'ur' ? 'نام درج کریں۔' : 'Name is required.');
+      return;
+    }
+    if (cleanUname.length < 3 || !/^[a-z0-9_.-]+$/.test(cleanUname)) {
+      setResetError(
+        lang === 'ur'
+          ? 'درست یوزر نیم درج کریں (کم از کم 3 حروف: انگریزی حروف، اعداد، _ . -)۔'
+          : 'Valid username (3+ chars: letters, numbers, _ . -) is required.'
+      );
+      return;
+    }
+    if (newPassword && newPassword.length < 6) {
       setResetError(
         lang === 'ur' ? 'پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'Password must be at least 6 characters.'
       );
@@ -105,13 +122,18 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
 
     setResetting(true);
     try {
-      await resetSubAdminPassword(resetModalUser.uid, newPassword);
+      await updateSubAdminAccount(editModalUser.uid, {
+        name: cleanName,
+        username: cleanUname,
+        phone: editPhone.trim(),
+        ...(newPassword ? { password: newPassword } : {}),
+      });
       setSuccessMsg(
         lang === 'ur'
-          ? `"${resetModalUser.name}" کا پاس ورڈ کامیابی سے تبدیل ہو گیا!`
-          : `Password for "${resetModalUser.name}" updated successfully!`
+          ? `"${cleanName}" (@${cleanUname}) کا اکاؤنٹ کامیابی سے اپ ڈیٹ ہو گیا!`
+          : `Sub-Admin "${cleanName}" (@${cleanUname}) updated successfully!`
       );
-      setResetModalUser(null);
+      setEditModalUser(null);
       setNewPassword('');
       await onRefresh();
     } catch (err) {
@@ -119,8 +141,8 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
         err instanceof Error
           ? err.message
           : lang === 'ur'
-          ? 'پاس ورڈ تبدیل نہیں ہو سکا۔'
-          : 'Failed to reset password.';
+          ? 'سب ایڈمن اکاؤنٹ اپ ڈیٹ نہیں ہو سکا۔'
+          : 'Failed to update sub-admin.';
       setResetError(msg);
     } finally {
       setResetting(false);
@@ -162,7 +184,10 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
           <input
             type="text"
             required
-            placeholder={lang === 'ur' ? 'یوزر نیم (لاگ ان کے لیے) *' : 'Username (for login) *'}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            placeholder={lang === 'ur' ? 'یوزر نیم (مثلاً subadmintokra) *' : 'Username (e.g. subadmintokra) *'}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -236,18 +261,21 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Reset Password Button */}
+                {/* Edit / Password Button */}
                 <button
                   type="button"
                   onClick={() => {
-                    setResetModalUser(sa);
+                    setEditModalUser(sa);
+                    setEditName(sa.name);
+                    setEditUsername(sa.username);
+                    setEditPhone(sa.phone || '');
                     setNewPassword('');
                     setResetError(null);
                   }}
                   className="min-h-[38px] px-3 rounded-xl text-xs font-semibold border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 flex items-center gap-1.5 transition-colors"
                 >
-                  <Key className="w-3.5 h-3.5 text-stone-500" />
-                  <span>{lang === 'ur' ? 'پاس ورڈ بدلیں' : 'Reset Password'}</span>
+                  <Edit3 className="w-3.5 h-3.5 text-stone-500" />
+                  <span>{lang === 'ur' ? 'ترمیم / پاس ورڈ' : 'Edit / Password'}</span>
                 </button>
 
                 {/* Toggle Active Button */}
@@ -299,32 +327,73 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
         )}
       </div>
 
-      {/* Reset Password Modal */}
-      {resetModalUser && (
+      {/* Edit / Reset Password Modal */}
+      {editModalUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
             <div className="flex items-center gap-2">
-              <Key className="w-5 h-5 text-amber-600" />
+              <Edit3 className="w-5 h-5 text-[#15803d]" />
               <h3 className="text-base font-bold text-[#1A201C]">
-                {lang === 'ur' ? 'پاس ورڈ ری سیٹ کریں' : 'Reset Sub-Admin Password'}
+                {lang === 'ur' ? 'سب ایڈمن اکاؤنٹ میں ترمیم' : 'Edit Sub-Admin Account'}
               </h3>
             </div>
-            <p className="text-xs text-[#5C665F]">
-              {lang === 'ur'
-                ? `"${resetModalUser.name}" (@${resetModalUser.username}) کے لیے نیا پاس ورڈ درج کریں۔`
-                : `Enter a new password for "${resetModalUser.name}" (@${resetModalUser.username}).`}
-            </p>
 
-            <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder={lang === 'ur' ? 'نیا پاس ورڈ (کم از کم 6 حروف)' : 'New password (min 6 characters)'}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+            <form onSubmit={handleEditSubAdminSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {lang === 'ur' ? 'پورا نام *' : 'Full Name *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {lang === 'ur' ? 'یوزر نیم *' : 'Username *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {lang === 'ur' ? 'فون نمبر (اختیاری)' : 'Phone (Optional)'}
+                </label>
+                <input
+                  type="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="03xx..."
+                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#5C665F] mb-1">
+                  {lang === 'ur' ? 'نیا پاس ورڈ (تبدیل نہ کرنا ہو تو خالی چھوڑ دیں)' : 'New Password (leave blank to keep current)'}
+                </label>
+                <input
+                  type="password"
+                  minLength={6}
+                  placeholder={lang === 'ur' ? 'کم از کم 6 حروف' : 'Min 6 characters'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
 
               {resetError && (
                 <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700">
@@ -336,7 +405,7 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
                 <button
                   type="button"
                   onClick={() => {
-                    setResetModalUser(null);
+                    setEditModalUser(null);
                     setNewPassword('');
                   }}
                   className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-sm font-semibold text-stone-700 hover:bg-stone-50"
@@ -353,8 +422,8 @@ export const AdminSubAdmins: React.FC<AdminSubAdminsProps> = ({ subAdmins, onRef
                       ? 'محفوظ ہو رہا ہے...'
                       : 'Saving...'
                     : lang === 'ur'
-                    ? 'پاس ورڈ تبدیل کریں'
-                    : 'Update Password'}
+                    ? 'تبدیلیاں محفوظ کریں'
+                    : 'Save Changes'}
                 </button>
               </div>
             </form>

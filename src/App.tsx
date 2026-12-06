@@ -199,10 +199,10 @@ function AppContent() {
               {t.orderHistory}
             </a>
             <a
-              href={role === 'admin' ? '/admin' : role === 'rider' ? '/rider' : '/login'}
+              href={role === 'admin' || role === 'sub_admin' ? '/admin' : role === 'rider' ? '/rider' : '/login'}
               onClick={(e) => {
                 e.preventDefault();
-                if (role === 'admin') navigateTo('/admin', { name: 'admin' });
+                if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
                 else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
                 else navigateTo('/login', { name: 'login' });
               }}
@@ -210,7 +210,13 @@ function AppContent() {
                 isStaffView ? 'text-[#15803d]' : ''
               }`}
             >
-              {role === 'admin' ? t.adminPanel : role === 'rider' ? t.riderPanel : t.staffLogin}
+              {role === 'admin'
+                ? t.adminPanel
+                : role === 'sub_admin'
+                ? t.subAdminPanel
+                : role === 'rider'
+                ? t.riderPanel
+                : t.staffLogin}
             </a>
           </nav>
 
@@ -374,7 +380,7 @@ function AppContent() {
           <button
             type="button"
             onClick={() => {
-              if (role === 'admin') navigateTo('/admin', { name: 'admin' });
+              if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
               else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
               else navigateTo('/login', { name: 'login' });
             }}
@@ -384,7 +390,13 @@ function AppContent() {
           >
             <KeyRound className="w-5 h-5" />
             <span className="text-[11px] font-semibold">
-              {role === 'admin' ? t.adminPanel : role === 'rider' ? t.riderPanel : t.staffLogin}
+              {role === 'admin'
+                ? t.adminPanel
+                : role === 'sub_admin'
+                ? t.subAdminPanel
+                : role === 'rider'
+                ? t.riderPanel
+                : t.staffLogin}
             </span>
           </button>
         </nav>

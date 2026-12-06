@@ -135,6 +135,39 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
       safeAlter("ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT '';");
     }
   }
+
+  const hasRidersTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='riders'").get()
+  );
+  if (hasRidersTable) {
+    const riderCols = sqliteDb.prepare('PRAGMA table_info(riders)').all() as Array<{ name: string }>;
+    const riderColNames = new Set(riderCols.map((c) => c.name));
+    if (!riderColNames.has('username')) {
+      safeAlter("ALTER TABLE riders ADD COLUMN username TEXT NOT NULL DEFAULT '';");
+      safeAlter(
+        "UPDATE riders SET username = LOWER(CASE WHEN INSTR(email, '@') > 0 THEN SUBSTR(email, 1, INSTR(email, '@') - 1) ELSE email END) WHERE username = '';"
+      );
+    }
+    safeAlter('CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username);');
+  }
+
+  const hasAdminCredsTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_credentials'").get()
+  );
+  if (hasAdminCredsTable) {
+    const adminCols = sqliteDb.prepare('PRAGMA table_info(admin_credentials)').all() as Array<{ name: string }>;
+    const adminColNames = new Set(adminCols.map((c) => c.name));
+    if (!adminColNames.has('username')) {
+      safeAlter("ALTER TABLE admin_credentials ADD COLUMN username TEXT NOT NULL DEFAULT '';");
+      safeAlter(
+        "UPDATE admin_credentials SET username = CASE WHEN email != '' AND INSTR(email, '@') = 0 THEN LOWER(email) ELSE 'admintokra' END WHERE username = '';"
+      );
+    }
+    if (!adminColNames.has('updated_at')) {
+      safeAlter("ALTER TABLE admin_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+    }
+    safeAlter('CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username);');
+  }
 }
 
 async function startServer() {
@@ -150,6 +183,7 @@ async function startServer() {
   const d1Adapter = createLocalD1Adapter(sqliteDb);
   const workerEnv: WorkerEnv = {
     DB: d1Adapter,
+    ADMIN_USERNAME: process.env.ADMIN_USERNAME,
     ADMIN_EMAIL: process.env.ADMIN_EMAIL,
     ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
     SESSION_SECRET: process.env.SESSION_SECRET,

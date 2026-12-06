@@ -136,6 +136,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Use live orders already fetched by AdminPanel whenever covered (0 duplicate /api/admin/orders calls on 35s tick)
   const canUseTodayProp =
@@ -159,6 +160,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const loadRemoteOrders = useCallback(
     async (append = false, offsetVal = 0) => {
       setLoading(true);
+      setErrorMsg(null);
       try {
         const res = await fetchOrdersPage({
           dateKey: dateFilter || undefined,
@@ -170,11 +172,19 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         setRemoteOrders((prev) => (append ? [...prev, ...res.orders] : res.orders));
         setNextOffset(res.nextOffset);
         setHasMore(res.hasMore);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : lang === 'ur'
+            ? 'آرڈرز لوڈ نہیں ہو سکے۔'
+            : 'Failed to load orders.'
+        );
       } finally {
         setLoading(false);
       }
     },
-    [dateFilter, colonyFilter, statusFilter]
+    [dateFilter, colonyFilter, statusFilter, lang]
   );
 
   useEffect(() => {
@@ -199,12 +209,21 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const handleStatusChange = async (orderId: string, status: OrderStatus) => {
     setSavingId(orderId);
     setConfirmCancelId(null);
+    setErrorMsg(null);
     try {
       await adminUpdateOrder(orderId, { status });
       if (!usesLiveProps) {
         setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
       }
       await notifyOrderPatch(orderId, { status });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'ur'
+          ? 'آرڈر اسٹیٹس اپ ڈیٹ نہیں ہو سکا۔'
+          : 'Failed to update order status.'
+      );
     } finally {
       setSavingId(null);
     }
@@ -216,6 +235,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       return;
     }
     setSavingId(orderId);
+    setErrorMsg(null);
     try {
       await adminUpdateOrder(orderId, { paymentStatus: 'paid' });
       if (!usesLiveProps) {
@@ -224,6 +244,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         );
       }
       await notifyOrderPatch(orderId, { paymentStatus: 'paid' });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'ur'
+          ? 'ادائیگی اپ ڈیٹ نہیں ہو سکی۔'
+          : 'Failed to update payment status.'
+      );
     } finally {
       setSavingId(null);
     }
@@ -236,12 +264,21 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       riderName: rider ? rider.name : '',
     };
     setSavingId(orderId);
+    setErrorMsg(null);
     try {
       await adminUpdateOrder(orderId, patch);
       if (!usesLiveProps) {
         setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
       }
       await notifyOrderPatch(orderId, patch);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'ur'
+          ? 'رائیڈر تفویض نہیں ہو سکا۔'
+          : 'Failed to assign rider.'
+      );
     } finally {
       setSavingId(null);
     }
@@ -377,6 +414,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           </select>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Orders List */}
       {(loading || (usesLiveProps && syncVersion === 0)) && orders.length === 0 ? (

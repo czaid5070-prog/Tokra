@@ -13,6 +13,7 @@ import {
   Settings,
   Shield,
   ShoppingBasket,
+  UserCog,
   Users,
   Volume2,
   VolumeX,
@@ -46,6 +47,7 @@ import { AdminColonies } from './admin/AdminColonies';
 import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
 import { AdminDashboard } from './admin/AdminDashboard';
 import { AdminExpensesReports } from './admin/AdminExpensesReports';
+import { AdminMainAccount } from './admin/AdminMainAccount';
 import { AdminMandiAccount } from './admin/AdminMandiAccount';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProducts } from './admin/AdminProducts';
@@ -69,6 +71,7 @@ type AdminTab =
   | 'expenses'
   | 'riders'
   | 'subadmins'
+  | 'account'
   | 'settings';
 
 const TABS: { id: AdminTab; labelEn: string; labelUr: string; icon: React.FC<{ className?: string }> }[] = [
@@ -80,6 +83,7 @@ const TABS: { id: AdminTab; labelEn: string; labelUr: string; icon: React.FC<{ c
   { id: 'expenses', labelEn: 'Expenses & P&L', labelUr: 'اخراجات و منافع', icon: BarChart3 },
   { id: 'riders', labelEn: 'Riders', labelUr: 'رائیڈرز', icon: Users },
   { id: 'subadmins', labelEn: 'Sub-Admins', labelUr: 'سب ایڈمن / اسٹاف', icon: Shield },
+  { id: 'account', labelEn: 'Main Admin Account', labelUr: 'مین ایڈمن اکاؤنٹ', icon: UserCog },
   { id: 'settings', labelEn: 'Settings', labelUr: 'سیٹنگز', icon: Settings },
 ];
 
@@ -290,20 +294,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           summaryDirtyRef.current = true;
         }
 
-        const intervalElapsed =
-          Date.now() - lastSummaryRecomputeAtRef.current >= SUMMARY_RECOMPUTE_INTERVAL_MS;
-        if (
-          forceSummary ||
-          !hasTodaySummaryRef.current ||
-          (summaryDirtyRef.current && intervalElapsed)
-        ) {
-          await runSummaryRecompute(today);
+        if (!isSubAdmin) {
+          const intervalElapsed =
+            Date.now() - lastSummaryRecomputeAtRef.current >= SUMMARY_RECOMPUTE_INTERVAL_MS;
+          if (
+            forceSummary ||
+            !hasTodaySummaryRef.current ||
+            (summaryDirtyRef.current && intervalElapsed)
+          ) {
+            await runSummaryRecompute(today);
+          }
         }
 
         setLastSynced(new Date());
         setSyncVersion((v) => v + 1);
       } catch (err) {
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        if (err instanceof ApiError && err.status === 401) {
           await refreshAuthRole();
         }
         const msg =
@@ -318,15 +324,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setIsRefreshing(false);
       }
     },
-    [refreshAuthRole, runSummaryRecompute, SUMMARY_RECOMPUTE_INTERVAL_MS, lang]
+    [isSubAdmin, refreshAuthRole, runSummaryRecompute, SUMMARY_RECOMPUTE_INTERVAL_MS, lang]
   );
 
-  // Immediately sync daily summary when Admin switches to Dashboard tab if changes occurred
+  // Immediately sync daily summary when Main Admin switches to Dashboard tab if changes occurred
   useEffect(() => {
-    if (activeTab === 'dashboard' && summaryDirtyRef.current && hasTodaySummaryRef.current) {
+    if (!isSubAdmin && activeTab === 'dashboard' && summaryDirtyRef.current && hasTodaySummaryRef.current) {
       void runSummaryRecompute(getTodayDateKey());
     }
-  }, [activeTab, runSummaryRecompute]);
+  }, [isSubAdmin, activeTab, runSummaryRecompute]);
 
   const handleOrderMutatedLocally = useCallback(
     async (
@@ -400,7 +406,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (timer) window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [syncTodayAndLoad]);
 
   return (
     <div className="max-w-7xl mx-auto py-4 px-4 pb-16">
@@ -409,8 +415,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <aside className="w-full lg:w-60 shrink-0 bg-white rounded-2xl border border-stone-200 p-3 shadow-sm no-print">
           <div className="px-3 py-2 border-b border-stone-100 mb-2 flex items-center justify-between lg:block">
             <div>
-              <div className="text-sm font-extrabold text-[#1A201C]">{t.adminPanel}</div>
-              <div className="text-xs text-[#5C665F] truncate">{user?.email}</div>
+              <div className="text-sm font-extrabold text-[#1A201C]">
+                {isSubAdmin ? t.subAdminPanel : t.adminPanel}
+              </div>
+              <div className="text-xs text-[#5C665F] truncate">
+                @{user?.username || user?.email}
+              </div>
             </div>
             <button
               type="button"
@@ -667,6 +677,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }}
             />
           )}
+          {activeTab === 'account' && !isSubAdmin && <AdminMainAccount />}
           {activeTab === 'settings' && !isSubAdmin && (
             <AdminCustomersSettings
               settings={settings}

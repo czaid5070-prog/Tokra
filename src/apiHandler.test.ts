@@ -98,7 +98,7 @@ function createTestContext() {
 
   const env: WorkerEnv = {
     DB: createTestD1(sqliteDb),
-    ADMIN_EMAIL: 'admin@tazasabzi.test',
+    ADMIN_USERNAME: 'admintokra',
     ADMIN_PASSWORD: 'StrongAdminPassword123!',
     SESSION_SECRET: 'test-session-secret-0123456789abcdef',
   };
@@ -148,14 +148,18 @@ function makeOrderPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function loginAs(env: WorkerEnv, email: string, password: string, ip = '198.51.100.10') {
+async function loginAs(env: WorkerEnv, username: string, password: string, ip = '198.51.100.10') {
   const req = new Request('https://tazasabzi.test/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ username, password }),
   });
   const res = await handleApiRequest(req, env);
-  const data = (await res.json()) as { token?: string; error?: string };
+  const data = (await res.json()) as {
+    token?: string;
+    user?: { uid: string; username: string; role: string };
+    error?: string;
+  };
   return { status: res.status, data };
 }
 
@@ -295,7 +299,7 @@ test('Admin and Rider route authorization enforces roles and rejects unauthentic
   const unauthRider = await handleApiRequest(new Request('https://tazasabzi.test/api/rider/orders'), env);
   assert.equal(unauthRider.status, 403);
 
-  const adminLogin = await loginAs(env, 'admin@tazasabzi.test', 'StrongAdminPassword123!', '198.51.100.30');
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.30');
   assert.equal(adminLogin.status, 200);
   const adminToken = adminLogin.data.token!;
 
@@ -308,20 +312,27 @@ test('Admin and Rider route authorization enforces roles and rejects unauthentic
   );
   assert.equal(adminOnRider.status, 403);
 
-  // Create rider via admin endpoint
+  // Create rider via admin endpoint using username (phone optional)
   const createRiderRes = await handleApiRequest(
     new Request('https://tazasabzi.test/api/admin/riders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ name: 'Bilal', email: 'bilal@tazasabzi.test', password: 'RiderPassword123!', phone: '03111234567' }),
+      body: JSON.stringify({ name: 'Bilal', username: 'ridertokra', password: 'RiderPassword123!', phone: '03111234567' }),
     }),
     env
   );
   assert.equal(createRiderRes.status, 201);
   const riderCreated = (await createRiderRes.json()) as { uid: string };
 
-  const riderLogin = await loginAs(env, 'bilal@tazasabzi.test', 'RiderPassword123!', '198.51.100.31');
+  // Phone number login is NOT allowed for riders
+  const riderPhoneLogin = await loginAs(env, '03111234567', 'RiderPassword123!', '198.51.100.31');
+  assert.equal(riderPhoneLogin.status, 401);
+
+  // Case-insensitive + trimmed username login succeeds
+  const riderLogin = await loginAs(env, '  RiderTokra  ', 'RiderPassword123!', '198.51.100.32');
   assert.equal(riderLogin.status, 200);
+  assert.equal(riderLogin.data.user?.role, 'rider');
+  assert.equal(riderLogin.data.user?.username, 'ridertokra');
   const riderToken = riderLogin.data.token!;
 
   // Rider cannot call admin endpoints
@@ -332,6 +343,23 @@ test('Admin and Rider route authorization enforces roles and rejects unauthentic
     env
   );
   assert.equal(riderOnAdmin.status, 403);
+
+  // Admin can edit rider username and password
+  const editRiderRes = await handleApiRequest(
+    new Request(`https://tazasabzi.test/api/admin/riders/${riderCreated.uid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Bilal Khan', username: 'bilal_rider', password: 'NewRiderPassword1!' }),
+    }),
+    env
+  );
+  assert.equal(editRiderRes.status, 200);
+
+  const oldRiderPassLogin = await loginAs(env, 'bilal_rider', 'RiderPassword123!', '198.51.100.33');
+  assert.equal(oldRiderPassLogin.status, 401);
+
+  const updatedRiderLogin = await loginAs(env, 'bilal_rider', 'NewRiderPassword1!', '198.51.100.34');
+  assert.equal(updatedRiderLogin.status, 200);
 
   // Disable rider and ensure existing token is immediately rejected
   await handleApiRequest(
@@ -345,16 +373,226 @@ test('Admin and Rider route authorization enforces roles and rejects unauthentic
 
   const disabledRiderMe = await handleApiRequest(
     new Request('https://tazasabzi.test/api/auth/me', {
-      headers: { Authorization: `Bearer ${riderToken}` },
+      headers: { Authorization: `Bearer ${updatedRiderLogin.data.token!}` },
     }),
     env
   );
   assert.equal(disabledRiderMe.status, 401);
 });
 
+test('Sub-Admin can manage Orders and Products while strictly blocked from Main-Admin-only actions', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.50');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // Create Sub-Admin and active Rider with separate passwords
+  const createSubRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/sub-admins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Usman Staff', username: 'subadmintokra', password: 'SubAdminPassword1!' }),
+    }),
+    env
+  );
+  assert.equal(createSubRes.status, 201);
+
+  const createRiderRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Kamran', username: 'ridertokra', password: 'RiderPassword1!' }),
+    }),
+    env
+  );
+  assert.equal(createRiderRes.status, 201);
+  const { uid: riderUid } = (await createRiderRes.json()) as { uid: string };
+
+  // Enable online payment and create a COD order + an Online order
+  sqliteDb.prepare("UPDATE business_settings SET online_payment_enabled = 1 WHERE id = 'business'").run();
+
+  const codOrderRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.51' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_SubAdminCodOrder123456',
+          customerPhone: '03005551111',
+          paymentMethod: 'cod',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(codOrderRes.status, 201);
+
+  const onlineOrderRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.52' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_SubAdminOnlineOrder1234',
+          customerPhone: '03005552222',
+          paymentMethod: 'online_now',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(onlineOrderRes.status, 201);
+
+  // Sub-Admin signs in with username + own password
+  const subLogin = await loginAs(env, '  SubAdminTokra ', 'SubAdminPassword1!', '198.51.100.53');
+  assert.equal(subLogin.status, 200);
+  assert.equal(subLogin.data.user?.role, 'sub_admin');
+  const subToken = subLogin.data.token!;
+
+  // Sub-Admin can view Orders and Active Riders cleanly without 403
+  const subOrdersRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/orders?limit=50&offset=0', {
+      headers: { Authorization: `Bearer ${subToken}` },
+    }),
+    env
+  );
+  assert.equal(subOrdersRes.status, 200);
+  const subOrdersJson = (await subOrdersRes.json()) as { orders: Array<{ id: string }> };
+  assert.equal(subOrdersJson.orders.length, 2);
+
+  const activeRidersRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/orders/active-riders', {
+      headers: { Authorization: `Bearer ${subToken}` },
+    }),
+    env
+  );
+  assert.equal(activeRidersRes.status, 200);
+  const activeRidersJson = (await activeRidersRes.json()) as {
+    riders: Array<{ uid: string; name: string; active: boolean }>;
+  };
+  assert.equal(activeRidersJson.riders.length, 1);
+  assert.equal(activeRidersJson.riders[0].active, true);
+
+  // Sub-Admin can confirm/prepare, assign active rider, and mark COD payment received
+  const subPatchCod = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/orders/ord_SubAdminCodOrder123456', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${subToken}` },
+      body: JSON.stringify({ status: 'preparing', riderId: riderUid, paymentStatus: 'paid' }),
+    }),
+    env
+  );
+  assert.equal(subPatchCod.status, 200);
+
+  // Sub-Admin can cancel orders
+  const subCancelOnline = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/orders/ord_SubAdminOnlineOrder1234', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${subToken}` },
+      body: JSON.stringify({ status: 'cancelled' }),
+    }),
+    env
+  );
+  assert.equal(subCancelOnline.status, 200);
+
+  // Sub-Admin CANNOT verify online payments (403)
+  const subVerifyOnline = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/orders/ord_SubAdminOnlineOrder1234', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${subToken}` },
+      body: JSON.stringify({ paymentStatus: 'paid' }),
+    }),
+    env
+  );
+  assert.equal(subVerifyOnline.status, 403);
+
+  // Sub-Admin CANNOT access Main-Admin-only financial, summary, account, or staff routes (403)
+  const restrictedPaths = [
+    { method: 'GET', path: '/api/admin/daily-summaries' },
+    { method: 'POST', path: `/api/admin/daily-summaries/${getTodayDateKey()}/recompute` },
+    { method: 'GET', path: '/api/admin/account' },
+    { method: 'GET', path: '/api/admin/riders' },
+    { method: 'GET', path: '/api/admin/sub-admins' },
+    { method: 'GET', path: '/api/admin/expenses' },
+    { method: 'DELETE', path: '/api/admin/products/tomato' },
+  ];
+  for (const item of restrictedPaths) {
+    const res = await handleApiRequest(
+      new Request(`https://tazasabzi.test${item.path}`, {
+        method: item.method,
+        headers: { Authorization: `Bearer ${subToken}` },
+      }),
+      env
+    );
+    assert.equal(res.status, 403, `Expected 403 for sub_admin on ${item.method} ${item.path}`);
+  }
+});
+
+test('Main Admin Account endpoint verifies current password, updates username/password safely, and refreshes token', async () => {
+  const { env } = createTestContext();
+  const initialLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.60');
+  assert.equal(initialLogin.status, 200);
+  const initialToken = initialLogin.data.token!;
+
+  // Wrong current password is rejected with 401
+  const wrongCurRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${initialToken}` },
+      body: JSON.stringify({
+        currentPassword: 'WrongPassword!',
+        newUsername: 'newadmin',
+      }),
+    }),
+    env
+  );
+  assert.equal(wrongCurRes.status, 401);
+
+  // Update username and password with valid current password
+  const updateRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${initialToken}` },
+      body: JSON.stringify({
+        currentPassword: 'StrongAdminPassword123!',
+        newUsername: 'MainAdminTokra',
+        newPassword: 'UpdatedAdminPassword99!',
+      }),
+    }),
+    env
+  );
+  assert.equal(updateRes.status, 200);
+  const updatedBody = (await updateRes.json()) as {
+    ok: boolean;
+    token: string;
+    user: { username: string; role: string };
+  };
+  assert.equal(updatedBody.ok, true);
+  assert.equal(updatedBody.user.username, 'mainadmintokra');
+  assert.equal(updatedBody.user.role, 'admin');
+
+  // Fresh token works immediately on /api/auth/me without lockout
+  const meRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${updatedBody.token}` },
+    }),
+    env
+  );
+  assert.equal(meRes.status, 200);
+  const meBody = (await meRes.json()) as { user: { username: string } };
+  assert.equal(meBody.user.username, 'mainadmintokra');
+
+  // Old credentials fail while new credentials succeed
+  const oldLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.61');
+  assert.equal(oldLogin.status, 401);
+
+  const newLogin = await loginAs(env, 'mainadmintokra', 'UpdatedAdminPassword99!', '198.51.100.62');
+  assert.equal(newLogin.status, 200);
+});
+
 test('Input validation blocks prototype-property table lookup, SVG data URIs, bad dateKey, and oversized bodies', async () => {
   const { env } = createTestContext();
-  const adminLogin = await loginAs(env, 'admin@tazasabzi.test', 'StrongAdminPassword123!', '198.51.100.40');
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.40');
   const adminToken = adminLogin.data.token!;
 
   const protoExport = await handleApiRequest(
@@ -404,7 +642,7 @@ test('Input validation blocks prototype-property table lookup, SVG data URIs, ba
   assert.equal(oversizedRes.status, 413);
 });
 
-test('Rate limiting blocks rotated-phone order floods from same IP and login brute-force attempts', async () => {
+test('Rate limiting blocks rotated-phone order floods and scopes login lockouts per-(IP + username)', async () => {
   const { env } = createTestContext();
   const floodIp = '198.51.100.99';
 
@@ -429,14 +667,19 @@ test('Rate limiting blocks rotated-phone order floods from same IP and login bru
   }
   assert.equal(lastStatus, 429);
 
-  const authIp = '198.51.100.101';
+  // Brute-force failed attempts on one account from shared office/mobile IP
+  const sharedIp = '198.51.100.101';
   let authStatus = 0;
   for (let i = 0; i < 10; i++) {
-    const attempt = await loginAs(env, 'admin@tazasabzi.test', `wrong-pass-${i}`, authIp);
+    const attempt = await loginAs(env, 'ridertokra', `wrong-pass-${i}`, sharedIp);
     authStatus = attempt.status;
     if (authStatus === 429) break;
   }
   assert.equal(authStatus, 429);
+
+  // Main Admin signing in from the EXACT SAME IP is NOT locked out!
+  const adminSameIpLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', sharedIp);
+  assert.equal(adminSameIpLogin.status, 200);
 });
 
 test('Unhandled database errors return sanitized 500 response without leaking internal details', async () => {

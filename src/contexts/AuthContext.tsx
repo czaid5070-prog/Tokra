@@ -28,10 +28,12 @@ interface AuthContextValue {
   subAdminProfile: SubAdmin | null;
   loading: boolean;
   adminConfigured: boolean;
+  defaultAdminUsername: string;
   sessionExpiredNotice: boolean;
   dismissSessionExpiredNotice: () => void;
-  signIn: (email: string, password: string) => Promise<void>;
-  claimAdmin: (email: string, password: string) => Promise<void>;
+  signIn: (username: string, password: string) => Promise<void>;
+  claimAdmin: (username: string, password: string) => Promise<void>;
+  updateSessionFromAuth: (data: { token: string; user: AuthUser }) => void;
   signOut: () => Promise<void>;
   refreshAuthRole: () => Promise<void>;
   ensureAuthStatusChecked: () => Promise<void>;
@@ -51,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [riderProfile, setRiderProfile] = useState<Rider | null>(null);
   const [subAdminProfile, setSubAdminProfile] = useState<SubAdmin | null>(null);
   const [adminConfigured, setAdminConfigured] = useState<boolean>(true);
+  const [defaultAdminUsername, setDefaultAdminUsername] = useState<string>('admintokra');
   const [loading, setLoading] = useState<boolean>(true);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(false);
 
@@ -74,6 +77,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const status = await fetchAuthStatus();
       authStatusCheckedRef.current = true;
       setAdminConfigured(status.adminConfigured);
+      if (status.defaultUsername) {
+        setDefaultAdminUsername(status.defaultUsername);
+      }
     } catch {
       // keep default
     }
@@ -274,8 +280,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [userUid, clearSessionState]);
 
-  const signIn = async (email: string, password: string) => {
-    const res = await loginStaff(email.trim(), password);
+  const signIn = async (username: string, password: string) => {
+    const res = await loginStaff(username.trim(), password);
     const now = Date.now();
     setApiAuthSession(
       {
@@ -296,8 +302,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSessionExpiredNotice(false);
   };
 
-  const claimAdmin = async (email: string, password: string) => {
-    const res = await setupFirstAdmin(email.trim(), password);
+  const claimAdmin = async (username: string, password: string) => {
+    const res = await setupFirstAdmin(username.trim(), password);
     const now = Date.now();
     setApiAuthSession({ token: res.token, user: res.user, riderProfile: null, subAdminProfile: null }, now);
     lastTouchWriteRef.current = now;
@@ -307,8 +313,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRiderProfile(null);
     setSubAdminProfile(null);
     setAdminConfigured(true);
+    setDefaultAdminUsername(res.user.username);
     setSessionExpiredNotice(false);
   };
+
+  const updateSessionFromAuth = useCallback((data: { token: string; user: AuthUser }) => {
+    const now = Date.now();
+    setApiAuthSession(
+      {
+        token: data.token,
+        user: data.user,
+        riderProfile: null,
+        subAdminProfile: null,
+      },
+      now
+    );
+    lastTouchWriteRef.current = now;
+    lastBackendRefreshRef.current = now;
+    setUser(data.user);
+    setRole(data.user.role);
+    setDefaultAdminUsername(data.user.username);
+    setSessionExpiredNotice(false);
+  }, []);
 
   const signOut = async () => {
     setSessionExpiredNotice(false);
@@ -316,7 +342,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearSessionState(false);
   };
 
-  const refreshAuthRole = async () => {
+  const refreshAuthRole = useCallback(async () => {
     if (!getApiAuthToken()) {
       clearSessionState(false);
       await checkStatus();
@@ -347,7 +373,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearSessionState(true);
       }
     }
-  };
+  }, [checkStatus, clearSessionState]);
 
   return (
     <AuthContext.Provider
@@ -358,10 +384,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         subAdminProfile,
         loading,
         adminConfigured,
+        defaultAdminUsername,
         sessionExpiredNotice,
         dismissSessionExpiredNotice: () => setSessionExpiredNotice(false),
         signIn,
         claimAdmin,
+        updateSessionFromAuth,
         signOut,
         refreshAuthRole,
         ensureAuthStatusChecked,
