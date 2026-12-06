@@ -400,7 +400,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (timer) window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [syncTodayAndLoad]);
+  }, []);
 
   return (
     <div className="max-w-7xl mx-auto py-4 px-4 pb-16">
