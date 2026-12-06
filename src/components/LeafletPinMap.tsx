@@ -16,6 +16,8 @@ type MapLayerMode = 'satellite' | 'street';
 
 const SATELLITE_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const SATELLITE_LABELS_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 const STREET_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 const greenPinIcon = L.divIcon({
@@ -37,6 +39,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const satelliteLayerRef = useRef<L.TileLayer | null>(null);
+  const satelliteLabelsLayerRef = useRef<L.TileLayer | null>(null);
   const streetLayerRef = useRef<L.TileLayer | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -68,6 +71,14 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       attribution: 'Tiles &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics',
       maxZoom: 19,
       maxNativeZoom: 18,
+      zIndex: 1,
+    });
+
+    const satelliteLabelsLayer = L.tileLayer(SATELLITE_LABELS_TILE_URL, {
+      attribution: 'Labels &copy; Esri',
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      zIndex: 2,
     });
 
     const streetLayer = L.tileLayer(STREET_TILE_URL, {
@@ -77,6 +88,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     });
 
     satelliteLayer.addTo(map);
+    satelliteLabelsLayer.addTo(map);
 
     const marker = L.marker([lat, lng], {
       draggable: true,
@@ -96,6 +108,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     mapRef.current = map;
     markerRef.current = marker;
     satelliteLayerRef.current = satelliteLayer;
+    satelliteLabelsLayerRef.current = satelliteLabelsLayer;
     streetLayerRef.current = streetLayer;
 
     const cleanupScheduled = scheduleInvalidateSize(map);
@@ -115,6 +128,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       mapRef.current = null;
       markerRef.current = null;
       satelliteLayerRef.current = null;
+      satelliteLabelsLayerRef.current = null;
       streetLayerRef.current = null;
     };
     // Initialize map once; external lat/lng and layer updates handled below
@@ -124,13 +138,16 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
   useEffect(() => {
     const map = mapRef.current;
     const sat = satelliteLayerRef.current;
+    const satLabels = satelliteLabelsLayerRef.current;
     const osm = streetLayerRef.current;
-    if (!map || !sat || !osm) return;
+    if (!map || !sat || !satLabels || !osm) return;
 
     if (mapLayer === 'satellite') {
       if (map.hasLayer(osm)) map.removeLayer(osm);
       if (!map.hasLayer(sat)) sat.addTo(map);
+      if (!map.hasLayer(satLabels)) satLabels.addTo(map);
     } else {
+      if (map.hasLayer(satLabels)) map.removeLayer(satLabels);
       if (map.hasLayer(sat)) map.removeLayer(sat);
       if (!map.hasLayer(osm)) osm.addTo(map);
     }
