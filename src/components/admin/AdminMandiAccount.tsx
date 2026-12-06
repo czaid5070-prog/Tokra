@@ -1,6 +1,7 @@
 // v2
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Plus, Receipt, Store } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import {
   addPurchaseAndUpdateSupplier,
   fetchOrdersByDate,
@@ -26,6 +27,7 @@ interface AdminMandiAccountProps {
 }
 
 export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, onDataChanged }) => {
+  const { lang } = useLanguage();
   const [dateKey, setDateKey] = useState(getTodayDateKey());
   const [orders, setOrders] = useState<Order[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
@@ -162,8 +164,14 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold text-[#1A201C]">Category 1: Mandi Account (Daily)</h2>
-          <p className="text-xs text-[#5C665F]">Auto shopping list, mandi purchases, supplier khata & daily profit.</p>
+          <h2 className="text-xl font-extrabold text-[#1A201C]">
+            {lang === 'ur' ? 'کیٹیگری 1: منڈی کھاتہ (روزانہ)' : 'Category 1: Mandi Account (Daily)'}
+          </h2>
+          <p className="text-xs text-[#5C665F]">
+            {lang === 'ur'
+              ? 'خودکار منڈی خریداری فہرست، منڈی خریداری، آڑھتی کھاتہ اور یومیہ منافع۔'
+              : 'Auto shopping list, mandi purchases, supplier khata & daily profit.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -194,7 +202,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
             className="min-h-[40px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold flex items-center gap-1.5"
           >
             <Download className="w-4 h-4 text-[#15803d]" />
-            <span>Export CSV</span>
+            <span>{lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}</span>
           </button>
         </div>
       </div>
@@ -202,25 +210,25 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
       {/* Daily Result Banner */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <div className="text-xs text-[#5C665F]">Today Sales</div>
+          <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'آج کی فروخت' : 'Today Sales'}</div>
           <div className="text-lg font-extrabold text-[#1A201C] tabular-nums">{formatRs(dailyResult.totalSales)}</div>
         </div>
         <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <div className="text-xs text-[#5C665F]">Mandi Purchases</div>
+          <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'منڈی خریداری' : 'Mandi Purchases'}</div>
           <div className="text-lg font-extrabold text-[#1A201C] tabular-nums">{formatRs(dailyResult.totalMandiCost)}</div>
         </div>
         <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <div className="text-xs text-[#5C665F]">Gross Profit</div>
+          <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'مجموعی منافع' : 'Gross Profit'}</div>
           <div className={`text-lg font-extrabold tabular-nums ${dailyResult.grossProfit >= 0 ? 'text-[#15803d]' : 'text-red-600'}`}>
             {formatRs(dailyResult.grossProfit)}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <div className="text-xs text-[#5C665F]">Paid Today</div>
+          <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'آج ادا شدہ رقم' : 'Paid Today'}</div>
           <div className="text-lg font-extrabold text-[#15803d] tabular-nums">{formatRs(dailyResult.paidToMandi)}</div>
         </div>
         <div className="bg-white rounded-2xl border border-stone-200 p-4 col-span-2 lg:col-span-1">
-          <div className="text-xs text-[#5C665F]">Due to Mandi Today</div>
+          <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'آج منڈی بقایا' : 'Due to Mandi Today'}</div>
           <div className="text-lg font-extrabold text-amber-700 tabular-nums">{formatRs(dailyResult.dueToMandi)}</div>
         </div>
       </div>
@@ -228,7 +236,9 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
       {/* Auto Shopping List */}
       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-sm">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#1A201C]">Auto Mandi Shopping List ({dateKey})</h3>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? `خودکار منڈی خریداری فہرست (${dateKey})` : `Auto Mandi Shopping List (${dateKey})`}
+          </h3>
           <button
             type="button"
             onClick={() =>
@@ -240,13 +250,15 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
             }
             className="text-xs font-semibold text-[#15803d] hover:underline"
           >
-            Export List CSV
+            {lang === 'ur' ? 'فہرست CSV ڈاؤن لوڈ' : 'Export List CSV'}
           </button>
         </div>
         {loading ? (
           <div className="h-16 bg-stone-100 rounded-xl animate-pulse" />
         ) : shoppingList.length === 0 ? (
-          <p className="text-xs text-[#5C665F]">No orders placed for {dateKey} yet.</p>
+          <p className="text-xs text-[#5C665F]">
+            {lang === 'ur' ? `${dateKey} کے لیے ابھی کوئی آرڈر نہیں آیا۔` : `No orders placed for ${dateKey} yet.`}
+          </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {shoppingList.map((row) => (
@@ -255,11 +267,16 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
                 className="flex items-center justify-between rounded-xl bg-[#FAF9F6] border border-stone-200 px-3.5 py-2.5"
               >
                 <div>
-                  <div className="text-sm font-bold text-[#1A201C]">{row.nameEn}</div>
-                  <div className="text-xs text-[#5C665F]">{row.nameUr} · {row.orderCount} orders</div>
+                  <div className="text-sm font-bold text-[#1A201C]">
+                    {lang === 'ur' ? row.nameUr || row.nameEn : row.nameEn}
+                  </div>
+                  <div className="text-xs text-[#5C665F]">
+                    {lang === 'ur' ? row.nameEn : row.nameUr} · {row.orderCount}{' '}
+                    {lang === 'ur' ? 'آرڈرز' : 'orders'}
+                  </div>
                 </div>
                 <div className="text-sm font-extrabold text-[#15803d] tabular-nums">
-                  {formatQtyLabel(row.totalQty, row.unit)}
+                  {formatQtyLabel(row.totalQty, row.unit, lang)}
                 </div>
               </div>
             ))}
@@ -272,27 +289,27 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
         <form onSubmit={handleAddSupplier} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-sm">
           <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-2">
             <Store className="w-4 h-4 text-[#15803d]" />
-            <span>Add Mandi Seller (Arhti / Supplier)</span>
+            <span>{lang === 'ur' ? 'نیا منڈی آڑھتی شامل کریں' : 'Add Mandi Seller (Arhti / Supplier)'}</span>
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <input
               type="text"
               required
-              placeholder="Seller Name *"
+              placeholder={lang === 'ur' ? 'آڑھتی کا نام *' : 'Seller Name *'}
               value={supName}
               onChange={(e) => setSupName(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
             />
             <input
               type="tel"
-              placeholder="Phone"
+              placeholder={lang === 'ur' ? 'فون نمبر' : 'Phone'}
               value={supPhone}
               onChange={(e) => setSupPhone(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
             />
             <input
               type="text"
-              placeholder="Mandi / Shop #"
+              placeholder={lang === 'ur' ? 'منڈی / دکان نمبر' : 'Mandi / Shop #'}
               value={supLocation}
               onChange={(e) => setSupLocation(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -302,17 +319,21 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
             type="submit"
             className="min-h-[40px] px-4 rounded-xl bg-stone-900 text-white text-xs font-bold hover:bg-stone-800"
           >
-            Add Supplier
+            {lang === 'ur' ? 'آڑھتی شامل کریں' : 'Add Supplier'}
           </button>
         </form>
 
         <form onSubmit={handleAddPurchase} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-sm">
           <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-2">
             <Receipt className="w-4 h-4 text-[#15803d]" />
-            <span>Record Mandi Purchase</span>
+            <span>{lang === 'ur' ? 'منڈی خریداری درج کریں' : 'Record Mandi Purchase'}</span>
           </h3>
           {suppliers.length === 0 ? (
-            <p className="text-xs text-amber-700">First add a Mandi Seller on the left to record purchases.</p>
+            <p className="text-xs text-amber-700">
+              {lang === 'ur'
+                ? 'خریداری درج کرنے کے لیے پہلے بائیں جانب ایک منڈی آڑھتی شامل کریں۔'
+                : 'First add a Mandi Seller on the left to record purchases.'}
+            </p>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -327,17 +348,17 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
                   }}
                   className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
                 >
-                  <option value="">Custom Vegetable...</option>
+                  <option value="">{lang === 'ur' ? 'اپنی سبزی لکھیں...' : 'Custom Vegetable...'}</option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.nameEn}
+                      {lang === 'ur' ? p.nameUr : p.nameEn}
                     </option>
                   ))}
                 </select>
                 <input
                   type="text"
                   required
-                  placeholder="Vegetable Name *"
+                  placeholder={lang === 'ur' ? 'سبزی کا نام *' : 'Vegetable Name *'}
                   value={vegName}
                   onChange={(e) => setVegName(e.target.value)}
                   className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -347,7 +368,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
                   step="0.5"
                   min="0.5"
                   required
-                  placeholder="Kg / Units Bought *"
+                  placeholder={lang === 'ur' ? 'خریدے گئے کلو / یونٹس *' : 'Kg / Units Bought *'}
                   value={kgBought}
                   onChange={(e) => setKgBought(e.target.value)}
                   className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
@@ -356,7 +377,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
                   type="number"
                   min="0"
                   required
-                  placeholder="Mandi Rate (Rs) *"
+                  placeholder={lang === 'ur' ? 'منڈی ریٹ (روپے) *' : 'Mandi Rate (Rs) *'}
                   value={ratePerKg}
                   onChange={(e) => setRatePerKg(e.target.value)}
                   className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
@@ -376,7 +397,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
                 <input
                   type="number"
                   min="0"
-                  placeholder="Paid Cash Now (Rs)"
+                  placeholder={lang === 'ur' ? 'ابھی ادا کی گئی نقد رقم (روپے)' : 'Paid Cash Now (Rs)'}
                   value={paidNow}
                   onChange={(e) => setPaidNow(e.target.value)}
                   className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
@@ -384,14 +405,15 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#15803d] tabular-nums">
-                  Total: {formatRs((Number(kgBought) || 0) * (Number(ratePerKg) || 0))}
+                  {lang === 'ur' ? 'کل رقم:' : 'Total:'}{' '}
+                  {formatRs((Number(kgBought) || 0) * (Number(ratePerKg) || 0))}
                 </span>
                 <button
                   type="submit"
                   className="min-h-[40px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold flex items-center gap-1"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Save Purchase</span>
+                  <span>{lang === 'ur' ? 'خریداری محفوظ کریں' : 'Save Purchase'}</span>
                 </button>
               </div>
             </>
@@ -402,7 +424,9 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
       {/* Per-Supplier Khata + Payment Entry */}
       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#1A201C]">Per-Supplier Khata</h3>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? 'آڑھتی کھاتہ (تفصیلات)' : 'Per-Supplier Khata'}
+          </h3>
           <button
             type="button"
             onClick={() =>
@@ -414,7 +438,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
             }
             className="text-xs font-semibold text-[#15803d] hover:underline"
           >
-            Export Khata CSV
+            {lang === 'ur' ? 'کھاتہ CSV ڈاؤن لوڈ' : 'Export Khata CSV'}
           </button>
         </div>
 
@@ -428,7 +452,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
             >
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} (Due: {formatRs(s.balance)})
+                  {s.name} ({lang === 'ur' ? 'بقایا:' : 'Due:'} {formatRs(s.balance)})
                 </option>
               ))}
             </select>
@@ -436,14 +460,14 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
               type="number"
               min="1"
               required
-              placeholder="Payment Amount (Rs) *"
+              placeholder={lang === 'ur' ? 'ادائیگی کی رقم (روپے) *' : 'Payment Amount (Rs) *'}
               value={payAmount}
               onChange={(e) => setPayAmount(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
             />
             <input
               type="text"
-              placeholder="Note (e.g. Cash)"
+              placeholder={lang === 'ur' ? 'نوٹ (مثلاً نقد)' : 'Note (e.g. Cash)'}
               value={payNote}
               onChange={(e) => setPayNote(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -452,7 +476,7 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
               type="submit"
               className="min-h-[40px] rounded-xl bg-[#15803d] text-white text-xs font-bold hover:bg-[#166534]"
             >
-              Record Payment
+              {lang === 'ur' ? 'ادائیگی درج کریں' : 'Record Payment'}
             </button>
           </form>
         )}
@@ -461,10 +485,10 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
           <table className="w-full text-sm text-start">
             <thead className="text-xs text-[#5C665F] border-b border-stone-200">
               <tr>
-                <th className="py-2.5 text-start">Supplier</th>
-                <th className="py-2.5 text-end">Total Bought</th>
-                <th className="py-2.5 text-end">Total Paid</th>
-                <th className="py-2.5 text-end">Remaining Balance</th>
+                <th className="py-2.5 text-start">{lang === 'ur' ? 'آڑھتی' : 'Supplier'}</th>
+                <th className="py-2.5 text-end">{lang === 'ur' ? 'کل خریداری' : 'Total Bought'}</th>
+                <th className="py-2.5 text-end">{lang === 'ur' ? 'کل ادا شدہ' : 'Total Paid'}</th>
+                <th className="py-2.5 text-end">{lang === 'ur' ? 'باقی رقم' : 'Remaining Balance'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -484,7 +508,9 @@ export const AdminMandiAccount: React.FC<AdminMandiAccountProps> = ({ products, 
 
         {payments.length > 0 && (
           <div className="pt-3 border-t border-stone-100">
-            <h4 className="text-xs font-bold text-[#5C665F] mb-2">Recent Supplier Payment History</h4>
+            <h4 className="text-xs font-bold text-[#5C665F] mb-2">
+              {lang === 'ur' ? 'حالیہ آڑھتی ادائیگیوں کا ریکارڈ' : 'Recent Supplier Payment History'}
+            </h4>
             <div className="space-y-1.5 text-xs">
               {payments.slice(0, 8).map((p) => (
                 <div key={p.id} className="flex justify-between text-[#1A201C]">

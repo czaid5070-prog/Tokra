@@ -111,7 +111,7 @@ export const translations = {
   },
   ur: {
     brandFallback: 'تازہ سبزی',
-    tagline: 'منڈی کی تازہ سبزی آپ کی کالونی کے دروازے پر',
+    tagline: 'منڈی کی تازہ سبزی آپ کے گھر کے دروازے پر',
     deliveringTo: 'ڈیلیوری کالونی',
     selectColony: 'کالونی منتخب کریں',
     searchPlaceholder: 'سبزی اور پھل تلاش کریں (ٹماٹر، سیب، کیلا...)',

@@ -1,8 +1,10 @@
 // v2
 import React, { useState } from 'react';
 import { Check, Edit3, Plus, Trash2, Upload } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { deleteProduct, saveProduct } from '../../lib/apiService';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
+import { getCategoryLabel, getUnitLabel } from '../../utils/i18n';
 import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminProductsProps {
@@ -14,6 +16,7 @@ const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'se
 const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
 
 export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
+  const { lang } = useLanguage();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameEn, setNameEn] = useState('');
   const [nameUr, setNameUr] = useState('');
@@ -128,7 +131,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-[#1A201C]">Products, Vegetables &amp; Fruits Rates</h2>
+      <h2 className="text-xl font-extrabold text-[#1A201C]">
+        {lang === 'ur' ? 'سبزیوں، پھلوں اور روزمرہ نرخوں کا انتظام' : 'Products, Vegetables & Fruits Rates'}
+      </h2>
 
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
@@ -140,11 +145,17 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       <form onSubmit={handleSave} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-[#1A201C]">
-            {editingId ? 'Edit Item' : 'Add New Vegetable or Fruit'}
+            {editingId
+              ? lang === 'ur'
+                ? 'آئٹم میں ترمیم کریں'
+                : 'Edit Item'
+              : lang === 'ur'
+              ? 'نئی سبزی یا پھل شامل کریں'
+              : 'Add New Vegetable or Fruit'}
           </h3>
           {editingId && (
             <button type="button" onClick={resetForm} className="text-xs font-semibold text-[#5C665F] hover:underline">
-              Cancel Edit
+              {lang === 'ur' ? 'ترمیم منسوخ کریں' : 'Cancel Edit'}
             </button>
           )}
         </div>
@@ -152,7 +163,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <div>
             <label htmlFor="p-en" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              English Name *
+              {lang === 'ur' ? 'انگریزی نام *' : 'English Name *'}
             </label>
             <input
               id="p-en"
@@ -166,7 +177,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
           </div>
           <div>
             <label htmlFor="p-ur" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Urdu Name *
+              {lang === 'ur' ? 'اردو نام *' : 'Urdu Name *'}
             </label>
             <input
               id="p-ur"
@@ -181,7 +192,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
           </div>
           <div>
             <label htmlFor="p-cat" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Category
+              {lang === 'ur' ? 'زمرہ (Category)' : 'Category'}
             </label>
             <select
               id="p-cat"
@@ -191,14 +202,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {getCategoryLabel(c, lang)}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="p-rate" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Rate (Rs) *
+              {lang === 'ur' ? 'نرخ (روپے) *' : 'Rate (Rs) *'}
             </label>
             <input
               id="p-rate"
@@ -212,7 +223,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
           </div>
           <div>
             <label htmlFor="p-unit" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Unit
+              {lang === 'ur' ? 'یونٹ' : 'Unit'}
             </label>
             <select
               id="p-unit"
@@ -222,16 +233,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             >
               {UNITS.map((u) => (
                 <option key={u} value={u}>
-                  {u}
+                  {getUnitLabel(u, lang)}
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#5C665F] mb-1">Photo (auto-compressed)</label>
+            <label className="block text-xs font-semibold text-[#5C665F] mb-1">
+              {lang === 'ur' ? 'تصویر (خودکار ہلکی فائل)' : 'Photo (auto-compressed)'}
+            </label>
             <label className="min-h-[42px] rounded-xl border border-dashed border-stone-300 px-3 flex items-center gap-2 text-xs font-semibold text-[#15803d] cursor-pointer hover:bg-emerald-50">
               <Upload className="w-4 h-4" />
-              <span>{imageUrl ? 'Photo Ready (Change)' : 'Upload Photo'}</span>
+              <span>
+                {imageUrl
+                  ? lang === 'ur'
+                    ? 'تصویر تیار ہے (تبدیل کریں)'
+                    : 'Photo Ready (Change)'
+                  : lang === 'ur'
+                  ? 'تصویر اپ لوڈ کریں'
+                  : 'Upload Photo'}
+              </span>
               <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
             </label>
           </div>
@@ -245,7 +266,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               onChange={(e) => setInStock(e.target.checked)}
               className="w-4 h-4 accent-[#15803d]"
             />
-            <span>In Stock</span>
+            <span>{lang === 'ur' ? 'دستیاب ہے (In Stock)' : 'In Stock'}</span>
           </label>
 
           <button
@@ -254,7 +275,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             className="min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
           >
             <Plus className="w-4 h-4" />
-            <span>{editingId ? 'Save Changes' : 'Add Vegetable'}</span>
+            <span>
+              {editingId
+                ? lang === 'ur'
+                  ? 'تبدیلیاں محفوظ کریں'
+                  : 'Save Changes'
+                : lang === 'ur'
+                ? 'سبزی / پھل شامل کریں'
+                : 'Add Vegetable'}
+            </span>
           </button>
         </div>
       </form>
@@ -262,17 +291,19 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       {/* Fast Daily Rate Table */}
       <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-sm">
         <div className="p-4 border-b border-stone-200">
-          <h3 className="text-sm font-bold text-[#1A201C]">Fast Daily Rate Update</h3>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? 'تیز روزانہ نرخ اپڈیٹ' : 'Fast Daily Rate Update'}
+          </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-start">
             <thead className="bg-[#FAF9F6] text-xs text-[#5C665F] border-b border-stone-200">
               <tr>
-                <th className="py-3 px-4 text-start font-semibold">Vegetable</th>
-                <th className="py-3 px-4 text-start font-semibold">Unit</th>
-                <th className="py-3 px-4 text-start font-semibold">Rate (Rs)</th>
-                <th className="py-3 px-4 text-start font-semibold">Availability</th>
-                <th className="py-3 px-4 text-end font-semibold">Actions</th>
+                <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'آئٹم' : 'Vegetable'}</th>
+                <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'یونٹ' : 'Unit'}</th>
+                <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'نرخ (روپے)' : 'Rate (Rs)'}</th>
+                <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'دستیابی' : 'Availability'}</th>
+                <th className="py-3 px-4 text-end font-semibold">{lang === 'ur' ? 'عمل' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -290,12 +321,16 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           className="w-10 h-10 rounded-lg object-cover bg-stone-100 shrink-0"
                         />
                         <div>
-                          <div className="font-bold text-[#1A201C]">{prod.nameEn}</div>
-                          <div className="text-xs text-[#5C665F]">{prod.nameUr} · {prod.category}</div>
+                          <div className="font-bold text-[#1A201C]">
+                            {lang === 'ur' ? prod.nameUr : prod.nameEn}
+                          </div>
+                          <div className="text-xs text-[#5C665F]">
+                            {lang === 'ur' ? prod.nameEn : prod.nameUr} · {getCategoryLabel(prod.category, lang)}
+                          </div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs text-[#5C665F]">{prod.unit}</td>
+                    <td className="py-3 px-4 text-xs text-[#5C665F]">{getUnitLabel(prod.unit, lang)}</td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1.5">
                         <input
@@ -329,7 +364,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                             : 'bg-stone-100 border-stone-300 text-stone-600'
                         }`}
                       >
-                        {prod.inStock ? 'In Stock' : 'Out of Stock'}
+                        {prod.inStock
+                          ? lang === 'ur'
+                            ? 'دستیاب'
+                            : 'In Stock'
+                          : lang === 'ur'
+                          ? 'ختم'
+                          : 'Out of Stock'}
                       </button>
                     </td>
                     <td className="py-3 px-4 text-end">
@@ -367,7 +408,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
                           >
-                            Confirm
+                            {lang === 'ur' ? 'حذف کی تصدیق' : 'Confirm'}
                           </button>
                         ) : (
                           <button

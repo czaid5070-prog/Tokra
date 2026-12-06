@@ -1,6 +1,7 @@
 // v2
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Plus, Trash2, Upload } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import {
   addExpense,
   deleteCustomerCredit,
@@ -12,21 +13,17 @@ import {
 } from '../../lib/apiService';
 import type { CustomerCredit, DailySummary, Expense, ExpenseCategory } from '../../types';
 import { aggregateSummaryTotals, downloadCsv, formatRs, getTodayDateKey } from '../../utils/calculations';
+import { getExpenseCategoryLabel } from '../../utils/i18n';
 import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminExpensesReportsProps {
   onDataChanged: () => Promise<void>;
 }
 
-const EXP_CATEGORIES: { value: ExpenseCategory; label: string }[] = [
-  { value: 'petrol', label: 'Petrol / Fuel' },
-  { value: 'rider_salary', label: 'Rider Salary' },
-  { value: 'packing', label: 'Packing & Bags' },
-  { value: 'mobile_load', label: 'Mobile Load' },
-  { value: 'other', label: 'Other' },
-];
+const EXP_CATEGORY_KEYS: ExpenseCategory[] = ['petrol', 'rider_salary', 'packing', 'mobile_load', 'other'];
 
 export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDataChanged }) => {
+  const { lang } = useLanguage();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [credits, setCredits] = useState<CustomerCredit[]>([]);
   const [summaries, setSummaries] = useState<DailySummary[]>([]);
@@ -127,7 +124,9 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-[#1A201C]">Category 2: Other Expenses, Udhaar & Profit Reports</h2>
+      <h2 className="text-xl font-extrabold text-[#1A201C]">
+        {lang === 'ur' ? 'کیٹیگری 2: دیگر اخراجات، ادھار کھاتہ اور منافع رپورٹس' : 'Category 2: Other Expenses, Udhaar & Profit Reports'}
+      </h2>
 
       {/* P&L Summary & SVG Chart */}
       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-5 shadow-sm">
@@ -142,7 +141,17 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                   reportRange === r ? 'bg-[#15803d] text-white' : 'text-[#5C665F]'
                 }`}
               >
-                {r}
+                {r === 'daily'
+                  ? lang === 'ur'
+                    ? 'روزانہ'
+                    : 'daily'
+                  : r === 'weekly'
+                  ? lang === 'ur'
+                    ? 'ہفتہ وار'
+                    : 'weekly'
+                  : lang === 'ur'
+                  ? 'ماہانہ'
+                  : 'monthly'}
               </button>
             ))}
           </div>
@@ -165,25 +174,27 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold flex items-center gap-1.5"
           >
             <Download className="w-4 h-4 text-[#15803d]" />
-            <span>Export Report CSV</span>
+            <span>{lang === 'ur' ? 'رپورٹ CSV ڈاؤن لوڈ' : 'Export Report CSV'}</span>
           </button>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-[#FAF9F6] rounded-xl p-3.5 border border-stone-200">
-            <div className="text-xs text-[#5C665F]">Sales ({totals.ordersCount} orders)</div>
+            <div className="text-xs text-[#5C665F]">
+              {lang === 'ur' ? `فروخت (${totals.ordersCount} آرڈرز)` : `Sales (${totals.ordersCount} orders)`}
+            </div>
             <div className="text-lg font-extrabold text-[#1A201C] tabular-nums">{formatRs(totals.totalSales)}</div>
           </div>
           <div className="bg-[#FAF9F6] rounded-xl p-3.5 border border-stone-200">
-            <div className="text-xs text-[#5C665F]">Mandi Purchases</div>
+            <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'منڈی خریداری' : 'Mandi Purchases'}</div>
             <div className="text-lg font-extrabold text-[#1A201C] tabular-nums">{formatRs(totals.totalMandiPurchases)}</div>
           </div>
           <div className="bg-[#FAF9F6] rounded-xl p-3.5 border border-stone-200">
-            <div className="text-xs text-[#5C665F]">Other Expenses</div>
+            <div className="text-xs text-[#5C665F]">{lang === 'ur' ? 'دیگر اخراجات' : 'Other Expenses'}</div>
             <div className="text-lg font-extrabold text-amber-700 tabular-nums">{formatRs(totals.totalOtherExpenses)}</div>
           </div>
           <div className="bg-emerald-50 rounded-xl p-3.5 border border-emerald-200">
-            <div className="text-xs text-[#15803d]">Real Net Profit</div>
+            <div className="text-xs text-[#15803d]">{lang === 'ur' ? 'حقیقی خالص منافع' : 'Real Net Profit'}</div>
             <div className={`text-lg font-extrabold tabular-nums ${totals.netProfit >= 0 ? 'text-[#15803d]' : 'text-red-600'}`}>
               {formatRs(totals.netProfit)}
             </div>
@@ -193,7 +204,9 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
         {/* Simple SVG Bar Chart */}
         {visibleSummaries.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-[#5C665F]">Sales (Green) vs Total Cost (Amber)</div>
+            <div className="text-xs font-semibold text-[#5C665F]">
+              {lang === 'ur' ? 'فروخت (سبز) بمقابلہ کل لاگت (نارنجی)' : 'Sales (Green) vs Total Cost (Amber)'}
+            </div>
             <div className="flex items-end gap-2 h-36 pt-2 overflow-x-auto border-b border-stone-200 pb-1">
               {[...visibleSummaries].reverse().map((s) => {
                 const salesH = Math.round((s.totalSales / maxChartVal) * 100);
@@ -225,7 +238,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#1A201C]">Add Expense</h3>
+            <h3 className="text-sm font-bold text-[#1A201C]">{lang === 'ur' ? 'خرچ شامل کریں' : 'Add Expense'}</h3>
             <button
               type="button"
               onClick={() =>
@@ -237,7 +250,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
               }
               className="text-xs font-semibold text-[#15803d] hover:underline"
             >
-              Export CSV
+              {lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}
             </button>
           </div>
 
@@ -255,9 +268,9 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                 onChange={(e) => setExpCat(e.target.value as ExpenseCategory)}
                 className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
               >
-                {EXP_CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
+                {EXP_CATEGORY_KEYS.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {getExpenseCategoryLabel(cat, lang)}
                   </option>
                 ))}
               </select>
@@ -265,14 +278,14 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                 type="number"
                 min="1"
                 required
-                placeholder="Amount (Rs) *"
+                placeholder={lang === 'ur' ? 'رقم (روپے) *' : 'Amount (Rs) *'}
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
                 className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
               />
               <input
                 type="text"
-                placeholder="Note (e.g. Bike petrol)"
+                placeholder={lang === 'ur' ? 'تفصیل (مثلاً بائیک پیٹرول)' : 'Note (e.g. Bike petrol)'}
                 value={expNote}
                 onChange={(e) => setExpNote(e.target.value)}
                 className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -282,7 +295,15 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             <div className="flex items-center justify-between gap-2">
               <label className="min-h-[38px] px-3 rounded-xl border border-dashed border-stone-300 flex items-center gap-1.5 text-xs font-semibold text-[#15803d] cursor-pointer">
                 <Upload className="w-4 h-4" />
-                <span>{receiptImage ? 'Receipt Attached' : 'Receipt Photo (Optional)'}</span>
+                <span>
+                  {receiptImage
+                    ? lang === 'ur'
+                      ? 'رسید منسلک ہو گئی'
+                      : 'Receipt Attached'
+                    : lang === 'ur'
+                    ? 'رسید کی تصویر (اختیاری)'
+                    : 'Receipt Photo (Optional)'}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
@@ -299,7 +320,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                 className="min-h-[40px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold flex items-center gap-1"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add Expense</span>
+                <span>{lang === 'ur' ? 'خرچ محفوظ کریں' : 'Add Expense'}</span>
               </button>
             </div>
           </form>
@@ -308,8 +329,8 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             {expenses.map((ex) => (
               <div key={ex.id} className="py-2.5 flex items-center justify-between text-xs">
                 <div>
-                  <div className="font-bold text-[#1A201C] capitalize">
-                    {ex.category.replace('_', ' ')} · {ex.dateKey}
+                  <div className="font-bold text-[#1A201C]">
+                    {getExpenseCategoryLabel(ex.category, lang)} · {ex.dateKey}
                   </div>
                   <div className="text-[#5C665F]">{ex.note || '—'}</div>
                 </div>
@@ -336,7 +357,9 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
         {/* Customer Udhaar Khata */}
         <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#1A201C]">Customer Udhaar (Credit) Khata</h3>
+            <h3 className="text-sm font-bold text-[#1A201C]">
+              {lang === 'ur' ? 'کسٹمر ادھار کھاتہ' : 'Customer Udhaar (Credit) Khata'}
+            </h3>
             <button
               type="button"
               onClick={() =>
@@ -348,7 +371,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
               }
               className="text-xs font-semibold text-[#15803d] hover:underline"
             >
-              Export CSV
+              {lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}
             </button>
           </div>
 
@@ -356,7 +379,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             <input
               type="text"
               required
-              placeholder="Customer Name *"
+              placeholder={lang === 'ur' ? 'کسٹمر کا نام *' : 'Customer Name *'}
               value={udName}
               onChange={(e) => setUdName(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -364,7 +387,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             <input
               type="tel"
               required
-              placeholder="Phone *"
+              placeholder={lang === 'ur' ? 'فون نمبر *' : 'Phone *'}
               value={udPhone}
               onChange={(e) => setUdPhone(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -373,7 +396,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
               type="number"
               min="1"
               required
-              placeholder="Udhaar Amount (Rs) *"
+              placeholder={lang === 'ur' ? 'ادھار رقم (روپے) *' : 'Udhaar Amount (Rs) *'}
               value={udDue}
               onChange={(e) => setUdDue(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
@@ -381,14 +404,14 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
             <input
               type="number"
               min="0"
-              placeholder="Paid Initially (Rs)"
+              placeholder={lang === 'ur' ? 'ابتدائی وصول رقم (روپے)' : 'Paid Initially (Rs)'}
               value={udPaid}
               onChange={(e) => setUdPaid(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
             />
             <input
               type="text"
-              placeholder="Note / Flat #"
+              placeholder={lang === 'ur' ? 'نوٹ / فلیٹ نمبر' : 'Note / Flat #'}
               value={udNote}
               onChange={(e) => setUdNote(e.target.value)}
               className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm sm:col-span-2"
@@ -397,7 +420,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
               type="submit"
               className="min-h-[40px] rounded-xl bg-[#15803d] text-white text-xs font-bold sm:col-span-2"
             >
-              Add Udhaar Entry
+              {lang === 'ur' ? 'ادھار اندراج محفوظ کریں' : 'Add Udhaar Entry'}
             </button>
           </form>
 
@@ -407,7 +430,9 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                 <div>
                   <div className="font-bold text-[#1A201C]">{c.customerName} ({c.customerPhone})</div>
                   <div className="text-[#5C665F]">
-                    Due {formatRs(c.amountDue)} · Paid {formatRs(c.amountPaid)} · Balance{' '}
+                    {lang === 'ur'
+                      ? `کل ادھار ${formatRs(c.amountDue)} · وصول ${formatRs(c.amountPaid)} · بقایا `
+                      : `Due ${formatRs(c.amountDue)} · Paid ${formatRs(c.amountPaid)} · Balance `}
                     <span className="font-bold text-amber-700">{formatRs(c.balance)}</span>
                   </div>
                 </div>
@@ -418,7 +443,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
                       onClick={() => handleRecordUdhaarPayment(c, c.balance)}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[#15803d] font-semibold"
                     >
-                      Mark Paid
+                      {lang === 'ur' ? 'وصول ہو گیا' : 'Mark Paid'}
                     </button>
                   )}
                   <button

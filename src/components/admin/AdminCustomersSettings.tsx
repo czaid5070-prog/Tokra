@@ -12,6 +12,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { DEFAULT_SETTINGS } from '../../data/seedData';
 import {
   batchDeleteCollection,
@@ -43,24 +44,92 @@ type ResetTargetKey =
   | 'settings'
   | 'riders';
 
-const DAILY_RESET_OPTIONS: { key: ResetTargetKey; label: string; desc: string }[] = [
-  { key: 'orders', label: 'Orders', desc: 'All customer order records (orders collection)' },
-  { key: 'customers', label: 'Customers', desc: 'Synced customer directory (customers collection)' },
+const DAILY_RESET_OPTIONS: {
+  key: ResetTargetKey;
+  labelEn: string;
+  labelUr: string;
+  descEn: string;
+  descUr: string;
+}[] = [
+  {
+    key: 'orders',
+    labelEn: 'Orders',
+    labelUr: 'آرڈرز',
+    descEn: 'All customer order records (orders collection)',
+    descUr: 'تمام کسٹمر آرڈرز کا ریکارڈ',
+  },
+  {
+    key: 'customers',
+    labelEn: 'Customers',
+    labelUr: 'کسٹمرز',
+    descEn: 'Synced customer directory (customers collection)',
+    descUr: 'محفوظ شدہ کسٹمر لسٹ',
+  },
   {
     key: 'mandi',
-    label: 'Mandi Purchases & Supplier Payments',
-    desc: 'Deletes purchases + supplierPayments and resets supplier balances to Rs 0',
+    labelEn: 'Mandi Purchases & Supplier Payments',
+    labelUr: 'منڈی خریداری و آڑھتی ادائیگیاں',
+    descEn: 'Deletes purchases + supplierPayments and resets supplier balances to Rs 0',
+    descUr: 'منڈی خریداری و ادائیگیاں حذف کر کے آڑھتی بقایا Rs 0 کر دیتا ہے',
   },
-  { key: 'expenses', label: 'Expenses', desc: 'All daily expense entries (expenses collection)' },
-  { key: 'customerCredit', label: 'Customer Udhaar / Credit', desc: 'All credit/udhaar records (customerCredit)' },
-  { key: 'dailySummaries', label: 'Daily Profit Summaries', desc: 'Pre-computed daily report totals (dailySummaries)' },
+  {
+    key: 'expenses',
+    labelEn: 'Expenses',
+    labelUr: 'دیگر اخراجات',
+    descEn: 'All daily expense entries (expenses collection)',
+    descUr: 'تمام روزمرہ اخراجات کا ریکارڈ',
+  },
+  {
+    key: 'customerCredit',
+    labelEn: 'Customer Udhaar / Credit',
+    labelUr: 'کسٹمر ادھار کھاتہ',
+    descEn: 'All credit/udhaar records (customerCredit)',
+    descUr: 'تمام کسٹمر ادھار اندراجات',
+  },
+  {
+    key: 'dailySummaries',
+    labelEn: 'Daily Profit Summaries',
+    labelUr: 'روزانہ منافع خلاصے',
+    descEn: 'Pre-computed daily report totals (dailySummaries)',
+    descUr: 'روزانہ رپورٹ کے کل حسابات',
+  },
 ];
 
-const MASTER_RESET_OPTIONS: { key: ResetTargetKey; label: string; desc: string }[] = [
-  { key: 'products', label: 'Products & Daily Rates', desc: 'Vegetable catalog (protected master data)' },
-  { key: 'colonies', label: 'Colonies & QR Codes', desc: 'Colony list and QR slugs (protected master data)' },
-  { key: 'settings', label: 'Business & Payment Settings', desc: 'Store name, WhatsApp, JazzCash/Easypaisa settings' },
-  { key: 'riders', label: 'Rider Profiles', desc: 'Rider directory documents (does not delete Auth login)' },
+const MASTER_RESET_OPTIONS: {
+  key: ResetTargetKey;
+  labelEn: string;
+  labelUr: string;
+  descEn: string;
+  descUr: string;
+}[] = [
+  {
+    key: 'products',
+    labelEn: 'Products & Daily Rates',
+    labelUr: 'سبزیاں، پھل اور نرخ',
+    descEn: 'Vegetable catalog (protected master data)',
+    descUr: 'سبزی و پھلوں کی فہرست (محفوظ بنیادی ڈیٹا)',
+  },
+  {
+    key: 'colonies',
+    labelEn: 'Colonies & QR Codes',
+    labelUr: 'کالونیاں اور QR کوڈز',
+    descEn: 'Colony list and QR slugs (protected master data)',
+    descUr: 'کالونیوں کی فہرست اور QR لنکس',
+  },
+  {
+    key: 'settings',
+    labelEn: 'Business & Payment Settings',
+    labelUr: 'کاروبار اور ادائیگی کی سیٹنگز',
+    descEn: 'Store name, WhatsApp, Online Payment settings',
+    descUr: 'دکان کا نام، واٹس ایپ اور آن لائن ادائیگی کی سیٹنگز',
+  },
+  {
+    key: 'riders',
+    labelEn: 'Rider Profiles',
+    labelUr: 'رائیڈر پروفائلز',
+    descEn: 'Rider directory documents (does not delete Auth login)',
+    descUr: 'رائیڈرز کی فہرست (لاگ ان برقرار رہتا ہے)',
+  },
 ];
 
 export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
@@ -68,6 +137,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   onSettingsSaved,
   onDataReset,
 }) => {
+  const { lang } = useLanguage();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [businessNameEn, setBusinessNameEn] = useState(settings.businessNameEn);
   const [businessNameUr, setBusinessNameUr] = useState(settings.businessNameUr);
@@ -316,12 +386,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     <div className="space-y-8">
       {/* Settings Section */}
       <section className="space-y-4">
-        <h2 className="text-xl font-extrabold text-[#1A201C]">Business &amp; Payment Settings</h2>
+        <h2 className="text-xl font-extrabold text-[#1A201C]">
+          {lang === 'ur' ? 'کاروبار اور ادائیگی کی سیٹنگز' : 'Business & Payment Settings'}
+        </h2>
         <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-6 shadow-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="s-name-en" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                Business Name (English)
+                {lang === 'ur' ? 'کاروبار کا نام (انگریزی)' : 'Business Name (English)'}
               </label>
               <input
                 id="s-name-en"
@@ -334,7 +406,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
             <div>
               <label htmlFor="s-name-ur" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                Business Name (Urdu)
+                {lang === 'ur' ? 'کاروبار کا نام (اردو)' : 'Business Name (Urdu)'}
               </label>
               <input
                 id="s-name-ur"
@@ -348,7 +420,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
             <div>
               <label htmlFor="s-wa" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                WhatsApp Number for Receipts &amp; Orders (e.g. 03001234567 or 923001234567)
+                {lang === 'ur'
+                  ? 'رسیدوں اور آرڈرز کے لیے واٹس ایپ نمبر (مثلاً 03001234567)'
+                  : 'WhatsApp Number for Receipts & Orders (e.g. 03001234567 or 923001234567)'}
               </label>
               <input
                 id="s-wa"
@@ -359,13 +433,15 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
               />
               <p className="text-[11px] text-[#5C665F] mt-1">
-                Customers send payment receipt screenshots and order messages to this WhatsApp number.
+                {lang === 'ur'
+                  ? 'کسٹمرز ادائیگی کی رسید کا اسکرین شاٹ اور آرڈر پیغامات اس واٹس ایپ نمبر پر بھیجیں گے۔'
+                  : 'Customers send payment receipt screenshots and order messages to this WhatsApp number.'}
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="s-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  Delivery Fee (Rs)
+                  {lang === 'ur' ? 'ڈیلیوری فیس (روپے)' : 'Delivery Fee (Rs)'}
                 </label>
                 <input
                   id="s-fee"
@@ -378,7 +454,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
               <div>
                 <label htmlFor="s-free" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  Free Above (Rs)
+                  {lang === 'ur' ? 'مفت ڈیلیوری حد (روپے)' : 'Free Above (Rs)'}
                 </label>
                 <input
                   id="s-free"
@@ -391,7 +467,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
               <div>
                 <label htmlFor="s-urgent-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  Urgent Fee (Rs)
+                  {lang === 'ur' ? 'ارجنٹ فیس (روپے)' : 'Urgent Fee (Rs)'}
                 </label>
                 <input
                   id="s-urgent-fee"
@@ -410,7 +486,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-extrabold text-[#1A201C] flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-[#15803d]" />
-                <span>Online Payment Setup (Personal vs Business Mode)</span>
+                <span>
+                  {lang === 'ur'
+                    ? 'آن لائن ادائیگی سیٹ اپ (پرسنل بمقابلہ بزنس اکاؤنٹ)'
+                    : 'Online Payment Setup (Personal vs Business Mode)'}
+                </span>
               </h3>
               <label className="inline-flex items-center gap-2.5 cursor-pointer bg-[#FAF9F6] border border-stone-200 rounded-xl px-3.5 py-2">
                 <input
@@ -419,18 +499,29 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   onChange={(e) => setOnlinePaymentEnabled(e.target.checked)}
                   className="w-4 h-4 accent-[#15803d]"
                 />
-                <span className="text-xs font-bold text-[#1A201C]">Enable Online Payments at Checkout</span>
+                <span className="text-xs font-bold text-[#1A201C]">
+                  {lang === 'ur' ? 'چیک آؤٹ پر آن لائن ادائیگی فعال کریں' : 'Enable Online Payments at Checkout'}
+                </span>
               </label>
             </div>
 
-            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2 text-xs text-blue-900">
+            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2 text-xs text-blue-900 leading-relaxed">
               <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-              <p>
-                <strong>Frictionless Flow:</strong> Customers do not enter any Transaction ID (TID). They choose{' '}
-                <strong>Online Payment (Pay Now)</strong> or <strong>Online Payment on Order Received</strong>, see
-                your active Personal or Business QR details at checkout &amp; order tracking, and tap{' '}
-                <strong>Send Receipt on WhatsApp</strong>.
-              </p>
+              {lang === 'ur' ? (
+                <p>
+                  <strong>آسان طریقہ کار:</strong> کسٹمر کو کوئی ٹرانزیکشن آئی ڈی (TID) نہیں لکھنی پڑتی۔ وہ{' '}
+                  <strong>آن لائن ادائیگی (ابھی ادا کریں)</strong> یا <strong>ڈیلیوری پر آن لائن ادائیگی</strong>{' '}
+                  منتخب کرتا ہے، آپ کا فعال پرسنل یا بزنس QR دیکھتا ہے اور{' '}
+                  <strong>واٹس ایپ پر رسید بھیجیں</strong> دبا دیتا ہے۔
+                </p>
+              ) : (
+                <p>
+                  <strong>Frictionless Flow:</strong> Customers do not enter any Transaction ID (TID). They choose{' '}
+                  <strong>Online Payment (Pay Now)</strong> or <strong>Online Payment on Order Received</strong>, see
+                  your active Personal or Business QR details at checkout &amp; order tracking, and tap{' '}
+                  <strong>Send Receipt on WhatsApp</strong>.
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -445,8 +536,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               >
                 <UserCheck className="w-5 h-5 shrink-0" />
                 <div>
-                  <div className="text-sm font-extrabold">Personal Account Mode</div>
-                  <div className="text-[11px] opacity-80">Account Holder Name + Mobile / Account Number</div>
+                  <div className="text-sm font-extrabold">
+                    {lang === 'ur' ? 'پرسنل اکاؤنٹ موڈ' : 'Personal Account Mode'}
+                  </div>
+                  <div className="text-[11px] opacity-80">
+                    {lang === 'ur'
+                      ? 'اکاؤنٹ ہولڈر کا نام + موبائل / اکاؤنٹ نمبر'
+                      : 'Account Holder Name + Mobile / Account Number'}
+                  </div>
                 </div>
               </button>
 
@@ -461,8 +558,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               >
                 <Building2 className="w-5 h-5 shrink-0" />
                 <div>
-                  <div className="text-sm font-extrabold">Business Account Mode</div>
-                  <div className="text-[11px] opacity-80">Business Name + Business QR Code + Optional Till ID</div>
+                  <div className="text-sm font-extrabold">
+                    {lang === 'ur' ? 'بزنس اکاؤنٹ موڈ' : 'Business Account Mode'}
+                  </div>
+                  <div className="text-[11px] opacity-80">
+                    {lang === 'ur'
+                      ? 'بزنس نام + بزنس QR کوڈ + اختیاری ٹِل آئی ڈی'
+                      : 'Business Name + Business QR Code + Optional Till ID'}
+                  </div>
                 </div>
               </button>
             </div>
@@ -471,7 +574,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="online-acc-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    Account Holder Name
+                    {lang === 'ur' ? 'اکاؤنٹ ہولڈر کا نام' : 'Account Holder Name'}
                   </label>
                   <input
                     id="online-acc-name"
@@ -484,7 +587,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 </div>
                 <div>
                   <label htmlFor="online-acc-num" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    Mobile / Account Number (JazzCash / Easypaisa / Raast)
+                    {lang === 'ur'
+                      ? 'موبائل / اکاؤنٹ نمبر (JazzCash / Easypaisa / Raast)'
+                      : 'Mobile / Account Number (JazzCash / Easypaisa / Raast)'}
                   </label>
                   <input
                     id="online-acc-num"
@@ -501,7 +606,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="online-biz-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Business Name
+                      {lang === 'ur' ? 'بزنس کا نام' : 'Business Name'}
                     </label>
                     <input
                       id="online-biz-name"
@@ -514,7 +619,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   </div>
                   <div>
                     <label htmlFor="online-till-id" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Till / Account ID (Optional)
+                      {lang === 'ur' ? 'ٹِل / اکاؤنٹ آئی ڈی (اختیاری)' : 'Till / Account ID (Optional)'}
                     </label>
                     <input
                       id="online-till-id"
@@ -529,12 +634,22 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
                 <div className="space-y-2">
                   <span className="block text-xs font-semibold text-[#5C665F]">
-                    Business QR Code (auto-compressed WebP for fast D1 loading)
+                    {lang === 'ur'
+                      ? 'بزنس QR کوڈ (تیز لوڈنگ کے لیے خودکار ہلکی تصویر)'
+                      : 'Business QR Code (auto-compressed WebP for fast D1 loading)'}
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="min-h-[42px] px-4 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
                       <Upload className="w-4 h-4" />
-                      <span>{onlineQrCode ? 'Change Business QR' : 'Upload Business QR'}</span>
+                      <span>
+                        {onlineQrCode
+                          ? lang === 'ur'
+                            ? 'بزنس QR تبدیل کریں'
+                            : 'Change Business QR'
+                          : lang === 'ur'
+                          ? 'بزنس QR اپ لوڈ کریں'
+                          : 'Upload Business QR'}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -554,7 +669,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                           onClick={() => setOnlineQrCode('')}
                           className="text-xs font-semibold text-red-600 hover:underline"
                         >
-                          Remove QR
+                          {lang === 'ur' ? 'QR ہٹائیں' : 'Remove QR'}
                         </button>
                       </>
                     )}
@@ -572,7 +687,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
           <div className="flex items-center justify-between">
             {savedNotice ? (
-              <span className="text-xs font-semibold text-[#15803d]">Settings saved to database!</span>
+              <span className="text-xs font-semibold text-[#15803d]">
+                {lang === 'ur' ? 'سیٹنگز ڈیٹا بیس میں محفوظ ہو گئیں!' : 'Settings saved to database!'}
+              </span>
             ) : (
               <span />
             )}
@@ -582,7 +699,15 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               className="min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold flex items-center gap-2 hover:bg-[#166534] disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+              <span>
+                {saving
+                  ? lang === 'ur'
+                    ? 'محفوظ ہو رہا ہے...'
+                    : 'Saving...'
+                  : lang === 'ur'
+                  ? 'سیٹنگز محفوظ کریں'
+                  : 'Save Settings'}
+              </span>
             </button>
           </div>
         </form>
@@ -593,7 +718,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-extrabold text-[#1A201C] flex items-center gap-2">
             <Users className="w-5 h-5 text-[#15803d]" />
-            <span>Customers ({customers.length})</span>
+            <span>
+              {lang === 'ur' ? `کسٹمرز (${customers.length})` : `Customers (${customers.length})`}
+            </span>
           </h3>
           <button
             type="button"
@@ -607,7 +734,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold flex items-center gap-1.5"
           >
             <Download className="w-4 h-4 text-[#15803d]" />
-            <span>Export CSV</span>
+            <span>{lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}</span>
           </button>
         </div>
 
@@ -615,18 +742,20 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           <table className="w-full text-sm text-start">
             <thead className="bg-[#FAF9F6] text-xs text-[#5C665F] border-b border-stone-200">
               <tr>
-                <th className="py-3 px-4 text-start">Customer</th>
-                <th className="py-3 px-4 text-start">Phone</th>
-                <th className="py-3 px-4 text-start">Address</th>
-                <th className="py-3 px-4 text-end">Orders</th>
-                <th className="py-3 px-4 text-end">Total Spent</th>
+                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'کسٹمر' : 'Customer'}</th>
+                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'فون' : 'Phone'}</th>
+                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'پتہ' : 'Address'}</th>
+                <th className="py-3 px-4 text-end">{lang === 'ur' ? 'آرڈرز' : 'Orders'}</th>
+                <th className="py-3 px-4 text-end">{lang === 'ur' ? 'کل خریداری' : 'Total Spent'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {customers.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-xs text-[#5C665F]">
-                    Customers appear automatically after syncing orders.
+                    {lang === 'ur'
+                      ? 'آرڈرز آنے پر کسٹمرز کا ریکارڈ خودکار یہاں شامل ہوتا ہے۔'
+                      : 'Customers appear automatically after syncing orders.'}
                   </td>
                 </tr>
               ) : (
@@ -657,10 +786,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-extrabold text-red-900">Danger Zone: Reset Data</h3>
+              <h3 className="text-lg font-extrabold text-red-900">
+                {lang === 'ur' ? 'خطرناک زون: ڈیٹا ری سیٹ کریں' : 'Danger Zone: Reset Data'}
+              </h3>
               <p className="text-xs text-red-800 mt-0.5">
-                Permanently delete selected data in batches of 500. Export a CSV backup before resetting. Master data
-                (products, colonies, settings, riders) stays untouched unless explicitly ticked below.
+                {lang === 'ur'
+                  ? 'منتخب کردہ ڈیٹا مستقل طور پر حذف ہو جائے گا۔ ری سیٹ سے پہلے CSV بیک اپ ضرور ڈاؤن لوڈ کریں۔ بنیادی ڈیٹا (سبزیاں، کالونیاں، سیٹنگز، رائیڈرز) جب تک آپ منتخب نہ کریں محفوظ رہتا ہے۔'
+                  : 'Permanently delete selected data in batches of 500. Export a CSV backup before resetting. Master data (products, colonies, settings, riders) stays untouched unless explicitly ticked below.'}
               </p>
             </div>
           </div>
@@ -669,7 +801,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             {/* Daily Operational Data */}
             <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#5C665F]">
-                Operational &amp; Accounting Data
+                {lang === 'ur' ? 'روزمرہ آپریشنل و حسابات کا ڈیٹا' : 'Operational & Accounting Data'}
               </h4>
               {DAILY_RESET_OPTIONS.map((opt) => (
                 <label
@@ -686,8 +818,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     className="w-4 h-4 mt-0.5 accent-red-600"
                   />
                   <div>
-                    <div className="text-xs font-bold text-[#1A201C]">{opt.label}</div>
-                    <div className="text-[11px] text-[#5C665F]">{opt.desc}</div>
+                    <div className="text-xs font-bold text-[#1A201C]">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
+                    <div className="text-[11px] text-[#5C665F]">{lang === 'ur' ? opt.descUr : opt.descEn}</div>
                   </div>
                 </label>
               ))}
@@ -696,7 +828,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             {/* Protected Master Data */}
             <div className="bg-white rounded-xl border border-amber-200 p-4 space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                Protected Master Data (Tick Only If Intended)
+                {lang === 'ur' ? 'محفوظ بنیادی ڈیٹا (صرف ضرورت پر منتخب کریں)' : 'Protected Master Data (Tick Only If Intended)'}
               </h4>
               {MASTER_RESET_OPTIONS.map((opt) => (
                 <label
@@ -713,8 +845,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     className="w-4 h-4 mt-0.5 accent-red-600"
                   />
                   <div>
-                    <div className="text-xs font-bold text-[#1A201C]">{opt.label}</div>
-                    <div className="text-[11px] text-[#5C665F]">{opt.desc}</div>
+                    <div className="text-xs font-bold text-[#1A201C]">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
+                    <div className="text-[11px] text-[#5C665F]">{lang === 'ur' ? opt.descUr : opt.descEn}</div>
                   </div>
                 </label>
               ))}
@@ -725,9 +857,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           <div className="bg-white rounded-xl border border-red-200 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-[#1A201C]">Step 1: Export CSV Backup First (Recommended)</p>
+                <p className="text-xs font-bold text-[#1A201C]">
+                  {lang === 'ur' ? 'مرحلہ 1: پہلے CSV بیک اپ ڈاؤن لوڈ کریں (تجویز کردہ)' : 'Step 1: Export CSV Backup First (Recommended)'}
+                </p>
                 <p className="text-[11px] text-[#5C665F]">
-                  Downloads CSV files for every selected collection before deletion.
+                  {lang === 'ur'
+                    ? 'حذف کرنے سے پہلے منتخب کردہ ہر ڈیٹا کی CSV فائل ڈاؤن لوڈ کرتا ہے۔'
+                    : 'Downloads CSV files for every selected collection before deletion.'}
                 </p>
               </div>
               <button
@@ -737,15 +873,34 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="min-h-[40px] px-4 rounded-xl border border-stone-300 bg-white text-xs font-bold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-50"
               >
                 <Download className="w-4 h-4 text-[#15803d]" />
-                <span>{exportingBackup ? 'Exporting...' : exportedOnce ? 'Export CSV Again' : 'Export CSV Backup'}</span>
+                <span>
+                  {exportingBackup
+                    ? lang === 'ur'
+                      ? 'ڈاؤن لوڈ ہو رہا ہے...'
+                      : 'Exporting...'
+                    : exportedOnce
+                    ? lang === 'ur'
+                      ? 'دوبارہ CSV ڈاؤن لوڈ کریں'
+                      : 'Export CSV Again'
+                    : lang === 'ur'
+                    ? 'CSV بیک اپ ڈاؤن لوڈ کریں'
+                    : 'Export CSV Backup'}
+                </span>
               </button>
             </div>
 
             <div className="border-t border-stone-100 pt-4 flex flex-col sm:flex-row sm:items-end gap-3">
               <div className="flex-1">
                 <label htmlFor="confirm-reset-input" className="block text-xs font-bold text-red-900 mb-1">
-                  Step 2: Type <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> to confirm
-                  permanent deletion
+                  {lang === 'ur' ? (
+                    <>
+                      مرحلہ 2: مستقل حذف کی تصدیق کے لیے <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> لکھیں
+                    </>
+                  ) : (
+                    <>
+                      Step 2: Type <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> to confirm permanent deletion
+                    </>
+                  )}
                 </label>
                 <input
                   id="confirm-reset-input"
@@ -765,7 +920,15 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="min-h-[42px] px-5 rounded-xl bg-red-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-red-800 disabled:opacity-40"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>{resetRunning ? 'Deleting...' : `Reset Selected (${checkedKeys.length})`}</span>
+                <span>
+                  {resetRunning
+                    ? lang === 'ur'
+                      ? 'حذف ہو رہا ہے...'
+                      : 'Deleting...'
+                    : lang === 'ur'
+                    ? `منتخب کردہ حذف کریں (${checkedKeys.length})`
+                    : `Reset Selected (${checkedKeys.length})`}
+                </span>
               </button>
             </div>
 

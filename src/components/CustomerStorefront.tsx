@@ -8,6 +8,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, Colony, Product, ProductCategory } from '../types';
 import { calculateCartTotals, formatQtyLabel, formatRs } from '../utils/calculations';
 import { getCategoryLabel, getUnitLabel } from '../utils/i18n';
+import { PWAInstallBanner } from './PWAInstallBanner';
 
 interface CustomerStorefrontProps {
   products: Product[];
@@ -51,6 +52,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all' | 'vegetables' | 'fruits'>('all');
   const [customInputOpen, setCustomInputOpen] = useState<Record<string, boolean>>({});
   const [customGrams, setCustomGrams] = useState<Record<string, string>>({});
+  const [heroImgError, setHeroImgError] = useState(false);
 
   const activeColonies = useMemo(() => colonies.filter((c) => c.active), [colonies]);
 
@@ -89,6 +91,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   return (
     <div className="space-y-6 pb-28 md:pb-10">
+      <PWAInstallBanner />
+
       {/* Storefront Hero Section */}
       <section className="bg-white rounded-3xl border border-stone-200/80 overflow-hidden shadow-sm">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -97,10 +101,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               <p className="text-xs font-semibold uppercase tracking-wider text-[#15803d]">
                 {businessTitle} · {t.codBadge}
               </p>
-              <h1 className="text-2xl sm:text-4xl font-extrabold text-[#1A201C] tracking-tight leading-tight text-balance">
+              <h1
+                className={`text-2xl sm:text-4xl font-extrabold text-[#1A201C] tracking-tight text-balance ${
+                  lang === 'ur' ? 'leading-[1.55]' : 'leading-tight'
+                }`}
+              >
                 {t.tagline}
               </h1>
-              <p className="text-sm sm:text-base text-[#5C665F] max-w-xl">
+              <p className="text-sm sm:text-base text-[#5C665F] max-w-xl leading-relaxed">
                 {lang === 'ur'
                   ? 'صبح منڈی سے تازہ خریداری اور سیدھا آپ کے گھر تک ڈیلیوری۔ کوئی سائن اپ نہیں، ادائیگی گھر پر۔'
                   : 'Hand-picked from morning mandi against your order and delivered straight to your doorstep. No signup needed.'}
@@ -200,14 +208,30 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[200px] lg:min-h-[280px] bg-stone-100">
-            <img
-              src={HERO_IMAGE_URL}
-              alt="Fresh Pakistani farm vegetables"
-              referrerPolicy="no-referrer"
-              decoding="async"
-              className="w-full h-full object-cover lg:absolute lg:inset-0"
-            />
+          <div className="lg:col-span-5 relative min-h-[210px] lg:min-h-[290px] bg-stone-100">
+            {!heroImgError ? (
+              <img
+                src={HERO_IMAGE_URL}
+                alt={
+                  lang === 'ur'
+                    ? 'تازہ سبزیاں اور پھل - ٹماٹر، پیاز، آلو، سیب، کیلا اور مالٹا'
+                    : 'Fresh organic vegetables and fruits assortment'
+                }
+                width={960}
+                height={540}
+                loading="eager"
+                fetchPriority="high"
+                referrerPolicy="no-referrer"
+                decoding="async"
+                onError={() => setHeroImgError(true)}
+                className="w-full h-full object-cover lg:absolute lg:inset-0"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 to-stone-100 text-[#15803d] p-6 text-center gap-2 lg:absolute lg:inset-0">
+                <Sprout className="w-10 h-10" />
+                <span className="text-sm font-bold">{businessTitle}</span>
+              </div>
+            )}
           </div>
         </div>
       </section>

@@ -1,6 +1,7 @@
-// v2
+// v3 - Bilingual Admin Dashboard (English + Urdu)
 import React, { useState } from 'react';
 import { RefreshCw, ShoppingBag, TrendingUp, Wallet } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import type { DailySummary, Order } from '../../types';
 import { formatRs, getTodayDateKey } from '../../utils/calculations';
 
@@ -17,6 +18,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onRefreshSync,
   onNavigateTab,
 }) => {
+  const { lang } = useLanguage();
   const [syncing, setSyncing] = useState(false);
   const today = getTodayDateKey();
 
@@ -33,9 +35,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold text-[#1A201C]">Today Overview ({today})</h2>
+          <h2 className="text-xl font-extrabold text-[#1A201C]">
+            {lang === 'ur' ? `آج کا خلاصہ (${today})` : `Today Overview (${today})`}
+          </h2>
           <p className="text-xs text-[#5C665F]">
-            Live summary stored in D1 daily_summary table for fast reporting.
+            {lang === 'ur'
+              ? 'تیز رپورٹنگ کے لیے روزانہ کا خلاصہ D1 ڈیٹا بیس میں محفوظ ہوتا ہے۔'
+              : 'Live summary stored in D1 daily_summary table for fast reporting.'}
           </p>
         </div>
         <button
@@ -52,7 +58,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="min-h-[42px] px-4 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-[#1A201C] flex items-center gap-2 hover:bg-stone-50"
         >
           <RefreshCw className={`w-4 h-4 text-[#15803d] ${syncing ? 'animate-spin' : ''}`} />
-          <span>{syncing ? 'Syncing...' : 'Sync Today Summary'}</span>
+          <span>
+            {syncing
+              ? lang === 'ur'
+                ? 'اپڈیٹ ہو رہا ہے...'
+                : 'Syncing...'
+              : lang === 'ur'
+              ? 'آج کا خلاصہ تازہ کریں'
+              : 'Sync Today Summary'}
+          </span>
         </button>
       </div>
 
@@ -60,40 +74,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs text-[#5C665F]">
-            <span>Today Orders</span>
+            <span>{lang === 'ur' ? 'آج کے آرڈرز' : 'Today Orders'}</span>
             <ShoppingBag className="w-4 h-4 text-[#15803d]" />
           </div>
           <div className="text-2xl font-extrabold text-[#1A201C] tabular-nums">{ordersCount}</div>
           <div className="text-xs text-[#5C665F]">
-            {pendingOrders} active · {pendingConfirmation} pending confirm
+            {lang === 'ur'
+              ? `${pendingOrders} فعال · ${pendingConfirmation} کنفرمیشن باقی`
+              : `${pendingOrders} active · ${pendingConfirmation} pending confirm`}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs text-[#5C665F]">
-            <span>Today Sales</span>
+            <span>{lang === 'ur' ? 'آج کی فروخت' : 'Today Sales'}</span>
             <Wallet className="w-4 h-4 text-[#15803d]" />
           </div>
           <div className="text-2xl font-extrabold text-[#1A201C] tabular-nums">{formatRs(sales)}</div>
-          <div className="text-xs text-[#5C665F]">Cash on Delivery</div>
+          <div className="text-xs text-[#5C665F]">
+            {lang === 'ur' ? 'نقد اور آن لائن آرڈرز' : 'Cash & Online Orders'}
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs text-[#5C665F]">
-            <span>Mandi + Expenses</span>
+            <span>{lang === 'ur' ? 'منڈی + دیگر اخراجات' : 'Mandi + Expenses'}</span>
             <Wallet className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-extrabold text-[#1A201C] tabular-nums">
             {formatRs(mandiCost + expenses)}
           </div>
           <div className="text-xs text-[#5C665F]">
-            Mandi {formatRs(mandiCost)} · Other {formatRs(expenses)}
+            {lang === 'ur'
+              ? `منڈی ${formatRs(mandiCost)} · دیگر ${formatRs(expenses)}`
+              : `Mandi ${formatRs(mandiCost)} · Other ${formatRs(expenses)}`}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs text-[#5C665F]">
-            <span>Today Net Profit</span>
+            <span>{lang === 'ur' ? 'آج کا خالص منافع' : 'Today Net Profit'}</span>
             <TrendingUp className="w-4 h-4 text-[#15803d]" />
           </div>
           <div
@@ -103,7 +123,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             {formatRs(netProfit)}
           </div>
-          <div className="text-xs text-[#5C665F]">Sales - Mandi - Expenses</div>
+          <div className="text-xs text-[#5C665F]">
+            {lang === 'ur' ? 'فروخت - منڈی - اخراجات' : 'Sales - Mandi - Expenses'}
+          </div>
         </div>
       </div>
 
@@ -114,8 +136,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onClick={() => onNavigateTab('mandi')}
           className="text-start bg-white rounded-2xl border border-stone-200 p-5 hover:border-[#15803d] transition shadow-sm space-y-1"
         >
-          <h3 className="text-sm font-bold text-[#1A201C]">1. Morning Mandi List</h3>
-          <p className="text-xs text-[#5C665F]">View total kg needed across today&apos;s orders and enter mandi purchases.</p>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? '1. صبح کی منڈی فہرست' : '1. Morning Mandi List'}
+          </h3>
+          <p className="text-xs text-[#5C665F]">
+            {lang === 'ur'
+              ? 'آج کے آرڈرز کے مطابق کل کلو مقدار دیکھیں اور منڈی خریداری درج کریں۔'
+              : "View total kg needed across today's orders and enter mandi purchases."}
+          </p>
         </button>
 
         <button
@@ -123,8 +151,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onClick={() => onNavigateTab('orders')}
           className="text-start bg-white rounded-2xl border border-stone-200 p-5 hover:border-[#15803d] transition shadow-sm space-y-1"
         >
-          <h3 className="text-sm font-bold text-[#1A201C]">2. Dispatch & Assign Riders</h3>
-          <p className="text-xs text-[#5C665F]">Filter colony orders, assign riders, and update delivery status.</p>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? '2. آرڈرز کنفرم اور رائیڈر تفویض' : '2. Dispatch & Assign Riders'}
+          </h3>
+          <p className="text-xs text-[#5C665F]">
+            {lang === 'ur'
+              ? 'کالونی کے لحاظ سے آرڈرز دیکھیں، رائیڈر لگائیں اور اسٹیٹس اپڈیٹ کریں۔'
+              : 'Filter colony orders, assign riders, and update delivery status.'}
+          </p>
         </button>
 
         <button
@@ -132,8 +166,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onClick={() => onNavigateTab('colonies')}
           className="text-start bg-white rounded-2xl border border-stone-200 p-5 hover:border-[#15803d] transition shadow-sm space-y-1"
         >
-          <h3 className="text-sm font-bold text-[#1A201C]">3. Print Colony QR Codes</h3>
-          <p className="text-xs text-[#5C665F]">Add housing societies and download/print QR posters for gates.</p>
+          <h3 className="text-sm font-bold text-[#1A201C]">
+            {lang === 'ur' ? '3. کالونی QR کوڈ پرنٹ کریں' : '3. Print Colony QR Codes'}
+          </h3>
+          <p className="text-xs text-[#5C665F]">
+            {lang === 'ur'
+              ? 'نئی کالونیاں شامل کریں اور گیٹ کے لیے QR پوسٹر ڈاؤن لوڈ/پرنٹ کریں۔'
+              : 'Add housing societies and download/print QR posters for gates.'}
+          </p>
         </button>
       </div>
     </div>

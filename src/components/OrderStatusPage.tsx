@@ -147,7 +147,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
         </div>
       ) : error || !order ? (
         <div className="bg-white rounded-3xl border border-stone-200 p-8 text-center space-y-2">
-          <p className="font-bold text-[#1A201C]">{error ?? 'Order not found'}</p>
+          <p className="font-bold text-[#1A201C]">{error ?? (lang === 'ur' ? 'آرڈر نہیں ملا۔' : 'Order not found.')}</p>
         </div>
       ) : (
         <div className="bg-white rounded-3xl border border-stone-200 p-6 space-y-6 shadow-sm">

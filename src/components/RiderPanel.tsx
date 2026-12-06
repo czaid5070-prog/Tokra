@@ -498,7 +498,7 @@ export const RiderPanel: React.FC = () => {
                         )}
                         {order.note && (
                           <p className="pt-1.5 mt-1.5 border-t border-stone-200 text-[#5C665F]">
-                            Note: {order.note}
+                            {lang === 'ur' ? 'ہدایت:' : 'Note:'} {order.note}
                           </p>
                         )}
                       </div>
@@ -512,7 +512,7 @@ export const RiderPanel: React.FC = () => {
                             className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
                           >
                             <MapPin className="w-4 h-4 text-[#15803d]" />
-                            <span>Google Maps</span>
+                            <span>{lang === 'ur' ? 'گوگل میپس' : 'Google Maps'}</span>
                           </a>
                         ) : (
                           <div className="min-h-[44px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-[11px] text-stone-400 flex items-center justify-center">

@@ -47,7 +47,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       if (msg.toLowerCase().includes('invalid email or password')) {
         setErrorMsg(lang === 'ur' ? 'ای میل یا پاس ورڈ غلط ہے۔' : 'Invalid email or password.');
       } else {
-        setErrorMsg(msg || 'Sign-in failed.');
+        setErrorMsg(msg || (lang === 'ur' ? 'لاگ ان نہیں ہو سکا۔' : 'Sign-in failed.'));
       }
     } finally {
       setBusy(false);
@@ -75,7 +75,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     try {
       await claimAdmin(email, password);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not set up admin account.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'ur'
+          ? 'ایڈمن اکاؤنٹ سیٹ اپ نہیں ہو سکا۔'
+          : 'Could not set up admin account.'
+      );
     } finally {
       setBusy(false);
     }
@@ -127,7 +133,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
               <div>
                 <label htmlFor="setup-password" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {t.password} (6+ chars)
+                  {t.password} {lang === 'ur' ? '(کم از کم 6 حروف)' : '(6+ chars)'}
                 </label>
                 <input
                   id="setup-password"

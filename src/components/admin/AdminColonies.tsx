@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Download, Plus, Printer, Trash2 } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { deleteColony, saveColony } from '../../lib/apiService';
 import type { Colony } from '../../types';
 import { slugifyColony } from '../../utils/calculations';
@@ -12,6 +13,7 @@ interface AdminColoniesProps {
 }
 
 export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefresh }) => {
+  const { lang } = useLanguage();
   const [nameEn, setNameEn] = useState('');
   const [nameUr, setNameUr] = useState('');
   const [city, setCity] = useState('');
@@ -53,7 +55,11 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
     setErrorMsg(null);
     const slug = slugifyColony(nameEn);
     if (!slug || !nameUr.trim()) {
-      setErrorMsg('Please enter valid English and Urdu colony names.');
+      setErrorMsg(
+        lang === 'ur'
+          ? 'براہِ کرم انگریزی اور اردو دونوں کالونی نام درج کریں۔'
+          : 'Please enter valid English and Urdu colony names.'
+      );
       return;
     }
     const alreadyExists = colonies.some((c) => c.slug === slug || c.id === slug);
@@ -102,7 +108,9 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-[#1A201C] no-print">Colonies &amp; QR Codes</h2>
+      <h2 className="text-xl font-extrabold text-[#1A201C] no-print">
+        {lang === 'ur' ? 'کالونیاں اور QR کوڈز' : 'Colonies & QR Codes'}
+      </h2>
 
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 no-print">
@@ -115,11 +123,13 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
         onSubmit={handleAddColony}
         className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm no-print"
       >
-        <h3 className="text-sm font-bold text-[#1A201C]">Add New Colony</h3>
+        <h3 className="text-sm font-bold text-[#1A201C]">
+          {lang === 'ur' ? 'نئی کالونی شامل کریں' : 'Add New Colony'}
+        </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label htmlFor="c-en" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Colony Name (English) *
+              {lang === 'ur' ? 'کالونی کا نام (انگریزی) *' : 'Colony Name (English) *'}
             </label>
             <input
               id="c-en"
@@ -133,7 +143,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
           </div>
           <div>
             <label htmlFor="c-ur" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Colony Name (Urdu) *
+              {lang === 'ur' ? 'کالونی کا نام (اردو) *' : 'Colony Name (Urdu) *'}
             </label>
             <input
               id="c-ur"
@@ -148,7 +158,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
           </div>
           <div>
             <label htmlFor="c-city" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              City
+              {lang === 'ur' ? 'شہر' : 'City'}
             </label>
             <input
               id="c-city"
@@ -160,7 +170,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
           </div>
           <div>
             <label htmlFor="c-lat" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Default Lat
+              {lang === 'ur' ? 'عرض بلد (Lat)' : 'Default Lat'}
             </label>
             <input
               id="c-lat"
@@ -173,7 +183,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
           </div>
           <div>
             <label htmlFor="c-lng" className="block text-xs font-semibold text-[#5C665F] mb-1">
-              Default Lng
+              {lang === 'ur' ? 'طول بلد (Lng)' : 'Default Lng'}
             </label>
             <input
               id="c-lng"
@@ -192,7 +202,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
             className="min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Colony & Generate QR</span>
+            <span>{lang === 'ur' ? 'کالونی شامل کریں اور QR بنائیں' : 'Add Colony & Generate QR'}</span>
           </button>
         </div>
       </form>
@@ -205,8 +215,12 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
             <div key={col.id} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-bold text-[#1A201C]">{col.nameEn}</h3>
-                  <p className="text-xs text-[#5C665F]">{col.nameUr} · {col.city}</p>
+                  <h3 className="text-base font-bold text-[#1A201C]">
+                    {lang === 'ur' ? col.nameUr || col.nameEn : col.nameEn}
+                  </h3>
+                  <p className="text-xs text-[#5C665F]">
+                    {lang === 'ur' ? col.nameEn : col.nameUr} · {col.city}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -245,7 +259,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
                   className="min-h-[42px] rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
                 >
                   <Download className="w-4 h-4 text-[#15803d]" />
-                  <span>Download QR</span>
+                  <span>{lang === 'ur' ? 'QR ڈاؤن لوڈ' : 'Download QR'}</span>
                 </button>
                 <button
                   type="button"
@@ -253,7 +267,7 @@ export const AdminColonies: React.FC<AdminColoniesProps> = ({ colonies, onRefres
                   className="min-h-[42px] rounded-xl bg-[#15803d] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#166534]"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>Print Poster</span>
+                  <span>{lang === 'ur' ? 'پوسٹر پرنٹ کریں' : 'Print Poster'}</span>
                 </button>
               </div>
             </div>

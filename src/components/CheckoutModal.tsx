@@ -81,6 +81,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [lng, setLng] = useState<number | null>(savedProfile?.lng ?? null);
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [geoAccuracy, setGeoAccuracy] = useState<number | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
 
   // Payment state (3 frictionless choices — no TID or sender number needed)
@@ -115,30 +116,69 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (!navigator.geolocation) {
       setGeoError(
         lang === 'ur'
-          ? 'آپ کے براؤزر میں GPS دستیاب نہیں۔ مکان/فلیٹ نمبر کافی ہے۔'
+          ? 'آپ کے براؤزر میں GPS دستیاب نہیں۔ مکان/فلیٹ نمبر درج کر کے آرڈر مکمل کریں۔'
           : 'GPS is not supported in this browser. Flat/House number is enough.'
       );
       return;
     }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const nextLat = Number(pos.coords.latitude.toFixed(6));
-        const nextLng = Number(pos.coords.longitude.toFixed(6));
-        setLat(nextLat);
-        setLng(nextLng);
-        setShowMap(true);
-        setLocating(false);
-      },
-      () => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setGeoError(
+        lang === 'ur'
+          ? 'محفوظ HTTPS کنکشن کے بغیر GPS کام نہیں کرتا۔ براہِ کرم نیچے مکان نمبر درج کریں۔'
+          : 'Browser GPS requires a secure HTTPS connection. Please enter your House/Flat address below.'
+      );
+      return;
+    }
+
+    const onGeoSuccess = (pos: GeolocationPosition) => {
+      const nextLat = Number(pos.coords.latitude.toFixed(6));
+      const nextLng = Number(pos.coords.longitude.toFixed(6));
+      setLat(nextLat);
+      setLng(nextLng);
+      setGeoAccuracy(Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null);
+      setShowMap(true);
+      setLocating(false);
+    };
+
+    const handleFinalGeoError = (err: GeolocationPositionError) => {
+      setLocating(false);
+      if (err.code === 1) {
         setGeoError(
           lang === 'ur'
-            ? 'لوکیشن کی اجازت نہیں ملی۔ کوئی مسئلہ نہیں، مکان نمبر درج کر کے آرڈر کر دیں۔'
-            : 'Location access denied. No problem — Flat/House number is enough.'
+            ? 'لوکیشن کی اجازت بند ہے۔ براؤزر سیٹنگز سے اجازت دیں یا نیچے مکان/گلی نمبر لکھ کر آرڈر کریں۔'
+            : 'Location permission denied. Enable location in browser settings or simply type your Flat/House number above.'
         );
-        setLocating(false);
+      } else if (err.code === 2) {
+        setGeoError(
+          lang === 'ur'
+            ? 'اس وقت GPS سگنل دستیاب نہیں۔ کوئی مسئلہ نہیں، مکان/گلی نمبر لکھ کر آرڈر کر دیں۔'
+            : 'GPS signal unavailable right now. No problem — your Flat/House number above is enough.'
+        );
+      } else {
+        setGeoError(
+          lang === 'ur'
+            ? 'لوکیشن تلاش کرنے میں وقت زیادہ لگ گیا۔ دوبارہ کوشش کریں یا مکان نمبر لکھ کر آرڈر کریں۔'
+            : 'Location request timed out. Tap again to retry or continue with your Flat/House address.'
+        );
+      }
+    };
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      onGeoSuccess,
+      (err) => {
+        if (err.code === 3) {
+          // Retry once with standard/network accuracy if high-accuracy GPS times out indoors
+          navigator.geolocation.getCurrentPosition(onGeoSuccess, handleFinalGeoError, {
+            enableHighAccuracy: false,
+            timeout: 10000,
+            maximumAge: 120000,
+          });
+          return;
+        }
+        handleFinalGeoError(err);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   };
 
@@ -538,7 +578,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-[#15803d] font-semibold">
                         {t.locationCaptured}{' '}
                         <span className="font-mono text-[#5C665F]">
-                          ({lat.toFixed(4)}, {lng.toFixed(4)})
+                          ({lat.toFixed(4)}, {lng.toFixed(4)}
+                          {geoAccuracy != null ? ` · ±${geoAccuracy}m` : ''})
                         </span>
                       </span>
                       <div className="flex items-center gap-2">
@@ -556,6 +597,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           onClick={() => {
                             setLat(null);
                             setLng(null);
+                            setGeoAccuracy(null);
                             setShowMap(false);
                           }}
                           className="font-semibold text-stone-500 hover:text-red-600"
@@ -572,7 +614,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <Suspense
                       fallback={
                         <div className="w-full h-44 rounded-2xl border border-stone-200 bg-stone-100 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
-                          Loading map...
+                          {lang === 'ur' ? 'نقشہ لوڈ ہو رہا ہے...' : 'Loading map...'}
                         </div>
                       }
                     >

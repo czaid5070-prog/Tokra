@@ -3,9 +3,9 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', 'Noto Naskh Arabic', system-ui, sans-serif;
-    --font-body: 'Plus Jakarta Sans', 'Noto Naskh Arabic', system-ui, sans-serif;
-    --font-urdu: 'Noto Naskh Arabic', system-ui, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, sans-serif;
+    --font-urdu: 'Noto Sans Arabic', 'Segoe UI', system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
@@ -24,12 +24,35 @@
   [dir="rtl"] h1,
   [dir="rtl"] h2,
   [dir="rtl"] h3,
+  [dir="rtl"] h4,
+  [dir="rtl"] p,
+  [dir="rtl"] span,
   [dir="rtl"] button,
+  [dir="rtl"] a,
   [dir="rtl"] input,
   [dir="rtl"] select,
   [dir="rtl"] textarea,
+  [dir="rtl"] label,
   .font-urdu {
     font-family: var(--font-urdu);
+  }
+
+  [dir="rtl"] body {
+    line-height: 1.75;
+  }
+
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] h4 {
+    line-height: 1.55;
+  }
+
+  [dir="rtl"] button,
+  [dir="rtl"] input,
+  [dir="rtl"] select,
+  [dir="rtl"] textarea {
+    line-height: 1.65;
   }
 }
 

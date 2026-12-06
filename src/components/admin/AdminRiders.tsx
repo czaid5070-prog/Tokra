@@ -1,6 +1,7 @@
-// v2
+// v3 - Bilingual Admin Riders Management (English + Urdu)
 import React, { useState } from 'react';
 import { Trash2, UserCheck, UserPlus, UserX } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { createRiderAccount, deleteRiderProfile, toggleRiderActive } from '../../lib/apiService';
 import type { Rider } from '../../types';
 
@@ -10,6 +11,7 @@ interface AdminRidersProps {
 }
 
 export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) => {
+  const { lang } = useLanguage();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,7 +25,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
     setErrorMsg(null);
     setSuccessMsg(null);
     if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+      setErrorMsg(
+        lang === 'ur' ? 'پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'Password must be at least 6 characters.'
+      );
       return;
     }
     setCreating(true);
@@ -34,14 +38,23 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
         password,
         phone: phone.trim(),
       });
-      setSuccessMsg(`Rider "${name.trim()}" created! You remain logged in as Admin.`);
+      setSuccessMsg(
+        lang === 'ur'
+          ? `رائیڈر "${name.trim()}" کا اکاؤنٹ بن گیا! آپ کا ایڈمن لاگ ان برقرار ہے۔`
+          : `Rider "${name.trim()}" created! You remain logged in as Admin.`
+      );
       setName('');
       setEmail('');
       setPassword('');
       setPhone('');
       await onRefresh();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to create rider.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : lang === 'ur'
+          ? 'رائیڈر اکاؤنٹ نہیں بن سکا۔'
+          : 'Failed to create rider.';
       setErrorMsg(msg);
     } finally {
       setCreating(false);
@@ -51,23 +64,27 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-extrabold text-[#1A201C]">Delivery Riders</h2>
+        <h2 className="text-xl font-extrabold text-[#1A201C]">
+          {lang === 'ur' ? 'ڈیلیوری رائیڈرز' : 'Delivery Riders'}
+        </h2>
         <p className="text-xs text-[#5C665F]">
-          Creates rider credentials directly in Cloudflare D1 while keeping your Admin session active.
+          {lang === 'ur'
+            ? 'آپ کے ایڈمن سیشن کو برقرار رکھتے ہوئے براہِ راست D1 میں رائیڈر اکاؤنٹس بنائے جاتے ہیں۔'
+            : 'Creates rider credentials directly in Cloudflare D1 while keeping your Admin session active.'}
         </p>
       </div>
 
       <form onSubmit={handleAddRider} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
         <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-2">
           <UserPlus className="w-4 h-4 text-[#15803d]" />
-          <span>Add New Rider</span>
+          <span>{lang === 'ur' ? 'نیا رائیڈر شامل کریں' : 'Add New Rider'}</span>
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <input
             type="text"
             required
-            placeholder="Rider Full Name *"
+            placeholder={lang === 'ur' ? 'رائیڈر کا پورا نام *' : 'Rider Full Name *'}
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -75,7 +92,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
           <input
             type="email"
             required
-            placeholder="Rider Email *"
+            placeholder={lang === 'ur' ? 'رائیڈر ای میل *' : 'Rider Email *'}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -84,14 +101,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
             type="password"
             required
             minLength={6}
-            placeholder="Password (6+ chars) *"
+            placeholder={lang === 'ur' ? 'پاس ورڈ (کم از کم 6 حروف) *' : 'Password (6+ chars) *'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
           />
           <input
             type="tel"
-            placeholder="Phone (03xx...)"
+            placeholder={lang === 'ur' ? 'فون نمبر (03xx...)' : 'Phone (03xx...)'}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
@@ -106,21 +123,30 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
           disabled={creating}
           className="min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] disabled:opacity-60"
         >
-          {creating ? 'Creating Rider...' : 'Create Rider Account'}
+          {creating
+            ? lang === 'ur'
+              ? 'رائیڈر بنایا جا رہا ہے...'
+              : 'Creating Rider...'
+            : lang === 'ur'
+            ? 'رائیڈر اکاؤنٹ بنائیں'
+            : 'Create Rider Account'}
         </button>
       </form>
 
       {/* Riders List */}
       <div className="bg-white rounded-2xl border border-stone-200 divide-y divide-stone-100 shadow-sm">
         {riders.length === 0 ? (
-          <div className="p-8 text-center text-sm text-[#5C665F]">No riders added yet.</div>
+          <div className="p-8 text-center text-sm text-[#5C665F]">
+            {lang === 'ur' ? 'ابھی کوئی رائیڈر شامل نہیں کیا گیا۔' : 'No riders added yet.'}
+          </div>
         ) : (
           riders.map((r) => (
             <div key={r.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-bold text-[#1A201C]">{r.name}</div>
                 <div className="text-xs text-[#5C665F]">
-                  {r.email} · {r.phone || 'No phone'} · {r.active ? 'Active' : 'Disabled'}
+                  {r.email} · {r.phone || (lang === 'ur' ? 'فون درج نہیں' : 'No phone')} ·{' '}
+                  {r.active ? (lang === 'ur' ? 'فعال' : 'Active') : lang === 'ur' ? 'معطل' : 'Disabled'}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -137,7 +163,15 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
                   }`}
                 >
                   {r.active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
-                  <span>{r.active ? 'Disable' : 'Enable'}</span>
+                  <span>
+                    {r.active
+                      ? lang === 'ur'
+                        ? 'معطل کریں'
+                        : 'Disable'
+                      : lang === 'ur'
+                      ? 'فعال کریں'
+                      : 'Enable'}
+                  </span>
                 </button>
                 <button
                   type="button"
