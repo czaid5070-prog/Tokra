@@ -205,6 +205,7 @@ export interface SavedCustomerProfile {
   name: string;
   phone: string;
   houseNo: string;
+  landmark?: string;
   deliverySlot: DeliverySlot;
   lat: number | null;
   lng: number | null;

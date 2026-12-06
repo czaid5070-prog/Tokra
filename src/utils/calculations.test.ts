@@ -16,8 +16,10 @@ import {
   getActiveOnlinePaymentConfig,
   getPaymentMethodDisplayLabel,
   isOnlinePaymentMethod,
+  joinHouseAndLandmark,
   sanitizePhone,
   slugifyColony,
+  splitHouseAndLandmark,
   toCsvString,
 } from './calculations';
 import { DEFAULT_SETTINGS } from '../data/defaultSettings';
@@ -263,5 +265,29 @@ test('toCsvString neutralizes spreadsheet formula prefixes while keeping plain n
   assert.equal(lines[2], '\'@SUM(A1:A2),\'-1+1,500');
   assert.ok(lines[3].startsWith('"\'\t=HYPERLINK'));
   assert.ok(lines[3].endsWith(',-12.5'));
+});
+
+test('joinHouseAndLandmark and splitHouseAndLandmark preserve address and landmark safely within 200 chars', () => {
+  assert.equal(joinHouseAndLandmark('House 14, Street 5'), 'House 14, Street 5');
+  assert.equal(
+    joinHouseAndLandmark('House 14, Street 5', 'Near Jamia Masjid'),
+    'House 14, Street 5 | Landmark: Near Jamia Masjid'
+  );
+
+  const parsedWithLandmark = splitHouseAndLandmark('House 14, Street 5 | Landmark: Near Jamia Masjid');
+  assert.equal(parsedWithLandmark.houseAddress, 'House 14, Street 5');
+  assert.equal(parsedWithLandmark.landmark, 'Near Jamia Masjid');
+
+  const parsedWithoutLandmark = splitHouseAndLandmark('Flat 4B, Sector G');
+  assert.equal(parsedWithoutLandmark.houseAddress, 'Flat 4B, Sector G');
+  assert.equal(parsedWithoutLandmark.landmark, '');
+
+  const veryLongHouse = 'A'.repeat(180);
+  const veryLongLandmark = 'B'.repeat(80);
+  const combinedLong = joinHouseAndLandmark(veryLongHouse, veryLongLandmark);
+  assert.ok(combinedLong.length <= 200);
+  const reparsed = splitHouseAndLandmark(combinedLong);
+  assert.ok(reparsed.houseAddress.length > 0);
+  assert.ok(reparsed.landmark.length > 0);
 });
 

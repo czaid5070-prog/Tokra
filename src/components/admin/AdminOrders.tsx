@@ -22,6 +22,7 @@ import {
   getPaymentMethodDisplayLabel,
   getTodayDateKey,
   isOnlinePaymentMethod,
+  splitHouseAndLandmark,
 } from '../../utils/calculations';
 import { getOrderStatusLabel } from '../../utils/i18n';
 
@@ -389,6 +390,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             const payBadge = getPaymentBadge(ord, lang);
             const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
             const hasPin = ord.lat != null && ord.lng != null;
+            const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
             const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered' && ord.status !== 'cancelled';
             const isCancelled = ord.status === 'cancelled';
             const slotLabel =
@@ -433,8 +435,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                       )}
                     </div>
                     <h3 className="text-base font-bold text-[#1A201C] mt-1">
-                      {ord.customerName} — {ord.houseNo}
+                      {ord.customerName} — {houseAddress}
                     </h3>
+                    {landmark && (
+                      <p className="text-xs font-semibold text-[#15803d] mt-0.5">
+                        {t.landmarkBadgeLabel} {landmark}
+                      </p>
+                    )}
                     <p className="text-xs text-[#5C665F]">
                       {ord.colonyName} · {ord.customerPhone}
                     </p>

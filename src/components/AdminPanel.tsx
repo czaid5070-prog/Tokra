@@ -387,7 +387,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </button>
           </div>
 
-          <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
+          <nav
+            aria-label="Admin sections"
+            className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1.5 lg:gap-1"
+          >
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -396,12 +399,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 transition whitespace-nowrap shrink-0 ${
+                  className={`w-full min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${
                     active ? 'bg-[#15803d] text-white' : 'text-[#5C665F] hover:bg-stone-100 hover:text-[#1A201C]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{lang === 'ur' ? tab.labelUr : tab.labelEn}</span>
+                  <span className="truncate">{lang === 'ur' ? tab.labelUr : tab.labelEn}</span>
                 </button>
               );
             })}

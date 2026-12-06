@@ -1,12 +1,12 @@
 // v2
 import React, { useMemo, useState } from 'react';
-import { Check, MapPin, Minus, Plus, Search, ShoppingBasket, Sprout } from 'lucide-react';
+import { Check, MapPin, MessageCircle, Minus, Plus, Search, ShoppingBasket, Sprout } from 'lucide-react';
 import { motion } from 'motion/react';
 import { HERO_IMAGE_URL } from '../data/seedData';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, Colony, Product, ProductCategory } from '../types';
-import { calculateCartTotals, formatQtyLabel, formatRs } from '../utils/calculations';
+import { buildWhatsAppContactUrl, calculateCartTotals, formatQtyLabel, formatRs } from '../utils/calculations';
 import { getCategoryLabel, getUnitLabel } from '../utils/i18n';
 import { PWAInstallBanner } from './PWAInstallBanner';
 
@@ -88,9 +88,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const businessTitle = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
   const isLockedNotFound = Boolean(lockedColonySlug && !coloniesLoading && !selectedColony);
+  const whatsappHelpUrl = useMemo(() => {
+    const colLabel = selectedColony
+      ? lang === 'ur'
+        ? selectedColony.nameUr
+        : selectedColony.nameEn
+      : undefined;
+    return buildWhatsAppContactUrl(settings.whatsappNumber, colLabel);
+  }, [settings.whatsappNumber, selectedColony, lang]);
 
   return (
-    <div className="space-y-6 pb-28 md:pb-10">
+    <div className="space-y-6 pb-36 md:pb-24">
       <PWAInstallBanner />
 
       {/* Storefront Hero Section */}
@@ -293,14 +301,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
       {/* Product Grid */}
       {productsLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
           {Array.from({ length: 8 }).map((_, idx) => (
             <div key={idx} className="bg-white rounded-2xl border border-stone-200 overflow-hidden animate-pulse">
               <div className="aspect-[4/3] bg-stone-200" />
-              <div className="p-4 space-y-3">
-                <div className="h-4 bg-stone-200 rounded w-2/3" />
+              <div className="p-2.5 sm:p-4 space-y-2.5">
+                <div className="h-3.5 bg-stone-200 rounded w-2/3" />
                 <div className="h-3 bg-stone-200 rounded w-1/2" />
-                <div className="h-10 bg-stone-200 rounded-xl" />
+                <div className="h-9 bg-stone-200 rounded-xl" />
               </div>
             </div>
           ))}
@@ -322,7 +330,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
           {filteredProducts.map((product) => {
             const currentQty = getCartQty(product.id);
             const isKg = product.unit === 'kg';
@@ -343,7 +351,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 key={product.id}
                 layout="position"
                 transition={{ duration: 0.16 }}
-                className="bg-white rounded-2xl border border-stone-200/80 overflow-hidden shadow-sm flex flex-col justify-between"
+                className="bg-white rounded-2xl border border-stone-200/80 overflow-hidden shadow-sm flex flex-col justify-between min-w-0"
               >
                 <div>
                   <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden">
@@ -361,54 +369,52 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         }`}
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-emerald-50 text-[#15803d] p-4 text-center">
-                        <Sprout className="w-8 h-8 mb-1" />
-                        <span className="text-sm font-bold">{product.nameEn}</span>
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-emerald-50 text-[#15803d] p-3 text-center">
+                        <Sprout className="w-7 h-7 mb-1" />
+                        <span className="text-xs sm:text-sm font-bold line-clamp-1">{product.nameEn}</span>
                       </div>
                     )}
                     {!product.inStock && (
-                      <div className="absolute top-3 start-3 bg-stone-900/90 text-white text-xs font-semibold px-2.5 py-1 rounded-lg">
+                      <div className="absolute top-2 start-2 bg-stone-900/90 text-white text-[10px] sm:text-xs font-semibold px-2 py-0.5 rounded-lg">
                         {t.outOfStock}
                       </div>
                     )}
                   </div>
 
-                  <div className="p-4 space-y-1.5">
-                    <div className="text-xs text-[#5C665F]">
+                  <div className="p-2.5 sm:p-4 space-y-1">
+                    <div className="text-[10px] sm:text-xs text-[#5C665F] truncate">
                       {getCategoryLabel(product.category, lang)} · {product.inStock ? t.inStock : t.outOfStock}
                     </div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-base font-bold text-[#1A201C] leading-snug">
-                          {lang === 'ur' ? product.nameUr : product.nameEn}
-                        </h2>
-                        <p className="text-xs text-[#5C665F]">
-                          {lang === 'ur' ? product.nameEn : product.nameUr}
-                        </p>
-                      </div>
-                      <div className="text-end shrink-0">
-                        <div className="text-base font-extrabold text-[#15803d] tabular-nums">
-                          {formatRs(product.pricePerUnit)}
-                        </div>
-                        <div className="text-[11px] text-[#5C665F]">{getUnitLabel(product.unit, lang)}</div>
-                      </div>
+                    <h2 className="text-sm sm:text-base font-bold text-[#1A201C] leading-snug line-clamp-1">
+                      {lang === 'ur' ? product.nameUr : product.nameEn}
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-[#5C665F] truncate">
+                      {lang === 'ur' ? product.nameEn : product.nameUr}
+                    </p>
+                    <div className="pt-0.5 flex items-baseline gap-1.5 flex-wrap">
+                      <span className="text-sm sm:text-base font-extrabold text-[#15803d] tabular-nums">
+                        {formatRs(product.pricePerUnit)}
+                      </span>
+                      <span className="text-[10px] sm:text-xs font-medium text-[#5C665F]">
+                        {getUnitLabel(product.unit, lang)}
+                      </span>
                     </div>
                   </div>
                 </div>
 
                 {/* Quantity Selector & Add Action */}
-                <div className="px-4 pb-4 pt-2 border-t border-stone-100 space-y-2.5">
+                <div className="px-2.5 pb-2.5 pt-2 sm:px-4 sm:pb-4 border-t border-stone-100 space-y-2">
                   {!product.inStock || isLockedNotFound ? (
                     <button
                       type="button"
                       disabled
-                      className="w-full min-h-[44px] rounded-xl bg-stone-100 text-stone-400 text-xs font-semibold cursor-not-allowed"
+                      className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl bg-stone-100 text-stone-400 text-xs font-semibold cursor-not-allowed px-2"
                     >
                       {!product.inStock ? t.outOfStock : lang === 'ur' ? 'کالونی دستیاب نہیں' : 'Colony Unavailable'}
                     </button>
                   ) : (
                     <>
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {presets.map((preset) => {
                           const selected = Math.abs(currentQty - preset.qty) < 0.001;
                           return (
@@ -417,7 +423,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               type="button"
                               aria-label={`${product.nameEn} ${preset.label}`}
                               onClick={() => addOrUpdateItem(product, preset.qty)}
-                              className={`min-h-[38px] rounded-xl text-xs font-semibold transition ${
+                              className={`min-h-[34px] sm:min-h-[38px] px-1 rounded-xl text-[11px] sm:text-xs font-semibold transition truncate ${
                                 selected
                                   ? 'bg-[#15803d] text-white'
                                   : 'bg-[#FAF9F6] border border-stone-200 text-[#1A201C] hover:border-[#15803d]'
@@ -435,7 +441,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               [product.id]: !prev[product.id],
                             }))
                           }
-                          className={`min-h-[38px] rounded-xl text-xs font-semibold transition ${
+                          className={`min-h-[34px] sm:min-h-[38px] px-1 rounded-xl text-[11px] sm:text-xs font-semibold transition truncate ${
                             customInputOpen[product.id]
                               ? 'bg-emerald-50 border border-[#15803d] text-[#15803d]'
                               : 'bg-[#FAF9F6] border border-stone-200 text-[#5C665F] hover:text-[#1A201C]'
@@ -451,12 +457,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             type="number"
                             min={isKg ? 100 : 1}
                             step={isKg ? 50 : 1}
-                            placeholder={isKg ? (lang === 'ur' ? 'گرام (مثلاً 750)' : 'Grams (e.g. 750)') : 'Qty'}
+                            placeholder={isKg ? (lang === 'ur' ? 'گرام (750)' : 'Grams (750)') : 'Qty'}
                             value={customGrams[product.id] ?? ''}
                             onChange={(e) =>
                               setCustomGrams((prev) => ({ ...prev, [product.id]: e.target.value }))
                             }
-                            className="flex-1 min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                            className="flex-1 min-w-0 w-full min-h-[38px] sm:min-h-[40px] rounded-xl border border-stone-300 px-2.5 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                           />
                           <button
                             type="button"
@@ -467,7 +473,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                                 addOrUpdateItem(product, Number(qtyVal.toFixed(3)));
                               }
                             }}
-                            className="min-h-[40px] px-3 rounded-xl bg-[#15803d] text-white text-xs font-semibold"
+                            className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-[#15803d] text-white text-xs font-semibold shrink-0"
                           >
                             <Check className="w-4 h-4" />
                           </button>
@@ -475,7 +481,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       )}
 
                       {currentQty > 0 ? (
-                        <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-2 py-1">
+                        <div className="flex items-center justify-between gap-1 bg-emerald-50 border border-emerald-200 rounded-xl px-1.5 py-1">
                           <button
                             type="button"
                             aria-label={`Decrease ${product.nameEn}`}
@@ -484,15 +490,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               const next = Number((currentQty - step).toFixed(3));
                               addOrUpdateItem(product, next > 0 ? next : 0);
                             }}
-                            className="w-9 h-9 rounded-lg bg-white border border-emerald-200 flex items-center justify-center text-[#15803d] hover:bg-emerald-100"
+                            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-white border border-emerald-200 flex items-center justify-center text-[#15803d] hover:bg-emerald-100 shrink-0"
                           >
-                            <Minus className="w-4 h-4" />
+                            <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </button>
-                          <div className="text-center">
-                            <div className="text-xs font-bold text-[#15803d] tabular-nums">
+                          <div className="text-center min-w-0">
+                            <div className="text-[11px] sm:text-xs font-bold text-[#15803d] tabular-nums truncate">
                               {formatQtyLabel(currentQty, product.unit, lang)}
                             </div>
-                            <div className="text-[11px] text-emerald-800 tabular-nums">
+                            <div className="text-[10px] sm:text-[11px] text-emerald-800 tabular-nums truncate">
                               {formatRs(Math.round(currentQty * product.pricePerUnit))}
                             </div>
                           </div>
@@ -503,19 +509,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               const step = isKg ? 0.25 : 1;
                               addOrUpdateItem(product, Number((currentQty + step).toFixed(3)));
                             }}
-                            className="w-9 h-9 rounded-lg bg-[#15803d] flex items-center justify-center text-white hover:bg-[#166534]"
+                            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#15803d] flex items-center justify-center text-white hover:bg-[#166534] shrink-0"
                           >
-                            <Plus className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </button>
                         </div>
                       ) : (
                         <button
                           type="button"
                           onClick={() => addOrUpdateItem(product, isKg ? 0.5 : 1)}
-                          className="w-full min-h-[44px] rounded-xl bg-[#15803d] text-white text-sm font-semibold hover:bg-[#166534] transition flex items-center justify-center gap-2"
+                          className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl bg-[#15803d] text-white text-xs sm:text-sm font-semibold hover:bg-[#166534] transition flex items-center justify-center gap-1.5 px-2"
                         >
-                          <Plus className="w-4 h-4" />
-                          <span>
+                          <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="truncate">
                             {t.add} ({isKg ? (lang === 'ur' ? '500 گرام' : '500g') : '1'})
                           </span>
                         </button>
@@ -527,6 +533,31 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             );
           })}
         </div>
+      )}
+
+      {/* Quiet End-of-Catalog WhatsApp Help Strip (also ensures bottom cards stay clear of floating icon) */}
+      {whatsappHelpUrl && (
+        <section className="rounded-2xl bg-white border border-stone-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-[#1A201C]">
+              {lang === 'ur' ? 'کسی خاص سبزی یا آرڈر میں مدد چاہیے؟' : 'Need help or custom mandi items?'}
+            </p>
+            <p className="text-xs text-[#5C665F]">
+              {lang === 'ur'
+                ? 'واٹس ایپ پر براہِ راست رابطہ کریں، ہم فوراً جواب دیں گے۔'
+                : 'Message us directly on WhatsApp for quick assistance with your order.'}
+            </p>
+          </div>
+          <a
+            href={whatsappHelpUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[42px] px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#15803d] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 hover:bg-emerald-100 shrink-0"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>{t.contactWhatsApp}</span>
+          </a>
+        </section>
       )}
     </div>
   );

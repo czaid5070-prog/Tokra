@@ -20,7 +20,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchRiderAssignedOrders, riderMarkDelivered, riderMarkPaymentReceived } from '../lib/apiService';
 import type { Order } from '../types';
-import { buildGoogleMapsUrl, formatQtyLabel, formatRs, isOnlinePaymentMethod } from '../utils/calculations';
+import {
+  buildGoogleMapsUrl,
+  formatQtyLabel,
+  formatRs,
+  isOnlinePaymentMethod,
+  splitHouseAndLandmark,
+} from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
 import {
   getAlertsMuted,
@@ -441,6 +447,7 @@ export const RiderPanel: React.FC = () => {
                   const isActiveUrgent = order.isUrgent && !isDelivered;
                   const payBanner = getRiderPaymentBanner(order);
                   const hasPin = order.lat != null && order.lng != null;
+                  const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
                   return (
                     <div
                       key={order.id}
@@ -453,7 +460,7 @@ export const RiderPanel: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
                             <span>
                               {order.orderNumber} · {getOrderStatusLabel(order.status, lang)}
@@ -465,8 +472,8 @@ export const RiderPanel: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <h3 className="text-base font-extrabold text-[#1A201C] mt-0.5">{order.houseNo}</h3>
-                          <p className="text-sm text-[#5C665F]">{order.customerName}</p>
+                          <h3 className="text-base font-extrabold text-[#1A201C] mt-1">{order.customerName}</h3>
+                          <p className="text-xs text-[#5C665F]">{order.colonyName}</p>
                         </div>
                         <div className="text-end shrink-0 space-y-1 max-w-[55%]">
                           <div className="text-base font-extrabold text-[#15803d] tabular-nums">
@@ -479,6 +486,31 @@ export const RiderPanel: React.FC = () => {
                             <span>{payBanner.label}</span>
                           </span>
                         </div>
+                      </div>
+
+                      {/* Written Address, Landmark & GPS Pin Status Together */}
+                      <div className="rounded-xl border border-stone-200 bg-[#FAF9F6] p-3 space-y-1.5 text-xs">
+                        <div className="flex items-start gap-2">
+                          <MapPin className="w-4 h-4 text-[#15803d] shrink-0 mt-0.5" />
+                          <div className="space-y-1 min-w-0">
+                            <p className="text-sm font-bold text-[#1A201C] leading-snug break-words">
+                              {houseAddress} · <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
+                            </p>
+                            {landmark && (
+                              <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">
+                                {t.landmarkBadgeLabel} {landmark}
+                              </p>
+                            )}
+                            <p className={`text-[11px] font-semibold ${hasPin ? 'text-[#15803d]' : 'text-amber-800'}`}>
+                              {hasPin ? t.gpsPinShared : t.gpsPinNotShared}
+                            </p>
+                          </div>
+                        </div>
+                        {order.note && (
+                          <p className="pt-1.5 border-t border-stone-200 text-xs text-[#1A201C]">
+                            <span className="font-bold text-[#5C665F]">{t.deliveryNoteLabel}</span> {order.note}
+                          </p>
+                        )}
                       </div>
 
                       <div className="bg-[#FAF9F6] rounded-xl p-3 text-xs text-[#1A201C] space-y-1">
@@ -496,11 +528,6 @@ export const RiderPanel: React.FC = () => {
                             <span className="tabular-nums">+{formatRs(order.urgentFee)}</span>
                           </div>
                         )}
-                        {order.note && (
-                          <p className="pt-1.5 mt-1.5 border-t border-stone-200 text-[#5C665F]">
-                            {lang === 'ur' ? 'ہدایت:' : 'Note:'} {order.note}
-                          </p>
-                        )}
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -515,8 +542,8 @@ export const RiderPanel: React.FC = () => {
                             <span>{lang === 'ur' ? 'گوگل میپس' : 'Google Maps'}</span>
                           </a>
                         ) : (
-                          <div className="min-h-[44px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-[11px] text-stone-400 flex items-center justify-center">
-                            {lang === 'ur' ? 'پن دستیاب نہیں' : 'No GPS pin'}
+                          <div className="min-h-[44px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-[11px] text-stone-500 flex items-center justify-center text-center">
+                            {lang === 'ur' ? 'GPS پن دستیاب نہیں' : 'No GPS pin'}
                           </div>
                         )}
                         <a

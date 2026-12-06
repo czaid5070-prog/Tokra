@@ -22,6 +22,7 @@ import {
   formatRs,
   getPaymentMethodDisplayLabel,
   isOnlinePaymentMethod,
+  splitHouseAndLandmark,
 } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
@@ -118,8 +119,10 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
       )
     : '';
 
+  const parsedAddress = order ? splitHouseAndLandmark(order.houseNo) : { houseAddress: '', landmark: '' };
+
   return (
-    <div className="max-w-xl mx-auto py-6 px-4 pb-24 space-y-4">
+    <div className="max-w-xl mx-auto py-6 px-4 pb-36 md:pb-24 space-y-4">
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -164,7 +167,8 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
                 )}
               </div>
               <p className="text-xs text-[#5C665F] mt-1">
-                {order.colonyName} · {order.houseNo}
+                {order.colonyName} · {parsedAddress.houseAddress}
+                {parsedAddress.landmark ? ` (${parsedAddress.landmark})` : ''}
               </p>
             </div>
             <div className="text-end space-y-1">

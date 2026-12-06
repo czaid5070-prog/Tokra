@@ -233,6 +233,32 @@ export function buildGoogleMapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
 }
 
+const LANDMARK_SEPARATOR_REGEX = /\s*\|\s*Landmark:\s*/i;
+
+export function joinHouseAndLandmark(houseNo: string, landmark?: string): string {
+  const cleanHouse = houseNo.trim();
+  const cleanLandmark = (landmark ?? '').trim();
+  if (!cleanLandmark) return cleanHouse.slice(0, 200);
+  const marker = ' | Landmark: ';
+  const maxHouseLen = Math.max(40, 200 - marker.length - Math.min(cleanLandmark.length, 95));
+  const safeHouse = cleanHouse.slice(0, maxHouseLen).trim();
+  const remainingForLandmark = Math.max(0, 200 - safeHouse.length - marker.length);
+  const safeLandmark = cleanLandmark.slice(0, remainingForLandmark).trim();
+  return safeLandmark ? `${safeHouse}${marker}${safeLandmark}` : safeHouse;
+}
+
+export function splitHouseAndLandmark(rawHouseNo: string): { houseAddress: string; landmark: string } {
+  const raw = (rawHouseNo ?? '').trim();
+  if (!raw) return { houseAddress: '', landmark: '' };
+  const match = raw.match(LANDMARK_SEPARATOR_REGEX);
+  if (!match || match.index === undefined) {
+    return { houseAddress: raw, landmark: '' };
+  }
+  const houseAddress = raw.slice(0, match.index).trim();
+  const landmark = raw.slice(match.index + match[0].length).trim();
+  return { houseAddress: houseAddress || raw, landmark };
+}
+
 export function isOnlinePaymentMethod(method?: PaymentMethod | string): boolean {
   return (
     method === 'online_now' ||

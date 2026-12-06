@@ -10,6 +10,7 @@ import {
   formatRs,
   getPaymentMethodDisplayLabel,
   isOnlinePaymentMethod,
+  splitHouseAndLandmark,
 } from '../utils/calculations';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
@@ -45,9 +46,10 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   const paymentSummaryLabel = isOnline
     ? `${getPaymentMethodDisplayLabel(order.paymentMethod, lang)} · ${t.pendingVerificationBadge}`
     : t.codBadge;
+  const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
 
   return (
-    <div className="max-w-lg mx-auto py-8 px-4 pb-24">
+    <div className="max-w-lg mx-auto py-8 px-4 pb-36 md:pb-24">
       <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6 text-center">
         <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-9 h-9" />
@@ -76,7 +78,8 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
         <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 text-start space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs text-[#5C665F]">
             <span>
-              {order.colonyName} · {order.houseNo}
+              {order.colonyName} · {houseAddress}
+              {landmark ? ` (${landmark})` : ''}
             </span>
             {order.isUrgent && (
               <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[11px] font-extrabold">

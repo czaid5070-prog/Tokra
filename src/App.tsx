@@ -326,7 +326,7 @@ function AppContent() {
       </main>
 
       {/* Floating WhatsApp Contact Button on all customer pages */}
-      {!isStaffView && (
+      {!isStaffView && !cartOpen && (
         <FloatingWhatsAppButton settings={settings} selectedColony={selectedColony} />
       )}
 

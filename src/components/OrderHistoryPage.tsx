@@ -22,7 +22,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   const { orderHistory, loadRepeatOrder } = useCart();
 
   return (
-    <div className="max-w-3xl mx-auto py-4 pb-24 space-y-5">
+    <div className="max-w-3xl mx-auto py-4 pb-36 md:pb-24 space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-extrabold text-[#1A201C]">{t.orderHistory}</h1>
       </div>

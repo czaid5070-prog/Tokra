@@ -34,6 +34,8 @@ import {
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
   isOnlinePaymentMethod,
+  joinHouseAndLandmark,
+  splitHouseAndLandmark,
 } from '../utils/calculations';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
@@ -69,9 +71,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     addOrderToHistory,
   } = useCart();
 
+  const initialParsedAddress = useMemo(
+    () => splitHouseAndLandmark(savedProfile?.houseNo ?? ''),
+    [savedProfile?.houseNo]
+  );
+
   const [customerName, setCustomerName] = useState(savedProfile?.name ?? '');
   const [customerPhone, setCustomerPhone] = useState(savedProfile?.phone ?? '');
-  const [houseNo, setHouseNo] = useState(savedProfile?.houseNo ?? '');
+  const [houseNo, setHouseNo] = useState(initialParsedAddress.houseAddress);
+  const [landmark, setLandmark] = useState(savedProfile?.landmark ?? initialParsedAddress.landmark);
   const [deliverySlot, setDeliverySlot] = useState<DeliverySlot>(savedProfile?.deliverySlot ?? 'morning');
   const [isUrgent, setIsUrgent] = useState(false);
   const [note, setNote] = useState('');
@@ -227,6 +235,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     const orderNumber = generateOrderNumber();
     const dateKey = getTodayDateKey();
     const colonyName = lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn;
+    const combinedHouseNo = joinHouseAndLandmark(houseNo, landmark);
     const paymentStatus: PaymentStatus = activeMethod === 'cod' ? 'pending' : 'pending_verification';
 
     try {
@@ -237,7 +246,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         colonyName: selectedColony.nameEn,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        houseNo: houseNo.trim(),
+        houseNo: combinedHouseNo,
         deliverySlot,
         note: note.trim(),
         lat,
@@ -265,7 +274,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         colonyName,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        houseNo: houseNo.trim(),
+        houseNo: combinedHouseNo,
         deliverySlot,
         note: note.trim(),
         lat,
@@ -289,6 +298,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         name: customerName.trim(),
         phone: customerPhone.trim(),
         houseNo: houseNo.trim(),
+        landmark: landmark.trim(),
         deliverySlot,
         lat,
         lng,
@@ -468,20 +478,55 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <label htmlFor="cust-house" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.houseNo}
-                      {selectedColony ? ` (${lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn})` : ''} *
-                    </label>
-                    <input
-                      id="cust-house"
-                      type="text"
-                      required
-                      placeholder={lang === 'ur' ? 'مثال: مکان نمبر 14، گلی 5' : 'e.g. House 14, Street 5'}
-                      value={houseNo}
-                      onChange={(e) => setHouseNo(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                    />
+                  <div className="space-y-3 pt-1 border-t border-stone-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
+                        <span>{t.addressSectionTitle}</span>
+                      </span>
+                      {selectedColony && (
+                        <span className="text-xs font-semibold text-[#15803d]">
+                          {t.colonyLabel}: {lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="cust-house" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                        {t.houseNo}
+                        {selectedColony ? ` (${lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn})` : ''} *
+                      </label>
+                      <input
+                        id="cust-house"
+                        type="text"
+                        required
+                        maxLength={110}
+                        placeholder={
+                          lang === 'ur' ? 'مثال: مکان نمبر 14، گلی 5، بلاک B' : 'e.g. House 14, Street 5, Block B'
+                        }
+                        value={houseNo}
+                        onChange={(e) => setHouseNo(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="cust-landmark" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                        {t.landmarkLabel}
+                      </label>
+                      <input
+                        id="cust-landmark"
+                        type="text"
+                        maxLength={85}
+                        placeholder={t.landmarkPlaceholder}
+                        value={landmark}
+                        onChange={(e) => setLandmark(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                      />
+                      {(lat == null || lng == null) && (
+                        <p className="text-[11px] text-[#5C665F] mt-1 leading-relaxed">{t.noGpsLandmarkHint}</p>
+                      )}
+                    </div>
                   </div>
 
                   <div>
