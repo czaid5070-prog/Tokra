@@ -100,6 +100,18 @@ export interface Rider {
   createdAt?: unknown;
 }
 
+export type StaffRole = 'admin' | 'sub_admin' | 'rider' | null;
+
+export interface SubAdmin {
+  id: string;
+  uid: string;
+  name: string;
+  username: string;
+  phone: string;
+  active: boolean;
+  createdAt?: unknown;
+}
+
 export interface Supplier {
   id: string;
   name: string;

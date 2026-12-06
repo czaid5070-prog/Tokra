@@ -10,12 +10,13 @@ import { compressImageFile } from '../../utils/imageCompress';
 interface AdminProductsProps {
   products: Product[];
   onRefresh: () => Promise<void>;
+  isSubAdmin?: boolean;
 }
 
 const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits'];
 const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
 
-export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
+export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh, isSubAdmin = false }) => {
   const { lang } = useLanguage();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameEn, setNameEn] = useState('');
@@ -393,32 +394,34 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
-                        {confirmDeleteId === prod.id ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setErrorMsg(null);
-                              try {
-                                await deleteProduct(prod.id);
-                                setConfirmDeleteId(null);
-                                await onRefresh();
-                              } catch (err) {
-                                setErrorMsg(err instanceof Error ? err.message : 'Failed to delete vegetable.');
-                              }
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
-                          >
-                            {lang === 'ur' ? 'حذف کی تصدیق' : 'Confirm'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label={`Delete ${prod.nameEn}`}
-                            onClick={() => setConfirmDeleteId(prod.id)}
-                            className="p-2 rounded-lg text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                        {!isSubAdmin && (
+                          confirmDeleteId === prod.id ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setErrorMsg(null);
+                                try {
+                                  await deleteProduct(prod.id);
+                                  setConfirmDeleteId(null);
+                                  await onRefresh();
+                                } catch (err) {
+                                  setErrorMsg(err instanceof Error ? err.message : 'Failed to delete vegetable.');
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                            >
+                              {lang === 'ur' ? 'حذف کی تصدیق' : 'Confirm'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${prod.nameEn}`}
+                              onClick={() => setConfirmDeleteId(prod.id)}
+                              className="p-2 rounded-lg text-red-600 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )
                         )}
                       </div>
                     </td>

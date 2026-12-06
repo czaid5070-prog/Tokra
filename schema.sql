@@ -88,6 +88,20 @@ CREATE TABLE IF NOT EXISTS riders (
 CREATE INDEX IF NOT EXISTS idx_riders_email ON riders(email);
 CREATE INDEX IF NOT EXISTS idx_riders_active ON riders(active);
 
+CREATE TABLE IF NOT EXISTS sub_admins (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  phone TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sub_admins_username ON sub_admins(username);
+CREATE INDEX IF NOT EXISTS idx_sub_admins_active ON sub_admins(active);
+
 CREATE TABLE IF NOT EXISTS customers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

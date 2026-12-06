@@ -203,13 +203,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label htmlFor="staff-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {t.email}
+                  {lang === 'ur' ? 'ای میل، یوزر نیم یا فون نمبر' : 'Email, Username or Phone'}
                 </label>
                 <input
                   id="staff-email"
-                  type="email"
-                  autoComplete="email"
+                  type="text"
+                  autoComplete="username"
                   required
+                  placeholder={lang === 'ur' ? 'admin@tazasabzi.pk یا یوزر نیم' : 'admin@tazasabzi.pk or username'}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"

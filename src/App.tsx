@@ -122,12 +122,12 @@ function AppContent() {
   useEffect(() => {
     if (authLoading) return;
     if (route.name === 'login') {
-      if (role === 'admin') navigateTo('/admin', { name: 'admin' });
+      if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
       else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
-    } else if (route.name === 'admin' && role !== 'admin') {
+    } else if (route.name === 'admin' && role !== 'admin' && role !== 'sub_admin') {
       if (role === 'rider') navigateTo('/rider', { name: 'rider' });
     } else if (route.name === 'rider' && role !== 'rider') {
-      if (role === 'admin') navigateTo('/admin', { name: 'admin' });
+      if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
     }
   }, [authLoading, role, route.name, navigateTo]);
 

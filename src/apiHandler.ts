@@ -19,10 +19,11 @@ import type {
   ProductUnit,
   Purchase,
   Rider,
+  SubAdmin,
   Supplier,
   SupplierPayment,
 } from './types';
-import { sanitizePhone } from './utils/calculations';
+import { isOnlinePaymentMethod, sanitizePhone } from './utils/calculations';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -54,7 +55,7 @@ export interface WorkerEnv {
 export interface AuthTokenPayload {
   uid: string;
   email: string;
-  role: 'admin' | 'rider';
+  role: 'admin' | 'sub_admin' | 'rider';
   exp: number;
 }
 
@@ -65,6 +66,32 @@ let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
 let settingsColumnsEnsured = false;
 let customerColumnsEnsured = false;
 let riderOrderIndexEnsured = false;
+let subAdminsTableEnsured = false;
+
+async function ensureSubAdminsTable(db: D1DatabaseLike): Promise<void> {
+  if (subAdminsTableEnsured) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS sub_admins (
+          id TEXT PRIMARY KEY,
+          uid TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          username TEXT NOT NULL UNIQUE,
+          phone TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`
+      )
+      .run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sub_admins_username ON sub_admins(username)').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sub_admins_active ON sub_admins(active)').run();
+  } catch {
+    // Column or index already exists on D1
+  }
+  subAdminsTableEnsured = true;
+}
 
 interface ProductsCacheEntry {
   etag: string;
@@ -466,7 +493,7 @@ async function verifyAuthToken(token: string, secret: string): Promise<AuthToken
     if (!decoded || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
       return null;
     }
-    if (decoded.role !== 'admin' && decoded.role !== 'rider') return null;
+    if (decoded.role !== 'admin' && decoded.role !== 'sub_admin' && decoded.role !== 'rider') return null;
     return decoded;
   } catch {
     return null;
@@ -486,6 +513,13 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
       .bind(payload.uid)
       .first<{ uid: string; active: number }>();
     if (!rider || !rider.active) return null;
+  }
+  if (payload.role === 'sub_admin') {
+    await ensureSubAdminsTable(env.DB);
+    const subAdmin = await env.DB.prepare('SELECT uid, active FROM sub_admins WHERE uid = ?')
+      .bind(payload.uid)
+      .first<{ uid: string; active: number }>();
+    if (!subAdmin || !subAdmin.active) return null;
   }
   return payload;
 }
@@ -627,6 +661,18 @@ function mapRiderRow(row: Record<string, unknown>): Rider {
     uid: String(row.uid),
     name: String(row.name),
     email: String(row.email),
+    phone: String(row.phone ?? ''),
+    active: Boolean(row.active),
+    createdAt: row.created_at,
+  };
+}
+
+function mapSubAdminRow(row: Record<string, unknown>): SubAdmin {
+  return {
+    id: String(row.id),
+    uid: String(row.uid),
+    name: String(row.name),
+    username: String(row.username),
     phone: String(row.phone ?? ''),
     active: Boolean(row.active),
     createdAt: row.created_at,
@@ -896,7 +942,41 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
       }
 
-      // 2. Check Rider table
+      // 2. Check Sub-Admins table
+      await ensureSubAdminsTable(env.DB);
+      const subAdminRow = await env.DB.prepare(
+        'SELECT id, uid, name, username, phone, password_hash, active, created_at FROM sub_admins WHERE LOWER(username) = LOWER(?) OR phone = ?'
+      )
+        .bind(email, email)
+        .first<{
+          id: string;
+          uid: string;
+          name: string;
+          username: string;
+          phone: string;
+          password_hash: string;
+          active: number;
+          created_at: string;
+        }>();
+
+      if (subAdminRow) {
+        const valid = await verifyPassword(password, subAdminRow.password_hash);
+        if (!valid) return errorResponse('Invalid email or password.', 401);
+        if (!subAdminRow.active) {
+          return errorResponse('Your sub-admin account has been disabled by admin.', 403);
+        }
+        const token = await signAuthToken(
+          { uid: subAdminRow.uid, email: subAdminRow.username, role: 'sub_admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+          await getSigningSecret(env)
+        );
+        return jsonResponse({
+          token,
+          user: { uid: subAdminRow.uid, email: subAdminRow.username, role: 'sub_admin' },
+          subAdminProfile: mapSubAdminRow(subAdminRow as unknown as Record<string, unknown>),
+        });
+      }
+
+      // 3. Check Rider table
       const riderRow = await env.DB.prepare(
         'SELECT id, uid, name, email, phone, password_hash, active, created_at FROM riders WHERE LOWER(email) = LOWER(?)'
       )
@@ -950,6 +1030,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           token: refreshedToken,
           user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
           riderProfile: mapRiderRow(riderRow),
+        });
+      }
+      if (authUser.role === 'sub_admin') {
+        await ensureSubAdminsTable(env.DB);
+        const subAdminRow = await env.DB.prepare(
+          'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins WHERE uid = ? AND active = 1'
+        )
+          .bind(authUser.uid)
+          .first();
+        if (!subAdminRow) return errorResponse('Unauthorized', 401);
+        return jsonResponse({
+          token: refreshedToken,
+          user: { uid: authUser.uid, email: authUser.email, role: authUser.role },
+          subAdminProfile: mapSubAdminRow(subAdminRow),
+          riderProfile: null,
         });
       }
       return jsonResponse({
@@ -1458,13 +1553,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       return errorResponse('Not found', 404);
     }
 
-    // ---------- ADMIN PROTECTED ROUTES ----------
+    // ---------- ADMIN & SUB-ADMIN PROTECTED ROUTES ----------
 
     if (path.startsWith('/api/admin/')) {
       const user = await authenticateRequest(request, env);
-      if (!user || user.role !== 'admin') {
+      if (!user || (user.role !== 'admin' && user.role !== 'sub_admin')) {
         return errorResponse('Admin authentication required', 403);
       }
+      const isMainAdmin = user.role === 'admin';
 
       // Products CRUD
       if (path.startsWith('/api/admin/products/')) {
@@ -1529,14 +1625,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         if (method === 'DELETE') {
+          if (!isMainAdmin) return errorResponse('Main Admin privileges required to delete products.', 403);
           await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
           await invalidateProductsCache(url.origin);
           return jsonResponse({ ok: true });
         }
       }
 
-      // Colonies CRUD
+      // Colonies CRUD (Main Admin only)
       if (path.startsWith('/api/admin/colonies/')) {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const id = decodeURIComponent(path.slice('/api/admin/colonies/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Valid colony ID required');
 
@@ -1589,8 +1687,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
       }
 
-      // Settings
+      // Settings (Main Admin only)
       if (path === '/api/admin/settings' && method === 'PUT') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const body = await readJsonBody<Omit<BusinessSettings, 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid settings payload');
         const onlineQr = String(body.onlineQrCode ?? '').trim();
@@ -1715,6 +1814,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         });
       }
 
+      if (path === '/api/admin/orders/active-riders' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT uid, name FROM riders WHERE active = 1 ORDER BY name ASC'
+        ).all<{ uid: string; name: string }>();
+        return jsonResponse({ riders: res.results ?? [] });
+      }
+
       if (path.startsWith('/api/admin/orders/') && method === 'PATCH') {
         const orderId = decodeURIComponent(path.slice('/api/admin/orders/'.length)).trim();
         if (!orderId || orderId.length > 100) {
@@ -1727,6 +1833,22 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           paymentStatus?: PaymentStatus;
         }>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid update payload');
+
+        const existingOrderForStats = await env.DB.prepare(
+          'SELECT status, customer_phone, total, payment_method FROM orders WHERE id = ?'
+        )
+          .bind(orderId)
+          .first<{ status: string; customer_phone: string; total: number; payment_method: string }>();
+        if (!existingOrderForStats) {
+          return errorResponse('Order not found', 404);
+        }
+
+        // Sub-admin permission guard: cannot verify/confirm online payments
+        if (!isMainAdmin && body.paymentStatus !== undefined) {
+          if (isOnlinePaymentMethod(existingOrderForStats.payment_method)) {
+            return errorResponse('Sub-admins are not authorized to verify or confirm online payments.', 403);
+          }
+        }
 
         const validStatuses = new Set<OrderStatus>(['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']);
         const validPaymentStatuses = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid']);
@@ -1768,15 +1890,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(body.paymentStatus);
         }
 
-        const existingOrderForStats = await env.DB.prepare(
-          'SELECT status, customer_phone, total FROM orders WHERE id = ?'
-        )
-          .bind(orderId)
-          .first<{ status: string; customer_phone: string; total: number }>();
-        if (!existingOrderForStats) {
-          return errorResponse('Order not found', 404);
-        }
-
         vals.push(orderId);
         await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
 
@@ -1813,8 +1926,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Riders management
+      // Riders management (Main Admin only)
       if (path === '/api/admin/riders' && method === 'GET') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const res = await env.DB.prepare(
           'SELECT id, uid, name, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
         ).all();
@@ -1822,6 +1936,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/riders' && method === 'POST') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const body = await readJsonBody<{ name?: string; email?: string; password?: string; phone?: string }>(
           request,
           AUTH_JSON_MAX_BYTES
@@ -1864,6 +1979,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'PATCH') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
         const body = await readJsonBody<{ active?: boolean }>(request, AUTH_JSON_MAX_BYTES);
@@ -1874,13 +1990,122 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'DELETE') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
         await env.DB.prepare('DELETE FROM riders WHERE uid = ?').bind(uid).run();
         return jsonResponse({ ok: true });
       }
 
-      // Customers directory
+      // Sub-Admins / Staff management (Main Admin only)
+      if (path === '/api/admin/sub-admins' && method === 'GET') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureSubAdminsTable(env.DB);
+        const res = await env.DB.prepare(
+          'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins ORDER BY created_at DESC LIMIT 100'
+        ).all();
+        return jsonResponse({ subAdmins: (res.results ?? []).map(mapSubAdminRow) });
+      }
+
+      if (path === '/api/admin/sub-admins' && method === 'POST') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureSubAdminsTable(env.DB);
+        const body = await readJsonBody<{ name?: string; username?: string; password?: string; phone?: string }>(
+          request,
+          AUTH_JSON_MAX_BYTES
+        );
+        const name = body?.name?.trim() ?? '';
+        const rawUsername = body?.username?.trim() ?? '';
+        const password = typeof body?.password === 'string' ? body.password : '';
+        const phone = body?.phone?.trim() ?? '';
+        const usernameClean = rawUsername.toLowerCase();
+
+        if (
+          !name ||
+          name.length > 100 ||
+          !usernameClean ||
+          usernameClean.length < 3 ||
+          usernameClean.length > 50 ||
+          !/^[a-z0-9_.-]+$/.test(usernameClean) ||
+          password.length < 6 ||
+          password.length > 128
+        ) {
+          return errorResponse(
+            'Name, valid username (3-50 alphanumeric characters), and password (6-128 chars) are required.'
+          );
+        }
+
+        const existing = await env.DB.prepare('SELECT id FROM sub_admins WHERE LOWER(username) = LOWER(?)')
+          .bind(usernameClean)
+          .first();
+        if (existing) {
+          return errorResponse('A sub-admin with this username already exists.', 409);
+        }
+
+        const randBytes = new Uint8Array(8);
+        crypto.getRandomValues(randBytes);
+        const uid = `subadmin_${bytesToHex(randBytes)}`;
+        const passwordHash = await hashPassword(password);
+
+        await env.DB.prepare(
+          "INSERT INTO sub_admins (id, uid, name, username, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now'))"
+        )
+          .bind(uid, uid, name, usernameClean, phone.slice(0, 32), passwordHash)
+          .run();
+
+        return jsonResponse({ ok: true, uid }, 201);
+      }
+
+      if (path.startsWith('/api/admin/sub-admins/') && method === 'PATCH') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureSubAdminsTable(env.DB);
+        const uid = decodeURIComponent(path.slice('/api/admin/sub-admins/'.length)).trim();
+        if (!uid || uid.length > 100) return errorResponse('Invalid sub-admin ID');
+        const body = await readJsonBody<{ active?: boolean; password?: string }>(request, AUTH_JSON_MAX_BYTES);
+
+        if (body?.password !== undefined) {
+          const newPass = typeof body.password === 'string' ? body.password : '';
+          if (newPass.length < 6 || newPass.length > 128) {
+            return errorResponse('Password must be between 6 and 128 characters.', 400);
+          }
+          const passwordHash = await hashPassword(newPass);
+          if (body.active !== undefined) {
+            await env.DB.prepare('UPDATE sub_admins SET password_hash = ?, active = ? WHERE uid = ?')
+              .bind(passwordHash, body.active ? 1 : 0, uid)
+              .run();
+          } else {
+            await env.DB.prepare('UPDATE sub_admins SET password_hash = ? WHERE uid = ?')
+              .bind(passwordHash, uid)
+              .run();
+          }
+          return jsonResponse({ ok: true });
+        }
+
+        if (body?.active !== undefined) {
+          await env.DB.prepare('UPDATE sub_admins SET active = ? WHERE uid = ?')
+            .bind(body.active ? 1 : 0, uid)
+            .run();
+          return jsonResponse({ ok: true });
+        }
+
+        return errorResponse('No update fields provided', 400);
+      }
+
+      if (path.startsWith('/api/admin/sub-admins/') && method === 'DELETE') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
+        await ensureSubAdminsTable(env.DB);
+        const uid = decodeURIComponent(path.slice('/api/admin/sub-admins/'.length)).trim();
+        if (!uid || uid.length > 100) return errorResponse('Invalid sub-admin ID');
+        await env.DB.prepare('DELETE FROM sub_admins WHERE uid = ?').bind(uid).run();
+        return jsonResponse({ ok: true });
+      }
+
+      // All subsequent financial, Mandi, supplier, expense, credit, customer, summary, export, and reset routes require Main Admin
+      if (!isMainAdmin) {
+        return errorResponse('Main Admin privileges required.', 403);
+      }
+
+      // Customers directory (Main Admin only)
       if (path === '/api/admin/customers' && method === 'GET') {
         const limitVal = parseBoundedInt(url.searchParams.get('limit'), 60, 1, 200);
         const res = await env.DB.prepare(
@@ -1892,6 +2117,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/customers/sync' && method === 'POST') {
+        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         await ensureCustomerColumns(env.DB);
         const body = await readJsonBody<{ orders?: Order[] }>(request, ADMIN_JSON_MAX_BYTES);
         let ordersToSync: Order[] = Array.isArray(body?.orders) ? body.orders.slice(0, 500) : [];
@@ -2331,6 +2557,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         colonies: 'colonies',
         settings: 'business_settings',
         riders: 'riders',
+        subAdmins: 'sub_admins',
       };
 
       if (path.startsWith('/api/admin/export/') && method === 'GET') {

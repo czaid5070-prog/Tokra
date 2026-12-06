@@ -35,6 +35,7 @@ interface AdminOrdersProps {
   latestOrders?: Order[];
   latestHasMore?: boolean;
   syncVersion?: number;
+  isSubAdmin?: boolean;
   onOrderUpdated: () => Promise<void>;
   onOrderMutated?: (
     orderId: string,
@@ -120,6 +121,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   latestOrders,
   latestHasMore = true,
   syncVersion = 0,
+  isSubAdmin = false,
   onOrderUpdated,
   onOrderMutated,
 }) => {
@@ -209,6 +211,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   };
 
   const handleMarkPaymentReceived = async (orderId: string) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (isSubAdmin && targetOrder && isOnlinePaymentMethod(targetOrder.paymentMethod)) {
+      return;
+    }
     setSavingId(orderId);
     try {
       await adminUpdateOrder(orderId, { paymentStatus: 'paid' });
@@ -478,17 +484,23 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                       )}
                     </div>
                     {ord.paymentStatus !== 'paid' && !isCancelled && (
-                      <button
-                        type="button"
-                        disabled={savingId === ord.id}
-                        onClick={() => handleMarkPaymentReceived(ord.id)}
-                        className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
-                      >
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>
-                          {lang === 'ur' ? 'آن لائن ادائیگی تصدیق / موصول' : 'Online Payment Verified / Received'}
+                      isSubAdmin ? (
+                        <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/70 border border-amber-300 rounded-lg px-2.5 py-1">
+                          {lang === 'ur' ? 'آن لائن تصدیق: صرف مین ایڈمن' : 'Online Verification: Main Admin only'}
                         </span>
-                      </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingId === ord.id}
+                          onClick={() => handleMarkPaymentReceived(ord.id)}
+                          className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>
+                            {lang === 'ur' ? 'آن لائن ادائیگی تصدیق / موصول' : 'Online Payment Verified / Received'}
+                          </span>
+                        </button>
+                      )
                     )}
                   </div>
                 )}
@@ -511,23 +523,39 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     )}
 
                     {ord.paymentStatus !== 'paid' && !ord.transactionId && (
-                      <button
-                        type="button"
-                        disabled={savingId === ord.id}
-                        onClick={() => handleMarkPaymentReceived(ord.id)}
-                        className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>
-                          {isOnline
-                            ? lang === 'ur'
-                              ? 'آن لائن ادائیگی تصدیق / موصول'
-                              : 'Online Payment Verified / Received'
-                            : lang === 'ur'
-                            ? 'نقد ادائیگی موصول'
-                            : 'Mark Cash Received'}
-                        </span>
-                      </button>
+                      isOnline ? (
+                        isSubAdmin ? (
+                          <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/70 border border-amber-300 rounded-xl px-3 py-2">
+                            {lang === 'ur' ? 'آن لائن تصدیق: صرف مین ایڈمن' : 'Online Verification: Main Admin only'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={savingId === ord.id}
+                            onClick={() => handleMarkPaymentReceived(ord.id)}
+                            className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {lang === 'ur'
+                                ? 'آن لائن ادائیگی تصدیق / موصول'
+                                : 'Online Payment Verified / Received'}
+                            </span>
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingId === ord.id}
+                          onClick={() => handleMarkPaymentReceived(ord.id)}
+                          className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>
+                            {lang === 'ur' ? 'نقد ادائیگی موصول' : 'Mark Cash Received'}
+                          </span>
+                        </button>
+                      )
                     )}
 
                     {ord.status !== 'delivered' && (

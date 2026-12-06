@@ -17,14 +17,15 @@ import {
   touchStaffSessionActivity,
   type AuthUser,
 } from '../lib/apiService';
-import type { Rider } from '../types';
+import type { Rider, SubAdmin } from '../types';
 
-export type StaffRole = 'admin' | 'rider' | null;
+export type StaffRole = 'admin' | 'sub_admin' | 'rider' | null;
 
 interface AuthContextValue {
   user: AuthUser | null;
   role: StaffRole;
   riderProfile: Rider | null;
+  subAdminProfile: SubAdmin | null;
   loading: boolean;
   adminConfigured: boolean;
   sessionExpiredNotice: boolean;
@@ -48,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<AuthUser | null>(null);
   const [role, setRole] = useState<StaffRole>(null);
   const [riderProfile, setRiderProfile] = useState<Rider | null>(null);
+  const [subAdminProfile, setSubAdminProfile] = useState<SubAdmin | null>(null);
   const [adminConfigured, setAdminConfigured] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(false);
@@ -61,6 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setRole(null);
     setRiderProfile(null);
+    setSubAdminProfile(null);
     if (expired) {
       setSessionExpiredNotice(true);
     }
@@ -103,6 +106,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(stored.user);
           setRole(stored.user.role);
           setRiderProfile(stored.riderProfile ?? null);
+          setSubAdminProfile(stored.subAdminProfile ?? null);
           setAdminConfigured(true);
           setSessionExpiredNotice(false);
           setLoading(false);
@@ -114,7 +118,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!active) return;
           if (me.token) {
             setApiAuthSession(
-              { token: me.token, user: me.user, riderProfile: me.riderProfile },
+              {
+                token: me.token,
+                user: me.user,
+                riderProfile: me.riderProfile,
+                subAdminProfile: me.subAdminProfile ?? null,
+              },
               Date.now()
             );
             lastTouchWriteRef.current = Date.now();
@@ -123,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(me.user);
           setRole(me.user.role);
           setRiderProfile(me.riderProfile);
+          setSubAdminProfile(me.subAdminProfile ?? null);
           setAdminConfigured(true);
           setSessionExpiredNotice(false);
         } catch (err) {
@@ -172,13 +182,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (refreshed.token) {
             // Preserve real user lastActivity timestamp unless triggered by resume/activity
             setApiAuthSession(
-              { token: refreshed.token, user: refreshed.user, riderProfile: refreshed.riderProfile },
+              {
+                token: refreshed.token,
+                user: refreshed.user,
+                riderProfile: refreshed.riderProfile,
+                subAdminProfile: refreshed.subAdminProfile ?? null,
+              },
               stored.lastActivity
             );
             lastBackendRefreshRef.current = Date.now();
             setUser(refreshed.user);
             setRole(refreshed.user.role);
             setRiderProfile(refreshed.riderProfile);
+            setSubAdminProfile(refreshed.subAdminProfile ?? null);
           }
         } catch (err) {
           if (isAuthRejection(err)) {
@@ -262,7 +278,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await loginStaff(email.trim(), password);
     const now = Date.now();
     setApiAuthSession(
-      { token: res.token, user: res.user, riderProfile: res.riderProfile ?? null },
+      {
+        token: res.token,
+        user: res.user,
+        riderProfile: res.riderProfile ?? null,
+        subAdminProfile: res.subAdminProfile ?? null,
+      },
       now
     );
     lastTouchWriteRef.current = now;
@@ -270,6 +291,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
     setRole(res.user.role);
     setRiderProfile(res.riderProfile ?? null);
+    setSubAdminProfile(res.subAdminProfile ?? null);
     setAdminConfigured(true);
     setSessionExpiredNotice(false);
   };
@@ -277,12 +299,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const claimAdmin = async (email: string, password: string) => {
     const res = await setupFirstAdmin(email.trim(), password);
     const now = Date.now();
-    setApiAuthSession({ token: res.token, user: res.user, riderProfile: null }, now);
+    setApiAuthSession({ token: res.token, user: res.user, riderProfile: null, subAdminProfile: null }, now);
     lastTouchWriteRef.current = now;
     lastBackendRefreshRef.current = now;
     setUser(res.user);
     setRole('admin');
     setRiderProfile(null);
+    setSubAdminProfile(null);
     setAdminConfigured(true);
     setSessionExpiredNotice(false);
   };
@@ -303,7 +326,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const me = await fetchCurrentStaff();
       if (me.token) {
         setApiAuthSession(
-          { token: me.token, user: me.user, riderProfile: me.riderProfile },
+          {
+            token: me.token,
+            user: me.user,
+            riderProfile: me.riderProfile,
+            subAdminProfile: me.subAdminProfile ?? null,
+          },
           Date.now()
         );
         lastTouchWriteRef.current = Date.now();
@@ -312,6 +340,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(me.user);
       setRole(me.user.role);
       setRiderProfile(me.riderProfile);
+      setSubAdminProfile(me.subAdminProfile ?? null);
       setSessionExpiredNotice(false);
     } catch (err) {
       if (isAuthRejection(err)) {
@@ -326,6 +355,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         role,
         riderProfile,
+        subAdminProfile,
         loading,
         adminConfigured,
         sessionExpiredNotice,

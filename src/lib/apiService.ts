@@ -12,6 +12,7 @@ import type {
   Product,
   Purchase,
   Rider,
+  SubAdmin,
   Supplier,
   SupplierPayment,
 } from '../types';
@@ -55,7 +56,7 @@ export class ApiError extends Error {
 export interface AuthUser {
   uid: string;
   email: string;
-  role: 'admin' | 'rider';
+  role: 'admin' | 'sub_admin' | 'rider';
 }
 
 interface StoredStaffSession {
@@ -63,6 +64,7 @@ interface StoredStaffSession {
   lastActivity: number;
   user?: AuthUser;
   riderProfile?: Rider | null;
+  subAdminProfile?: SubAdmin | null;
 }
 
 function decodeTokenUserFallback(token: string): AuthUser | undefined {
@@ -76,7 +78,7 @@ function decodeTokenUserFallback(token: string): AuthUser | undefined {
       parsed &&
       typeof parsed.uid === 'string' &&
       typeof parsed.email === 'string' &&
-      (parsed.role === 'admin' || parsed.role === 'rider')
+      (parsed.role === 'admin' || parsed.role === 'sub_admin' || parsed.role === 'rider')
     ) {
       return { uid: parsed.uid, email: parsed.email, role: parsed.role };
     }
@@ -101,6 +103,7 @@ function readStoredSession(): StoredStaffSession | null {
       lastActivity: parsed.lastActivity,
       user: parsed.user ?? decodeTokenUserFallback(parsed.token),
       riderProfile: parsed.riderProfile ?? null,
+      subAdminProfile: parsed.subAdminProfile ?? null,
     };
   } catch {
     return null;
@@ -124,7 +127,12 @@ let authToken: string | null = null;
 let lastApiActivityTouch = 0;
 
 export function setApiAuthSession(
-  session: { token: string; user?: AuthUser; riderProfile?: Rider | null } | null,
+  session: {
+    token: string;
+    user?: AuthUser;
+    riderProfile?: Rider | null;
+    subAdminProfile?: SubAdmin | null;
+  } | null,
   lastActivityTimestamp: number = Date.now()
 ): void {
   authToken = session?.token ?? null;
@@ -135,6 +143,7 @@ export function setApiAuthSession(
       lastActivity: lastActivityTimestamp,
       user: session.user ?? existing?.user ?? decodeTokenUserFallback(session.token),
       riderProfile: session.riderProfile !== undefined ? session.riderProfile : existing?.riderProfile ?? null,
+      subAdminProfile: session.subAdminProfile !== undefined ? session.subAdminProfile : existing?.subAdminProfile ?? null,
     });
   } else {
     writeStoredSession(null);
@@ -180,6 +189,7 @@ export function getStoredStaffSessionInfo(): {
   expired: boolean;
   user?: AuthUser;
   riderProfile?: Rider | null;
+  subAdminProfile?: SubAdmin | null;
 } | null {
   const stored = readStoredSession();
   if (!stored) return null;
@@ -197,6 +207,7 @@ export function touchStaffSessionActivity(timestamp: number = Date.now()): void 
     lastActivity: timestamp,
     user: existing?.user ?? decodeTokenUserFallback(token),
     riderProfile: existing?.riderProfile ?? null,
+    subAdminProfile: existing?.subAdminProfile ?? null,
   });
 }
 
@@ -310,18 +321,28 @@ export async function setupFirstAdmin(
 export async function loginStaff(
   email: string,
   password: string
-): Promise<{ token: string; user: AuthUser; riderProfile?: Rider | null }> {
+): Promise<{ token: string; user: AuthUser; riderProfile?: Rider | null; subAdminProfile?: SubAdmin | null }> {
   return apiRequest('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
 }
 
-export async function fetchCurrentStaff(): Promise<{ token?: string; user: AuthUser; riderProfile: Rider | null }> {
+export async function fetchCurrentStaff(): Promise<{
+  token?: string;
+  user: AuthUser;
+  riderProfile: Rider | null;
+  subAdminProfile?: SubAdmin | null;
+}> {
   return apiRequest('/api/auth/me');
 }
 
-export async function refreshStaffSession(): Promise<{ token: string; user: AuthUser; riderProfile: Rider | null }> {
+export async function refreshStaffSession(): Promise<{
+  token: string;
+  user: AuthUser;
+  riderProfile: Rider | null;
+  subAdminProfile?: SubAdmin | null;
+}> {
   return apiRequest('/api/auth/refresh', { method: 'POST' });
 }
 
@@ -572,6 +593,51 @@ export async function toggleRiderActive(uid: string, active: boolean): Promise<v
 
 export async function deleteRiderProfile(uid: string): Promise<void> {
   await apiRequest(`/api/admin/riders/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchActiveRidersList(): Promise<{ uid: string; name: string }[]> {
+  const res = await apiRequest<{ riders: { uid: string; name: string }[] }>('/api/admin/orders/active-riders');
+  return res.riders;
+}
+
+// ---------- SUB-ADMINS / STAFF (MAIN ADMIN ONLY) ----------
+
+export async function fetchSubAdmins(): Promise<SubAdmin[]> {
+  const res = await apiRequest<{ subAdmins: SubAdmin[] }>('/api/admin/sub-admins');
+  return res.subAdmins;
+}
+
+export async function createSubAdminAccount(data: {
+  name: string;
+  username: string;
+  password: string;
+  phone?: string;
+}): Promise<string> {
+  const res = await apiRequest<{ ok: boolean; uid: string }>('/api/admin/sub-admins', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return res.uid;
+}
+
+export async function toggleSubAdminActive(uid: string, active: boolean): Promise<void> {
+  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ active }),
+  });
+}
+
+export async function resetSubAdminPassword(uid: string, password: string): Promise<void> {
+  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function deleteSubAdminAccount(uid: string): Promise<void> {
+  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
     method: 'DELETE',
   });
 }

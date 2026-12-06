@@ -11,6 +11,7 @@ import {
   Package,
   RefreshCw,
   Settings,
+  Shield,
   ShoppingBasket,
   Users,
   Volume2,
@@ -22,12 +23,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   ApiError,
+  fetchActiveRidersList,
   fetchOrdersByDate,
   fetchOrdersPage,
   fetchRiders,
+  fetchSubAdmins,
   recomputeAndSaveDailySummary,
 } from '../lib/apiService';
-import type { BusinessSettings, Colony, DailySummary, Order, Product, Rider } from '../types';
+import type { BusinessSettings, Colony, DailySummary, Order, Product, Rider, SubAdmin } from '../types';
 import { formatRs, getTodayDateKey } from '../utils/calculations';
 import {
   getAlertsMuted,
@@ -47,6 +50,7 @@ import { AdminMandiAccount } from './admin/AdminMandiAccount';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProducts } from './admin/AdminProducts';
 import { AdminRiders } from './admin/AdminRiders';
+import { AdminSubAdmins } from './admin/AdminSubAdmins';
 
 interface AdminPanelProps {
   products: Product[];
@@ -56,7 +60,16 @@ interface AdminPanelProps {
   onSettingsUpdated: (next: BusinessSettings) => void;
 }
 
-type AdminTab = 'dashboard' | 'orders' | 'products' | 'colonies' | 'mandi' | 'expenses' | 'riders' | 'settings';
+type AdminTab =
+  | 'dashboard'
+  | 'orders'
+  | 'products'
+  | 'colonies'
+  | 'mandi'
+  | 'expenses'
+  | 'riders'
+  | 'subadmins'
+  | 'settings';
 
 const TABS: { id: AdminTab; labelEn: string; labelUr: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'dashboard', labelEn: 'Dashboard', labelUr: 'ڈیش بورڈ', icon: LayoutDashboard },
@@ -66,6 +79,7 @@ const TABS: { id: AdminTab; labelEn: string; labelUr: string; icon: React.FC<{ c
   { id: 'mandi', labelEn: 'Mandi Account', labelUr: 'منڈی کھاتہ', icon: ShoppingBasket },
   { id: 'expenses', labelEn: 'Expenses & P&L', labelUr: 'اخراجات و منافع', icon: BarChart3 },
   { id: 'riders', labelEn: 'Riders', labelUr: 'رائیڈرز', icon: Users },
+  { id: 'subadmins', labelEn: 'Sub-Admins', labelUr: 'سب ایڈمن / اسٹاف', icon: Shield },
   { id: 'settings', labelEn: 'Settings', labelUr: 'سیٹنگز', icon: Settings },
 ];
 
@@ -76,10 +90,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onRefreshPublic,
   onSettingsUpdated,
 }) => {
-  const { user, signOut, refreshAuthRole } = useAuth();
+  const { user, role, signOut, refreshAuthRole } = useAuth();
+  const isSubAdmin = role === 'sub_admin';
   const { lang, t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => (role === 'sub_admin' ? 'orders' : 'dashboard'));
   const [riders, setRiders] = useState<Rider[]>([]);
+  const [subAdmins, setSubAdmins] = useState<SubAdmin[]>([]);
   const [latestOrders, setLatestOrders] = useState<Order[]>([]);
   const [latestOrdersHasMore, setLatestOrdersHasMore] = useState<boolean>(false);
   const [todayKeyState, setTodayKeyState] = useState<string>(() => getTodayDateKey());
@@ -91,6 +107,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lastSynced, setLastSynced] = useState<Date>(new Date());
   const [syncVersion, setSyncVersion] = useState(0);
 
+  // Auto-enforce tab restriction if user role changes or is sub_admin
+  useEffect(() => {
+    if (isSubAdmin && activeTab !== 'orders' && activeTab !== 'products') {
+      setActiveTab('orders');
+    }
+  }, [isSubAdmin, activeTab]);
+
   // Order Notification & Audio Unlock State
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const lastTodaySignatureRef = useRef<string>('');
@@ -98,6 +121,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
   const lastRidersFetchRef = useRef<number>(0);
+  const lastSubAdminsFetchRef = useRef<number>(0);
   const lastSummaryRecomputeAtRef = useRef<number>(0);
   const summaryDirtyRef = useRef<boolean>(true);
   const summaryInFlightRef = useRef<boolean>(false);
@@ -193,14 +217,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setTodayKeyState(today);
 
         const shouldFetchRiders = forceRiders || Date.now() - lastRidersFetchRef.current >= 5 * 60_000;
-        const [riderList, latestRes] = await Promise.all([
-          shouldFetchRiders ? fetchRiders() : Promise.resolve(null),
+        const shouldFetchSubAdmins = !isSubAdmin && (forceRiders || Date.now() - lastSubAdminsFetchRef.current >= 5 * 60_000);
+
+        const [riderList, subAdminList, latestRes] = await Promise.all([
+          shouldFetchRiders
+            ? isSubAdmin
+              ? fetchActiveRidersList()
+              : fetchRiders()
+            : Promise.resolve(null),
+          shouldFetchSubAdmins ? fetchSubAdmins() : Promise.resolve(null),
           fetchOrdersPage({ pageSize: 50, offset: 0 }),
         ]);
 
         if (riderList !== null) {
           lastRidersFetchRef.current = Date.now();
-          setRiders(riderList);
+          setRiders(riderList as Rider[]);
+        }
+        if (subAdminList !== null) {
+          lastSubAdminsFetchRef.current = Date.now();
+          setSubAdmins(subAdminList);
         }
 
         const fetchedOrders = latestRes.orders;
@@ -391,7 +426,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             aria-label="Admin sections"
             className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1.5 lg:gap-1"
           >
-            {TABS.map((tab) => {
+            {TABS.filter((tab) => {
+              if (!isSubAdmin) return true;
+              return tab.id === 'orders' || tab.id === 'products';
+            }).map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
@@ -573,7 +611,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {activeTab === 'dashboard' && (
+          {activeTab === 'dashboard' && !isSubAdmin && (
             <AdminDashboard
               todaySummary={todaySummary}
               todayOrders={todayOrders}
@@ -591,26 +629,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               latestOrders={latestOrders}
               latestHasMore={latestOrdersHasMore}
               syncVersion={syncVersion}
+              isSubAdmin={isSubAdmin}
               onOrderUpdated={() => syncTodayAndLoad(false)}
               onOrderMutated={handleOrderMutatedLocally}
             />
           )}
           {activeTab === 'products' && (
-            <AdminProducts products={products} onRefresh={onRefreshPublic} />
+            <AdminProducts products={products} onRefresh={onRefreshPublic} isSubAdmin={isSubAdmin} />
           )}
-          {activeTab === 'colonies' && (
+          {activeTab === 'colonies' && !isSubAdmin && (
             <AdminColonies colonies={colonies} onRefresh={onRefreshPublic} />
           )}
-          {activeTab === 'mandi' && (
+          {activeTab === 'mandi' && !isSubAdmin && (
             <AdminMandiAccount
               products={products}
               onDataChanged={() => syncTodayAndLoad({ forceSummary: true })}
             />
           )}
-          {activeTab === 'expenses' && (
+          {activeTab === 'expenses' && !isSubAdmin && (
             <AdminExpensesReports onDataChanged={() => syncTodayAndLoad({ forceSummary: true })} />
           )}
-          {activeTab === 'riders' && (
+          {activeTab === 'riders' && !isSubAdmin && (
             <AdminRiders
               riders={riders}
               onRefresh={async () => {
@@ -619,7 +658,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }}
             />
           )}
-          {activeTab === 'settings' && (
+          {activeTab === 'subadmins' && !isSubAdmin && (
+            <AdminSubAdmins
+              subAdmins={subAdmins}
+              onRefresh={async () => {
+                lastSubAdminsFetchRef.current = Date.now();
+                setSubAdmins(await fetchSubAdmins());
+              }}
+            />
+          )}
+          {activeTab === 'settings' && !isSubAdmin && (
             <AdminCustomersSettings
               settings={settings}
               onSettingsSaved={onSettingsUpdated}
