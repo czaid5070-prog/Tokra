@@ -78,7 +78,14 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
         <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 text-start space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs text-[#5C665F]">
             <span>
-              {order.colonyName} · {houseAddress}
+              {order.colonyName}
+              {houseAddress
+                ? ` · ${houseAddress}`
+                : order.lat != null && order.lng != null
+                ? lang === 'ur'
+                  ? ' · GPS پن'
+                  : ' · GPS Pin'
+                : ''}
               {landmark ? ` (${landmark})` : ''}
             </span>
             {order.isUrgent && (

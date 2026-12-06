@@ -291,3 +291,28 @@ test('joinHouseAndLandmark and splitHouseAndLandmark preserve address and landma
   assert.ok(reparsed.landmark.length > 0);
 });
 
+test('buildWhatsAppOrderUrl renders (GPS Pin Only) when houseNo is blank with active map pin', () => {
+  const waPinOnly = buildWhatsAppOrderUrl(
+    '03001234567',
+    {
+      orderNumber: 'TS-1206-1111',
+      colonyName: 'Bahria Town',
+      customerName: 'Bilal',
+      customerPhone: '03009998877',
+      houseNo: '',
+      deliverySlot: 'morning',
+      note: '',
+      lat: 33.5495,
+      lng: 73.1243,
+      items: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 1, pricePerUnit: 140, lineTotal: 140 }],
+      total: 190,
+      paymentMethod: 'cod',
+    },
+    'TazaSabzi'
+  );
+  const decoded = decodeURIComponent(waPinOnly);
+  assert.ok(decoded.includes('House/Flat: (GPS Pin Only)'));
+  assert.ok(decoded.includes('Map Pin:'));
+});
+
+

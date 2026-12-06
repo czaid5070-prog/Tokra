@@ -494,7 +494,22 @@ export const RiderPanel: React.FC = () => {
                           <MapPin className="w-4 h-4 text-[#15803d] shrink-0 mt-0.5" />
                           <div className="space-y-1 min-w-0">
                             <p className="text-sm font-bold text-[#1A201C] leading-snug break-words">
-                              {houseAddress} · <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
+                              {houseAddress ? (
+                                <>
+                                  {houseAddress} ·{' '}
+                                  <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
+                                </>
+                              ) : (
+                                <>
+                                  {hasPin && (
+                                    <>
+                                      <span>{lang === 'ur' ? 'GPS پن مقام' : 'Pinned Map Location'}</span>
+                                      {' · '}
+                                    </>
+                                  )}
+                                  <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
+                                </>
+                              )}
                             </p>
                             {landmark && (
                               <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">

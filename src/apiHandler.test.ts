@@ -699,3 +699,79 @@ test('Unhandled database errors return sanitized 500 response without leaking in
   const body = (await res.json()) as { error: string };
   assert.equal(body.error, 'Internal server error');
 });
+
+test('POST /api/orders enforces houseNo conditionally based on delivery map pin presence', async () => {
+  const { sqliteDb, env } = createTestContext();
+
+  // 1. GPS pin active + empty houseNo -> allowed (201)
+  const pinOnlyRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.120' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_PinOnlyOrder123456789012',
+          customerPhone: '03005551101',
+          houseNo: '   ',
+          lat: 33.5495,
+          lng: 73.1243,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(pinOnlyRes.status, 201);
+  const pinOnlyRow = sqliteDb
+    .prepare('SELECT house_no, lat, lng FROM orders WHERE id = ?')
+    .get('ord_PinOnlyOrder123456789012') as { house_no: string; lat: number | null; lng: number | null };
+  assert.equal(pinOnlyRow.house_no, '');
+  assert.equal(pinOnlyRow.lat, 33.5495);
+  assert.equal(pinOnlyRow.lng, 73.1243);
+
+  // 2. No GPS pin (null) + empty houseNo -> rejected (400)
+  const missingBothRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.121' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_MissingBothOrder12345678',
+          customerPhone: '03005551102',
+          houseNo: '',
+          lat: null,
+          lng: null,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(missingBothRes.status, 400);
+  const missingBothJson = (await missingBothRes.json()) as { error: string };
+  assert.match(missingBothJson.error, /Flat \/ House \/ Street No\. is required/i);
+
+  // 3. No GPS pin + non-empty houseNo -> allowed (201)
+  const addressOnlyRes = await handleApiRequest(
+    new Request('https://tazasabzi.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.122' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_AddressOnlyOrder1234567',
+          customerPhone: '03005551103',
+          houseNo: 'House 22, Street 9',
+          lat: null,
+          lng: null,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(addressOnlyRes.status, 201);
+  const addressOnlyRow = sqliteDb
+    .prepare('SELECT house_no, lat, lng FROM orders WHERE id = ?')
+    .get('ord_AddressOnlyOrder1234567') as { house_no: string; lat: number | null; lng: number | null };
+  assert.equal(addressOnlyRow.house_no, 'House 22, Street 9');
+  assert.equal(addressOnlyRow.lat, null);
+  assert.equal(addressOnlyRow.lng, null);
+});
+

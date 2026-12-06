@@ -167,7 +167,14 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
                 )}
               </div>
               <p className="text-xs text-[#5C665F] mt-1">
-                {order.colonyName} · {parsedAddress.houseAddress}
+                {order.colonyName}
+                {parsedAddress.houseAddress
+                  ? ` · ${parsedAddress.houseAddress}`
+                  : order.lat != null && order.lng != null
+                  ? lang === 'ur'
+                    ? ' · GPS پن'
+                    : ' · GPS Pin'
+                  : ''}
                 {parsedAddress.landmark ? ` (${parsedAddress.landmark})` : ''}
               </p>
             </div>

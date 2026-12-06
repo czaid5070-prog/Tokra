@@ -484,7 +484,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                       )}
                     </div>
                     <h3 className="text-base font-bold text-[#1A201C] mt-1">
-                      {ord.customerName} — {houseAddress}
+                      {ord.customerName}
+                      {houseAddress
+                        ? ` — ${houseAddress}`
+                        : hasPin
+                        ? lang === 'ur'
+                          ? ' — GPS پن'
+                          : ' — GPS Pin Only'
+                        : ''}
                     </h3>
                     {landmark && (
                       <p className="text-xs font-semibold text-[#15803d] mt-0.5">

@@ -1425,7 +1425,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         customerName.length < 2 ||
         customerName.length > 100 ||
         !customerPhoneRaw ||
-        houseNo.length === 0 ||
         houseNo.length > 200 ||
         note.length > 300 ||
         !Array.isArray(body.items) ||
@@ -1466,6 +1465,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
         latVal = Number(parsedLat.toFixed(6));
         lngVal = Number(parsedLng.toFixed(6));
+      }
+
+      if ((latVal === null || lngVal === null) && houseNo.length === 0) {
+        return errorResponse('Flat / House / Street No. is required when no delivery map pin is selected.');
       }
 
       // Multi-dimensional rate limiting BEFORE hitting D1 (blocks IP phone-rotation and phone flooding)

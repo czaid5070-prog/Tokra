@@ -348,10 +348,12 @@ export function buildWhatsAppOrderUrl(
 ): string {
   const digits = sanitizePhone(businessWhatsappRaw);
   const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
+  const cleanHouse = order.houseNo.trim();
+  const houseDisplay = cleanHouse || (order.lat != null && order.lng != null ? '(GPS Pin Only)' : '-');
   const lines = [
     `*${businessName} - ${order.isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
     `Colony: ${order.colonyName}`,
-    `House/Flat: ${order.houseNo}`,
+    `House/Flat: ${houseDisplay}`,
     `Customer: ${order.customerName} (${order.customerPhone})`,
     `Slot: ${order.deliverySlot === 'morning' ? 'Morning (8AM - 12PM)' : 'Evening (4PM - 8PM)'}`,
     `Speed: ${order.isUrgent ? `URGENT (+${formatRs(order.urgentFee ?? 0)})` : 'Normal'}`,

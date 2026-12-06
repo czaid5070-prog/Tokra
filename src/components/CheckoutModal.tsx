@@ -34,7 +34,6 @@ import {
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
   isOnlinePaymentMethod,
-  joinHouseAndLandmark,
   splitHouseAndLandmark,
 } from '../utils/calculations';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
@@ -79,7 +78,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [customerName, setCustomerName] = useState(savedProfile?.name ?? '');
   const [customerPhone, setCustomerPhone] = useState(savedProfile?.phone ?? '');
   const [houseNo, setHouseNo] = useState(initialParsedAddress.houseAddress);
-  const [landmark, setLandmark] = useState(savedProfile?.landmark ?? initialParsedAddress.landmark);
   const [deliverySlot, setDeliverySlot] = useState<DeliverySlot>(savedProfile?.deliverySlot ?? 'morning');
   const [isUrgent, setIsUrgent] = useState(false);
   const [note, setNote] = useState('');
@@ -221,11 +219,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       );
       return;
     }
-    if (houseNo.trim().length === 0) {
+    const hasMapPin = lat != null && lng != null;
+    if (!hasMapPin && houseNo.trim().length === 0) {
       setErrorMsg(
         lang === 'ur'
-          ? 'براہِ کرم مکان یا فلیٹ کا پتہ درج کریں۔'
-          : 'Flat or house address is required.'
+          ? 'مکان / فلیٹ / گلی نمبر درج کریں یا نقشے پر اپنا مقام پن کریں۔'
+          : 'Flat / House / Street No. is required when no map pin is selected.'
       );
       return;
     }
@@ -235,7 +234,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     const orderNumber = generateOrderNumber();
     const dateKey = getTodayDateKey();
     const colonyName = lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn;
-    const combinedHouseNo = joinHouseAndLandmark(houseNo, landmark);
+    const cleanHouseNo = houseNo.trim();
     const paymentStatus: PaymentStatus = activeMethod === 'cod' ? 'pending' : 'pending_verification';
 
     try {
@@ -246,7 +245,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         colonyName: selectedColony.nameEn,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        houseNo: combinedHouseNo,
+        houseNo: cleanHouseNo,
         deliverySlot,
         note: note.trim(),
         lat,
@@ -274,7 +273,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         colonyName,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        houseNo: combinedHouseNo,
+        houseNo: cleanHouseNo,
         deliverySlot,
         note: note.trim(),
         lat,
@@ -297,8 +296,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       saveCustomerProfile({
         name: customerName.trim(),
         phone: customerPhone.trim(),
-        houseNo: houseNo.trim(),
-        landmark: landmark.trim(),
+        houseNo: cleanHouseNo,
         deliverySlot,
         lat,
         lng,
@@ -494,13 +492,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <div>
                       <label htmlFor="cust-house" className="block text-xs font-semibold text-[#5C665F] mb-1">
                         {t.houseNo}
-                        {selectedColony ? ` (${lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn})` : ''} *
+                        {selectedColony ? ` (${lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn})` : ''}{' '}
+                        {lat != null && lng != null
+                          ? lang === 'ur'
+                            ? '(اختیاری)'
+                            : '(Optional)'
+                          : '*'}
                       </label>
                       <input
                         id="cust-house"
                         type="text"
-                        required
-                        maxLength={110}
+                        required={lat == null || lng == null}
+                        maxLength={200}
                         placeholder={
                           lang === 'ur' ? 'مثال: مکان نمبر 14، گلی 5، بلاک B' : 'e.g. House 14, Street 5, Block B'
                         }
@@ -508,23 +511,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         onChange={(e) => setHouseNo(e.target.value)}
                         className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                       />
-                    </div>
-
-                    <div>
-                      <label htmlFor="cust-landmark" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        {t.landmarkLabel}
-                      </label>
-                      <input
-                        id="cust-landmark"
-                        type="text"
-                        maxLength={85}
-                        placeholder={t.landmarkPlaceholder}
-                        value={landmark}
-                        onChange={(e) => setLandmark(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                      />
-                      {(lat == null || lng == null) && (
-                        <p className="text-[11px] text-[#5C665F] mt-1 leading-relaxed">{t.noGpsLandmarkHint}</p>
+                      {lat != null && lng != null && (
+                        <p className="text-[11px] text-[#15803d] mt-1">
+                          {lang === 'ur'
+                            ? 'GPS پن منتخب ہے — اگر چاہیں تو یہ خانہ خالی چھوڑ سکتے ہیں۔'
+                            : 'GPS map pin selected — Flat / House / Street No. is optional.'}
+                        </p>
                       )}
                     </div>
                   </div>
