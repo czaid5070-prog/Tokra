@@ -293,7 +293,7 @@ function AppContent() {
         {route.name === 'admin' && (
           authLoading ? (
             <PanelSkeleton />
-          ) : role === 'admin' ? (
+          ) : role === 'admin' || role === 'sub_admin' ? (
             <Suspense fallback={<PanelSkeleton />}>
               <LazyAdminPanel
                 products={products}
