@@ -4,7 +4,7 @@ import { Clock, Globe, KeyRound, ShoppingBasket, Sprout } from 'lucide-react';
 import { CustomerStorefront } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
+import { OfflineIndicator } from './components/PWAInstallBanner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
@@ -73,7 +73,7 @@ function PanelSkeleton() {
 function AppContent() {
   const { lang, toggleLang, t } = useLanguage();
   const { role, loading: authLoading } = useAuth();
-  const { items } = useCart();
+  const { items, savedProfile } = useCart();
 
   const [route, setRoute] = useState<RouteView>(() => parseLocationRoute());
   const [products, setProducts] = useState<Product[]>(() => getCachedProducts());
@@ -83,6 +83,7 @@ function AppContent() {
   const [loadingColonies, setLoadingColonies] = useState<boolean>(() => !hasCachedColonies());
   const [rootColonySlug, setRootColonySlug] = useState<string>('');
   const [cartOpen, setCartOpen] = useState(false);
+  const [logoError, setLogoError] = useState(false);
 
   const navigateTo = useCallback((nextPath: string, nextRoute: RouteView) => {
     if (window.location.pathname !== nextPath) {
@@ -142,8 +143,12 @@ function AppContent() {
       const chosen = active.find((c) => c.slug === rootColonySlug);
       if (chosen) return chosen;
     }
+    if (savedProfile?.colonySlug) {
+      const remembered = active.find((c) => c.slug === savedProfile.colonySlug);
+      if (remembered) return remembered;
+    }
     return active[0] ?? null;
-  }, [lockedColonySlug, rootColonySlug, colonies]);
+  }, [lockedColonySlug, rootColonySlug, savedProfile?.colonySlug, colonies]);
 
   const cartTotals = useMemo(
     () => calculateCartTotals(items, settings.deliveryFee, settings.freeDeliveryAbove),
@@ -159,17 +164,32 @@ function AppContent() {
 
       {/* 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-3 sm:gap-8">
+          {/* Zone 1: Brand Logo */}
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
               navigateTo('/', { name: 'shop' });
             }}
-            className="text-lg sm:text-xl font-extrabold tracking-tight text-[#15803d] whitespace-nowrap shrink-0"
+            aria-label={brandName}
+            className="inline-flex items-center shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803d]"
           >
-            {brandName}
+            {!logoError ? (
+              <img
+                src="/assets/aistudio/IMG-20261207-WA0000_ff8500eb.jpg"
+                alt={brandName}
+                width={220}
+                height={56}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
+                className="h-12 sm:h-14 w-auto max-w-[190px] sm:max-w-[230px] object-contain mix-blend-multiply select-none"
+              />
+            ) : (
+              <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#15803d] whitespace-nowrap">
+                {brandName}
+              </span>
+            )}
           </a>
 
           {/* Zone 2: Concise single-line navigation links */}
@@ -220,9 +240,8 @@ function AppContent() {
             </a>
           </nav>
 
-          {/* Zone 3: Language Toggle & Optional PWA Install */}
+          {/* Zone 3: Language Toggle */}
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
             <button
               type="button"
               onClick={toggleLang}
@@ -241,13 +260,8 @@ function AppContent() {
         {route.name === 'shop' && (
           <CustomerStorefront
             products={products}
-            colonies={colonies}
             selectedColony={selectedColony}
             lockedColonySlug={lockedColonySlug}
-            onSelectColony={(col) => {
-              setRootColonySlug(col.slug);
-              navigateTo(`/c/${col.slug}`, { name: 'shop', colonySlug: col.slug });
-            }}
             onGoHome={() => navigateTo('/', { name: 'shop' })}
             settings={settings}
             productsLoading={loadingProducts}
@@ -410,7 +424,16 @@ function AppContent() {
             onClose={() => setCartOpen(false)}
             selectedColony={selectedColony}
             colonies={colonies}
-            onSelectColony={(col) => setRootColonySlug(col.slug)}
+            onSelectColony={(col) => {
+              setRootColonySlug(col.slug);
+              if (lockedColonySlug && lockedColonySlug !== col.slug) {
+                const nextPath = `/c/${col.slug}`;
+                if (window.location.pathname !== nextPath) {
+                  window.history.replaceState({}, '', nextPath);
+                }
+                setRoute({ name: 'shop', colonySlug: col.slug });
+              }
+            }}
             settings={settings}
             onOrderSuccess={(ord) => {
               setCartOpen(false);

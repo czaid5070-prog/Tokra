@@ -427,32 +427,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 )}
 
-                {!selectedColony && activeColonies.length > 0 && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
-                    <label htmlFor="checkout-colony" className="block text-xs font-bold text-amber-900">
-                      {t.selectColony} *
-                    </label>
-                    <select
-                      id="checkout-colony"
-                      value=""
-                      onChange={(e) => {
-                        const found = activeColonies.find((c) => c.slug === e.target.value);
-                        if (found) onSelectColony(found);
-                      }}
-                      className="w-full min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 text-sm font-semibold"
-                    >
-                      <option value="" disabled>
-                        {t.selectColony}
-                      </option>
-                      {activeColonies.map((c) => (
-                        <option key={c.id} value={c.slug}>
-                          {lang === 'ur' ? c.nameUr : c.nameEn}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
                 <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
@@ -484,17 +458,47 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </div>
 
+                  <div>
+                    <label htmlFor="checkout-colony" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      {t.colonyLabel} *
+                    </label>
+                    {activeColonies.length === 0 ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                        {lang === 'ur'
+                          ? 'فی الحال کوئی ڈیلیوری کالونی دستیاب نہیں ہے۔'
+                          : 'No active delivery colonies available right now.'}
+                      </div>
+                    ) : (
+                      <select
+                        id="checkout-colony"
+                        required
+                        value={selectedColony?.slug ?? ''}
+                        onChange={(e) => {
+                          const found = activeColonies.find((c) => c.slug === e.target.value);
+                          if (found) onSelectColony(found);
+                        }}
+                        className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                      >
+                        {!selectedColony && (
+                          <option value="" disabled>
+                            {t.selectColony}
+                          </option>
+                        )}
+                        {activeColonies.map((c) => (
+                          <option key={c.id} value={c.slug}>
+                            {lang === 'ur' ? `${c.nameUr} (${c.city})` : `${c.nameEn} (${c.city})`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
                   <div className="space-y-3 pt-1 border-t border-stone-100">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
                         <span>{t.addressSectionTitle}</span>
                       </span>
-                      {selectedColony && (
-                        <span className="text-xs font-semibold text-[#15803d]">
-                          {t.colonyLabel}: {lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn}
-                        </span>
-                      )}
                     </div>
 
                     <div>

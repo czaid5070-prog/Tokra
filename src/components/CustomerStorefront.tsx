@@ -1,6 +1,6 @@
 // v2
 import React, { useMemo, useState } from 'react';
-import { Check, MapPin, MessageCircle, Minus, Plus, Search, ShoppingBasket, Sprout } from 'lucide-react';
+import { Check, MessageCircle, Minus, Plus, Search, ShoppingBasket, Sprout } from 'lucide-react';
 import { motion } from 'motion/react';
 import { HERO_IMAGE_URL } from '../data/seedData';
 import { useCart } from '../contexts/CartContext';
@@ -8,14 +8,11 @@ import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, Colony, Product, ProductCategory } from '../types';
 import { buildWhatsAppContactUrl, calculateCartTotals, formatQtyLabel, formatRs } from '../utils/calculations';
 import { getCategoryLabel, getUnitLabel } from '../utils/i18n';
-import { PWAInstallBanner } from './PWAInstallBanner';
 
 interface CustomerStorefrontProps {
   products: Product[];
-  colonies: Colony[];
   selectedColony: Colony | null;
   lockedColonySlug?: string;
-  onSelectColony: (colony: Colony) => void;
   onGoHome: () => void;
   settings: BusinessSettings;
   productsLoading: boolean;
@@ -36,10 +33,8 @@ const CATEGORIES: (ProductCategory | 'all' | 'vegetables' | 'fruits')[] = [
 
 export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   products,
-  colonies,
   selectedColony,
   lockedColonySlug,
-  onSelectColony,
   onGoHome,
   settings,
   productsLoading,
@@ -53,8 +48,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [customInputOpen, setCustomInputOpen] = useState<Record<string, boolean>>({});
   const [customGrams, setCustomGrams] = useState<Record<string, string>>({});
   const [heroImgError, setHeroImgError] = useState(false);
-
-  const activeColonies = useMemo(() => colonies.filter((c) => c.active), [colonies]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -98,149 +91,67 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   }, [settings.whatsappNumber, selectedColony, lang]);
 
   return (
-    <div className="space-y-6 pb-36 md:pb-24">
-      <PWAInstallBanner />
+    <div className="space-y-5 pb-36 md:pb-24">
+      {/* Top Hero Card: Intro Text + Cleanly Rounded Fresh Vegetables & Fruits Banner */}
+      <section className="bg-white rounded-3xl border border-stone-200/80 p-4 sm:p-6 shadow-sm space-y-4">
+        <div>
+          <h1
+            className={`text-xl sm:text-2xl font-extrabold text-[#1A201C] tracking-tight text-balance ${
+              lang === 'ur' ? 'leading-[1.55]' : 'leading-snug'
+            }`}
+          >
+            {lang === 'ur'
+              ? 'منڈی کی تازہ سبزیاں اور پھل آپ کے دروازے پر'
+              : 'Fresh Mandi Vegetables & Fruits to Your Door'}
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5C665F] mt-1 leading-relaxed">
+            {lang === 'ur'
+              ? 'روزانہ کی تازہ سبزیاں اور پھل کیش آن ڈیلیوری کے ساتھ گھر منگوائیں — کوئی سائن اپ ضروری نہیں۔'
+              : 'Fresh mandi vegetables & fruits delivered to your door with Cash on Delivery — no signup needed.'}
+          </p>
 
-      {/* Storefront Hero Section */}
-      <section className="bg-white rounded-3xl border border-stone-200/80 overflow-hidden shadow-sm">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-5">
-            <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#15803d]">
-                {businessTitle} · {t.codBadge}
-              </p>
-              <h1
-                className={`text-2xl sm:text-4xl font-extrabold text-[#1A201C] tracking-tight text-balance ${
-                  lang === 'ur' ? 'leading-[1.55]' : 'leading-tight'
-                }`}
-              >
-                {t.tagline}
-              </h1>
-              <p className="text-sm sm:text-base text-[#5C665F] max-w-xl leading-relaxed">
+          {isLockedNotFound && (
+            <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <p className="text-xs font-semibold text-amber-900">
                 {lang === 'ur'
-                  ? 'صبح منڈی سے تازہ خریداری اور سیدھا آپ کے گھر تک ڈیلیوری۔ کوئی سائن اپ نہیں، ادائیگی گھر پر۔'
-                  : 'Hand-picked from morning mandi against your order and delivered straight to your doorstep. No signup needed.'}
+                  ? 'یہ کالونی فی الحال فعال نہیں یا موجود نہیں ہے'
+                  : 'This colony link is unavailable or inactive.'}
               </p>
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="min-h-[36px] px-3.5 rounded-lg bg-[#15803d] text-white text-xs font-bold shrink-0 hover:bg-[#166534]"
+              >
+                {lang === 'ur' ? 'شاپ پر واپس جائیں' : 'Back to Main Shop'}
+              </button>
             </div>
+          )}
+        </div>
 
-            {/* Colony Status / Picker (strictly from Firestore, locked on /c/<slug>) */}
-            {coloniesLoading ? (
-              <div
-                aria-label="Loading delivery colony"
-                className="bg-[#FAF9F6] border border-stone-200 rounded-2xl p-3.5 animate-pulse flex items-center justify-between gap-3"
-              >
-                <div className="space-y-2 flex-1">
-                  <div className="h-3 bg-stone-200 rounded w-24" />
-                  <div className="h-4 bg-stone-200 rounded w-48" />
-                </div>
-                <div className="h-10 bg-stone-200 rounded-xl w-32 shrink-0" />
-              </div>
-            ) : lockedColonySlug ? (
-              selectedColony ? (
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#15803d] text-white flex items-center justify-center shrink-0">
-                    <MapPin className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-xs text-[#15803d] font-semibold block">{t.deliveringTo}</span>
-                    <span className="text-base font-extrabold text-[#1A201C] block leading-snug">
-                      {lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn} · {selectedColony.city}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-bold text-amber-900">
-                      {lang === 'ur'
-                        ? 'یہ کالونی فی الحال فعال نہیں یا موجود نہیں ہے'
-                        : 'This colony link is unavailable or inactive'}
-                    </p>
-                    <p className="text-xs text-amber-800 mt-0.5">
-                      {lang === 'ur'
-                        ? 'دستیاب کالونیوں میں سے منتخب کرنے کے لیے نیچے کلک کریں۔'
-                        : 'Browse available active colonies from the main shop page.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    className="min-h-[40px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold shrink-0 hover:bg-[#166534]"
-                  >
-                    {lang === 'ur' ? 'کالونیاں دیکھیں' : 'View Colonies'}
-                  </button>
-                </div>
-              )
-            ) : activeColonies.length === 0 ? (
-              <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 text-sm text-[#5C665F]">
-                {lang === 'ur'
-                  ? 'ابھی کوئی کالونی شامل نہیں کی گئی۔ براہِ کرم ایڈمن پینل سے کالونی شامل کریں۔'
-                  : 'No active delivery colonies available yet. Please check back soon.'}
-              </div>
-            ) : (
-              <div className="bg-[#FAF9F6] border border-stone-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs text-[#5C665F] block">{t.deliveringTo}</span>
-                  <span className="text-sm font-bold text-[#1A201C]">
-                    {selectedColony
-                      ? `${lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn} · ${selectedColony.city}`
-                      : t.selectColony}
-                  </span>
-                </div>
-                <div className="shrink-0">
-                  <label htmlFor="colony-select" className="sr-only">
-                    {t.selectColony}
-                  </label>
-                  <select
-                    id="colony-select"
-                    value={selectedColony?.slug ?? ''}
-                    onChange={(e) => {
-                      const found = activeColonies.find((c) => c.slug === e.target.value);
-                      if (found) onSelectColony(found);
-                    }}
-                    className="w-full sm:w-auto min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                  >
-                    {!selectedColony && (
-                      <option value="" disabled>
-                        {t.selectColony}
-                      </option>
-                    )}
-                    {activeColonies.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {lang === 'ur' ? c.nameUr : c.nameEn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="lg:col-span-5 relative min-h-[210px] lg:min-h-[290px] bg-stone-100">
-            {!heroImgError ? (
-              <img
-                src={HERO_IMAGE_URL}
-                alt={
-                  lang === 'ur'
-                    ? 'تازہ سبزیاں اور پھل - ٹماٹر، پیاز، آلو، سیب، کیلا اور مالٹا'
-                    : 'Fresh organic vegetables and fruits assortment'
-                }
-                width={960}
-                height={540}
-                loading="eager"
-                fetchPriority="high"
-                referrerPolicy="no-referrer"
-                decoding="async"
-                onError={() => setHeroImgError(true)}
-                className="w-full h-full object-cover lg:absolute lg:inset-0"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 to-stone-100 text-[#15803d] p-6 text-center gap-2 lg:absolute lg:inset-0">
-                <Sprout className="w-10 h-10" />
-                <span className="text-sm font-bold">{businessTitle}</span>
-              </div>
-            )}
-          </div>
+        <div className="relative w-full h-44 sm:h-56 lg:h-64 rounded-2xl overflow-hidden bg-stone-100">
+          {!heroImgError ? (
+            <img
+              src={HERO_IMAGE_URL}
+              alt={
+                lang === 'ur'
+                  ? 'تازہ سبزیاں اور پھل - ٹماٹر، پیاز، آلو، سیب، کیلا اور مالٹا'
+                  : 'Fresh organic vegetables and fruits assortment'
+              }
+              width={1200}
+              height={480}
+              loading="eager"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
+              decoding="async"
+              onError={() => setHeroImgError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 to-stone-100 text-[#15803d] p-6 text-center gap-2">
+              <Sprout className="w-10 h-10" />
+              <span className="text-sm font-bold">{businessTitle}</span>
+            </div>
+          )}
         </div>
       </section>
 
