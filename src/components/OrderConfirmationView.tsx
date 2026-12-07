@@ -105,6 +105,12 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
               </div>
             ))}
           </div>
+          <div className="pt-2 border-t border-stone-200/70 flex justify-between text-xs text-[#5C665F]">
+            <span>{t.deliveryFee}</span>
+            <span className="tabular-nums font-semibold">
+              {order.deliveryFee === 0 ? t.free : formatRs(order.deliveryFee)}
+            </span>
+          </div>
           {order.isUrgent && (order.urgentFee ?? 0) > 0 && (
             <div className="pt-1 flex justify-between text-xs font-semibold text-amber-700">
               <span>{t.urgentFeeLabel}</span>

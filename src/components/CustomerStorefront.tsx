@@ -47,6 +47,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all' | 'vegetables' | 'fruits'>('all');
   const [customInputOpen, setCustomInputOpen] = useState<Record<string, boolean>>({});
   const [customGrams, setCustomGrams] = useState<Record<string, string>>({});
+  const [selectedPresetQty, setSelectedPresetQty] = useState<Record<string, number>>({});
   const [heroImgError, setHeroImgError] = useState(false);
 
   const filteredProducts = useMemo(() => {
@@ -109,6 +110,23 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               ? 'روزانہ کی تازہ سبزیاں اور پھل کیش آن ڈیلیوری کے ساتھ گھر منگوائیں — کوئی سائن اپ ضروری نہیں۔'
               : 'Fresh mandi vegetables & fruits delivered to your door with Cash on Delivery — no signup needed.'}
           </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#15803d] px-2.5 py-1">
+              {lang === 'ur' ? '✓ 100% تازہ منڈی گارنٹی' : '✓ Fresh Mandi Guarantee'}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 border border-stone-200 text-[#1A201C] px-2.5 py-1">
+              {lang === 'ur' ? 'کیش آن ڈیلیوری' : 'Cash on Delivery'}
+            </span>
+            {selectedColony && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 hover:bg-amber-100 transition"
+              >
+                <span>📍 {lang === 'ur' ? selectedColony.nameUr : selectedColony.nameEn}</span>
+              </button>
+            )}
+          </div>
 
           {isLockedNotFound && (
             <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -178,7 +196,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             >
               <ShoppingBasket className="w-4 h-4" />
               <span>{t.viewCart}</span>
-              <span className="font-mono tabular-nums">({items.length}) · {formatRs(cartSummary.total)}</span>
+              <span className="font-mono tabular-nums">({items.length}) · {formatRs(cartSummary.subtotal)}</span>
             </button>
           )}
         </div>
@@ -245,6 +263,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           {filteredProducts.map((product) => {
             const currentQty = getCartQty(product.id);
             const isKg = product.unit === 'kg';
+            const defaultQty = isKg ? 0.5 : 1;
+            const activePresetQty = currentQty > 0 ? currentQty : (selectedPresetQty[product.id] ?? defaultQty);
+            const activePresetLabel = isKg
+              ? activePresetQty < 1
+                ? `${Math.round(activePresetQty * 1000)}${lang === 'ur' ? ' گرام' : 'g'}`
+                : `${Number(activePresetQty.toFixed(2))}${lang === 'ur' ? ' کلو' : 'kg'}`
+              : String(activePresetQty);
             const presets = isKg
               ? [
                   { label: lang === 'ur' ? '250 گرام' : '250g', qty: 0.25 },
@@ -327,13 +352,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     <>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {presets.map((preset) => {
-                          const selected = Math.abs(currentQty - preset.qty) < 0.001;
+                          const selected = Math.abs(activePresetQty - preset.qty) < 0.001;
                           return (
                             <button
                               key={preset.label}
                               type="button"
                               aria-label={`${product.nameEn} ${preset.label}`}
-                              onClick={() => addOrUpdateItem(product, preset.qty)}
+                              onClick={() => {
+                                setSelectedPresetQty((prev) => ({ ...prev, [product.id]: preset.qty }));
+                                if (currentQty > 0) {
+                                  addOrUpdateItem(product, preset.qty);
+                                }
+                              }}
                               className={`min-h-[34px] sm:min-h-[38px] px-1 rounded-xl text-[11px] sm:text-xs font-semibold transition truncate ${
                                 selected
                                   ? 'bg-[#15803d] text-white'
@@ -428,12 +458,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => addOrUpdateItem(product, isKg ? 0.5 : 1)}
+                          onClick={() => addOrUpdateItem(product, activePresetQty)}
                           className="w-full min-h-[40px] sm:min-h-[44px] rounded-xl bg-[#15803d] text-white text-xs sm:text-sm font-semibold hover:bg-[#166534] transition flex items-center justify-center gap-1.5 px-2"
                         >
                           <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                           <span className="truncate">
-                            {t.add} ({isKg ? (lang === 'ur' ? '500 گرام' : '500g') : '1'})
+                            {t.add} ({activePresetLabel})
                           </span>
                         </button>
                       )}
@@ -443,6 +473,21 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               </motion.article>
             );
           })}
+        </div>
+      )}
+
+      {/* Sticky Desktop Floating View Cart Button */}
+      {items.length > 0 && (
+        <div className="hidden md:flex fixed bottom-6 end-24 z-30 no-print">
+          <button
+            type="button"
+            onClick={onOpenCart}
+            className="inline-flex items-center gap-2.5 rounded-2xl bg-[#15803d] px-5 py-3.5 text-sm font-bold text-white hover:bg-[#166534] transition shadow-xl border border-emerald-600/30"
+          >
+            <ShoppingBasket className="w-4 h-4" />
+            <span>{t.viewCart}</span>
+            <span className="font-mono tabular-nums">({items.length}) · {formatRs(cartSummary.subtotal)}</span>
+          </button>
         </div>
       )}
 

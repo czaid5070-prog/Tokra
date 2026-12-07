@@ -1,9 +1,10 @@
 // v2
-import React from 'react';
-import { Clock, RotateCcw, ShoppingBag, Zap } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Clock, RotateCcw, ShoppingBag, Sprout, Zap } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import type { Product } from '../types';
+import { fetchOrderById } from '../lib/apiService';
+import type { OrderStatus, Product } from '../types';
 import { formatQtyLabel, formatRs, getPaymentMethodDisplayLabel } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/i18n';
 
@@ -11,15 +12,46 @@ interface OrderHistoryPageProps {
   products: Product[];
   onRepeatToCart: () => void;
   onTrackOrder: (orderId: string) => void;
+  onBackToShop?: () => void;
 }
+
+const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
+  new: 'bg-blue-50 text-blue-700 border-blue-200',
+  preparing: 'bg-amber-50 text-amber-800 border-amber-200',
+  out_for_delivery: 'bg-purple-50 text-purple-700 border-purple-200',
+  delivered: 'bg-emerald-50 text-[#15803d] border-emerald-200',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
 
 export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   products,
   onRepeatToCart,
   onTrackOrder,
+  onBackToShop,
 }) => {
   const { lang, t } = useLanguage();
-  const { orderHistory, loadRepeatOrder } = useCart();
+  const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
+
+  useEffect(() => {
+    const active = orderHistory.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled').slice(0, 5);
+    if (active.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      active.map((o) =>
+        fetchOrderById(o.id)
+          .then((remote) => {
+            if (!cancelled && remote && remote.status !== o.status) {
+              updateLocalOrderStatus(o.id, remote.status);
+            }
+          })
+          .catch(() => {})
+      )
+    );
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="max-w-3xl mx-auto py-4 pb-36 md:pb-24 space-y-5">
@@ -32,6 +64,16 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           <ShoppingBag className="w-10 h-10 text-stone-300 mx-auto" />
           <h2 className="text-base font-bold text-[#1A201C]">{t.noOrdersYet}</h2>
           <p className="text-sm text-[#5C665F]">{t.noOrdersDesc}</p>
+          {onBackToShop && (
+            <button
+              type="button"
+              onClick={onBackToShop}
+              className="mt-2 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition"
+            >
+              <Sprout className="w-4 h-4" />
+              <span>{lang === 'ur' ? 'تازہ سبزیاں دیکھیں' : 'Browse Fresh Sabzi'}</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -59,8 +101,11 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                   </div>
                   <div className="text-end">
                     <div className="text-base font-extrabold text-[#15803d] tabular-nums">{formatRs(ord.total)}</div>
-                    <div className="text-xs font-semibold text-[#5C665F]">
-                      {getOrderStatusLabel(ord.status, lang)} · {methodLabel}
+                    <div className="mt-1 flex items-center justify-end gap-1.5 flex-wrap">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${STATUS_BADGE_STYLES[ord.status] ?? 'bg-stone-100 text-stone-700 border-stone-200'}`}>
+                        {getOrderStatusLabel(ord.status, lang)}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#5C665F]">{methodLabel}</span>
                     </div>
                   </div>
                 </div>

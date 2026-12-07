@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { createOrder } from '../lib/apiService';
+import { ApiError, createOrder } from '../lib/apiService';
 import type {
   BusinessSettings,
   Colony,
@@ -315,11 +315,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       onOrderSuccess(localRecord);
     } catch (err) {
       console.error(err);
-      setErrorMsg(
-        lang === 'ur'
-          ? 'آرڈر بھیجنے میں مسئلہ آیا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔'
-          : 'Could not submit order. Please check your connection and try again.'
-      );
+      if (err instanceof ApiError && err.message) {
+        setErrorMsg(err.message);
+      } else {
+        setErrorMsg(
+          lang === 'ur'
+            ? 'آرڈر بھیجنے میں مسئلہ آیا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔'
+            : 'Could not submit order. Please check your connection and try again.'
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -350,7 +354,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
           {items.length === 0 ? (
             <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
               <p className="font-bold text-[#1A201C]">{t.emptyCart}</p>

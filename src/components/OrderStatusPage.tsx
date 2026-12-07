@@ -91,6 +91,20 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
+  useEffect(() => {
+    if (!order || order.status === 'delivered' || order.status === 'cancelled') return;
+    const timer = window.setInterval(() => {
+      void fetchOrderById(orderId).then((remote) => {
+        if (remote) {
+          setOrder(remote);
+          updateLocalOrderStatus(orderId, remote.status);
+        }
+      }).catch(() => {});
+    }, 20_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId, order?.status]);
+
   const currentIndex = order ? STEPS.findIndex((s) => s.key === order.status) : 0;
   const isOnline = order ? isOnlinePaymentMethod(order.paymentMethod) : false;
   const isPaid = order?.paymentStatus === 'paid';
@@ -231,6 +245,18 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
             )
           )}
 
+          {order.riderName && order.status !== 'cancelled' && (
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#5C665F]">
+                {lang === 'ur' ? 'مقررہ رائیڈر' : 'Assigned Rider'}
+              </span>
+              <span className="font-extrabold text-[#15803d] flex items-center gap-1.5">
+                <Truck className="w-4 h-4" />
+                <span>{order.riderName}</span>
+              </span>
+            </div>
+          )}
+
           {/* Cancelled Banner or 4-Step Progress Timeline */}
           {order.status === 'cancelled' ? (
             <div className="rounded-2xl bg-red-50 border border-red-200 p-5 flex items-center gap-3.5 text-red-900">
@@ -294,6 +320,18 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
                 <span className="font-semibold tabular-nums">{formatRs(item.lineTotal)}</span>
               </div>
             ))}
+            <div className="pt-2 border-t border-stone-200/70 flex justify-between text-xs text-[#5C665F]">
+              <span>{t.deliveryFee}</span>
+              <span className="font-semibold tabular-nums">
+                {order.deliveryFee === 0 ? t.free : formatRs(order.deliveryFee)}
+              </span>
+            </div>
+            {order.isUrgent && (order.urgentFee ?? 0) > 0 && (
+              <div className="flex justify-between text-xs font-semibold text-amber-700">
+                <span>{t.urgentFeeLabel}</span>
+                <span className="tabular-nums">+{formatRs(order.urgentFee ?? 0)}</span>
+              </div>
+            )}
           </div>
         </div>
       )}
