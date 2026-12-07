@@ -30,6 +30,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const netProfit = sales - mandiCost - expenses;
   const pendingOrders = activeTodayOrders.filter((o) => o.status !== 'delivered').length;
   const pendingConfirmation = activeTodayOrders.filter((o) => o.status === 'new').length;
+  const urgentActive = activeTodayOrders.filter((o) => o.isUrgent && o.status !== 'delivered').length;
 
   return (
     <div className="space-y-6">
@@ -40,8 +41,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </h2>
           <p className="text-xs text-[#5C665F]">
             {lang === 'ur'
-              ? 'تیز رپورٹنگ کے لیے روزانہ کا خلاصہ D1 ڈیٹا بیس میں محفوظ ہوتا ہے۔'
-              : 'Live summary stored in D1 daily_summary table for fast reporting.'}
+              ? 'آج کی فروخت، منڈی خریداری اور خالص منافع کا لائیو خلاصہ۔'
+              : 'Live daily sales, mandi cost, and net profit overview.'}
           </p>
         </div>
         <button
@@ -78,10 +79,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <ShoppingBag className="w-4 h-4 text-[#15803d]" />
           </div>
           <div className="text-2xl font-extrabold text-[#1A201C] tabular-nums">{ordersCount}</div>
-          <div className="text-xs text-[#5C665F]">
-            {lang === 'ur'
-              ? `${pendingOrders} فعال · ${pendingConfirmation} کنفرمیشن باقی`
-              : `${pendingOrders} active · ${pendingConfirmation} pending confirm`}
+          <div className="text-xs text-[#5C665F] flex flex-wrap items-center gap-1.5">
+            <span>
+              {lang === 'ur'
+                ? `${pendingOrders} فعال · ${pendingConfirmation} کنفرمیشن باقی`
+                : `${pendingOrders} active · ${pendingConfirmation} pending confirm`}
+            </span>
+            {urgentActive > 0 && (
+              <span className="inline-flex items-center rounded-md bg-red-100 text-red-700 px-1.5 py-0.5 text-[10px] font-extrabold">
+                {lang === 'ur' ? `${urgentActive} فوری` : `${urgentActive} Urgent`}
+              </span>
+            )}
           </div>
         </div>
 
