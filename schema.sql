@@ -65,13 +65,10 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_orders_date_key ON orders(date_key);
+-- Trimmed redundant indexes to stay well within Cloudflare D1 Free 100k row-writes/day limit
 CREATE INDEX IF NOT EXISTS idx_orders_colony_slug ON orders(colony_slug);
-CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
-CREATE INDEX IF NOT EXISTS idx_orders_rider_id ON orders(rider_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
-CREATE INDEX IF NOT EXISTS idx_orders_urgent ON orders(is_urgent, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS riders (
