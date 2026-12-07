@@ -84,6 +84,7 @@ function AppContent() {
   const [rootColonySlug, setRootColonySlug] = useState<string>('');
   const [cartOpen, setCartOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [apiOffline, setApiOffline] = useState(false);
 
   const navigateTo = useCallback((nextPath: string, nextRoute: RouteView) => {
     if (window.location.pathname !== nextPath) {
@@ -109,6 +110,7 @@ function AppContent() {
       setProducts(prodRes.products);
       setColonies(colRes.colonies);
       setSettings(setRes);
+      setApiOffline(!prodRes.fromServer && !colRes.fromServer);
     } finally {
       setLoadingProducts(false);
       setLoadingColonies(false);
@@ -160,7 +162,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#1A201C]">
-      <OfflineIndicator />
+      <OfflineIndicator apiOffline={apiOffline} />
 
       {/* 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 no-print">
@@ -300,6 +302,7 @@ function AppContent() {
                 setCartOpen(true);
               }}
               onTrackOrder={(oid) => navigateTo(`/order/${oid}`, { name: 'order_status', orderId: oid })}
+              onBackToShop={() => navigateTo('/', { name: 'shop' })}
             />
           </Suspense>
         )}

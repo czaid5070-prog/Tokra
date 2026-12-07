@@ -160,6 +160,8 @@ interface ProductsCacheEntry {
 }
 const PRODUCTS_CACHE_TTL_MS = 60_000;
 let productsMemoryCache: ProductsCacheEntry | null = null;
+let coloniesMemoryCache: ProductsCacheEntry | null = null;
+let settingsMemoryCache: ProductsCacheEntry | null = null;
 
 async function ensureBusinessSettingsColumns(db: D1DatabaseLike): Promise<void> {
   if (settingsColumnsEnsured) return;
@@ -224,6 +226,30 @@ async function invalidateProductsCache(origin: string): Promise<void> {
   if (edgeCache) {
     try {
       await edgeCache.delete(getProductsCacheKey(origin));
+    } catch {
+      // Ignore edge cache delete failures
+    }
+  }
+}
+
+async function invalidateColoniesCache(origin: string): Promise<void> {
+  coloniesMemoryCache = null;
+  const edgeCache = getEdgeCache();
+  if (edgeCache) {
+    try {
+      await edgeCache.delete(new Request(`${origin}/api/colonies`, { method: 'GET' }));
+    } catch {
+      // Ignore edge cache delete failures
+    }
+  }
+}
+
+async function invalidateSettingsCache(origin: string): Promise<void> {
+  settingsMemoryCache = null;
+  const edgeCache = getEdgeCache();
+  if (edgeCache) {
+    try {
+      await edgeCache.delete(new Request(`${origin}/api/settings`, { method: 'GET' }));
     } catch {
       // Ignore edge cache delete failures
     }
@@ -1383,17 +1409,177 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/colonies' && method === 'GET') {
+      const bypassCache = url.searchParams.get('fresh') === '1';
+      const ifNoneMatch = request.headers.get('If-None-Match');
+      const now = Date.now();
+      const cacheKey = new Request(`${url.origin}/api/colonies`, { method: 'GET' });
+      const edgeCache = getEdgeCache();
+
+      if (!bypassCache && coloniesMemoryCache && coloniesMemoryCache.expiresAt > now) {
+        if (matchesIfNoneMatch(ifNoneMatch, coloniesMemoryCache.etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: coloniesMemoryCache.etag,
+              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              ...SECURITY_RESPONSE_HEADERS,
+            },
+          });
+        }
+        return new Response(coloniesMemoryCache.bodyJson, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ETag: coloniesMemoryCache.etag,
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ...SECURITY_RESPONSE_HEADERS,
+          },
+        });
+      }
+
+      if (!bypassCache && edgeCache) {
+        try {
+          const edgeHit = await edgeCache.match(cacheKey);
+          if (edgeHit) {
+            const bodyJson = await edgeHit.text();
+            const edgeEtag = edgeHit.headers.get('ETag') || `"col-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+            coloniesMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+            if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
+              return new Response(null, {
+                status: 304,
+                headers: {
+                  ETag: edgeEtag,
+                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                  ...SECURITY_RESPONSE_HEADERS,
+                },
+              });
+            }
+            return new Response(bodyJson, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                ETag: edgeEtag,
+                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                ...SECURITY_RESPONSE_HEADERS,
+              },
+            });
+          }
+        } catch {
+          // Fall back to D1
+        }
+      }
+
       const res = await env.DB.prepare(
         'SELECT * FROM colonies ORDER BY name_en ASC LIMIT 100'
       ).all();
-      return jsonResponse({ colonies: (res.results ?? []).map(mapColonyRow) });
+      const bodyJson = JSON.stringify({ colonies: (res.results ?? []).map(mapColonyRow) });
+      const etag = `"col-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+      coloniesMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+
+      const response = new Response(bodyJson, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          ETag: etag,
+          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          ...SECURITY_RESPONSE_HEADERS,
+        },
+      });
+      if (edgeCache) {
+        try {
+          await edgeCache.put(cacheKey, response.clone());
+        } catch {
+          // Ignore edge cache write failures
+        }
+      }
+      return response;
     }
 
     if (path === '/api/settings' && method === 'GET') {
+      const bypassCache = url.searchParams.get('fresh') === '1';
+      const ifNoneMatch = request.headers.get('If-None-Match');
+      const now = Date.now();
+      const cacheKey = new Request(`${url.origin}/api/settings`, { method: 'GET' });
+      const edgeCache = getEdgeCache();
+
+      if (!bypassCache && settingsMemoryCache && settingsMemoryCache.expiresAt > now) {
+        if (matchesIfNoneMatch(ifNoneMatch, settingsMemoryCache.etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: settingsMemoryCache.etag,
+              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              ...SECURITY_RESPONSE_HEADERS,
+            },
+          });
+        }
+        return new Response(settingsMemoryCache.bodyJson, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ETag: settingsMemoryCache.etag,
+            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ...SECURITY_RESPONSE_HEADERS,
+          },
+        });
+      }
+
+      if (!bypassCache && edgeCache) {
+        try {
+          const edgeHit = await edgeCache.match(cacheKey);
+          if (edgeHit) {
+            const bodyJson = await edgeHit.text();
+            const edgeEtag = edgeHit.headers.get('ETag') || `"set-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+            settingsMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+            if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
+              return new Response(null, {
+                status: 304,
+                headers: {
+                  ETag: edgeEtag,
+                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                  ...SECURITY_RESPONSE_HEADERS,
+                },
+              });
+            }
+            return new Response(bodyJson, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                ETag: edgeEtag,
+                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                ...SECURITY_RESPONSE_HEADERS,
+              },
+            });
+          }
+        } catch {
+          // Fall back to D1
+        }
+      }
+
       const row = await env.DB.prepare('SELECT * FROM business_settings WHERE id = ?')
         .bind('business')
         .first();
-      return jsonResponse({ settings: mapSettingsRow(row) });
+      const bodyJson = JSON.stringify({ settings: mapSettingsRow(row) });
+      const etag = `"set-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
+      settingsMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+
+      const response = new Response(bodyJson, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          ETag: etag,
+          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          ...SECURITY_RESPONSE_HEADERS,
+        },
+      });
+      if (edgeCache) {
+        try {
+          await edgeCache.put(cacheKey, response.clone());
+        } catch {
+          // Ignore edge cache write failures
+        }
+      }
+      return response;
     }
 
     if (path === '/api/orders' && method === 'POST') {
@@ -1903,11 +2089,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               body.active === false ? 0 : 1
             )
             .run();
+          await invalidateColoniesCache(url.origin);
           return jsonResponse({ ok: true });
         }
 
         if (method === 'DELETE') {
           await env.DB.prepare('DELETE FROM colonies WHERE id = ?').bind(id).run();
+          await invalidateColoniesCache(url.origin);
           return jsonResponse({ ok: true });
         }
       }
@@ -1993,6 +2181,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             epQr
           )
           .run();
+        await invalidateSettingsCache(url.origin);
         return jsonResponse({ ok: true });
       }
 
