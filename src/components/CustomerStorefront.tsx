@@ -519,6 +519,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </p>
           </div>
         </div>
+      </div>
       </section>
 
       <section id="tokra-search" className="space-y-4 scroll-mt-24">
@@ -698,4 +699,33 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             {lang === 'ur' ? 'Fresh & Clean Tokra' : 'Fresh & Clean Tokra'}
           </h2>
         </div>
+        <p className="text-sm text-[#5C665F] leading-relaxed">
+          {lang === 'ur'
+            ? 'ہماری کوشش ہے کہ عارف والا کے گھروں تک روزانہ تازہ، صاف اور مناسب قیمت والی سبزیاں اور پھل پہنچیں۔ آرڈر آسان، مقدار آپ کی مرضی، اور مدد واٹس ایپ پر۔'
+            : 'Our mission is simple: bring fresh, clean, fairly priced vegetables and fruits to homes in Arifwala. Easy ordering, flexible quantity, and quick WhatsApp help.'}
+        </p>
+      </section>
+    </div>
+  );
+};
+
+const MessageIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    className="w-5 h-5"
+    aria-hidden="true"
+  >
+    <path
+      d="M7.5 10.5h9M7.5 14h5.5M20 11.8c0 4.3-3.7 7.8-8.2 7.8-1.1 0-2.1-.2-3-.6L4 20l1.1-4.3c-1-1.2-1.5-2.5-1.5-3.9C3.6 7.5 7.3 4 11.8 4S20 7.5 20 11.8Z"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export default CustomerStorefront;
+
         
