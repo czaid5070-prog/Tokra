@@ -524,5 +524,62 @@ function AppContent() {
               isStaffView ? 'text-[#15803d]' : 'text-[#5C665F]'
             }`}
           >
-            <KeyRound className="w-5 h-5" />
-            <span className="text-[11px] font-s
+                      <KeyRound className="w-5 h-5" />
+          <span className="text-[11px] font-semibold">
+            {role === 'admin'
+              ? t.adminPanel
+              : role === 'sub_admin'
+              ? t.subAdminPanel
+              : role === 'rider'
+              ? t.riderPanel
+              : t.staffLogin}
+          </span>
+        </button>
+      </nav>
+      )}
+
+      {cartOpen && (
+        <Suspense fallback={null}>
+          <LazyCheckoutModal
+            open={cartOpen}
+            onClose={() => setCartOpen(false)}
+            selectedColony={selectedColony}
+            colonies={colonies}
+            onSelectColony={(col) => {
+              setRootColonySlug(col.slug);
+
+              if (lockedColonySlug && lockedColonySlug !== col.slug) {
+                const nextPath = `/c/${col.slug}`;
+                if (window.location.pathname !== nextPath) {
+                  window.history.replaceState({}, '', nextPath);
+                }
+                setRoute({ name: 'shop', colonySlug: col.slug });
+              }
+            }}
+            settings={settings}
+            onOrderSuccess={(ord) => {
+              setCartOpen(false);
+              setRoute({ name: 'confirmation', order: ord });
+            }}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <CartProvider>
+            <AppContent />
+          </CartProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
+  );
+}
+
+        
