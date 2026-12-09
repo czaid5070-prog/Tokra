@@ -473,6 +473,229 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     : 'This area link is unavailable or inactive.'}
                 </p>
                 <button
-                  type="button"
-                  onClick={onGoHome}
-                  className="min-h-[36px] px-3.5 ro
+                type="button"
+                onClick={onGoHome}
+                className="min-h-[36px] px-3.5 rounded-xl bg-[#15803d] text-white text-xs font-bold shrink-0 hover:bg-[#166534]"
+              >
+                {lang === 'ur' ? 'شاپ پر واپس جائیں' : 'Back to Main Shop'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="relative w-full h-56 sm:h-72 lg:h-[360px] rounded-[1.75rem] overflow-hidden bg-stone-100">
+          {!heroImgError ? (
+            <img
+              src={HERO_IMAGE_URL}
+              alt={
+                lang === 'ur'
+                  ? 'تازہ سبزیاں اور پھل'
+                  : 'Fresh vegetables and fruits'
+              }
+              width={1200}
+              height={700}
+              loading="eager"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
+              decoding="async"
+              onError={() => setHeroImgError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-emerald-50 to-stone-100 text-[#15803d] p-6 text-center gap-2">
+              <Sprout className="w-12 h-12" />
+              <span className="text-lg font-extrabold">{businessTitle}</span>
+            </div>
+          )}
+
+          <div className="absolute inset-x-4 bottom-4 rounded-2xl bg-white/92 backdrop-blur border border-white/70 shadow-lg p-3">
+            <p className="text-sm font-extrabold text-[#1A201C]">
+              {lang === 'ur' ? 'Fresh Today - Arifwala' : 'Fresh Today - Arifwala'}
+            </p>
+            <p className="text-xs text-[#5C665F]">
+              {lang === 'ur'
+                ? 'منڈی سے تازہ، گھر تک صاف پیکنگ کے ساتھ۔'
+                : 'From fresh mandi, delivered clean to your home.'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="tokra-search" className="space-y-4 scroll-mt-24">
+        <div className="relative">
+          <Search className="w-4 h-4 text-stone-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={lang === 'ur' ? '...سبزی یا پھل تلاش کریں' : 'Search vegetables & fruits...'}
+            aria-label={t.searchPlaceholder}
+            className="w-full min-h-[50px] ps-10 pe-4 py-3 rounded-2xl border border-stone-200 bg-white text-sm text-[#1A201C] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+          />
+        </div>
+
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={onOpenCart}
+            className="w-full md:w-auto md:hidden inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[#15803d] px-5 py-3 text-sm font-extrabold text-white hover:bg-[#166534] transition shadow-sm"
+          >
+            <ShoppingBasket className="w-4 h-4" />
+            <span>{t.viewCart}</span>
+            <span className="font-mono tabular-nums">
+              ({items.length}) · {formatRs(cartSummary.subtotal)}
+            </span>
+          </button>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <SectionHeader
+          title={lang === 'ur' ? 'Shop By Category' : 'Shop By Category'}
+          subtitle={lang === 'ur' ? 'صرف تازہ پھل اور سبزیاں' : 'Only fresh fruits and vegetables'}
+        />
+
+        <div className="grid grid-cols-2 gap-3 sm:gap-5">
+          <button
+            type="button"
+            onClick={() => openView('fruits', 'fruits-section')}
+            className="group text-start bg-white rounded-[1.5rem] border border-stone-200 shadow-sm overflow-hidden hover:shadow-md transition"
+          >
+            <div className="aspect-[4/3] bg-orange-50 overflow-hidden">
+              {fruits[0]?.imageUrl ? (
+                <img
+                  src={fruits[0].imageUrl}
+                  alt="Fruits"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-4xl">🍎</div>
+              )}
+            </div>
+            <div className="p-3 sm:p-4">
+              <p className="text-base sm:text-lg font-extrabold text-[#1A201C]">
+                {lang === 'ur' ? 'پھل' : 'Fruits'}
+              </p>
+              <p className="text-xs text-[#5C665F] mt-1">
+                {fruits.length} {lang === 'ur' ? 'ائٹمز' : 'items'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openView('vegetables', 'vegetables-section')}
+            className="group text-start bg-white rounded-[1.5rem] border border-stone-200 shadow-sm overflow-hidden hover:shadow-md transition"
+          >
+            <div className="aspect-[4/3] bg-emerald-50 overflow-hidden">
+              {vegetables[0]?.imageUrl ? (
+                <img
+                  src={vegetables[0].imageUrl}
+                  alt="Vegetables"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-4xl">🥬</div>
+              )}
+            </div>
+            <div className="p-3 sm:p-4">
+              <p className="text-base sm:text-lg font-extrabold text-[#1A201C]">
+                {lang === 'ur' ? 'سبزیاں' : 'Vegetables'}
+              </p>
+              <p className="text-xs text-[#5C665F] mt-1">
+                {vegetables.length} {lang === 'ur' ? 'ائٹمز' : 'items'}
+              </p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <section className="grid sm:grid-cols-3 gap-3">
+        <div className="rounded-3xl bg-white border border-stone-200 p-4 flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center shrink-0">
+            <MessageIcon />
+          </div>
+          <div>
+            <p className="text-sm font-extrabold">{lang === 'ur' ? 'Customer Support' : 'Customer Support'}</p>
+            <p className="text-xs text-[#5C665F] mt-1">{lang === 'ur' ? 'واٹس ایپ پر فوری مدد' : 'Quick help on WhatsApp'}</p>
+          </div>
+        </div>
+
+        <div className="rounded-3xl bg-white border border-stone-200 p-4 flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center shrink-0">
+            <Truck className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-sm font-extrabold">{lang === 'ur' ? 'Home Delivery' : 'Home Delivery'}</p>
+            <p className="text-xs text-[#5C665F] mt-1">{lang === 'ur' ? 'عارف والا میں گھر تک' : 'Delivered in Arifwala'}</p>
+          </div>
+        </div>
+
+        <div className="rounded-3xl bg-white border border-stone-200 p-4 flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center shrink-0">
+            <Wallet className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-sm font-extrabold">{lang === 'ur' ? 'Cash on Delivery' : 'Cash on Delivery'}</p>
+            <p className="text-xs text-[#5C665F] mt-1">{lang === 'ur' ? 'آرڈر وصول کر کے ادائیگی' : 'Pay when order arrives'}</p>
+          </div>
+        </div>
+      </section>
+
+      {showFullList ? (
+        <section id={viewMode === 'fruits' ? 'fruits-section' : viewMode === 'vegetables' ? 'vegetables-section' : 'products-section'} className="space-y-4 scroll-mt-24">
+          <SectionHeader
+            title={
+              q
+                ? lang === 'ur'
+                  ? 'تلاش کے نتائج'
+                  : 'Search Results'
+                : viewMode === 'fruits'
+                ? lang === 'ur'
+                  ? 'پھل'
+                  : 'Fruits'
+                : lang === 'ur'
+                ? 'سبزیاں'
+                : 'Vegetables'
+            }
+            subtitle={
+              lang === 'ur'
+                ? `${searchedProducts.length} ائٹمز دستیاب`
+                : `${searchedProducts.length} items available`
+            }
+            onViewAll={viewMode !== 'home' ? () => setViewMode('home') : undefined}
+          />
+          <ProductGrid list={searchedProducts} />
+        </section>
+      ) : (
+        <>
+          <section id="fruits-section" className="space-y-4 scroll-mt-24">
+            <SectionHeader
+              title={lang === 'ur' ? 'پھل' : 'Fruits'}
+              subtitle={lang === 'ur' ? 'آج کے تازہ پھل' : "Today's fresh fruits"}
+              onViewAll={() => openView('fruits', 'fruits-section')}
+            />
+            <ProductGrid list={homeFruits} />
+          </section>
+
+          <section id="vegetables-section" className="space-y-4 scroll-mt-24">
+            <SectionHeader
+              title={lang === 'ur' ? 'سبزیاں' : 'Vegetables'}
+              subtitle={lang === 'ur' ? 'منڈی کی تازہ سبزیاں' : 'Fresh mandi vegetables'}
+              onViewAll={() => openView('vegetables', 'vegetables-section')}
+            />
+            <ProductGrid list={homeVegetables} />
+          </section>
+        </>
+      )}
+
+      <section className="rounded-[2rem] bg-white border border-stone-200 p-5 sm:p-7 grid md:grid-cols-[0.8fr_1.2fr] gap-4 items-center">
+        <div>
+          <p className="text-xs font-extrabold text-[#15803d] uppercase tracking-wide">
+            {lang === 'ur' ? 'Our Story' : 'Our Story'}
+          </p>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A201C] mt-1">
+            {lang === 'ur' ? 'Fresh & Clean Tokra' : 'Fresh & Clean Tokra'}
+          </h2>
+        </div>
+        
