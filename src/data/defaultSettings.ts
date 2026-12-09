@@ -1,12 +1,12 @@
 import type { BusinessSettings } from '../types';
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
-  businessNameEn: 'TazaSabzi',
-  businessNameUr: 'تازہ سبزی',
+  businessNameEn: 'Tokra',
+  businessNameUr: 'ٹوکرہ',
   whatsappNumber: '',
   deliveryFee: 50,
-  freeDeliveryAbove: 1200,
-  urgentDeliveryFee: 50,
+  freeDeliveryAbove: 0,
+  urgentDeliveryFee: 100,
   onlinePaymentEnabled: false,
   onlinePaymentMode: 'personal',
   onlineAccountName: '',
