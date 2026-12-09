@@ -1,9 +1,20 @@
-// v2
+// v3 - Tokra mobile-first human header + footer
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Globe, KeyRound, ShoppingBasket, Sprout } from 'lucide-react';
+import {
+  Clock,
+  Globe,
+  KeyRound,
+  Menu,
+  MessageCircle,
+  Search,
+  ShoppingBasket,
+  Sprout,
+  X,
+} from 'lucide-react';
 import { CustomerStorefront } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
+import { Footer } from './components/Footer';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
@@ -19,7 +30,7 @@ import {
   hasCachedProducts,
 } from './lib/apiService';
 import type { BusinessSettings, Colony, LocalOrderRecord, Product } from './types';
-import { calculateCartTotals, formatRs } from './utils/calculations';
+import { buildWhatsAppContactUrl, calculateCartTotals, formatRs } from './utils/calculations';
 
 const LazyAdminPanel = React.lazy(() =>
   import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
@@ -46,18 +57,22 @@ type RouteView =
 
 function parseLocationRoute(): RouteView {
   const path = window.location.pathname;
+
   if (path.startsWith('/c/')) {
     const slug = decodeURIComponent(path.slice(3).split('/')[0] || '');
     return { name: 'shop', colonySlug: slug || undefined };
   }
+
   if (path.startsWith('/order/')) {
     const orderId = decodeURIComponent(path.slice(7).split('/')[0] || '');
     if (orderId) return { name: 'order_status', orderId };
   }
+
   if (path === '/history') return { name: 'history' };
   if (path === '/login') return { name: 'login' };
   if (path === '/admin') return { name: 'admin' };
   if (path === '/rider') return { name: 'rider' };
+
   return { name: 'shop' };
 }
 
@@ -85,6 +100,7 @@ function AppContent() {
   const [cartOpen, setCartOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
   const [apiOffline, setApiOffline] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const navigateTo = useCallback((nextPath: string, nextRoute: RouteView) => {
     if (window.location.pathname !== nextPath) {
@@ -93,6 +109,29 @@ function AppContent() {
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const scrollToSection = useCallback(
+    (sectionId: string) => {
+      setMenuOpen(false);
+
+      const runScroll = () => {
+        const el = document.getElementById(sectionId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      };
+
+      if (route.name !== 'shop') {
+        navigateTo('/', { name: 'shop' });
+        window.setTimeout(runScroll, 180);
+      } else {
+        runScroll();
+      }
+    },
+    [navigateTo, route.name]
+  );
 
   useEffect(() => {
     const onPopState = () => setRoute(parseLocationRoute());
@@ -107,6 +146,7 @@ function AppContent() {
         fetchColonies(),
         fetchBusinessSettings(),
       ]);
+
       setProducts(prodRes.products);
       setColonies(colRes.colonies);
       setSettings(setRes);
@@ -121,9 +161,9 @@ function AppContent() {
     void loadPublicCatalog(false);
   }, [loadPublicCatalog]);
 
-  // Automatic role-based redirect when logging in or visiting /admin or /rider
   useEffect(() => {
     if (authLoading) return;
+
     if (route.name === 'login') {
       if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
       else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
@@ -138,17 +178,21 @@ function AppContent() {
 
   const selectedColony = useMemo<Colony | null>(() => {
     const active = colonies.filter((c) => c.active);
+
     if (lockedColonySlug) {
       return active.find((c) => c.slug === lockedColonySlug) ?? null;
     }
+
     if (rootColonySlug) {
       const chosen = active.find((c) => c.slug === rootColonySlug);
       if (chosen) return chosen;
     }
+
     if (savedProfile?.colonySlug) {
       const remembered = active.find((c) => c.slug === savedProfile.colonySlug);
       if (remembered) return remembered;
     }
+
     return active[0] ?? null;
   }, [lockedColonySlug, rootColonySlug, savedProfile?.colonySlug, colonies]);
 
@@ -157,17 +201,35 @@ function AppContent() {
     [items, settings.deliveryFee, settings.freeDeliveryAbove]
   );
 
-  const brandName = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
+  const brandName = lang === 'ur'
+    ? settings.businessNameUr || 'ٹوکرہ'
+    : settings.businessNameEn || 'Tokra';
+
   const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
+  const whatsappUrl = buildWhatsAppContactUrl(settings.whatsappNumber);
+
+  const openLoginOrPanel = () => {
+    setMenuOpen(false);
+    if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
+    else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
+    else navigateTo('/login', { name: 'login' });
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#1A201C]">
       <OfflineIndicator apiOffline={apiOffline} />
 
-      {/* 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[72px] flex items-center justify-between gap-3 sm:gap-8">
-          {/* Zone 1: Brand Logo */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[68px] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label={lang === 'ur' ? 'مینو کھولیں' : 'Open menu'}
+            className="w-11 h-11 rounded-2xl border border-stone-200 bg-white flex items-center justify-center text-[#1A201C] hover:bg-stone-50 active:scale-95 transition"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
           <a
             href="/"
             onClick={(e) => {
@@ -175,89 +237,143 @@ function AppContent() {
               navigateTo('/', { name: 'shop' });
             }}
             aria-label={brandName}
-            className="inline-flex items-center shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803d]"
+            className="inline-flex items-center justify-center min-w-0 flex-1"
           >
             {!logoError ? (
               <img
                 src="/assets/aistudio/IMG-20261207-WA0000_ff8500eb.jpg"
                 alt={brandName}
                 width={220}
-                height={56}
+                height={64}
                 referrerPolicy="no-referrer"
                 onError={() => setLogoError(true)}
-                className="h-12 sm:h-14 w-auto max-w-[190px] sm:max-w-[230px] object-contain mix-blend-multiply select-none"
+                className="h-12 sm:h-14 w-auto max-w-[172px] sm:max-w-[230px] object-contain mix-blend-multiply select-none"
               />
             ) : (
-              <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#15803d] whitespace-nowrap">
+              <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#15803d] whitespace-nowrap">
                 {brandName}
               </span>
             )}
           </a>
 
-          {/* Zone 2: Concise single-line navigation links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-[#5C665F]">
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                navigateTo('/', { name: 'shop' });
-              }}
-              className={`hover:text-[#1A201C] transition whitespace-nowrap shrink-0 ${
-                route.name === 'shop' ? 'text-[#15803d]' : ''
-              }`}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollToSection('tokra-search')}
+              aria-label={lang === 'ur' ? 'تلاش کریں' : 'Search'}
+              className="w-11 h-11 rounded-2xl border border-stone-200 bg-white flex items-center justify-center text-[#1A201C] hover:bg-stone-50 active:scale-95 transition"
             >
-              {t.shop}
-            </a>
-            <a
-              href="/history"
-              onClick={(e) => {
-                e.preventDefault();
-                navigateTo('/history', { name: 'history' });
-              }}
-              className={`hover:text-[#1A201C] transition whitespace-nowrap shrink-0 ${
-                route.name === 'history' ? 'text-[#15803d]' : ''
-              }`}
-            >
-              {t.orderHistory}
-            </a>
-            <a
-              href={role === 'admin' || role === 'sub_admin' ? '/admin' : role === 'rider' ? '/rider' : '/login'}
-              onClick={(e) => {
-                e.preventDefault();
-                if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
-                else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
-                else navigateTo('/login', { name: 'login' });
-              }}
-              className={`hover:text-[#1A201C] transition whitespace-nowrap shrink-0 ${
-                isStaffView ? 'text-[#15803d]' : ''
-              }`}
-            >
-              {role === 'admin'
-                ? t.adminPanel
-                : role === 'sub_admin'
-                ? t.subAdminPanel
-                : role === 'rider'
-                ? t.riderPanel
-                : t.staffLogin}
-            </a>
-          </nav>
+              <Search className="w-5 h-5" />
+            </button>
 
-          {/* Zone 3: Language Toggle */}
-          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleLang}
               aria-label="Toggle Urdu or English"
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-bold text-[#1A201C] hover:bg-stone-50 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3 rounded-2xl border border-stone-200 bg-white text-xs font-extrabold text-[#1A201C] hover:bg-stone-50 flex items-center gap-1.5 whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5 text-[#15803d]" />
-              <span>{lang === 'en' ? 'اردو' : 'English'}</span>
+              <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
             </button>
           </div>
         </div>
+
+        {menuOpen && (
+          <div className="fixed inset-0 z-50">
+            <button
+              type="button"
+              aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
+              className="absolute inset-0 bg-black/35"
+              onClick={() => setMenuOpen(false)}
+            />
+
+            <aside className="absolute top-0 start-0 h-full w-[82%] max-w-sm bg-[#FAF9F6] shadow-2xl border-e border-stone-200 p-5 flex flex-col">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#15803d] uppercase tracking-wide">
+                    Fresh &amp; Clean
+                  </p>
+                  <p className="text-2xl font-extrabold text-[#1A201C] truncate">{brandName}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  className="w-10 h-10 rounded-2xl bg-white border border-stone-200 flex items-center justify-center"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="mt-6 grid gap-2">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('vegetables-section')}
+                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                >
+                  {lang === 'ur' ? 'سبزیاں' : 'Vegetables'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('fruits-section')}
+                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                >
+                  {lang === 'ur' ? 'پھل' : 'Fruits'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateTo('/history', { name: 'history' });
+                  }}
+                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                >
+                  {lang === 'ur' ? 'میرے آرڈرز' : 'Your Orders'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openLoginOrPanel}
+                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                >
+                  {role === 'admin'
+                    ? t.adminPanel
+                    : role === 'sub_admin'
+                    ? t.subAdminPanel
+                    : role === 'rider'
+                    ? t.riderPanel
+                    : lang === 'ur'
+                    ? 'لاگ اِن'
+                    : 'Login'}
+                </button>
+              </div>
+
+              <div className="mt-auto pt-6 space-y-3">
+                {whatsappUrl && (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full rounded-2xl bg-[#15803d] text-white px-4 py-3 font-extrabold flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                    {lang === 'ur' ? 'واٹس ایپ مدد' : 'Help on WhatsApp'}
+                  </a>
+                )}
+
+                <p className="text-xs text-[#5C665F] leading-relaxed">
+                  {lang === 'ur'
+                    ? 'تازہ منڈی سبزیاں اور پھل اریف والا میں آپ کے گھر تک۔'
+                    : 'Fresh mandi vegetables and fruits delivered in Arifwala.'}
+                </p>
+              </div>
+            </aside>
+          </div>
+        )}
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4">
         {route.name === 'shop' && (
           <CustomerStorefront
@@ -348,12 +464,19 @@ function AppContent() {
         )}
       </main>
 
-      {/* Floating WhatsApp Contact Button on all customer pages */}
+      {!isStaffView && (
+        <Footer
+          settings={settings}
+          onGoVegetables={() => scrollToSection('vegetables-section')}
+          onGoFruits={() => scrollToSection('fruits-section')}
+          onGoOrders={() => navigateTo('/history', { name: 'history' })}
+        />
+      )}
+
       {!isStaffView && !cartOpen && (
         <FloatingWhatsAppButton settings={settings} selectedColony={selectedColony} />
       )}
 
-      {/* Mobile Customer Bottom Navigation Bar */}
       {!isStaffView && (
         <nav
           aria-label="Mobile Navigation"
@@ -396,69 +519,10 @@ function AppContent() {
 
           <button
             type="button"
-            onClick={() => {
-              if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
-              else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
-              else navigateTo('/login', { name: 'login' });
-            }}
+            onClick={openLoginOrPanel}
             className={`flex flex-col items-center justify-center h-full gap-0.5 ${
               isStaffView ? 'text-[#15803d]' : 'text-[#5C665F]'
             }`}
           >
             <KeyRound className="w-5 h-5" />
-            <span className="text-[11px] font-semibold">
-              {role === 'admin'
-                ? t.adminPanel
-                : role === 'sub_admin'
-                ? t.subAdminPanel
-                : role === 'rider'
-                ? t.riderPanel
-                : t.staffLogin}
-            </span>
-          </button>
-        </nav>
-      )}
-
-      {/* Lazy-Loaded Checkout Drawer/Modal */}
-      {cartOpen && (
-        <Suspense fallback={null}>
-          <LazyCheckoutModal
-            open={cartOpen}
-            onClose={() => setCartOpen(false)}
-            selectedColony={selectedColony}
-            colonies={colonies}
-            onSelectColony={(col) => {
-              setRootColonySlug(col.slug);
-              if (lockedColonySlug && lockedColonySlug !== col.slug) {
-                const nextPath = `/c/${col.slug}`;
-                if (window.location.pathname !== nextPath) {
-                  window.history.replaceState({}, '', nextPath);
-                }
-                setRoute({ name: 'shop', colonySlug: col.slug });
-              }
-            }}
-            settings={settings}
-            onOrderSuccess={(ord) => {
-              setCartOpen(false);
-              setRoute({ name: 'confirmation', order: ord });
-            }}
-          />
-        </Suspense>
-      )}
-    </div>
-  );
-}
-
-export default function App() {
-  return (
-    <ErrorBoundary>
-      <LanguageProvider>
-        <AuthProvider>
-          <CartProvider>
-            <AppContent />
-          </CartProvider>
-        </AuthProvider>
-      </LanguageProvider>
-    </ErrorBoundary>
-  );
-}
+            <span className="text-[11px] font-s
