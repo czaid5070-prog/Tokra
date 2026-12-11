@@ -1016,3 +1016,62 @@ test('Phase 6: recovery code regeneration without password change, Mandi purchas
   assert.equal(supExpBody.rows[0].balance, 1000);
 });
 
+test('Worker serves / and /og-tokra.jpg directly with 200 OK and no redirect loop for WhatsApp and facebookexternalhit crawlers', async () => {
+  const { default: worker } = await import('./worker');
+  const { env } = createTestContext();
+  const mockAssets = {
+    async fetch(req: Request): Promise<Response> {
+      const u = new URL(req.url);
+      if (u.pathname === '/og-tokra.jpg') {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        });
+      }
+      if (u.pathname === '/') {
+        return new Response('<!doctype html><html><head><meta property="og:title" content="Tokra" /></head></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      if (u.pathname === '/legacy-redirect') {
+        return new Response(null, { status: 307, headers: { Location: '/' } });
+      }
+      return new Response('Not Found', { status: 404 });
+    },
+  };
+
+  const workerEnv = { ...env, ASSETS: mockAssets };
+
+  const waHtml = await worker.fetch(
+    new Request('https://tokra.arifwala.workers.dev/', {
+      headers: { 'User-Agent': 'WhatsApp/2.23.20.0 A' },
+    }),
+    workerEnv
+  );
+  assert.equal(waHtml.status, 200);
+  assert.match(waHtml.headers.get('Content-Type') || '', /text\/html/);
+  assert.ok((await waHtml.text()).includes('og:title'));
+
+  const fbImg = await worker.fetch(
+    new Request('https://tokra.arifwala.workers.dev/og-tokra.jpg', {
+      headers: { 'User-Agent': 'facebookexternalhit/1.1' },
+    }),
+    workerEnv
+  );
+  assert.equal(fbImg.status, 200);
+  assert.equal(fbImg.headers.get('Content-Type'), 'image/jpeg');
+  assert.equal(fbImg.headers.get('Access-Control-Allow-Origin'), '*');
+
+  // Verify 3xx redirect from ASSETS on HTML route is resolved internally to 200 OK
+  const noRedirect = await worker.fetch(
+    new Request('https://tokra.arifwala.workers.dev/legacy-redirect', {
+      headers: { 'User-Agent': 'WhatsApp/2.23.20.0 A' },
+    }),
+    workerEnv
+  );
+  assert.equal(noRedirect.status, 200);
+  assert.match(noRedirect.headers.get('Content-Type') || '', /text\/html/);
+});
+
+
