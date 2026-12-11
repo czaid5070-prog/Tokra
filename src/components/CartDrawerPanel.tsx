@@ -72,7 +72,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-6 rounded-xl bg-[#76b72a] hover:bg-[#65a120] text-white text-sm font-semibold transition shadow-sm"
+                className="min-h-[44px] px-6 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-semibold transition shadow-sm"
               >
                 {t.continueShopping}
               </button>
@@ -160,7 +160,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
             <button
               type="button"
               onClick={onProceedToCheckout}
-              className="w-full min-h-[50px] rounded-xl bg-[#76b72a] hover:bg-[#65a120] text-white text-sm sm:text-base font-bold transition shadow-md flex items-center justify-center gap-2"
+              className="w-full min-h-[50px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition shadow-md flex items-center justify-center gap-2"
             >
               <span>{t.proceedToCheckout}</span>
               <ArrowRight className="w-4 h-4 rtl:rotate-180" />

@@ -47,6 +47,7 @@ import {
   splitHouseAndLandmark,
 } from '../utils/calculations';
 import CartDrawerPanel from './CartDrawerPanel';
+import { Footer } from './Footer';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 const LazyLeafletPinMap = React.lazy(() => import('./LeafletPinMap'));
@@ -570,53 +571,53 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-[#F7F8F7] flex flex-col overflow-hidden">
       {/* Top Checkout Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-4 sm:px-6 h-16 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5">
+      <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setStep('cart')}
             aria-label={lang === 'ur' ? 'کارٹ پر واپس جائیں' : 'Back to cart'}
-            className="min-h-[40px] px-3 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs sm:text-sm font-semibold text-[#1A201C] inline-flex items-center gap-1.5 transition"
+            className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs sm:text-sm font-semibold text-[#1A201C] inline-flex items-center gap-1.5 transition"
           >
             <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
             <span className="hidden sm:inline">{t.shoppingCartTitle}</span>
           </button>
-          <h2 className="text-base sm:text-lg font-bold text-[#1A201C]">{t.checkout}</h2>
+          <h2 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.checkout}</h2>
         </div>
 
         <button
           type="button"
           aria-label={lang === 'ur' ? 'چیک آؤٹ بند کریں' : 'Close checkout'}
           onClick={onClose}
-          className="w-10 h-10 rounded-xl flex items-center justify-center text-stone-500 hover:bg-stone-100 hover:text-[#1A201C] transition"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-500 hover:bg-stone-100 hover:text-[#1A201C] transition"
         >
           <X className="w-5 h-5" />
         </button>
       </header>
 
       {/* Scrollable Checkout Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 pb-28">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+        <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-5 flex-1">
           {items.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-4 max-w-md mx-auto mt-8">
+            <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3 max-w-md mx-auto mt-6">
               <ShoppingBasket className="w-10 h-10 text-stone-300 mx-auto" />
               <p className="font-bold text-[#1A201C]">{t.noProductsInCart}</p>
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-6 rounded-xl bg-[#76b72a] text-white text-sm font-bold hover:bg-[#65a120] transition"
+                className="min-h-[42px] px-6 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-bold transition"
               >
                 {t.continueShopping}
               </button>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-2.5 sm:space-y-4">
               {/* Top Banner: Returning customer login (NO coupon banner anywhere) */}
               {!user ? (
-                <div className="bg-white rounded-xl border border-stone-200 border-t-[3px] border-t-[#76b72a] overflow-hidden shadow-xs">
-                  <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                    <div className="flex items-center gap-2 text-[#1A201C]">
-                      <LogIn className="w-4 h-4 text-[#15803d] shrink-0" />
+                <div className="bg-white rounded-xl border border-stone-200 border-t-[3px] border-t-[#1B7F4B] overflow-hidden shadow-xs">
+                  <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                    <div className="flex items-center gap-1.5 text-[#1A201C]">
+                      <LogIn className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
                       <span>{t.returningCustomerPrompt}</span>
                       <button
                         type="button"
@@ -738,39 +739,185 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 id="tokra-checkout-form"
                 onSubmit={handleSubmitOrder}
                 noValidate
-                className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 items-start"
+                className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-3 sm:gap-5 items-start"
               >
-                {/* LEFT COLUMN: Billing Details, Smart Satellite Map, Slot, Account, Shipping, Notes */}
-                <div className="space-y-5">
-                  <section className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4">
-                    <div className="pb-3 border-b border-stone-100">
-                      <h3 className="text-lg font-bold text-[#1A201C]">{t.addressSectionTitle}</h3>
+                {/* LEFT COLUMN: Compact Billing Details, Satellite Map, Horizontal 3-Col Slots, Account/Shipping Card, Notes */}
+                <div className="space-y-2.5">
+                  <section className="bg-white rounded-xl border border-stone-200 p-3 sm:p-4 space-y-2.5">
+                    <div className="pb-2 border-b border-stone-100">
+                      <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.addressSectionTitle}</h3>
                     </div>
 
-                    {/* First Name ONLY (no Last Name field) */}
-                    <div>
-                      <label htmlFor="checkout-first-name" className="block text-xs sm:text-sm font-semibold text-[#1A201C] mb-1.5">
-                        {t.customerName} <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        id="checkout-first-name"
-                        type="text"
-                        required
-                        autoComplete="given-name"
-                        placeholder={lang === 'ur' ? 'اپنا نام درج کریں' : 'Enter your first name'}
-                        value={firstName}
-                        onChange={(e) => setFirstName(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                      />
+                    {/* First Name + Phone compact 2-col on sm, stacked tightly on xs */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="checkout-first-name" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                          {t.customerName} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          id="checkout-first-name"
+                          type="text"
+                          required
+                          autoComplete="given-name"
+                          placeholder={lang === 'ur' ? 'اپنا نام درج کریں' : 'Enter your first name'}
+                          value={firstName}
+                          onChange={(e) => setFirstName(e.target.value)}
+                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="checkout-phone" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                          {t.customerPhone} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          id="checkout-phone"
+                          type="tel"
+                          required
+                          autoComplete="tel"
+                          placeholder="03001234567"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm tabular-nums text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Delivery Time Slot: Always Horizontal 3-Column Row on Mobile & Desktop */}
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-semibold text-[#1A201C]">
+                        {t.deliverySlot} <span className="text-red-500">*</span>
+                      </span>
+
+                      <div className="grid grid-cols-3 gap-1.5" data-testid="delivery-slots-grid">
+                        {/* Card 1: Morning */}
+                        <button
+                          type="button"
+                          onClick={() => setDeliverySlot('morning')}
+                          aria-pressed={deliverySlot === 'morning'}
+                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                            deliverySlot === 'morning'
+                              ? 'border-[#1B7F4B] bg-emerald-50/80'
+                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
+                          }`}
+                        >
+                          <div className="w-full flex items-center justify-between gap-0.5">
+                            <span className="text-[11px] sm:text-xs font-bold text-[#1A201C] truncate inline-flex items-center gap-0.5">
+                              <Clock className="w-3 h-3 text-[#1B7F4B] shrink-0 hidden sm:inline" />
+                              <span>{lang === 'ur' ? 'صبح' : 'Morning'}</span>
+                            </span>
+                            <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
+                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
+                                ? t.free
+                                : standardFee === 0
+                                ? t.free
+                                : formatRs(standardFee)}
+                            </span>
+                          </div>
+                          <span className="text-[10px] sm:text-[11px] text-[#5C665F] whitespace-nowrap">
+                            9–1 PM
+                          </span>
+                          {slotSchedules.morning.isTomorrow ? (
+                            <span className="mt-0.5 inline-flex items-center text-[9.5px] font-bold text-amber-900 bg-amber-100 rounded px-1 py-0.5 w-fit leading-none">
+                              {lang === 'ur' ? 'کل صبح' : 'Kal subah'}
+                            </span>
+                          ) : (
+                            <span className="text-[9.5px] font-semibold text-[#1B7F4B] leading-tight">
+                              {lang === 'ur' ? 'آج' : 'Today'}
+                            </span>
+                          )}
+                        </button>
+
+                        {/* Card 2: Evening */}
+                        <button
+                          type="button"
+                          onClick={() => setDeliverySlot('evening')}
+                          aria-pressed={deliverySlot === 'evening'}
+                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                            deliverySlot === 'evening'
+                              ? 'border-[#1B7F4B] bg-emerald-50/80'
+                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
+                          }`}
+                        >
+                          <div className="w-full flex items-center justify-between gap-0.5">
+                            <span className="text-[11px] sm:text-xs font-bold text-[#1A201C] truncate inline-flex items-center gap-0.5">
+                              <Clock className="w-3 h-3 text-[#1B7F4B] shrink-0 hidden sm:inline" />
+                              <span>{lang === 'ur' ? 'شام' : 'Evening'}</span>
+                            </span>
+                            <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
+                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
+                                ? t.free
+                                : standardFee === 0
+                                ? t.free
+                                : formatRs(standardFee)}
+                            </span>
+                          </div>
+                          <span className="text-[10px] sm:text-[11px] text-[#5C665F] whitespace-nowrap">
+                            3–6 PM
+                          </span>
+                          {slotSchedules.evening.isTomorrow ? (
+                            <span className="mt-0.5 inline-flex items-center text-[9.5px] font-bold text-amber-900 bg-amber-100 rounded px-1 py-0.5 w-fit leading-none">
+                              {lang === 'ur' ? 'کل شام' : 'Kal shaam'}
+                            </span>
+                          ) : (
+                            <span className="text-[9.5px] font-semibold text-[#1B7F4B] leading-tight">
+                              {lang === 'ur' ? 'آج' : 'Today'}
+                            </span>
+                          )}
+                        </button>
+
+                        {/* Card 3: Urgent */}
+                        <button
+                          type="button"
+                          onClick={() => setDeliverySlot('urgent')}
+                          aria-pressed={deliverySlot === 'urgent'}
+                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                            deliverySlot === 'urgent'
+                              ? 'border-amber-600 bg-amber-50'
+                              : 'border-amber-200 bg-amber-50/35 hover:border-amber-400'
+                          }`}
+                        >
+                          <div className="w-full flex items-center justify-between gap-0.5">
+                            <span className="text-[11px] sm:text-xs font-bold text-amber-900 truncate inline-flex items-center gap-0.5">
+                              <Zap className="w-3 h-3 text-amber-600 shrink-0 hidden sm:inline" />
+                              <span>{lang === 'ur' ? 'ارجنٹ' : 'Urgent'}</span>
+                            </span>
+                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-800 tabular-nums shrink-0">
+                              {formatRs(
+                                (settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
+                                  ? 0
+                                  : standardFee) + urgentFeeAmount
+                              )}
+                            </span>
+                          </div>
+                          <span className="text-[10px] sm:text-[11px] text-amber-900/80 whitespace-nowrap">
+                            {lang === 'ur' ? '45–60 منٹ' : '45–60m'}
+                          </span>
+                          <span className="text-[9.5px] font-semibold text-amber-800 leading-tight">
+                            {lang === 'ur' ? 'فوری' : 'Express'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {activeSlotSchedule.isTomorrow && (
+                        <div className="flex items-center gap-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                          <CalendarClock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span>
+                            {lang === 'ur'
+                              ? `آج کا وقت گزر چکا — ${activeSlotSchedule.badgeUr} (${activeSlotSchedule.deliveryDate}) شیڈول ہو گا۔`
+                              : `Scheduled for ${activeSlotSchedule.badgeEn} (${activeSlotSchedule.deliveryDate}).`}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Street / House Address (Optional if Satellite Pin is set) */}
                     <div>
-                      <label htmlFor="checkout-street" className="block text-xs sm:text-sm font-semibold text-[#1A201C] mb-1.5">
+                      <label htmlFor="checkout-street" className="block text-xs font-semibold text-[#1A201C] mb-1">
                         {t.houseNo}{' '}
                         {hasMapPin ? (
-                          <span className="text-xs font-medium text-[#15803d]">
-                            ({lang === 'ur' ? 'اختیاری — سیٹلائٹ پن سیٹ ہے' : 'Optional — map pin selected'})
+                          <span className="text-[11px] font-medium text-[#1B7F4B]">
+                            ({lang === 'ur' ? 'اختیاری — پن سیٹ ہے' : 'Optional — pin set'})
                           </span>
                         ) : (
                           <span className="text-red-500">*</span>
@@ -787,65 +934,65 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         }
                         value={houseNo}
                         onChange={(e) => setHouseNo(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                        className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                       />
                     </div>
 
-                    {/* Satellite Map Pin Section (Satellite imagery ONLY; optional when address entered) */}
-                    <div className="rounded-xl border border-stone-200 bg-[#FAF9F6] p-3.5 sm:p-4 space-y-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="space-y-0.5">
-                          <span className="text-xs sm:text-sm font-bold text-[#1A201C] flex items-center gap-1.5">
-                            <MapPin className="w-4 h-4 text-[#15803d] shrink-0" />
-                            <span>
-                              {t.pinLocation}{' '}
-                              {hasWrittenAddress ? (
-                                <span className="text-xs font-medium text-[#5C665F]">
-                                  ({lang === 'ur' ? 'اختیاری' : 'Optional'})
-                                </span>
-                              ) : (
-                                <span className="text-xs font-semibold text-[#15803d]">
-                                  ({lang === 'ur' ? 'یا اوپر پتہ لکھیں' : 'or enter address above'})
-                                </span>
-                              )}
-                            </span>
+                    {/* Compact Satellite Map Pin Section */}
+                    <div className="rounded-lg border border-stone-200 bg-[#FAF9F6] p-2.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
+                          <span>{t.pinLocation}</span>
+                          <span className="text-[11px] font-normal text-[#5C665F]">
+                            ({hasWrittenAddress
+                              ? lang === 'ur'
+                                ? 'اختیاری'
+                                : 'Optional'
+                              : lang === 'ur'
+                              ? 'یا اوپر پتہ لکھیں'
+                              : 'or address above'})
                           </span>
-                          <p className="text-[11px] text-[#5C665F]">{t.locationOptionalHint}</p>
-                        </div>
+                        </span>
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={handleUseCurrentLocation}
                           disabled={locating}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#15803d] hover:bg-emerald-100 transition inline-flex items-center gap-1.5 disabled:opacity-60"
+                          className="min-h-[36px] px-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] hover:bg-emerald-100 transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                         >
-                          <Crosshair className="w-3.5 h-3.5" />
-                          <span>{locating ? t.locating : t.useCurrentLocation}</span>
+                          <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {locating
+                              ? t.locating
+                              : lang === 'ur'
+                              ? 'میرا مقام'
+                              : 'My Location'}
+                          </span>
                         </button>
 
                         <button
                           type="button"
                           onClick={handleDropPinOnSatelliteMap}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-white border border-stone-300 text-xs font-bold text-[#1A201C] hover:bg-stone-50 transition inline-flex items-center gap-1.5"
+                          className="min-h-[36px] px-2.5 rounded-lg bg-white border border-stone-300 text-xs font-bold text-[#1A201C] hover:bg-stone-50 transition inline-flex items-center justify-center gap-1.5"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
-                          <span>{t.dropPinOnMap}</span>
+                          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
+                          <span>{lang === 'ur' ? 'میپ پر پن' : 'Drop Pin'}</span>
                         </button>
                       </div>
 
                       {hasMapPin && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2 text-xs">
-                          <span className="text-[#15803d] font-semibold inline-flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-white border border-emerald-200 px-2.5 py-1.5 text-[11px]">
+                          <span className="text-[#1B7F4B] font-semibold inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                             <span>{t.locationCaptured}</span>
                             <span className="font-mono text-[#5C665F]">
-                              ({lat.toFixed(4)}, {lng.toFixed(4)}
-                              {geoAccuracy != null ? ` · ±${geoAccuracy}m` : ''})
+                              ({lat.toFixed(4)}, {lng.toFixed(4)})
                             </span>
                           </span>
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-2.5">
                             {!showMap && (
                               <button
                                 type="button"
@@ -853,7 +1000,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   setShowMap(true);
                                   setMapResizeTick((n) => n + 1);
                                 }}
-                                className="font-semibold text-[#15803d] hover:underline"
+                                className="font-semibold text-[#1B7F4B] hover:underline"
                               >
                                 {t.adjustOnMap}
                               </button>
@@ -868,14 +1015,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               }}
                               className="font-semibold text-stone-500 hover:text-red-600"
                             >
-                              {lang === 'ur' ? 'پن ہٹائیں' : 'Clear Pin'}
+                              {lang === 'ur' ? 'ہٹائیں' : 'Clear'}
                             </button>
                           </div>
                         </div>
                       )}
 
                       {geoError && (
-                        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                           {geoError}
                         </p>
                       )}
@@ -883,7 +1030,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       {showMap && lat != null && lng != null && (
                         <Suspense
                           fallback={
-                            <div className="w-full h-56 rounded-2xl border border-stone-200 bg-stone-200 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
+                            <div className="w-full h-36 rounded-xl border border-stone-200 bg-stone-200 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
                               {lang === 'ur' ? 'سیٹلائٹ نقشہ لوڈ ہو رہا ہے...' : 'Loading satellite map...'}
                             </div>
                           }
@@ -901,162 +1048,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       )}
                     </div>
 
-                    {/* Phone Number (Required, no Colony/Town dropdowns) */}
-                    <div>
-                      <label htmlFor="checkout-phone" className="block text-xs sm:text-sm font-semibold text-[#1A201C] mb-1.5">
-                        {t.customerPhone} <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        id="checkout-phone"
-                        type="tel"
-                        required
-                        autoComplete="tel"
-                        placeholder="03001234567"
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm tabular-nums text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                      />
-                    </div>
-
-                    {/* Delivery Time Slot directly below Phone Number */}
-                    <div className="pt-1 space-y-2.5">
-                      <span className="block text-xs sm:text-sm font-semibold text-[#1A201C]">
-                        {t.deliverySlot} <span className="text-red-500">*</span>
-                      </span>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {/* Morning */}
-                        <button
-                          type="button"
-                          onClick={() => setDeliverySlot('morning')}
-                          aria-pressed={deliverySlot === 'morning'}
-                          className={`rounded-xl p-3 text-start border-2 transition flex flex-col justify-start gap-1.5 ${
-                            deliverySlot === 'morning'
-                              ? 'border-[#15803d] bg-emerald-50/70'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
-                          }`}
-                        >
-                          <div className="w-full flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-[#1A201C] inline-flex items-center gap-1">
-                              <Clock className="w-3.5 h-3.5 text-[#15803d]" />
-                              <span>{lang === 'ur' ? 'صبح' : 'Morning'}</span>
-                            </span>
-                            <span className="text-[11px] font-bold text-[#15803d] tabular-nums">
-                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
-                                ? t.free
-                                : standardFee === 0
-                                ? t.free
-                                : formatRs(standardFee)}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-[#5C665F]">9:00 AM – 1:00 PM</span>
-                          {slotSchedules.morning.isTomorrow ? (
-                            <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 rounded-md px-1.5 py-0.5 w-fit">
-                              <CalendarClock className="w-3 h-3 shrink-0" />
-                              <span>
-                                {lang === 'ur'
-                                  ? slotSchedules.morning.badgeUr
-                                  : slotSchedules.morning.badgeEn}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="mt-0.5 text-[10px] font-semibold text-[#15803d]">
-                              {lang === 'ur' ? 'آج دستیاب' : 'Today · Standard'}
-                            </span>
-                          )}
-                        </button>
-
-                        {/* Evening */}
-                        <button
-                          type="button"
-                          onClick={() => setDeliverySlot('evening')}
-                          aria-pressed={deliverySlot === 'evening'}
-                          className={`rounded-xl p-3 text-start border-2 transition flex flex-col justify-start gap-1.5 ${
-                            deliverySlot === 'evening'
-                              ? 'border-[#15803d] bg-emerald-50/70'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
-                          }`}
-                        >
-                          <div className="w-full flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-[#1A201C] inline-flex items-center gap-1">
-                              <Clock className="w-3.5 h-3.5 text-[#15803d]" />
-                              <span>{lang === 'ur' ? 'شام' : 'Evening'}</span>
-                            </span>
-                            <span className="text-[11px] font-bold text-[#15803d] tabular-nums">
-                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
-                                ? t.free
-                                : standardFee === 0
-                                ? t.free
-                                : formatRs(standardFee)}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-[#5C665F]">3:00 PM – 6:00 PM</span>
-                          {slotSchedules.evening.isTomorrow ? (
-                            <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 rounded-md px-1.5 py-0.5 w-fit">
-                              <CalendarClock className="w-3 h-3 shrink-0" />
-                              <span>
-                                {lang === 'ur'
-                                  ? slotSchedules.evening.badgeUr
-                                  : slotSchedules.evening.badgeEn}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="mt-0.5 text-[10px] font-semibold text-[#15803d]">
-                              {lang === 'ur' ? 'آج دستیاب' : 'Today · Standard'}
-                            </span>
-                          )}
-                        </button>
-
-                        {/* Urgent */}
-                        <button
-                          type="button"
-                          onClick={() => setDeliverySlot('urgent')}
-                          aria-pressed={deliverySlot === 'urgent'}
-                          className={`rounded-xl p-3 text-start border-2 transition flex flex-col justify-start gap-1.5 ${
-                            deliverySlot === 'urgent'
-                              ? 'border-amber-600 bg-amber-50'
-                              : 'border-amber-200 bg-amber-50/35 hover:border-amber-400'
-                          }`}
-                        >
-                          <div className="w-full flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-amber-900 inline-flex items-center gap-1">
-                              <Zap className="w-3.5 h-3.5 text-amber-600" />
-                              <span>{lang === 'ur' ? 'ارجنٹ' : 'Urgent'}</span>
-                            </span>
-                            <span className="text-[11px] font-bold text-amber-800 tabular-nums">
-                              {formatRs(
-                                (settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
-                                  ? 0
-                                  : standardFee) + urgentFeeAmount
-                              )}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-amber-900/80">
-                            {lang === 'ur' ? '45 تا 60 منٹ' : '45 – 60 mins'}
-                          </span>
-                          <span className="mt-0.5 text-[10px] font-semibold text-amber-800">
-                            {lang === 'ur' ? 'فوری ڈیلیوری' : 'Fastest Express'}
-                          </span>
-                        </button>
-                      </div>
-
-                      {activeSlotSchedule.isTomorrow && (
-                        <div className="flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
-                          <CalendarClock className="w-4 h-4 text-amber-700 shrink-0" />
-                          <span>
-                            {lang === 'ur'
-                              ? `آج کا یہ وقت گزر چکا ہے — آپ کا آرڈر خودکار طور پر ${activeSlotSchedule.badgeUr} (${activeSlotSchedule.deliveryDate}) کے لیے شیڈول ہو گا۔`
-                              : `Today's window has passed — scheduled automatically for ${activeSlotSchedule.badgeEn} (${activeSlotSchedule.deliveryDate}).`}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
                     {/* Email Address (Optional) */}
                     <div>
-                      <label htmlFor="checkout-email" className="block text-xs sm:text-sm font-semibold text-[#1A201C] mb-1.5">
+                      <label htmlFor="checkout-email" className="block text-xs font-semibold text-[#1A201C] mb-1">
                         {t.email}{' '}
-                        <span className="text-xs font-normal text-[#5C665F]">
+                        <span className="text-[11px] font-normal text-[#5C665F]">
                           ({lang === 'ur' ? 'اختیاری' : 'optional'})
                         </span>
                       </label>
@@ -1067,40 +1063,42 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         placeholder="you@example.com"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                        className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                       />
                     </div>
+                  </section>
 
-                    {/* Create an account? (Only when guest — ONLY Username + Password with eye toggle) */}
+                  {/* Single Compact Card: Create an account? + Ship to a different address? */}
+                  <section className="bg-white rounded-xl border border-stone-200 p-3 space-y-2.5">
                     {!user && (
-                      <div className="pt-2 border-t border-stone-100 space-y-3">
-                        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                      <div className="space-y-2">
+                        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                           <input
                             type="checkbox"
                             checked={createAccount}
                             onChange={(e) => setCreateAccount(e.target.checked)}
-                            className="w-4 h-4 rounded border-stone-300 text-[#15803d] focus:ring-[#15803d]"
+                            className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
                           />
-                          <span className="text-sm font-semibold text-[#1A201C]">
+                          <span className="text-xs sm:text-sm font-semibold text-[#1A201C]">
                             {t.createAccountLabel}
                           </span>
                         </label>
 
                         {createAccount && (
-                          <div className="rounded-xl bg-[#FAF9F6] border border-stone-200 p-4 space-y-3">
-                            <p className="text-xs text-[#5C665F] flex items-center gap-1.5">
-                              <Lock className="w-3.5 h-3.5 text-[#15803d] shrink-0" />
+                          <div className="rounded-lg bg-[#FAF9F6] border border-stone-200 p-2.5 space-y-2">
+                            <p className="text-[11px] text-[#5C665F] flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-[#1B7F4B] shrink-0" />
                               <span>
                                 {lang === 'ur'
                                   ? 'صرف یوزر نیم اور پاس ورڈ سیٹ کریں — آئندہ آرڈر پر تفصیلات خودکار بھر جائیں گی۔'
-                                  : 'Choose a username & password — no email required. Your details will auto-fill next time.'}
+                                  : 'Choose a username & password — no email required.'}
                               </span>
                             </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <div>
                                 <label
                                   htmlFor="checkout-new-username"
-                                  className="block text-xs font-semibold text-[#1A201C] mb-1"
+                                  className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
                                 >
                                   {t.username} <span className="text-red-500">*</span>
                                 </label>
@@ -1111,13 +1109,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   placeholder="e.g. ali_arifwala"
                                   value={newUsername}
                                   onChange={(e) => setNewUsername(e.target.value)}
-                                  className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                                  className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                                 />
                               </div>
                               <div>
                                 <label
                                   htmlFor="checkout-new-password"
-                                  className="block text-xs font-semibold text-[#1A201C] mb-1"
+                                  className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
                                 >
                                   {t.password} <span className="text-red-500">*</span>
                                 </label>
@@ -1129,13 +1127,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                     placeholder={lang === 'ur' ? 'کم از کم 6 حروف' : 'Min 6 characters'}
                                     value={newPassword}
                                     onChange={(e) => setNewPassword(e.target.value)}
-                                    className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 pe-10 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                                    className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 pe-9 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                                   />
                                   <button
                                     type="button"
                                     aria-label={showNewPassword ? 'Hide account password' : 'Show account password'}
                                     onClick={() => setShowNewPassword((v) => !v)}
-                                    className="absolute inset-y-0 end-0 px-3 flex items-center text-stone-500 hover:text-[#1A201C]"
+                                    className="absolute inset-y-0 end-0 px-2.5 flex items-center text-stone-500 hover:text-[#1A201C]"
                                   >
                                     {showNewPassword ? (
                                       <EyeOff className="w-4 h-4" />
@@ -1151,27 +1149,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     )}
 
-                    {/* Ship to a different address? */}
-                    <div className="pt-2 border-t border-stone-100 space-y-3">
-                      <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                    <div className={!user ? 'pt-2 border-t border-stone-100 space-y-2' : 'space-y-2'}>
+                      <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={shipDifferent}
                           onChange={(e) => setShipDifferent(e.target.checked)}
-                          className="w-4 h-4 rounded border-stone-300 text-[#15803d] focus:ring-[#15803d]"
+                          className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
                         />
-                        <span className="text-sm font-bold text-[#1A201C]">
+                        <span className="text-xs sm:text-sm font-semibold text-[#1A201C]">
                           {t.shipDifferentAddressLabel}
                         </span>
                       </label>
 
                       {shipDifferent && (
-                        <div className="rounded-xl bg-[#FAF9F6] border border-stone-200 p-4 space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-lg bg-[#FAF9F6] border border-stone-200 p-2.5 space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
                               <label
                                 htmlFor="checkout-ship-name"
-                                className="block text-xs font-semibold text-[#1A201C] mb-1"
+                                className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
                               >
                                 {lang === 'ur' ? 'وصول کنندہ کا نام (اختیاری)' : 'Recipient Name (optional)'}
                               </label>
@@ -1181,13 +1178,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 value={shipName}
                                 onChange={(e) => setShipName(e.target.value)}
                                 placeholder={lang === 'ur' ? 'نام' : 'Recipient name'}
-                                className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                                className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                               />
                             </div>
                             <div>
                               <label
                                 htmlFor="checkout-ship-phone"
-                                className="block text-xs font-semibold text-[#1A201C] mb-1"
+                                className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
                               >
                                 {lang === 'ur' ? 'وصول کنندہ کا فون (اختیاری)' : 'Recipient Phone (optional)'}
                               </label>
@@ -1197,14 +1194,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 value={shipPhone}
                                 onChange={(e) => setShipPhone(e.target.value)}
                                 placeholder="03001234567"
-                                className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                                className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                               />
                             </div>
                           </div>
                           <div>
                             <label
                               htmlFor="checkout-ship-address"
-                              className="block text-xs font-semibold text-[#1A201C] mb-1"
+                              className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
                             >
                               {lang === 'ur' ? 'ڈیلیوری کا دوسرا پتہ' : 'Shipping Street / House Address'}{' '}
                               <span className="text-red-500">*</span>
@@ -1219,7 +1216,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   ? 'مکان نمبر، گلی اور محلہ درج کریں'
                                   : 'House number, street name, and mohalla'
                               }
-                              className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                              className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                             />
                           </div>
                         </div>
@@ -1227,39 +1224,34 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </section>
 
-                  {/* Additional Information / Order Notes */}
-                  <section className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-3">
-                    <h3 className="text-lg font-bold text-[#1A201C] pb-2 border-b border-stone-100">
-                      {t.additionalInfoTitle}
-                    </h3>
-                    <div>
-                      <label htmlFor="checkout-order-notes" className="block text-xs sm:text-sm font-semibold text-[#1A201C] mb-1.5">
-                        {t.orderNote}
-                      </label>
-                      <textarea
-                        id="checkout-order-notes"
-                        rows={3}
-                        maxLength={400}
-                        placeholder={
-                          lang === 'ur'
-                            ? 'اپنے آرڈر یا ڈیلیوری کے بارے میں خصوصی ہدایت لکھیں...'
-                            : 'Notes about your order, e.g. special notes for delivery.'
-                        }
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#15803d] resize-y"
-                      />
-                    </div>
+                  {/* Compact Order Notes (2 rows) */}
+                  <section className="bg-white rounded-xl border border-stone-200 p-3 space-y-1.5">
+                    <label htmlFor="checkout-order-notes" className="block text-xs font-bold text-[#1A201C]">
+                      {t.orderNote}
+                    </label>
+                    <textarea
+                      id="checkout-order-notes"
+                      rows={2}
+                      maxLength={400}
+                      placeholder={
+                        lang === 'ur'
+                          ? 'آرڈر یا ڈیلیوری کی کوئی خاص ہدایت...'
+                          : 'Notes about your order, e.g. special delivery instructions.'
+                      }
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] resize-y"
+                    />
                   </section>
                 </div>
 
                 {/* RIGHT COLUMN: Your Order Summary (with +/- buttons) & Two Payment Options */}
-                <div className="space-y-5 lg:sticky lg:top-20">
-                  <section className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4">
-                    <h3 className="text-lg font-bold text-[#1A201C]">{t.yourOrderTitle}</h3>
+                <div className="space-y-2.5 lg:sticky lg:top-16">
+                  <section className="bg-white rounded-xl border border-stone-200 p-3 sm:p-4 space-y-3">
+                    <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.yourOrderTitle}</h3>
 
                     {/* Table Header */}
-                    <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-[#5C665F] pb-2.5 border-b border-stone-200">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#5C665F] pb-2 border-b border-stone-200">
                       <span>{lang === 'ur' ? 'آئٹم' : 'Product'}</span>
                       <span>{t.subtotal}</span>
                     </div>
@@ -1444,7 +1436,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="w-full min-h-[52px] rounded-xl bg-[#76b72a] hover:bg-[#65a120] text-white text-base font-bold transition disabled:opacity-60 shadow-md"
+                      className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition disabled:opacity-60 shadow-md"
                     >
                       {submitting ? t.placingOrder : `${t.placeOrder} · ${formatRs(summary.total)}`}
                     </button>
@@ -1454,6 +1446,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Dark Blue Tokra Footer directly below Checkout */}
+        <Footer settings={settings} />
       </div>
 
       {/* Floating Bottom-Right WhatsApp Help Icon (ONLY inside Checkout view when WhatsApp number is configured) */}

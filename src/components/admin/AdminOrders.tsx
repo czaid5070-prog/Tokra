@@ -1,647 +1,612 @@
-// v4 - Tokra Admin Orders (No colonies, no sub-admin restrictions, 4 simplified statuses & 2 payment methods)
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// v5 - Tokra Phase 5 Admin Orders: Compact Date+Status bar, Today & Yesterday 2-day sections, compressed archive lookup, zero popups/CSV
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
+  Banknote,
   CheckCircle2,
-  Download,
-  Info,
+  CreditCard,
   MapPin,
-  PackageCheck,
   Phone,
-  ShieldCheck,
+  Truck,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { adminUpdateOrder, fetchOrdersPage } from '../../lib/apiService';
-import type { Language, Order, OrderStatus, Rider } from '../../types';
+import {
+  adminUpdateOrder,
+  fetchArchivedOrders,
+  fetchOrdersPage,
+} from '../../lib/apiService';
+import type { Order, OrderStatus, Rider } from '../../types';
 import {
   buildGoogleMapsUrl,
-  downloadCsv,
   formatQtyLabel,
   formatRs,
-  getDeliverySlotDisplayLabel,
-  getPaymentMethodDisplayLabel,
-  getTodayDateKey,
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../../utils/calculations';
 import { getOrderStatusLabel } from '../../utils/i18n';
 
 interface AdminOrdersProps {
+  orders: Order[];
   riders: Rider[];
-  todayKey?: string;
-  todayOrders?: Order[];
-  todayOverflowed?: boolean;
-  latestOrders?: Order[];
-  latestHasMore?: boolean;
-  syncVersion?: number;
-  onOrderUpdated: () => Promise<void>;
-  onOrderMutated?: (
-    orderId: string,
-    patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
-  ) => Promise<void>;
+  todayKey: string;
+  yesterdayKey: string;
+  loading?: boolean;
+  onRefresh: () => Promise<void>;
 }
 
-const STATUS_OPTIONS: OrderStatus[] = ['pending', 'confirmed', 'delivered', 'cancelled'];
+const STATUS_FILTERS: { id: 'all' | OrderStatus; en: string; ur: string }[] = [
+  { id: 'all', en: 'All Statuses', ur: 'تمام اسٹیٹس' },
+  { id: 'pending', en: 'Pending', ur: 'زیرِ التواء' },
+  { id: 'confirmed', en: 'Confirmed', ur: 'تصدیق شدہ' },
+  { id: 'delivered', en: 'Delivered', ur: 'پہنچا دیا گیا' },
+  { id: 'cancelled', en: 'Cancelled', ur: 'منسوخ' },
+];
 
-function getStatusBadge(status: OrderStatus, lang: Language = 'en'): { label: string; className: string } {
-  const label = getOrderStatusLabel(status, lang);
-  switch (status) {
-    case 'pending':
-      return { label, className: 'bg-amber-100 text-amber-900 border-amber-300' };
-    case 'confirmed':
-      return { label, className: 'bg-blue-100 text-blue-900 border-blue-300' };
-    case 'delivered':
-      return { label, className: 'bg-emerald-100 text-emerald-900 border-emerald-300' };
-    case 'cancelled':
-      return { label, className: 'bg-red-100 text-red-900 border-red-300' };
-    default:
-      return { label, className: 'bg-stone-100 text-stone-700 border-stone-200' };
-  }
-}
+const STATUS_BADGE_MAP: Record<OrderStatus, string> = {
+  pending: 'bg-amber-50 text-amber-800 border-amber-200',
+  confirmed: 'bg-sky-50 text-sky-800 border-sky-200',
+  delivered: 'bg-emerald-50 text-[#1B7F4B] border-emerald-200',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
 
-function getPaymentBadge(ord: Order, lang: Language = 'en'): { label: string; className: string } {
-  const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
-  const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod, lang);
-
-  if (ord.paymentStatus === 'paid') {
-    return {
-      label: isOnline
-        ? `${methodLabel} · ${lang === 'ur' ? 'تصدیق شدہ / ادا شدہ' : 'Verified / Paid'}`
-        : `${methodLabel} · ${lang === 'ur' ? 'ادائیگی موصول' : 'Payment Received'}`,
-      className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
-    };
-  }
-  if (isOnline) {
-    return {
-      label: `${methodLabel} · ${lang === 'ur' ? 'ڈیلیوری پر ادائیگی' : 'Pay on Arrival'}`,
-      className: 'bg-blue-50 text-blue-800 border-blue-200',
-    };
-  }
-  return {
-    label: `${methodLabel} · ${lang === 'ur' ? 'ڈیلیوری پر وصول کریں' : 'Collect on Delivery'}`,
-    className: 'bg-stone-100 text-stone-700 border-stone-200',
-  };
+function sortOrdersNewestFirst(list: Order[]): Order[] {
+  return [...list].sort((a, b) => {
+    const ta = typeof a.createdAt === 'string' ? a.createdAt : '';
+    const tb = typeof b.createdAt === 'string' ? b.createdAt : '';
+    return tb.localeCompare(ta);
+  });
 }
 
 export const AdminOrders: React.FC<AdminOrdersProps> = ({
+  orders,
   riders,
   todayKey,
-  todayOrders,
-  todayOverflowed = false,
-  latestOrders,
-  latestHasMore = true,
-  syncVersion = 0,
-  onOrderUpdated,
-  onOrderMutated,
+  yesterdayKey,
+  loading = false,
+  onRefresh,
 }) => {
   const { lang, t } = useLanguage();
-  const effectiveToday = todayKey || getTodayDateKey();
-  const [dateFilter, setDateFilter] = useState(effectiveToday);
-  const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
-  const [remoteOrders, setRemoteOrders] = useState<Order[]>([]);
-  const [nextOffset, setNextOffset] = useState<number>(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [dateFilter, setDateFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const canUseTodayProp =
-    todayOrders !== undefined && dateFilter === effectiveToday && !todayOverflowed;
-  const canUseLatestProp = !canUseTodayProp && latestOrders !== undefined && !latestHasMore;
-  const usesLiveProps = canUseTodayProp || canUseLatestProp;
+  // Older date archive state
+  const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
+  const [archivedOrders, setArchivedOrders] = useState<Order[]>([]);
+  const [archiveMeta, setArchiveMeta] = useState<{
+    dateKey: string;
+    isArchived: boolean;
+    totalSales: number;
+  } | null>(null);
 
-  const liveFilteredOrders = useMemo(() => {
-    if (!usesLiveProps) return [];
-    const source = canUseTodayProp ? todayOrders ?? [] : latestOrders ?? [];
-    return source.filter((o) => {
-      if (dateFilter && o.dateKey !== dateFilter) return false;
-      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
-      return true;
-    });
-  }, [usesLiveProps, canUseTodayProp, todayOrders, latestOrders, dateFilter, statusFilter]);
-
-  const orders = usesLiveProps ? liveFilteredOrders : remoteOrders;
-
-  const loadRemoteOrders = useCallback(
-    async (append = false, offsetVal = 0) => {
-      setLoading(true);
-      setErrorMsg(null);
-      try {
-        const res = await fetchOrdersPage({
-          dateKey: dateFilter || undefined,
-          status: statusFilter,
-          pageSize: 20,
-          offset: offsetVal,
-        });
-        setRemoteOrders((prev) => (append ? [...prev, ...res.orders] : res.orders));
-        setNextOffset(res.nextOffset);
-        setHasMore(res.hasMore);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : lang === 'ur'
-            ? 'آرڈرز لوڈ نہیں ہو سکے۔'
-            : 'Failed to load orders.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [dateFilter, statusFilter, lang]
+  const activeRiders = useMemo(() => riders.filter((r) => r.active), [riders]);
+  const isOlderDateSelected = Boolean(
+    dateFilter && dateFilter !== todayKey && dateFilter !== yesterdayKey
   );
 
+  // Fetch archived orders automatically when an older date (< yesterday) is picked
   useEffect(() => {
-    if (usesLiveProps) {
-      setLoading(false);
+    if (!isOlderDateSelected) {
+      setArchivedOrders([]);
+      setArchiveMeta(null);
+      setArchiveLoading(false);
       return;
     }
-    void loadRemoteOrders(false, 0);
-  }, [usesLiveProps, loadRemoteOrders]);
 
-  const notifyOrderPatch = async (
-    orderId: string,
-    patch: Partial<Pick<Order, 'status' | 'riderId' | 'riderName' | 'paymentStatus'>>
-  ) => {
-    if (onOrderMutated) {
-      await onOrderMutated(orderId, patch);
-    } else {
-      await onOrderUpdated();
-    }
-  };
+    let cancelled = false;
+    setArchiveLoading(true);
 
-  const handleStatusChange = async (orderId: string, status: OrderStatus) => {
-    setSavingId(orderId);
-    setConfirmCancelId(null);
-    setErrorMsg(null);
-    try {
-      await adminUpdateOrder(orderId, { status });
-      if (!usesLiveProps) {
-        setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    const loadOlderDate = async () => {
+      try {
+        const archiveDays = await fetchArchivedOrders(dateFilter);
+        if (cancelled) return;
+        const archive = archiveDays[0];
+        if (archive && Array.isArray(archive.orders) && archive.orders.length > 0) {
+          setArchivedOrders(sortOrdersNewestFirst(archive.orders));
+          setArchiveMeta({
+            dateKey: dateFilter,
+            isArchived: true,
+            totalSales: archive.totalSales,
+          });
+          return;
+        }
+        // Fallback to active orders table if not yet compressed
+        const page = await fetchOrdersPage({ dateKey: dateFilter, pageSize: 100, offset: 0 });
+        if (cancelled) return;
+        const list = sortOrdersNewestFirst(page.orders);
+        setArchivedOrders(list);
+        setArchiveMeta({
+          dateKey: dateFilter,
+          isArchived: false,
+          totalSales: list
+            .filter((o) => o.status !== 'cancelled')
+            .reduce((sum, o) => sum + o.total, 0),
+        });
+      } catch {
+        if (!cancelled) {
+          setArchivedOrders([]);
+          setArchiveMeta({ dateKey: dateFilter, isArchived: true, totalSales: 0 });
+        }
+      } finally {
+        if (!cancelled) setArchiveLoading(false);
       }
-      await notifyOrderPatch(orderId, { status });
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'آرڈر اسٹیٹس اپ ڈیٹ نہیں ہو سکا۔'
-          : 'Failed to update order status.'
-      );
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const handleMarkPaymentReceived = async (orderId: string) => {
-    setSavingId(orderId);
-    setErrorMsg(null);
-    try {
-      await adminUpdateOrder(orderId, { paymentStatus: 'paid' });
-      if (!usesLiveProps) {
-        setRemoteOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o))
-        );
-      }
-      await notifyOrderPatch(orderId, { paymentStatus: 'paid' });
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'ادائیگی اپ ڈیٹ نہیں ہو سکی۔'
-          : 'Failed to update payment status.'
-      );
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const handleAssignRider = async (orderId: string, riderUid: string) => {
-    const rider = riders.find((r) => r.uid === riderUid);
-    const patch = {
-      riderId: rider ? rider.uid : '',
-      riderName: rider ? rider.name : '',
     };
-    setSavingId(orderId);
-    setErrorMsg(null);
+
+    void loadOlderDate();
+    return () => {
+      cancelled = true;
+    };
+  }, [dateFilter, isOlderDateSelected]);
+
+  const matchesStatus = (o: Order) => statusFilter === 'all' || o.status === statusFilter;
+
+  const todayOrders = useMemo(
+    () => sortOrdersNewestFirst(orders.filter((o) => o.dateKey === todayKey && matchesStatus(o))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, todayKey, statusFilter]
+  );
+
+  const yesterdayOrders = useMemo(
+    () => sortOrdersNewestFirst(orders.filter((o) => o.dateKey === yesterdayKey && matchesStatus(o))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, yesterdayKey, statusFilter]
+  );
+
+  const filteredArchivedOrders = useMemo(
+    () => archivedOrders.filter((o) => statusFilter === 'all' || o.status === statusFilter),
+    [archivedOrders, statusFilter]
+  );
+
+  const handleUpdateStatus = async (order: Order, nextStatus: OrderStatus) => {
+    setBusyId(order.id);
+    setConfirmCancelId(null);
     try {
-      await adminUpdateOrder(orderId, patch);
-      if (!usesLiveProps) {
-        setRemoteOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
-      }
-      await notifyOrderPatch(orderId, patch);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'رائیڈر تفویض نہیں ہو سکا۔'
-          : 'Failed to assign rider.'
-      );
+      await adminUpdateOrder(order.id, { status: nextStatus });
+      await onRefresh();
     } finally {
-      setSavingId(null);
+      setBusyId(null);
     }
   };
 
-  const handleExportCsv = () => {
-    downloadCsv(
-      `orders-${dateFilter || 'all'}.csv`,
-      [
-        'Order #',
-        'Order Date',
-        'Delivery Date',
-        'Customer',
-        'Phone',
-        'Address',
-        'Slot',
-        'Urgent Fee (Rs)',
-        'Items',
-        'Total (Rs)',
-        'Payment Method',
-        'Payment Status',
-        'Status',
-        'Rider',
-      ],
-      orders.map((o) => [
-        o.orderNumber,
-        o.dateKey,
-        o.deliveryDate || o.dateKey,
-        o.customerName,
-        o.customerPhone,
-        o.houseNo,
-        o.deliverySlot,
-        o.urgentFee ?? 0,
-        o.items.map((i) => `${i.nameEn} ${formatQtyLabel(i.qty, i.unit)}`).join('; '),
-        o.total,
-        getPaymentMethodDisplayLabel(o.paymentMethod, 'en'),
-        o.paymentStatus,
-        getStatusBadge(o.status).label,
-        o.riderName || 'Unassigned',
-      ])
+  const handleAssignRider = async (order: Order, riderId: string) => {
+    setBusyId(order.id);
+    try {
+      const selected = riders.find((r) => r.id === riderId || r.uid === riderId);
+      await adminUpdateOrder(order.id, {
+        riderId: selected ? selected.uid : '',
+        riderName: selected ? selected.name : '',
+      });
+      await onRefresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkPaymentPaid = async (order: Order) => {
+    setBusyId(order.id);
+    try {
+      await adminUpdateOrder(order.id, { paymentStatus: 'paid' });
+      await onRefresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const renderOrderCard = (order: Order, readOnly = false) => {
+    const isBusy = busyId === order.id;
+    const isOnline = isOnlinePaymentMethod(order.paymentMethod);
+    const isPaid = order.paymentStatus === 'paid';
+    const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
+    const mapsUrl =
+      order.lat != null && order.lng != null ? buildGoogleMapsUrl(order.lat, order.lng) : null;
+    const slotText =
+      order.deliverySlot === 'urgent'
+        ? lang === 'ur'
+          ? 'ارجنٹ (45–60 منٹ)'
+          : 'Urgent (45–60m)'
+        : order.deliverySlot === 'evening'
+        ? lang === 'ur'
+          ? 'شام (3–6 PM)'
+          : 'Evening (3–6 PM)'
+        : lang === 'ur'
+        ? 'صبح (9–1 PM)'
+        : 'Morning (9–1 PM)';
+
+    return (
+      <article
+        key={order.id}
+        className={`bg-white rounded-xl border p-3.5 sm:p-4 space-y-3 shadow-xs ${
+          order.isUrgent && order.status !== 'delivered' && order.status !== 'cancelled'
+            ? 'border-amber-300 ring-1 ring-amber-200/70'
+            : 'border-stone-200'
+        }`}
+      >
+        {/* Header row */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-xs font-extrabold text-[#1A201C]">
+                {order.orderNumber}
+              </span>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                  STATUS_BADGE_MAP[order.status] ?? STATUS_BADGE_MAP.pending
+                }`}
+              >
+                {getOrderStatusLabel(order.status, lang)}
+              </span>
+              {order.isUrgent && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                  <Zap className="w-3 h-3" />
+                  <span>{t.urgentBadge}</span>
+                </span>
+              )}
+            </div>
+            <p className="text-sm font-bold text-[#1A201C] mt-1 truncate">
+              {order.customerName}
+              {order.customerPhone ? (
+                <span className="font-normal text-xs text-[#5C665F] ms-1.5 tabular-nums">
+                  · {order.customerPhone}
+                </span>
+              ) : null}
+            </p>
+          </div>
+
+          <div className="text-end shrink-0">
+            <div className="text-base font-extrabold text-[#1B7F4B] tabular-nums">
+              {formatRs(order.total)}
+            </div>
+            <div className="text-[11px] text-[#5C665F]">{slotText}</div>
+          </div>
+        </div>
+
+        {/* Address & Payment badges */}
+        <div className="space-y-1.5 text-xs text-[#374151]">
+          {(houseAddress || landmark) && (
+            <p className="flex items-start gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0 mt-0.5" />
+              <span className="break-words">
+                {houseAddress}
+                {landmark ? ` (${landmark})` : ''}
+              </span>
+            </p>
+          )}
+          {order.note && (
+            <p className="rounded-lg bg-amber-50/70 border border-amber-100 px-2.5 py-1 text-[11px] text-amber-950">
+              <span className="font-semibold">{t.deliveryNoteLabel}</span> {order.note}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-[#1A201C] text-[11px] font-semibold">
+              {isOnline ? (
+                <CreditCard className="w-3 h-3 text-[#1B7F4B]" />
+              ) : (
+                <Banknote className="w-3 h-3 text-[#1B7F4B]" />
+              )}
+              <span>{isOnline ? t.onlineOnDeliveryLabel : t.codLabel}</span>
+            </span>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                isPaid
+                  ? 'bg-emerald-50 text-[#1B7F4B] border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              {isPaid ? t.paymentReceivedBadge : t.pendingVerificationBadge}
+            </span>
+            {order.riderName && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold">
+                <Truck className="w-3 h-3" />
+                <span>{order.riderName}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Ordered Items */}
+        <div className="rounded-lg bg-[#FAF9F6] border border-stone-200/80 px-3 py-2 divide-y divide-stone-100">
+          {order.items.map((item, idx) => (
+            <div
+              key={`${order.id}-${item.productId}-${idx}`}
+              className="py-1 flex items-center justify-between gap-2 text-xs"
+            >
+              <span className="text-[#1A201C] font-medium truncate">
+                {lang === 'ur' ? item.nameUr || item.nameEn : item.nameEn}
+                <span className="text-[#5C665F] ms-1">
+                  × {formatQtyLabel(item.qty, item.unit, lang)}
+                </span>
+              </span>
+              <span className="font-bold text-[#1A201C] tabular-nums shrink-0">
+                {formatRs(item.lineTotal)}
+              </span>
+            </div>
+          ))}
+          <div className="pt-1.5 flex items-center justify-between text-[11px] text-[#5C665F]">
+            <span>
+              {t.subtotal}: {formatRs(order.subtotal)} · {t.deliveryFee}:{' '}
+              {order.deliveryFee + (order.urgentFee || 0) === 0
+                ? t.free
+                : formatRs(order.deliveryFee + (order.urgentFee || 0))}
+            </span>
+            <span className="font-bold text-[#1A201C]">{order.deliveryDate || order.dateKey}</span>
+          </div>
+        </div>
+
+        {/* Quick Links & Controls */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {order.customerPhone && (
+            <a
+              href={`tel:${order.customerPhone}`}
+              className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#1B7F4B]" />
+              <span>{lang === 'ur' ? 'کال کریں' : 'Call'}</span>
+            </a>
+          )}
+          {mapsUrl && (
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#1B7F4B]" />
+              <span>{lang === 'ur' ? 'میپ پن' : 'Map'}</span>
+            </a>
+          )}
+
+          {!readOnly && (
+            <select
+              aria-label={`Assign rider for ${order.orderNumber}`}
+              disabled={isBusy}
+              value={order.riderId || ''}
+              onChange={(e) => handleAssignRider(order, e.target.value)}
+              className="min-h-[36px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] flex-1 min-w-[140px]"
+            >
+              <option value="">
+                {lang === 'ur' ? '— رائیڈر منتخب کریں —' : '— Assign Rider —'}
+              </option>
+              {activeRiders.map((r) => (
+                <option key={r.id} value={r.uid}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Action Buttons for Active Orders */}
+        {!readOnly && order.status !== 'cancelled' && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-100">
+            {order.status === 'pending' && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleUpdateStatus(order, 'confirmed')}
+                className="min-h-[38px] px-3 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{lang === 'ur' ? 'آرڈر کنفرم کریں' : 'Confirm Order'}</span>
+              </button>
+            )}
+
+            {order.status !== 'delivered' && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleUpdateStatus(order, 'delivered')}
+                className="min-h-[38px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#1B7F4B] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>{t.markDeliveredBtn}</span>
+              </button>
+            )}
+
+            {!isPaid && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleMarkPaymentPaid(order)}
+                className="min-h-[38px] px-3 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+              >
+                <Banknote className="w-3.5 h-3.5" />
+                <span>{t.paymentReceivedBtn}</span>
+              </button>
+            )}
+
+            {order.status !== 'delivered' &&
+              (confirmCancelId === order.id ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleUpdateStatus(order, 'cancelled')}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+                  >
+                    {lang === 'ur' ? 'ہاں منسوخ کریں' : 'Confirm Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancelId(null)}
+                    className="min-h-[36px] px-2 rounded-lg border border-stone-200 text-xs font-semibold text-stone-600"
+                  >
+                    {lang === 'ur' ? 'نہیں' : 'No'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setConfirmCancelId(order.id)}
+                  className="min-h-[38px] px-3 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold inline-flex items-center gap-1 transition disabled:opacity-60 ms-auto"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>{lang === 'ur' ? 'منسوخ' : 'Cancel'}</span>
+                </button>
+              ))}
+          </div>
+        )}
+      </article>
     );
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-extrabold text-[#1A201C]">
-          {lang === 'ur' ? 'آرڈرز کا انتظام' : 'Orders Management'}
-        </h2>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="min-h-[40px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50"
-        >
-          <Download className="w-4 h-4 text-[#15803d]" />
-          <span>{lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}</span>
-        </button>
-      </div>
-
-      {/* Workflow Notice */}
-      <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 leading-relaxed">
-        <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-        {lang === 'ur' ? (
-          <p>
-            <strong>آرڈر کا طریقہ کار:</strong> نئے آرڈرز <strong>زیرِ التواء (Pending)</strong> کے طور پر آتے ہیں۔
-            قبول کرنے کے لیے <strong>ایڈمن کی تصدیق</strong> دبائیں، رائیڈر لگائیں، اور ڈیلیوری مکمل ہونے پر{' '}
-            <strong>پہنچا دیا گیا</strong> مارک کریں۔
-          </p>
-        ) : (
-          <p>
-            <strong>Order Workflow:</strong> New orders arrive as <strong>Pending</strong>. Tap{' '}
-            <strong>Confirm Order</strong> to mark them <strong>Confirmed by Admin</strong>, assign a rider, and track
-            payment &amp; delivery completion.
-          </p>
-        )}
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white rounded-2xl border border-stone-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="ord-date" className="block text-xs font-semibold text-[#5C665F] mb-1">
-            {lang === 'ur' ? 'تاریخ' : 'Date'}
-          </label>
+    <div className="space-y-4">
+      {/* Compact single-row horizontal filter bar: Date Picker + Status Filter (NO Export CSV, NO Colony filter) */}
+      <div
+        className="grid grid-cols-2 gap-2 items-center bg-white rounded-xl border border-stone-200 p-2.5 shadow-xs"
+        data-testid="admin-orders-filter-bar"
+      >
+        <div className="relative flex items-center">
           <input
-            id="ord-date"
             type="date"
+            aria-label={lang === 'ur' ? 'تاریخ منتخب کریں' : 'Select order date'}
             value={dateFilter}
+            max={todayKey}
             onChange={(e) => setDateFilter(e.target.value)}
-            className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
+            className="w-full min-h-[40px] px-2.5 pe-7 rounded-lg border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
           />
-        </div>
-
-        <div>
-          <label htmlFor="ord-status" className="block text-xs font-semibold text-[#5C665F] mb-1">
-            {lang === 'ur' ? 'اسٹیٹس' : 'Status'}
-          </label>
-          <select
-            id="ord-status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as OrderStatus | 'all')}
-            className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
-          >
-            <option value="all">{lang === 'ur' ? 'تمام اسٹیٹس' : 'All Statuses'}</option>
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s} value={s}>
-                {getStatusBadge(s, lang).label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {errorMsg && (
-        <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-700">
-          {errorMsg}
-        </div>
-      )}
-
-      {/* Orders List */}
-      {(loading || (usesLiveProps && syncVersion === 0)) && orders.length === 0 ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="bg-white rounded-2xl border border-stone-200 p-5 h-28 animate-pulse" />
-          ))}
-        </div>
-      ) : orders.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center text-sm text-[#5C665F]">
-          {lang === 'ur' ? 'ان فلٹرز کے لیے کوئی آرڈر نہیں ملا۔' : 'No orders found for these filters.'}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {orders.map((ord) => {
-            const statusBadge = getStatusBadge(ord.status, lang);
-            const payBadge = getPaymentBadge(ord, lang);
-            const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
-            const hasPin = ord.lat != null && ord.lng != null;
-            const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
-            const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered' && ord.status !== 'cancelled';
-            const isCancelled = ord.status === 'cancelled';
-            const slotLabel = getDeliverySlotDisplayLabel(ord.deliverySlot, lang);
-
-            return (
-              <div
-                key={ord.id}
-                className={`bg-white rounded-2xl border p-4 sm:p-5 space-y-3 shadow-sm ${
-                  isCancelled
-                    ? 'border-stone-200 bg-stone-50/60 opacity-80'
-                    : isActiveUrgent
-                    ? 'border-red-300 ring-1 ring-red-100 bg-red-50/15'
-                    : 'border-stone-200'
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
-                      <span>
-                        {ord.orderNumber} · {ord.deliveryDate || ord.dateKey} ·{' '}
-                        <span className="font-sans">{slotLabel}</span>
-                      </span>
-                      <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-sans font-bold ${statusBadge.className}`}
-                      >
-                        {statusBadge.label}
-                      </span>
-                      {ord.isUrgent && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-red-600 text-white px-2 py-0.5 text-[11px] font-sans font-extrabold tracking-wide">
-                          <Zap className="w-3 h-3" />
-                          <span>
-                            {t.urgentBadge}
-                            {ord.urgentFee > 0 ? ` (+${formatRs(ord.urgentFee)})` : ''}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-base font-bold text-[#1A201C] mt-1">
-                      {ord.customerName}
-                      {houseAddress
-                        ? ` — ${houseAddress}`
-                        : hasPin
-                        ? lang === 'ur'
-                          ? ' — GPS پن'
-                          : ' — GPS Pin Only'
-                        : ''}
-                    </h3>
-                    {landmark && (
-                      <p className="text-xs font-semibold text-[#15803d] mt-0.5">
-                        {t.landmarkBadgeLabel} {landmark}
-                      </p>
-                    )}
-                    <p className="text-xs text-[#5C665F]">{ord.customerPhone}</p>
-                  </div>
-                  <div className="text-end space-y-1.5">
-                    <div
-                      className={`text-base font-extrabold tabular-nums ${
-                        isCancelled ? 'text-stone-400 line-through' : 'text-[#15803d]'
-                      }`}
-                    >
-                      {formatRs(ord.total)}
-                    </div>
-                    <div
-                      className={`inline-block rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${payBadge.className}`}
-                    >
-                      {payBadge.label}
-                    </div>
-                  </div>
-                </div>
-
-                {(ord.transactionId || ord.senderNumber) && (
-                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="space-x-3">
-                      {ord.transactionId && (
-                        <span>
-                          TID: <strong className="font-mono text-[#1A201C]">{ord.transactionId}</strong>
-                        </span>
-                      )}
-                      {ord.senderNumber && (
-                        <span>
-                          {lang === 'ur' ? 'بھیجنے والا:' : 'Sender:'}{' '}
-                          <strong className="font-mono text-[#1A201C]">{ord.senderNumber}</strong>
-                        </span>
-                      )}
-                    </div>
-                    {ord.paymentStatus !== 'paid' && !isCancelled && (
-                      <button
-                        type="button"
-                        disabled={savingId === ord.id}
-                        onClick={() => handleMarkPaymentReceived(ord.id)}
-                        className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
-                      >
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>
-                          {lang === 'ur' ? 'آن لائن ادائیگی تصدیق / موصول' : 'Online Payment Verified / Received'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Quick Actions */}
-                {!isCancelled && (ord.status === 'pending' || ord.status !== 'delivered' || ord.paymentStatus !== 'paid') && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {ord.status === 'pending' && (
-                      <button
-                        type="button"
-                        disabled={savingId === ord.id}
-                        onClick={() => handleStatusChange(ord.id, 'confirmed')}
-                        className="min-h-[42px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60 shadow-sm"
-                      >
-                        <PackageCheck className="w-4 h-4" />
-                        <span>{lang === 'ur' ? 'آرڈر کنفرم کریں' : 'Confirm Order'}</span>
-                      </button>
-                    )}
-
-                    {ord.paymentStatus !== 'paid' && !ord.transactionId && (
-                      <button
-                        type="button"
-                        disabled={savingId === ord.id}
-                        onClick={() => handleMarkPaymentReceived(ord.id)}
-                        className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>
-                          {isOnline
-                            ? lang === 'ur'
-                              ? 'آن لائن ادائیگی تصدیق / موصول'
-                              : 'Online Payment Verified / Received'
-                            : lang === 'ur'
-                            ? 'نقد ادائیگی موصول'
-                            : 'Mark Cash Received'}
-                        </span>
-                      </button>
-                    )}
-
-                    {ord.status !== 'delivered' && (
-                      confirmCancelId === ord.id ? (
-                        <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1">
-                          <span className="text-xs font-semibold text-red-800">
-                            {lang === 'ur' ? 'آرڈر منسوخ کریں؟' : 'Cancel order?'}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={savingId === ord.id}
-                            onClick={() => handleStatusChange(ord.id, 'cancelled')}
-                            className="min-h-[34px] px-3 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-60"
-                          >
-                            {lang === 'ur' ? 'جی ہاں، منسوخ کریں' : 'Yes, Cancel'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmCancelId(null)}
-                            className="min-h-[34px] px-2.5 rounded-lg bg-white border border-stone-200 text-xs font-semibold text-stone-600"
-                          >
-                            {lang === 'ur' ? 'رہنے دیں' : 'Keep'}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={savingId === ord.id}
-                          onClick={() => setConfirmCancelId(ord.id)}
-                          className="min-h-[42px] px-3.5 rounded-xl border border-red-200 bg-white text-red-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-red-50 disabled:opacity-60"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          <span>{lang === 'ur' ? 'آرڈر منسوخ کریں' : 'Cancel Order'}</span>
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
-
-                <div className="bg-[#FAF9F6] rounded-xl p-3 text-xs space-y-1">
-                  {ord.items.map((item) => (
-                    <div key={item.productId} className="flex justify-between">
-                      <span>
-                        {lang === 'ur' ? item.nameUr || item.nameEn : item.nameEn} (
-                        {formatQtyLabel(item.qty, item.unit, lang)})
-                      </span>
-                      <span className="tabular-nums font-semibold">{formatRs(item.lineTotal)}</span>
-                    </div>
-                  ))}
-                  {ord.isUrgent && ord.urgentFee > 0 && (
-                    <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-stone-200">
-                      <span>{t.urgentFeeLabel}</span>
-                      <span className="tabular-nums">+{formatRs(ord.urgentFee)}</span>
-                    </div>
-                  )}
-                  {ord.note && (
-                    <div className="text-[#5C665F] pt-1 border-t border-stone-200">
-                      {lang === 'ur' ? 'ہدایت:' : 'Note:'} {ord.note}
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center">
-                  <select
-                    aria-label={`Status for ${ord.orderNumber}`}
-                    value={ord.status}
-                    disabled={savingId === ord.id}
-                    onChange={(e) => handleStatusChange(ord.id, e.target.value as OrderStatus)}
-                    className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-xs font-semibold bg-white"
-                  >
-                    {STATUS_OPTIONS.map((s) => (
-                      <option key={s} value={s}>
-                        {getStatusBadge(s, lang).label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    aria-label={`Assign rider for ${ord.orderNumber}`}
-                    value={ord.riderId}
-                    disabled={savingId === ord.id || isCancelled}
-                    onChange={(e) => handleAssignRider(ord.id, e.target.value)}
-                    className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-xs font-semibold bg-white disabled:opacity-60"
-                  >
-                    <option value="">{lang === 'ur' ? 'رائیڈر منتخب نہیں' : 'Unassigned Rider'}</option>
-                    {riders
-                      .filter((r) => r.active)
-                      .map((r) => (
-                        <option key={r.uid} value={r.uid}>
-                          {r.name}
-                        </option>
-                      ))}
-                  </select>
-
-                  {hasPin ? (
-                    <a
-                      href={buildGoogleMapsUrl(ord.lat as number, ord.lng as number)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
-                    >
-                      <MapPin className="w-4 h-4 text-[#15803d]" />
-                      <span>{lang === 'ur' ? 'گوگل میپس' : 'Google Maps'}</span>
-                    </a>
-                  ) : (
-                    <div className="min-h-[42px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-[11px] text-stone-400 flex items-center justify-center">
-                      {lang === 'ur' ? 'GPS پن شیئر نہیں کیا گیا' : 'No GPS pin shared'}
-                    </div>
-                  )}
-
-                  <a
-                    href={`tel:${ord.customerPhone.replace(/[^\d+]/g, '')}`}
-                    className="min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
-                  >
-                    <Phone className="w-4 h-4 text-[#15803d]" />
-                    <span>{lang === 'ur' ? 'کسٹمر کو کال کریں' : 'Call Customer'}</span>
-                  </a>
-                </div>
-              </div>
-            );
-          })}
-
-          {!usesLiveProps && hasMore && (
+          {dateFilter && (
             <button
               type="button"
-              onClick={() => loadRemoteOrders(true, nextOffset)}
-              className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white text-sm font-semibold text-[#1A201C] hover:bg-stone-50"
+              onClick={() => setDateFilter('')}
+              aria-label={lang === 'ur' ? 'تاریخ صاف کریں' : 'Clear date filter'}
+              className="absolute end-1.5 w-6 h-6 rounded-md flex items-center justify-center text-stone-500 hover:bg-stone-100"
             >
-              {lang === 'ur' ? 'مزید آرڈرز لوڈ کریں' : 'Load More Orders'}
+              <X className="w-3.5 h-3.5" />
             </button>
+          )}
+        </div>
+
+        <select
+          aria-label={lang === 'ur' ? 'اسٹیٹس فلٹر' : 'Filter by status'}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
+          className="w-full min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+        >
+          {STATUS_FILTERS.map((sf) => (
+            <option key={sf.id} value={sf.id}>
+              {lang === 'ur' ? sf.ur : sf.en}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Older Archived Date View */}
+      {isOlderDateSelected ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Archive className="w-4 h-4 text-[#1B7F4B]" />
+              <h2 className="text-base font-extrabold text-[#1A201C]">
+                {lang === 'ur'
+                  ? `آرکائیو آرڈرز · ${dateFilter}`
+                  : `Archived Orders · ${dateFilter}`}
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-xs font-bold text-[#1A201C] tabular-nums">
+                {filteredArchivedOrders.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDateFilter('')}
+              className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-bold text-[#1B7F4B]"
+            >
+              {lang === 'ur' ? 'آج اور کل کے آرڈرز دیکھیں' : 'Today & Yesterday'}
+            </button>
+          </div>
+
+          {archiveMeta && (
+            <div className="text-xs font-semibold text-[#5C665F]">
+              {lang === 'ur' ? 'کل فروخت:' : 'Total Sales:'}{' '}
+              <span className="text-[#1A201C] font-bold tabular-nums">
+                {formatRs(archiveMeta.totalSales)}
+              </span>
+            </div>
+          )}
+
+          {archiveLoading ? (
+            <div className="space-y-3 animate-pulse">
+              <div className="h-32 bg-stone-200 rounded-xl" />
+              <div className="h-32 bg-stone-200 rounded-xl" />
+            </div>
+          ) : filteredArchivedOrders.length === 0 ? (
+            <div className="bg-white rounded-xl border border-stone-200 p-6 text-center text-sm text-[#5C665F]">
+              {lang === 'ur'
+                ? `${dateFilter} کے لیے کوئی آرڈر موجود نہیں۔`
+                : `No archived orders found for ${dateFilter}.`}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredArchivedOrders.map((ord) =>
+                renderOrderCard(ord, Boolean(archiveMeta?.isArchived))
+              )}
+            </div>
+          )}
+        </section>
+      ) : loading ? (
+        <div className="space-y-3 animate-pulse">
+          <div className="h-32 bg-stone-200 rounded-xl" />
+          <div className="h-32 bg-stone-200 rounded-xl" />
+        </div>
+      ) : (
+        /* Default 2-Day View: Today's Orders at top, Yesterday's Orders directly below */
+        <div className="space-y-6">
+          {(dateFilter === '' || dateFilter === todayKey) && (
+            <section className="space-y-2.5" aria-label="Today's Orders">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#1A201C]">
+                    {lang === 'ur' ? 'آج کے آرڈرز' : "Today's Orders"}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] tabular-nums">
+                    {todayOrders.length}
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-[#5C665F]">{todayKey}</span>
+              </div>
+
+              {todayOrders.length === 0 ? (
+                <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-sm text-[#5C665F]">
+                  {lang === 'ur' ? 'آج کوئی آرڈر نہیں ملا۔' : 'No orders for today.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {todayOrders.map((order) => renderOrderCard(order, false))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {(dateFilter === '' || dateFilter === yesterdayKey) && (
+            <section className="space-y-2.5" aria-label="Yesterday's Orders">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#1A201C]">
+                    {lang === 'ur' ? 'کل کے آرڈرز' : "Yesterday's Orders"}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-xs font-bold text-[#374151] tabular-nums">
+                    {yesterdayOrders.length}
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-[#5C665F]">{yesterdayKey}</span>
+              </div>
+
+              {yesterdayOrders.length === 0 ? (
+                <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-sm text-[#5C665F]">
+                  {lang === 'ur' ? 'کل کوئی آرڈر نہیں تھا۔' : 'No orders from yesterday.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {yesterdayOrders.map((order) => renderOrderCard(order, false))}
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

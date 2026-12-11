@@ -136,10 +136,10 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
   }, [resizeTrigger]);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs text-[#5C665F]">
-        <span className="font-semibold text-[#1A201C] flex items-center gap-1.5">
-          <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px] text-[#5C665F]">
+        <span className="font-semibold text-[#1A201C] flex items-center gap-1">
+          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B]" />
           <span>{lang === 'ur' ? 'سیٹلائٹ میپ پن' : 'Satellite Map Pin'}</span>
         </span>
         <span className="font-mono tabular-nums">
@@ -150,15 +150,19 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       <div
         dir="ltr"
         data-testid="satellite-pin-map"
-        className="relative w-full h-56 sm:h-60 rounded-2xl border border-stone-200 overflow-hidden bg-stone-900"
+        className="relative w-full h-36 rounded-xl border border-stone-200 overflow-hidden bg-stone-900"
       >
         <div ref={containerRef} className="w-full h-full" />
-        <div className="pointer-events-none absolute top-2.5 right-2.5 z-[400] rounded-lg bg-black/65 text-white text-[10px] font-semibold tracking-wide px-2.5 py-1 backdrop-blur-sm">
-          {lang === 'ur' ? 'سیٹلائٹ ویو' : 'Satellite View'}
+        <div className="pointer-events-none absolute top-2 right-2 z-[400] rounded-md bg-black/65 text-white text-[10px] font-semibold tracking-wide px-2 py-0.5 backdrop-blur-sm">
+          {lang === 'ur' ? 'سیٹلائٹ' : 'Satellite'}
         </div>
       </div>
 
-      <p className="text-xs text-[#5C665F]">{t.dragPinHint}</p>
+      <p className="text-[11px] text-[#5C665F] truncate">
+        {lang === 'ur'
+          ? 'نقشے پر ٹیپ کریں یا پن گھما کر گھر کا مقام سیٹ کریں۔'
+          : 'Tap map or drag pin to mark your house gate.'}
+      </p>
     </div>
   );
 };

@@ -241,7 +241,11 @@ export function getStaffSessionStorageKey(): string {
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const headers = new Headers(init.headers);
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -250,12 +254,26 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${activeToken}`);
   }
 
-  const res = await fetch(path, { ...init, headers, cache: 'no-store' });
-  let payload: unknown = null;
+  let res: Response;
   try {
-    payload = await res.json();
+    res = await fetch(normalizedPath, {
+      ...init,
+      headers,
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
   } catch {
-    payload = null;
+    throw new ApiError('Unable to reach server. Please check your internet connection and try again.', 0);
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  let payload: unknown = null;
+  if (contentType.includes('application/json') || res.status !== 204) {
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
   }
 
   if (!res.ok) {
@@ -266,7 +284,11 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(errMsg, res.status);
   }
 
-  if (activeToken && !path.startsWith('/api/auth/') && path !== '/api/login') {
+  if (payload === null && res.status !== 204) {
+    throw new ApiError('Unexpected server response. Please refresh and try again.', res.status);
+  }
+
+  if (activeToken && !normalizedPath.startsWith('/api/auth/') && normalizedPath !== '/api/login') {
     const now = Date.now();
     if (now - lastApiActivityTouch >= 5_000) {
       lastApiActivityTouch = now;

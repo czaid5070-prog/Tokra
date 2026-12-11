@@ -17,12 +17,16 @@ import { getExpenseCategoryLabel } from '../../utils/i18n';
 import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminExpensesReportsProps {
+  mode?: 'expenses' | 'reports' | 'all';
   onDataChanged: () => Promise<void>;
 }
 
 const EXP_CATEGORY_KEYS: ExpenseCategory[] = ['petrol', 'rider_salary', 'packing', 'mobile_load', 'other'];
 
-export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDataChanged }) => {
+export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
+  mode = 'all',
+  onDataChanged,
+}) => {
   const { lang } = useLanguage();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [credits, setCredits] = useState<CustomerCredit[]>([]);
@@ -122,14 +126,28 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
   const totals = useMemo(() => aggregateSummaryTotals(visibleSummaries), [visibleSummaries]);
   const maxChartVal = Math.max(1, ...visibleSummaries.map((s) => Math.max(s.totalSales, s.totalMandiPurchases + s.totalOtherExpenses)));
 
+  const showReports = mode === 'reports' || mode === 'all';
+  const showExpenses = mode === 'expenses' || mode === 'all';
+
   return (
-    <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-[#1A201C]">
-        {lang === 'ur' ? 'کیٹیگری 2: دیگر اخراجات، ادھار کھاتہ اور منافع رپورٹس' : 'Category 2: Other Expenses, Udhaar & Profit Reports'}
+    <div className="space-y-5">
+      <h2 className="text-lg sm:text-xl font-extrabold text-[#1A201C]">
+        {mode === 'expenses'
+          ? lang === 'ur'
+            ? 'اخراجات اور ادھار کھاتہ'
+            : 'Expenses & Udhaar'
+          : mode === 'reports'
+          ? lang === 'ur'
+            ? 'فروخت اور منافع رپورٹس'
+            : 'Sales & Profit'
+          : lang === 'ur'
+          ? 'اخراجات اور منافع رپورٹس'
+          : 'Expenses & Profit Reports'}
       </h2>
 
       {/* P&L Summary & SVG Chart */}
-      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-5 shadow-sm">
+      {showReports && (
+      <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 bg-[#FAF9F6] p-1 rounded-xl border border-stone-200">
             {(['daily', 'weekly', 'monthly'] as const).map((r) => (
@@ -233,9 +251,11 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
           </div>
         )}
       </div>
+      )}
 
       {/* Other Expenses Entry & List */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {showExpenses && (
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-sm">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[#1A201C]">{lang === 'ur' ? 'خرچ شامل کریں' : 'Add Expense'}</h3>
@@ -463,6 +483,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({ onDa
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

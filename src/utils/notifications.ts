@@ -67,8 +67,8 @@ export async function unlockOrderAlertAudio(): Promise<boolean> {
  * Urgent orders play a distinct ascending double-chime.
  * Returns true if the audio played, or false if muted or browser audio is still locked.
  */
-export async function playOrderAlertSound(isUrgent: boolean): Promise<boolean> {
-  if (getAlertsMuted()) return false;
+export async function playOrderAlertSound(isUrgent: boolean, forcePlay = false): Promise<boolean> {
+  if (!forcePlay && getAlertsMuted()) return false;
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
