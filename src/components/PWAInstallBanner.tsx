@@ -8,7 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-const BANNER_DISMISSED_KEY = 'tazasabzi_pwa_banner_dismissed_v1';
+const BANNER_DISMISSED_KEY = 'tokra_pwa_banner_dismissed_v1';
 
 // Module-level shared listener so header button and storefront banner stay synced without double event listeners
 let latestDeferredPrompt: BeforeInstallPromptEvent | null = null;
@@ -117,7 +117,7 @@ const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = (
         <button
           type="button"
           onClick={onClose}
-          className="w-full rounded-xl bg-[#15803d] py-2.5 text-sm font-semibold text-white hover:bg-[#166534]"
+          className="w-full rounded-xl bg-[#1B7F4B] py-2.5 text-sm font-semibold text-white hover:bg-[#15663C]"
         >
           {lang === 'ur' ? 'ٹھیک ہے' : 'OK'}
         </button>
@@ -138,7 +138,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803d] px-3 py-2 text-xs font-semibold text-white hover:bg-[#166534] transition whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B7F4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#15663C] transition whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" />
         <span>{t.installApp}</span>
@@ -154,7 +154,7 @@ export const PWAInstallButton: React.FC = () => {
           onClick={() => setShowIOSModal(true)}
           className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-[#1A201C] hover:bg-stone-50 transition whitespace-nowrap shrink-0"
         >
-          <Download className="w-3.5 h-3.5 text-[#15803d]" />
+          <Download className="w-3.5 h-3.5 text-[#1B7F4B]" />
           <span>{t.installApp}</span>
         </button>
         <IOSInstallGuideModal open={showIOSModal} onClose={() => setShowIOSModal(false)} />
@@ -192,12 +192,12 @@ export const PWAInstallBanner: React.FC = () => {
     <>
       <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-9 h-9 rounded-xl bg-[#15803d] text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-[#1B7F4B] text-white flex items-center justify-center shrink-0">
             <Smartphone className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-bold text-[#1A201C]">
-              {lang === 'ur' ? 'تازہ سبزی موبائل ایپ انسٹال کریں' : 'Install TazaSabzi App'}
+              {lang === 'ur' ? 'ٹوکرہ موبائل ایپ انسٹال کریں' : 'Install Tokra App'}
             </p>
             <p className="text-[11px] sm:text-xs text-[#5C665F]">
               {isInstallable
@@ -220,7 +220,7 @@ export const PWAInstallBanner: React.FC = () => {
             <button
               type="button"
               onClick={() => void install()}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] transition"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t.installApp}</span>
@@ -230,7 +230,7 @@ export const PWAInstallBanner: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowIOSModal(true)}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] transition"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t.installApp}</span>

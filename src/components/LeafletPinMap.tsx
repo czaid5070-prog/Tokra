@@ -5,9 +5,12 @@ import 'leaflet/dist/leaflet.css';
 import { MapPin } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
+export const ARIFWALA_DEFAULT_CENTER: [number, number] = [30.2906, 73.0652];
+export const ARIFWALA_DEFAULT_ZOOM = 15;
+
 interface LeafletPinMapProps {
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   onChange: (lat: number, lng: number) => void;
   resizeTrigger?: number;
 }
@@ -18,9 +21,9 @@ const SATELLITE_LABELS_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 
 const greenPinIcon = L.divIcon({
-  className: 'custom-sabzi-pin',
+  className: 'custom-tokra-pin',
   html: `<div style="width:34px;height:34px;display:flex;align-items:center;justify-content:center;transform:translate(-17px,-34px);">
-    <svg width="34" height="34" viewBox="0 0 24 24" fill="#15803d" stroke="#ffffff" stroke-width="2">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="#1B7F4B" stroke="#ffffff" stroke-width="2">
       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
       <circle cx="12" cy="10" r="3" fill="#ffffff"/>
     </svg>
@@ -29,8 +32,15 @@ const greenPinIcon = L.divIcon({
   iconAnchor: [17, 34],
 });
 
-export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange, resizeTrigger = 0 }) => {
-  const { lang, t } = useLanguage();
+export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({
+  lat = ARIFWALA_DEFAULT_CENTER[0],
+  lng = ARIFWALA_DEFAULT_CENTER[1],
+  onChange,
+  resizeTrigger = 0,
+}) => {
+  const safeLat = Number.isFinite(lat) ? lat : ARIFWALA_DEFAULT_CENTER[0];
+  const safeLng = Number.isFinite(lng) ? lng : ARIFWALA_DEFAULT_CENTER[1];
+  const { lang } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
@@ -54,8 +64,8 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [lat, lng],
-      zoom: 17,
+      center: [safeLat, safeLng],
+      zoom: ARIFWALA_DEFAULT_ZOOM,
       maxZoom: 19,
       zoomControl: true,
     });
@@ -77,7 +87,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     satelliteLayer.addTo(map);
     satelliteLabelsLayer.addTo(map);
 
-    const marker = L.marker([lat, lng], {
+    const marker = L.marker([safeLat, safeLng], {
       draggable: true,
       icon: greenPinIcon,
     }).addTo(map);
@@ -122,12 +132,12 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     if (!map || !marker) return;
 
     const cur = marker.getLatLng();
-    if (Math.abs(cur.lat - lat) > 0.00001 || Math.abs(cur.lng - lng) > 0.00001) {
-      marker.setLatLng([lat, lng]);
-      map.setView([lat, lng], Math.max(map.getZoom(), 17));
+    if (Math.abs(cur.lat - safeLat) > 0.00001 || Math.abs(cur.lng - safeLng) > 0.00001) {
+      marker.setLatLng([safeLat, safeLng]);
+      map.setView([safeLat, safeLng], Math.max(map.getZoom(), 17));
     }
     return scheduleInvalidateSize(map);
-  }, [lat, lng]);
+  }, [safeLat, safeLng]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -143,7 +153,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
           <span>{lang === 'ur' ? 'سیٹلائٹ میپ پن' : 'Satellite Map Pin'}</span>
         </span>
         <span className="font-mono tabular-nums">
-          {lat.toFixed(4)}, {lng.toFixed(4)}
+          {safeLat.toFixed(4)}, {safeLng.toFixed(4)}
         </span>
       </div>
 

@@ -224,7 +224,7 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
 async function startServer() {
   const dataDir = path.resolve(process.cwd(), '.data');
   fs.mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'tazasabzi.sqlite');
+  const dbPath = path.join(dataDir, 'tokra.sqlite');
 
   const sqliteDb = new DatabaseSync(dbPath);
   ensureSqliteMigrations(sqliteDb);
@@ -300,7 +300,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3000);
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`TazaSabzi D1 local server running on http://0.0.0.0:${port}`);
+    console.log(`Tokra D1 local server running on http://0.0.0.0:${port}`);
   });
 }
 

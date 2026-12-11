@@ -163,7 +163,7 @@ test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV wo
   const waWithPin = buildWhatsAppOrderUrl(
     '03001234567',
     {
-      orderNumber: 'TS-1204-8821',
+      orderNumber: 'TK-1204-8821',
       customerName: 'Ali',
       customerPhone: '03009998888',
       houseNo: 'House 12, Street 4',
@@ -184,7 +184,7 @@ test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV wo
   const waOnline = buildWhatsAppOrderUrl(
     '03001234567',
     {
-      orderNumber: 'TS-1204-9900',
+      orderNumber: 'TK-1204-9900',
       customerName: 'Zara',
       customerPhone: '03211112222',
       houseNo: 'Flat 3B',
@@ -247,7 +247,7 @@ test('Online payment helpers support Personal/Business configs, 2 payment method
   const receiptUrl = buildWhatsAppPaymentReceiptUrl(
     '03001234567',
     {
-      orderNumber: 'TS-1205-4455',
+      orderNumber: 'TK-1205-4455',
       paymentMethod: 'online_on_delivery',
       total: 850,
       customerName: 'Bilal',
@@ -256,7 +256,7 @@ test('Online payment helpers support Personal/Business configs, 2 payment method
   );
   const decodedReceipt = decodeURIComponent(receiptUrl);
   assert.ok(receiptUrl.startsWith('https://wa.me/923001234567?text='));
-  assert.ok(decodedReceipt.includes('Order ID: TS-1205-4455'));
+  assert.ok(decodedReceipt.includes('Order ID: TK-1205-4455'));
   assert.ok(decodedReceipt.includes('Payment Type: Online Payment on Delivery'));
   assert.ok(decodedReceipt.includes('Total Amount: Rs 850'));
 });
@@ -305,7 +305,7 @@ test('buildWhatsAppOrderUrl renders (GPS Pin Only) when houseNo is blank with ac
   const waPinOnly = buildWhatsAppOrderUrl(
     '03001234567',
     {
-      orderNumber: 'TS-1206-1111',
+      orderNumber: 'TK-1206-1111',
       customerName: 'Bilal',
       customerPhone: '03009998877',
       houseNo: '',

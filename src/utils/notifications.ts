@@ -1,7 +1,7 @@
 import type { Language, Order } from '../types';
 import { formatRs } from './calculations';
 
-const MUTE_STORAGE_KEY = 'tazasabzi_alerts_muted_v1';
+const MUTE_STORAGE_KEY = 'tokra_alerts_muted_v1';
 
 export function getAlertsMuted(): boolean {
   try {
@@ -152,7 +152,7 @@ export function triggerOrderBrowserNotification(order: Order, lang: Language = '
 
   const options: NotificationOptions = {
     body,
-    tag: `tazasabzi-order-${order.id}`,
+    tag: `tokra-order-${order.id}`,
     icon: '/pwa-192x192.png',
     requireInteraction: Boolean(order.isUrgent),
   };

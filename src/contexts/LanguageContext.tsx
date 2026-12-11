@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { Language } from '../types';
 import { translations } from '../utils/i18n';
 
-const LANG_KEY = 'tazasabzi_lang_v1';
+const LANG_KEY = 'tokra_lang_v1';
 
 interface LanguageContextValue {
   lang: Language;

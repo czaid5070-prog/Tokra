@@ -16,33 +16,14 @@ import type {
   SupplierPayment,
 } from '../types';
 
-const LEGACY_CACHE_KEYS = [
-  'tazasabzi_products_cache_v1',
-  'tazasabzi_colonies_cache_v1',
-  'tazasabzi_colonies_cache_v2',
-  'tazasabzi_settings_cache_v1',
-  'tazasabzi_customer_profile_v1',
-];
-
 const CACHE_KEYS = {
   PRODUCTS: 'tokra_products_cache_v3',
   PRODUCTS_META: 'tokra_products_meta_v2',
   SETTINGS: 'tokra_settings_cache_v3',
 };
 
-if (typeof window !== 'undefined') {
-  try {
-    for (const oldKey of LEGACY_CACHE_KEYS) {
-      localStorage.removeItem(oldKey);
-    }
-  } catch {
-    // ignore storage access issues
-  }
-}
-
 export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
 const AUTH_SESSION_KEY = 'tokra_auth_session_v2';
-const LEGACY_STAFF_SESSION_KEY = 'tazasabzi_staff_session_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -103,13 +84,7 @@ function decodeTokenUserFallback(token: string): AuthUser | undefined {
 function readStoredSession(): StoredAuthSession | null {
   if (typeof window === 'undefined') return null;
   try {
-    let raw = localStorage.getItem(AUTH_SESSION_KEY);
-    if (!raw) {
-      raw = localStorage.getItem(LEGACY_STAFF_SESSION_KEY);
-      if (raw) {
-        localStorage.removeItem(LEGACY_STAFF_SESSION_KEY);
-      }
-    }
+    const raw = localStorage.getItem(AUTH_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
     if (!parsed || typeof parsed.token !== 'string' || typeof parsed.lastActivity !== 'number') {
@@ -138,7 +113,6 @@ function writeStoredSession(session: StoredAuthSession | null): void {
   try {
     if (!session) {
       localStorage.removeItem(AUTH_SESSION_KEY);
-      localStorage.removeItem(LEGACY_STAFF_SESSION_KEY);
     } else {
       localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
     }

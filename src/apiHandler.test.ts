@@ -103,7 +103,7 @@ function createTestContext(extraEnv: Partial<WorkerEnv> = {}) {
 function makeOrderPayload(overrides: Record<string, unknown> = {}) {
   return {
     id: 'ord_AbCdEfGhIjKlMnOpQrStUvWx',
-    orderNumber: 'TS-1205-1001',
+    orderNumber: 'TK-1205-1001',
     customerName: 'Ali Raza',
     customerPhone: '03001234567',
     houseNo: 'House 12, Street 4, Arifwala',
@@ -428,9 +428,9 @@ test('archiveOldOrders compresses orders older than 2 days while keeping Today/Y
      ) VALUES (?, ?, '03001112222', 'Amina Bibi', '03001112222', 'House 9',
        'morning', ?, '[]', 300, 0, 300, 'cod', 'paid', 'delivered', ?)`
   );
-  insertOrder.run('ord_OldArchiveOrder1234567', 'TS-1201-0001', oldDay, oldDay);
-  insertOrder.run('ord_YesterdayOrder12345678', 'TS-1210-0002', yesterday, yesterday);
-  insertOrder.run('ord_TodayActiveOrder123456', 'TS-1211-0003', today, today);
+  insertOrder.run('ord_OldArchiveOrder1234567', 'TK-1201-0001', oldDay, oldDay);
+  insertOrder.run('ord_YesterdayOrder12345678', 'TK-1210-0002', yesterday, yesterday);
+  insertOrder.run('ord_TodayActiveOrder123456', 'TK-1211-0003', today, today);
 
   const result = await archiveOldOrders(env.DB);
   assert.equal(result.archivedOrdersCount, 1);

@@ -1,6 +1,8 @@
 {
-  "name": "Remix TazaSabzi - Fresh Sabzi Delivery",
-  "description": "Mobile-first PWA for fresh colony-based vegetable delivery in Pakistan with Mandi accounting and rider dispatch.",
+  "name": "Tokra — Fresh & Clean",
+  "short_name": "Tokra",
+  "description": "Fresh & Clean vegetables and fruits delivered to your doorstep in Arifwala.",
+  "theme_color": "#1B7F4B",
   "requestFramePermissions": [
     "geolocation"
   ],

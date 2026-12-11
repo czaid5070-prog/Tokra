@@ -1,7 +1,8 @@
 {
-  "name": "react-example",
+  "name": "tokra",
+  "description": "Tokra — Fresh & Clean vegetables and fruits delivered to your doorstep in Arifwala.",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

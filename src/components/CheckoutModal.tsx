@@ -54,7 +54,7 @@ const LazyLeafletPinMap = React.lazy(() => import('./LeafletPinMap'));
 
 // Default Arifwala, Punjab coordinates when dropping a pin without GPS
 const ARIFWALA_DEFAULT_LAT = 30.2906;
-const ARIFWALA_DEFAULT_LNG = 73.0658;
+const ARIFWALA_DEFAULT_LNG = 73.0652;
 
 interface CheckoutModalProps {
   open: boolean;
