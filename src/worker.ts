@@ -11,6 +11,7 @@ interface CloudflareEnv extends WorkerEnv {
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
+  ADMIN_RECOVERY_SECRET?: string;
 }
 
 export default {

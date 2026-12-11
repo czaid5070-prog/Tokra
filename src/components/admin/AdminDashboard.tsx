@@ -29,7 +29,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const expenses = todaySummary?.totalOtherExpenses ?? 0;
   const netProfit = sales - mandiCost - expenses;
   const pendingOrders = activeTodayOrders.filter((o) => o.status !== 'delivered').length;
-  const pendingConfirmation = activeTodayOrders.filter((o) => o.status === 'new').length;
+  const pendingConfirmation = activeTodayOrders.filter((o) => o.status === 'pending').length;
   const urgentActive = activeTodayOrders.filter((o) => o.isUrgent && o.status !== 'delivered').length;
 
   return (
@@ -164,23 +164,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </h3>
           <p className="text-xs text-[#5C665F]">
             {lang === 'ur'
-              ? 'کالونی کے لحاظ سے آرڈرز دیکھیں، رائیڈر لگائیں اور اسٹیٹس اپڈیٹ کریں۔'
-              : 'Filter colony orders, assign riders, and update delivery status.'}
+              ? 'نئے آرڈرز کنفرم کریں، رائیڈر لگائیں اور ڈیلیوری اسٹیٹس اپڈیٹ کریں۔'
+              : 'Confirm pending orders, assign riders, and update delivery status.'}
           </p>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigateTab('colonies')}
+          onClick={() => onNavigateTab('products')}
           className="text-start bg-white rounded-2xl border border-stone-200 p-5 hover:border-[#15803d] transition shadow-sm space-y-1"
         >
           <h3 className="text-sm font-bold text-[#1A201C]">
-            {lang === 'ur' ? '3. کالونی QR کوڈ پرنٹ کریں' : '3. Print Colony QR Codes'}
+            {lang === 'ur' ? '3. روزانہ نرخ اور ہوم آئٹمز' : '3. Daily Rates & Home Showcase'}
           </h3>
           <p className="text-xs text-[#5C665F]">
             {lang === 'ur'
-              ? 'نئی کالونیاں شامل کریں اور گیٹ کے لیے QR پوسٹر ڈاؤن لوڈ/پرنٹ کریں۔'
-              : 'Add housing societies and download/print QR posters for gates.'}
+              ? 'سبزیوں اور پھلوں کے نرخ تبدیل کریں اور ہوم پیج پر دکھانے والے آئٹمز منتخب کریں۔'
+              : 'Update vegetable & fruit rates and choose which items appear on Home.'}
           </p>
         </button>
       </div>

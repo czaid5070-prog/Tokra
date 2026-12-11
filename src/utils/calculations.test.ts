@@ -1,4 +1,4 @@
-// v2
+// v3 - Tokra Phase 1 calculation & helper tests
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -14,11 +14,13 @@ import {
   calculateMandiDailyResult,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
+  getDeliverySlotDisplayLabel,
   getPaymentMethodDisplayLabel,
+  getYesterdayDateKey,
   isOnlinePaymentMethod,
   joinHouseAndLandmark,
+  resolveDeliverySlotSchedule,
   sanitizePhone,
-  slugifyColony,
   splitHouseAndLandmark,
   toCsvString,
 } from './calculations';
@@ -33,6 +35,7 @@ const sampleTomato: Product = {
   pricePerUnit: 140,
   unit: 'kg',
   inStock: true,
+  showOnHome: true,
   imageUrl: '/tomato.jpg',
   sortOrder: 1,
 };
@@ -45,6 +48,7 @@ const sampleSpinach: Product = {
   pricePerUnit: 60,
   unit: 'bunch',
   inStock: true,
+  showOnHome: false,
   imageUrl: '/spinach.jpg',
   sortOrder: 2,
 };
@@ -69,24 +73,24 @@ test('calculateCartTotals applies delivery fee below threshold and waives above 
   assert.equal(above.urgentFee, 0);
   assert.equal(above.total, 560);
 
-  const urgentAbove = calculateCartTotals([{ product: sampleTomato, qty: 4 }], 50, 500, true, 50);
+  const urgentAbove = calculateCartTotals([{ product: sampleTomato, qty: 4 }], 50, 500, true, 100);
   assert.equal(urgentAbove.subtotal, 560);
   assert.equal(urgentAbove.deliveryFee, 0);
-  assert.equal(urgentAbove.urgentFee, 50);
-  assert.equal(urgentAbove.total, 610);
+  assert.equal(urgentAbove.urgentFee, 100);
+  assert.equal(urgentAbove.total, 660);
 });
 
-test('aggregateMandiShoppingList sums required kg across multiple orders', () => {
+test('aggregateMandiShoppingList sums required kg across pending and confirmed orders while excluding cancelled', () => {
   const list = aggregateMandiShoppingList([
     {
-      status: 'new',
+      status: 'pending',
       items: [
         { productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 0.5, pricePerUnit: 140, lineTotal: 70 },
         { productId: 'spinach', nameEn: 'Spinach', nameUr: 'پالک', unit: 'bunch', qty: 2, pricePerUnit: 60, lineTotal: 120 },
       ],
     },
     {
-      status: 'preparing',
+      status: 'confirmed',
       items: [
         { productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 1.5, pricePerUnit: 140, lineTotal: 210 },
       ],
@@ -106,7 +110,11 @@ test('aggregateMandiShoppingList sums required kg across multiple orders', () =>
 });
 
 test('calculateMandiDailyResult and buildDailySummaryPayload compute gross and net profit', () => {
-  const orders = [{ total: 1000, status: 'delivered' as const }, { total: 500, status: 'new' as const }, { total: 900, status: 'cancelled' as const }];
+  const orders = [
+    { total: 1000, status: 'delivered' as const },
+    { total: 500, status: 'pending' as const },
+    { total: 900, status: 'cancelled' as const },
+  ];
   const purchases = [{ totalAmount: 800, amountPaidNow: 500 }];
   const payments = [{ amount: 100 }];
   const expenses = [{ amount: 150 }];
@@ -133,10 +141,13 @@ test('aggregateSummaryTotals sums weekly/monthly summary docs accurately', () =>
   assert.equal(agg.netProfit, 3600);
 });
 
-test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV work cleanly', () => {
-  assert.equal(slugifyColony('Bahria Town Phase 4!'), 'bahria-town-phase-4');
+test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV work cleanly', () => {
   assert.equal(sanitizePhone('0300-1234567'), '923001234567');
   assert.equal(sanitizePhone('+92 321 7654321'), '923217654321');
+  assert.equal(getYesterdayDateKey(new Date('2026-12-11T12:00:00Z')), '2026-12-10');
+  assert.equal(getDeliverySlotDisplayLabel('urgent', 'en'), 'Urgent (45 – 60 mins)');
+  assert.equal(getDeliverySlotDisplayLabel('morning', 'en'), 'Morning (9:00 AM – 1:00 PM)');
+  assert.equal(getDeliverySlotDisplayLabel('evening', 'en'), 'Evening (3:00 PM – 6:00 PM)');
 
   const oid = generateUnguessableOrderId();
   assert.ok(oid.length >= 24);
@@ -149,11 +160,11 @@ test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV w
     '03001234567',
     {
       orderNumber: 'TS-1204-8821',
-      colonyName: 'Bahria Town Phase 4',
       customerName: 'Ali',
       customerPhone: '03009998888',
       houseNo: 'House 12, Street 4',
       deliverySlot: 'morning',
+      deliveryDate: '2026-12-11',
       note: 'Fresh please',
       lat: 33.5495,
       lng: 73.1243,
@@ -161,53 +172,48 @@ test('slugifyColony, sanitizePhone, order ID, maps URL, WhatsApp URLs, and CSV w
       total: 190,
       paymentMethod: 'cod',
     },
-    'TazaSabzi'
+    'Tokra'
   );
   assert.ok(waWithPin.startsWith('https://wa.me/923001234567?text='));
   assert.ok(decodeURIComponent(waWithPin).includes('Map Pin:'));
 
-  const waOnlineNow = buildWhatsAppOrderUrl(
+  const waOnline = buildWhatsAppOrderUrl(
     '03001234567',
     {
       orderNumber: 'TS-1204-9900',
-      colonyName: 'Model Town',
       customerName: 'Zara',
       customerPhone: '03211112222',
       houseNo: 'Flat 3B',
-      deliverySlot: 'evening',
+      deliverySlot: 'urgent',
+      deliveryDate: '2026-12-11',
       note: '',
       lat: null,
       lng: null,
       items: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 1, pricePerUnit: 140, lineTotal: 140 }],
-      total: 190,
-      paymentMethod: 'online_now',
+      total: 290,
+      paymentMethod: 'online_on_delivery',
     },
-    'TazaSabzi'
+    'Tokra'
   );
-  const decodedOnlineNow = decodeURIComponent(waOnlineNow);
-  assert.ok(!decodedOnlineNow.includes('Map Pin:'));
-  assert.ok(decodedOnlineNow.includes('Online Payment (Pay Now)'));
-  assert.ok(!decodedOnlineNow.includes('TxID'));
+  const decodedOnline = decodeURIComponent(waOnline);
+  assert.ok(!decodedOnline.includes('Map Pin:'));
+  assert.ok(decodedOnline.includes('Online Payment on Delivery'));
 
-  assert.equal(buildWhatsAppContactUrl('', 'Model Town'), null);
-  const contactUrl = buildWhatsAppContactUrl('03001234567', 'Model Town');
+  assert.equal(buildWhatsAppContactUrl(''), null);
+  const contactUrl = buildWhatsAppContactUrl('03001234567');
   assert.ok(contactUrl?.startsWith('https://wa.me/923001234567?text='));
-  assert.ok(decodeURIComponent(contactUrl!).includes('Model Town'));
   assert.ok(decodeURIComponent(contactUrl!).includes('Assalam-o-Alaikum'));
 
   const csv = toCsvString(['Name', 'Note'], [['Ali', 'Line, 1']]);
   assert.equal(csv, 'Name,Note\nAli,"Line, 1"');
 });
 
-test('Online payment helpers support Personal/Business configs, labels, and WhatsApp receipt links', () => {
+test('Online payment helpers support Personal/Business configs, 2 payment methods, and WhatsApp receipt links', () => {
   assert.equal(isOnlinePaymentMethod('cod'), false);
-  assert.equal(isOnlinePaymentMethod('online_now'), true);
   assert.equal(isOnlinePaymentMethod('online_on_delivery'), true);
-  assert.equal(isOnlinePaymentMethod('jazzcash'), true);
 
-  assert.equal(getPaymentMethodDisplayLabel('online_now', 'en'), 'Online Payment (Pay Now)');
-  assert.equal(getPaymentMethodDisplayLabel('online_on_delivery', 'en'), 'Online Payment on Order Received');
-  assert.equal(getPaymentMethodDisplayLabel('cod', 'en'), 'Cash on Delivery (COD)');
+  assert.equal(getPaymentMethodDisplayLabel('online_on_delivery', 'en'), 'Online Payment on Delivery');
+  assert.equal(getPaymentMethodDisplayLabel('cod', 'en'), 'Cash on Delivery');
 
   const personalCfg = getActiveOnlinePaymentConfig({
     ...DEFAULT_SETTINGS,
@@ -225,13 +231,13 @@ test('Online payment helpers support Personal/Business configs, labels, and What
     ...DEFAULT_SETTINGS,
     onlinePaymentEnabled: true,
     onlinePaymentMode: 'business',
-    onlineBusinessName: 'TazaSabzi Mart',
+    onlineBusinessName: 'Tokra Mart',
     onlineQrCode: 'data:image/webp;base64,AAA',
     onlineTillId: 'TILL-9001',
   });
   assert.equal(businessCfg.enabled, true);
   assert.equal(businessCfg.mode, 'business');
-  assert.equal(businessCfg.businessName, 'TazaSabzi Mart');
+  assert.equal(businessCfg.businessName, 'Tokra Mart');
   assert.equal(businessCfg.tillId, 'TILL-9001');
 
   const receiptUrl = buildWhatsAppPaymentReceiptUrl(
@@ -242,12 +248,12 @@ test('Online payment helpers support Personal/Business configs, labels, and What
       total: 850,
       customerName: 'Bilal',
     },
-    'TazaSabzi'
+    'Tokra'
   );
   const decodedReceipt = decodeURIComponent(receiptUrl);
   assert.ok(receiptUrl.startsWith('https://wa.me/923001234567?text='));
   assert.ok(decodedReceipt.includes('Order ID: TS-1205-4455'));
-  assert.ok(decodedReceipt.includes('Payment Type: Online Payment on Order Received'));
+  assert.ok(decodedReceipt.includes('Payment Type: Online Payment on Delivery'));
   assert.ok(decodedReceipt.includes('Total Amount: Rs 850'));
 });
 
@@ -296,11 +302,11 @@ test('buildWhatsAppOrderUrl renders (GPS Pin Only) when houseNo is blank with ac
     '03001234567',
     {
       orderNumber: 'TS-1206-1111',
-      colonyName: 'Bahria Town',
       customerName: 'Bilal',
       customerPhone: '03009998877',
       houseNo: '',
       deliverySlot: 'morning',
+      deliveryDate: '2026-12-11',
       note: '',
       lat: 33.5495,
       lng: 73.1243,
@@ -308,11 +314,49 @@ test('buildWhatsAppOrderUrl renders (GPS Pin Only) when houseNo is blank with ac
       total: 190,
       paymentMethod: 'cod',
     },
-    'TazaSabzi'
+    'Tokra'
   );
   const decoded = decodeURIComponent(waPinOnly);
-  assert.ok(decoded.includes('House/Flat: (GPS Pin Only)'));
+  assert.ok(decoded.includes('Address: (GPS Pin Only)'));
   assert.ok(decoded.includes('Map Pin:'));
 });
 
+test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 18:00 PKT to tomorrow while Urgent stays today', () => {
+  // 10:30 AM PKT = 05:30 UTC -> neither Morning nor Evening rolls over
+  const morningOk = new Date('2026-12-11T05:30:00Z');
+  const m1 = resolveDeliverySlotSchedule('morning', morningOk);
+  assert.equal(m1.deliveryDate, '2026-12-11');
+  assert.equal(m1.isTomorrow, false);
+  assert.equal(m1.badgeEn, null);
 
+  const e1 = resolveDeliverySlotSchedule('evening', morningOk);
+  assert.equal(e1.deliveryDate, '2026-12-11');
+  assert.equal(e1.isTomorrow, false);
+
+  // 2:15 PM PKT = 09:15 UTC -> Morning rolls to tomorrow; Evening stays today
+  const afterLunch = new Date('2026-12-11T09:15:00Z');
+  const m2 = resolveDeliverySlotSchedule('morning', afterLunch);
+  assert.equal(m2.deliveryDate, '2026-12-12');
+  assert.equal(m2.isTomorrow, true);
+  assert.equal(m2.badgeEn, 'Kal subah (Tomorrow Morning)');
+
+  const e2 = resolveDeliverySlotSchedule('evening', afterLunch);
+  assert.equal(e2.deliveryDate, '2026-12-11');
+  assert.equal(e2.isTomorrow, false);
+
+  // 7:00 PM PKT = 14:00 UTC -> Both Morning and Evening roll to tomorrow; Urgent stays today
+  const nightPkt = new Date('2026-12-11T14:00:00Z');
+  const m3 = resolveDeliverySlotSchedule('morning', nightPkt);
+  assert.equal(m3.deliveryDate, '2026-12-12');
+  assert.equal(m3.isTomorrow, true);
+
+  const e3 = resolveDeliverySlotSchedule('evening', nightPkt);
+  assert.equal(e3.deliveryDate, '2026-12-12');
+  assert.equal(e3.isTomorrow, true);
+  assert.equal(e3.badgeEn, 'Kal shaam (Tomorrow Evening)');
+
+  const u3 = resolveDeliverySlotSchedule('urgent', nightPkt);
+  assert.equal(u3.deliveryDate, '2026-12-11');
+  assert.equal(u3.isTomorrow, false);
+  assert.equal(u3.badgeEn, null);
+});

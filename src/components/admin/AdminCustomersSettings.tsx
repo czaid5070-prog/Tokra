@@ -1,4 +1,4 @@
-// v2
+// v3 - Tokra Business & Payment Settings + Customers List + Danger Zone (No colonies, social links, standard/urgent fees)
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -40,7 +40,6 @@ type ResetTargetKey =
   | 'customerCredit'
   | 'dailySummaries'
   | 'products'
-  | 'colonies'
   | 'settings'
   | 'riders';
 
@@ -53,16 +52,16 @@ const DAILY_RESET_OPTIONS: {
 }[] = [
   {
     key: 'orders',
-    labelEn: 'Orders',
+    labelEn: 'Orders (Active & Archived)',
     labelUr: 'آرڈرز',
-    descEn: 'All customer order records (orders collection)',
-    descUr: 'تمام کسٹمر آرڈرز کا ریکارڈ',
+    descEn: 'All customer order records and archived order history',
+    descUr: 'تمام کسٹمر آرڈرز اور محفوظ شدہ ریکارڈ',
   },
   {
     key: 'customers',
     labelEn: 'Customers',
     labelUr: 'کسٹمرز',
-    descEn: 'Synced customer directory (customers collection)',
+    descEn: 'Synced customer directory and customer accounts',
     descUr: 'محفوظ شدہ کسٹمر لسٹ',
   },
   {
@@ -106,29 +105,22 @@ const MASTER_RESET_OPTIONS: {
     key: 'products',
     labelEn: 'Products & Daily Rates',
     labelUr: 'سبزیاں، پھل اور نرخ',
-    descEn: 'Vegetable catalog (protected master data)',
+    descEn: 'Vegetable & fruit catalog (protected master data)',
     descUr: 'سبزی و پھلوں کی فہرست (محفوظ بنیادی ڈیٹا)',
-  },
-  {
-    key: 'colonies',
-    labelEn: 'Colonies & QR Codes',
-    labelUr: 'کالونیاں اور QR کوڈز',
-    descEn: 'Colony list and QR slugs (protected master data)',
-    descUr: 'کالونیوں کی فہرست اور QR لنکس',
   },
   {
     key: 'settings',
     labelEn: 'Business & Payment Settings',
     labelUr: 'کاروبار اور ادائیگی کی سیٹنگز',
-    descEn: 'Store name, WhatsApp, Online Payment settings',
+    descEn: 'Store name, WhatsApp, social links & online payment settings',
     descUr: 'دکان کا نام، واٹس ایپ اور آن لائن ادائیگی کی سیٹنگز',
   },
   {
     key: 'riders',
     labelEn: 'Rider Profiles',
     labelUr: 'رائیڈر پروفائلز',
-    descEn: 'Rider directory documents (does not delete Auth login)',
-    descUr: 'رائیڈرز کی فہرست (لاگ ان برقرار رہتا ہے)',
+    descEn: 'Rider directory accounts',
+    descUr: 'رائیڈرز کی فہرست',
   },
 ];
 
@@ -142,27 +134,23 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   const [businessNameEn, setBusinessNameEn] = useState(settings.businessNameEn);
   const [businessNameUr, setBusinessNameUr] = useState(settings.businessNameUr);
   const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber);
-  const [deliveryFee, setDeliveryFee] = useState(String(settings.deliveryFee));
+  const [facebookUrl, setFacebookUrl] = useState(settings.facebookUrl || '');
+  const [tiktokUrl, setTiktokUrl] = useState(settings.tiktokUrl || '');
+  const [standardDeliveryFee, setStandardDeliveryFee] = useState(
+    String(settings.standardDeliveryFee ?? settings.deliveryFee ?? 50)
+  );
   const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(String(settings.freeDeliveryAbove));
-  const [urgentDeliveryFee, setUrgentDeliveryFee] = useState(String(settings.urgentDeliveryFee ?? 50));
+  const [urgentDeliveryFee, setUrgentDeliveryFee] = useState(String(settings.urgentDeliveryFee ?? 100));
 
   // Online Payment Setup (Personal vs Business)
-  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(
-    Boolean(settings.onlinePaymentEnabled || settings.jazzcashEnabled || settings.easypaisaEnabled)
-  );
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(Boolean(settings.onlinePaymentEnabled));
   const [onlinePaymentMode, setOnlinePaymentMode] = useState<OnlinePaymentMode>(
     settings.onlinePaymentMode === 'business' ? 'business' : 'personal'
   );
-  const [onlineAccountName, setOnlineAccountName] = useState(
-    settings.onlineAccountName || settings.jazzcashTitle || settings.easypaisaTitle || ''
-  );
-  const [onlineAccountNumber, setOnlineAccountNumber] = useState(
-    settings.onlineAccountNumber || settings.jazzcashNumber || settings.easypaisaNumber || ''
-  );
+  const [onlineAccountName, setOnlineAccountName] = useState(settings.onlineAccountName || '');
+  const [onlineAccountNumber, setOnlineAccountNumber] = useState(settings.onlineAccountNumber || '');
   const [onlineBusinessName, setOnlineBusinessName] = useState(settings.onlineBusinessName || '');
-  const [onlineQrCode, setOnlineQrCode] = useState(
-    settings.onlineQrCode || settings.jazzcashQr || settings.easypaisaQr || ''
-  );
+  const [onlineQrCode, setOnlineQrCode] = useState(settings.onlineQrCode || '');
   const [onlineTillId, setOnlineTillId] = useState(settings.onlineTillId || '');
 
   const [saving, setSaving] = useState(false);
@@ -178,7 +166,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     customerCredit: false,
     dailySummaries: false,
     products: false,
-    colonies: false,
     settings: false,
     riders: false,
   });
@@ -193,21 +180,17 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setBusinessNameEn(settings.businessNameEn);
     setBusinessNameUr(settings.businessNameUr);
     setWhatsappNumber(settings.whatsappNumber);
-    setDeliveryFee(String(settings.deliveryFee));
+    setFacebookUrl(settings.facebookUrl || '');
+    setTiktokUrl(settings.tiktokUrl || '');
+    setStandardDeliveryFee(String(settings.standardDeliveryFee ?? settings.deliveryFee ?? 50));
     setFreeDeliveryAbove(String(settings.freeDeliveryAbove));
-    setUrgentDeliveryFee(String(settings.urgentDeliveryFee ?? 50));
-    setOnlinePaymentEnabled(
-      Boolean(settings.onlinePaymentEnabled || settings.jazzcashEnabled || settings.easypaisaEnabled)
-    );
+    setUrgentDeliveryFee(String(settings.urgentDeliveryFee ?? 100));
+    setOnlinePaymentEnabled(Boolean(settings.onlinePaymentEnabled));
     setOnlinePaymentMode(settings.onlinePaymentMode === 'business' ? 'business' : 'personal');
-    setOnlineAccountName(
-      settings.onlineAccountName || settings.jazzcashTitle || settings.easypaisaTitle || ''
-    );
-    setOnlineAccountNumber(
-      settings.onlineAccountNumber || settings.jazzcashNumber || settings.easypaisaNumber || ''
-    );
+    setOnlineAccountName(settings.onlineAccountName || '');
+    setOnlineAccountNumber(settings.onlineAccountNumber || '');
     setOnlineBusinessName(settings.onlineBusinessName || '');
-    setOnlineQrCode(settings.onlineQrCode || settings.jazzcashQr || settings.easypaisaQr || '');
+    setOnlineQrCode(settings.onlineQrCode || '');
     setOnlineTillId(settings.onlineTillId || '');
   }, [settings]);
 
@@ -221,7 +204,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Compress aggressively to lightweight WebP (~<= 120KB) so GET /api/settings stays fast on D1
     const compressed = await compressImageFile(file, 420, 120_000);
     setter(compressed);
   };
@@ -232,15 +214,19 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setSavedNotice(false);
     setSettingsError(null);
     try {
+      const stdFee = Math.max(0, Number(standardDeliveryFee) || 0);
       const next: BusinessSettings = {
-        businessNameEn: businessNameEn.trim() || 'TazaSabzi',
-        businessNameUr: businessNameUr.trim() || 'تازہ سبزی',
+        businessNameEn: businessNameEn.trim() || 'Tokra',
+        businessNameUr: businessNameUr.trim() || 'ٹوکرہ',
         whatsappNumber: whatsappNumber.trim(),
-        deliveryFee: Math.max(0, Number(deliveryFee) || 0),
+        facebookUrl: facebookUrl.trim(),
+        tiktokUrl: tiktokUrl.trim(),
+        deliveryFee: stdFee,
+        standardDeliveryFee: stdFee,
         freeDeliveryAbove: Math.max(0, Number(freeDeliveryAbove) || 0),
         urgentDeliveryFee:
           urgentDeliveryFee.trim() === ''
-            ? 50
+            ? 100
             : Math.max(0, Number(urgentDeliveryFee) || 0),
         onlinePaymentEnabled,
         onlinePaymentMode,
@@ -249,14 +235,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         onlineBusinessName: onlineBusinessName.trim(),
         onlineQrCode,
         onlineTillId: onlineTillId.trim(),
-        jazzcashEnabled: settings.jazzcashEnabled,
-        jazzcashTitle: settings.jazzcashTitle,
-        jazzcashNumber: settings.jazzcashNumber,
-        jazzcashQr: settings.jazzcashQr,
-        easypaisaEnabled: settings.easypaisaEnabled,
-        easypaisaTitle: settings.easypaisaTitle,
-        easypaisaNumber: settings.easypaisaNumber,
-        easypaisaQr: settings.easypaisaQr,
       };
       await saveBusinessSettings(next);
       onSettingsSaved(next);
@@ -369,11 +347,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         customerCredit: false,
         dailySummaries: false,
         products: false,
-        colonies: false,
         settings: false,
         riders: false,
       });
-      setResetProgress(`Reset complete: ${totalDeleted} document(s) deleted.`);
+      setResetProgress(`Reset complete: ${totalDeleted} record(s) deleted.`);
       if (onDataReset) {
         await onDataReset();
       }
@@ -422,7 +399,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <label htmlFor="s-wa" className="block text-xs font-semibold text-[#5C665F] mb-1">
                 {lang === 'ur'
                   ? 'رسیدوں اور آرڈرز کے لیے واٹس ایپ نمبر (مثلاً 03001234567)'
-                  : 'WhatsApp Number for Receipts & Orders (e.g. 03001234567 or 923001234567)'}
+                  : 'WhatsApp Number for Receipts & Orders (e.g. 03001234567)'}
               </label>
               <input
                 id="s-wa"
@@ -432,23 +409,18 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onChange={(e) => setWhatsappNumber(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
               />
-              <p className="text-[11px] text-[#5C665F] mt-1">
-                {lang === 'ur'
-                  ? 'کسٹمرز ادائیگی کی رسید کا اسکرین شاٹ اور آرڈر پیغامات اس واٹس ایپ نمبر پر بھیجیں گے۔'
-                  : 'Customers send payment receipt screenshots and order messages to this WhatsApp number.'}
-              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="s-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {lang === 'ur' ? 'ڈیلیوری فیس (روپے)' : 'Delivery Fee (Rs)'}
+                  {lang === 'ur' ? 'معیاری فیس (روپے)' : 'Standard Fee (Rs)'}
                 </label>
                 <input
                   id="s-fee"
                   type="number"
                   min="0"
-                  value={deliveryFee}
-                  onChange={(e) => setDeliveryFee(e.target.value)}
+                  value={standardDeliveryFee}
+                  onChange={(e) => setStandardDeliveryFee(e.target.value)}
                   className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
                 />
               </div>
@@ -479,6 +451,34 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 />
               </div>
             </div>
+
+            <div>
+              <label htmlFor="s-fb" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                {lang === 'ur' ? 'فیس بک پیج لنک (اختیاری)' : 'Facebook Page URL (Optional)'}
+              </label>
+              <input
+                id="s-fb"
+                type="url"
+                placeholder="https://facebook.com/tokra"
+                value={facebookUrl}
+                onChange={(e) => setFacebookUrl(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="s-tt" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                {lang === 'ur' ? 'ٹک ٹاک لنک (اختیاری)' : 'TikTok URL (Optional)'}
+              </label>
+              <input
+                id="s-tt"
+                type="url"
+                placeholder="https://tiktok.com/@tokra"
+                value={tiktokUrl}
+                onChange={(e) => setTiktokUrl(e.target.value)}
+                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
+              />
+            </div>
           </div>
 
           {/* Online Payment Mode Configuration (Personal vs Business) */}
@@ -500,7 +500,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   className="w-4 h-4 accent-[#15803d]"
                 />
                 <span className="text-xs font-bold text-[#1A201C]">
-                  {lang === 'ur' ? 'چیک آؤٹ پر آن لائن ادائیگی فعال کریں' : 'Enable Online Payments at Checkout'}
+                  {lang === 'ur' ? 'چیک آؤٹ پر آن لائن ادائیگی فعال کریں' : 'Enable Online Payment on Delivery'}
                 </span>
               </label>
             </div>
@@ -509,17 +509,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
               {lang === 'ur' ? (
                 <p>
-                  <strong>آسان طریقہ کار:</strong> کسٹمر کو کوئی ٹرانزیکشن آئی ڈی (TID) نہیں لکھنی پڑتی۔ وہ{' '}
-                  <strong>آن لائن ادائیگی (ابھی ادا کریں)</strong> یا <strong>ڈیلیوری پر آن لائن ادائیگی</strong>{' '}
-                  منتخب کرتا ہے، آپ کا فعال پرسنل یا بزنس QR دیکھتا ہے اور{' '}
-                  <strong>واٹس ایپ پر رسید بھیجیں</strong> دبا دیتا ہے۔
+                  کسٹمرز <strong>کیش آن ڈیلیوری</strong> یا <strong>ڈیلیوری پر آن لائن ادائیگی</strong> منتخب کر سکتے
+                  ہیں۔ آن لائن ادائیگی پر آپ کا فعال پرسنل اکاؤنٹ یا بزنس QR دکھایا جاتا ہے۔
                 </p>
               ) : (
                 <p>
-                  <strong>Frictionless Flow:</strong> Customers do not enter any Transaction ID (TID). They choose{' '}
-                  <strong>Online Payment (Pay Now)</strong> or <strong>Online Payment on Order Received</strong>, see
-                  your active Personal or Business QR details at checkout &amp; order tracking, and tap{' '}
-                  <strong>Send Receipt on WhatsApp</strong>.
+                  Customers choose between <strong>Cash on Delivery</strong> and{' '}
+                  <strong>Online Payment on Delivery</strong>, where your active Personal account details or Business
+                  Till ID &amp; QR code are displayed.
                 </p>
               )}
             </div>
@@ -541,8 +538,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   </div>
                   <div className="text-[11px] opacity-80">
                     {lang === 'ur'
-                      ? 'اکاؤنٹ ہولڈر کا نام + موبائل / اکاؤنٹ نمبر'
-                      : 'Account Holder Name + Mobile / Account Number'}
+                      ? 'اکاؤنٹ ٹائٹل + اکاؤنٹ نمبر'
+                      : 'Account Title + Account Number'}
                   </div>
                 </div>
               </button>
@@ -563,8 +560,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   </div>
                   <div className="text-[11px] opacity-80">
                     {lang === 'ur'
-                      ? 'بزنس نام + بزنس QR کوڈ + اختیاری ٹِل آئی ڈی'
-                      : 'Business Name + Business QR Code + Optional Till ID'}
+                      ? 'بزنس نام + ٹِل آئی ڈی + بزنس QR'
+                      : 'Business Name + Till ID + QR Code'}
                   </div>
                 </div>
               </button>
@@ -574,7 +571,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="online-acc-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    {lang === 'ur' ? 'اکاؤنٹ ہولڈر کا نام' : 'Account Holder Name'}
+                    {lang === 'ur' ? 'اکاؤنٹ ٹائٹل / ہولڈر کا نام' : 'Account Title / Holder Name'}
                   </label>
                   <input
                     id="online-acc-name"
@@ -588,8 +585,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 <div>
                   <label htmlFor="online-acc-num" className="block text-xs font-semibold text-[#5C665F] mb-1">
                     {lang === 'ur'
-                      ? 'موبائل / اکاؤنٹ نمبر (JazzCash / Easypaisa / Raast)'
-                      : 'Mobile / Account Number (JazzCash / Easypaisa / Raast)'}
+                      ? 'موبائل / اکاؤنٹ نمبر'
+                      : 'Account / Mobile Number'}
                   </label>
                   <input
                     id="online-acc-num"
@@ -611,7 +608,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     <input
                       id="online-biz-name"
                       type="text"
-                      placeholder="e.g. TazaSabzi Fresh Mart"
+                      placeholder="e.g. Tokra Fresh Mart"
                       value={onlineBusinessName}
                       onChange={(e) => setOnlineBusinessName(e.target.value)}
                       className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
@@ -619,7 +616,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   </div>
                   <div>
                     <label htmlFor="online-till-id" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {lang === 'ur' ? 'ٹِل / اکاؤنٹ آئی ڈی (اختیاری)' : 'Till / Account ID (Optional)'}
+                      {lang === 'ur' ? 'ٹِل آئی ڈی (Till ID)' : 'Till ID'}
                     </label>
                     <input
                       id="online-till-id"
@@ -636,7 +633,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   <span className="block text-xs font-semibold text-[#5C665F]">
                     {lang === 'ur'
                       ? 'بزنس QR کوڈ (تیز لوڈنگ کے لیے خودکار ہلکی تصویر)'
-                      : 'Business QR Code (auto-compressed WebP for fast D1 loading)'}
+                      : 'Business QR Code (auto-compressed for fast D1 loading)'}
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="min-h-[42px] px-4 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
@@ -727,8 +724,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             onClick={() =>
               downloadCsv(
                 'customers-list.csv',
-                ['Name', 'Phone', 'Colony', 'House/Flat', 'Orders', 'Total Spent (Rs)'],
-                customers.map((c) => [c.name, c.phone, c.lastColonySlug, c.lastHouseNo, c.totalOrders, c.totalSpent])
+                ['Name', 'Username', 'Email', 'Phone', 'Address', 'Orders', 'Total Spent (Rs)'],
+                customers.map((c) => [
+                  c.name,
+                  c.username || '',
+                  c.email || '',
+                  c.phone,
+                  c.lastHouseNo,
+                  c.totalOrders,
+                  c.totalSpent,
+                ])
               )
             }
             className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold flex items-center gap-1.5"
@@ -755,17 +760,18 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   <td colSpan={5} className="py-8 text-center text-xs text-[#5C665F]">
                     {lang === 'ur'
                       ? 'آرڈرز آنے پر کسٹمرز کا ریکارڈ خودکار یہاں شامل ہوتا ہے۔'
-                      : 'Customers appear automatically after syncing orders.'}
+                      : 'Customers appear automatically after orders or customer registration.'}
                   </td>
                 </tr>
               ) : (
                 customers.map((c) => (
                   <tr key={c.id}>
-                    <td className="py-3 px-4 font-bold text-[#1A201C]">{c.name}</td>
-                    <td className="py-3 px-4 font-mono text-xs">{c.phone}</td>
-                    <td className="py-3 px-4 text-xs text-[#5C665F]">
-                      {c.lastColonySlug} · {c.lastHouseNo}
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-[#1A201C]">{c.name}</div>
+                      {c.username && <div className="text-xs text-[#5C665F]">@{c.username}</div>}
                     </td>
+                    <td className="py-3 px-4 font-mono text-xs">{c.phone}</td>
+                    <td className="py-3 px-4 text-xs text-[#5C665F]">{c.lastHouseNo || '—'}</td>
                     <td className="py-3 px-4 text-end tabular-nums">{c.totalOrders}</td>
                     <td className="py-3 px-4 text-end tabular-nums font-bold text-[#15803d]">
                       {formatRs(c.totalSpent)}
@@ -791,14 +797,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </h3>
               <p className="text-xs text-red-800 mt-0.5">
                 {lang === 'ur'
-                  ? 'منتخب کردہ ڈیٹا مستقل طور پر حذف ہو جائے گا۔ ری سیٹ سے پہلے CSV بیک اپ ضرور ڈاؤن لوڈ کریں۔ بنیادی ڈیٹا (سبزیاں، کالونیاں، سیٹنگز، رائیڈرز) جب تک آپ منتخب نہ کریں محفوظ رہتا ہے۔'
-                  : 'Permanently delete selected data in batches of 500. Export a CSV backup before resetting. Master data (products, colonies, settings, riders) stays untouched unless explicitly ticked below.'}
+                  ? 'منتخب کردہ ڈیٹا مستقل طور پر حذف ہو جائے گا۔ ری سیٹ سے پہلے CSV بیک اپ ضرور ڈاؤن لوڈ کریں۔'
+                  : 'Permanently delete selected data. Export a CSV backup before resetting. Master data stays untouched unless explicitly ticked below.'}
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Daily Operational Data */}
             <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#5C665F]">
                 {lang === 'ur' ? 'روزمرہ آپریشنل و حسابات کا ڈیٹا' : 'Operational & Accounting Data'}
@@ -825,7 +830,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               ))}
             </div>
 
-            {/* Protected Master Data */}
             <div className="bg-white rounded-xl border border-amber-200 p-4 space-y-2.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
                 {lang === 'ur' ? 'محفوظ بنیادی ڈیٹا (صرف ضرورت پر منتخب کریں)' : 'Protected Master Data (Tick Only If Intended)'}
@@ -853,7 +857,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
           </div>
 
-          {/* Step 1: CSV Backup + Step 2: Type RESET */}
           <div className="bg-white rounded-xl border border-red-200 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

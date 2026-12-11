@@ -1,8 +1,8 @@
-// v3 - Cloudflare D1 / Worker API client
+// v4 - Tokra Cloudflare D1 / Worker API client (Phase 1 optimized)
 import { DEFAULT_SETTINGS } from '../data/seedData';
 import type {
+  ArchivedOrdersDay,
   BusinessSettings,
-  Colony,
   Customer,
   CustomerCredit,
   DailySummary,
@@ -12,7 +12,6 @@ import type {
   Product,
   Purchase,
   Rider,
-  SubAdmin,
   Supplier,
   SupplierPayment,
 } from '../types';
@@ -20,15 +19,15 @@ import type {
 const LEGACY_CACHE_KEYS = [
   'tazasabzi_products_cache_v1',
   'tazasabzi_colonies_cache_v1',
+  'tazasabzi_colonies_cache_v2',
   'tazasabzi_settings_cache_v1',
   'tazasabzi_customer_profile_v1',
 ];
 
 const CACHE_KEYS = {
-  PRODUCTS: 'tazasabzi_products_cache_v2',
-  PRODUCTS_META: 'tazasabzi_products_meta_v1',
-  COLONIES: 'tazasabzi_colonies_cache_v2',
-  SETTINGS: 'tazasabzi_settings_cache_v2',
+  PRODUCTS: 'tokra_products_cache_v3',
+  PRODUCTS_META: 'tokra_products_meta_v2',
+  SETTINGS: 'tokra_settings_cache_v3',
 };
 
 if (typeof window !== 'undefined') {
@@ -42,7 +41,8 @@ if (typeof window !== 'undefined') {
 }
 
 export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
-const STAFF_SESSION_KEY = 'tazasabzi_staff_session_v1';
+const AUTH_SESSION_KEY = 'tokra_auth_session_v2';
+const LEGACY_STAFF_SESSION_KEY = 'tazasabzi_staff_session_v1';
 
 export class ApiError extends Error {
   status: number;
@@ -57,15 +57,15 @@ export interface AuthUser {
   uid: string;
   username: string;
   email: string;
-  role: 'admin' | 'sub_admin' | 'rider';
+  role: 'admin' | 'rider' | 'customer';
 }
 
-interface StoredStaffSession {
+interface StoredAuthSession {
   token: string;
   lastActivity: number;
   user?: AuthUser;
   riderProfile?: Rider | null;
-  subAdminProfile?: SubAdmin | null;
+  customerProfile?: Customer | null;
 }
 
 function decodeTokenUserFallback(token: string): AuthUser | undefined {
@@ -75,16 +75,17 @@ function decodeTokenUserFallback(token: string): AuthUser | undefined {
     const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((payloadB64.length + 3) % 4);
     const json = atob(padded);
     const parsed = JSON.parse(json) as { uid?: string; username?: string; email?: string; role?: string };
-    const uname = typeof parsed?.username === 'string' && parsed.username
-      ? parsed.username
-      : typeof parsed?.email === 'string'
-      ? parsed.email
-      : '';
+    const uname =
+      typeof parsed?.username === 'string' && parsed.username
+        ? parsed.username
+        : typeof parsed?.email === 'string'
+        ? parsed.email
+        : '';
     if (
       parsed &&
       typeof parsed.uid === 'string' &&
       uname &&
-      (parsed.role === 'admin' || parsed.role === 'sub_admin' || parsed.role === 'rider')
+      (parsed.role === 'admin' || parsed.role === 'rider' || parsed.role === 'customer')
     ) {
       return {
         uid: parsed.uid,
@@ -99,35 +100,47 @@ function decodeTokenUserFallback(token: string): AuthUser | undefined {
   return undefined;
 }
 
-function readStoredSession(): StoredStaffSession | null {
+function readStoredSession(): StoredAuthSession | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(STAFF_SESSION_KEY);
+    let raw = localStorage.getItem(AUTH_SESSION_KEY);
+    if (!raw) {
+      raw = localStorage.getItem(LEGACY_STAFF_SESSION_KEY);
+      if (raw) {
+        localStorage.removeItem(LEGACY_STAFF_SESSION_KEY);
+      }
+    }
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredStaffSession>;
+    const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
     if (!parsed || typeof parsed.token !== 'string' || typeof parsed.lastActivity !== 'number') {
-      localStorage.removeItem(STAFF_SESSION_KEY);
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      return null;
+    }
+    const decoded = parsed.user ?? decodeTokenUserFallback(parsed.token);
+    if (!decoded || (decoded.role !== 'admin' && decoded.role !== 'rider' && decoded.role !== 'customer')) {
+      localStorage.removeItem(AUTH_SESSION_KEY);
       return null;
     }
     return {
       token: parsed.token,
       lastActivity: parsed.lastActivity,
-      user: parsed.user ?? decodeTokenUserFallback(parsed.token),
+      user: decoded,
       riderProfile: parsed.riderProfile ?? null,
-      subAdminProfile: parsed.subAdminProfile ?? null,
+      customerProfile: parsed.customerProfile ?? null,
     };
   } catch {
     return null;
   }
 }
 
-function writeStoredSession(session: StoredStaffSession | null): void {
+function writeStoredSession(session: StoredAuthSession | null): void {
   if (typeof window === 'undefined') return;
   try {
     if (!session) {
-      localStorage.removeItem(STAFF_SESSION_KEY);
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem(LEGACY_STAFF_SESSION_KEY);
     } else {
-      localStorage.setItem(STAFF_SESSION_KEY, JSON.stringify(session));
+      localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
     }
   } catch {
     // ignore storage errors
@@ -142,7 +155,7 @@ export function setApiAuthSession(
     token: string;
     user?: AuthUser;
     riderProfile?: Rider | null;
-    subAdminProfile?: SubAdmin | null;
+    customerProfile?: Customer | null;
   } | null,
   lastActivityTimestamp: number = Date.now()
 ): void {
@@ -154,7 +167,8 @@ export function setApiAuthSession(
       lastActivity: lastActivityTimestamp,
       user: session.user ?? existing?.user ?? decodeTokenUserFallback(session.token),
       riderProfile: session.riderProfile !== undefined ? session.riderProfile : existing?.riderProfile ?? null,
-      subAdminProfile: session.subAdminProfile !== undefined ? session.subAdminProfile : existing?.subAdminProfile ?? null,
+      customerProfile:
+        session.customerProfile !== undefined ? session.customerProfile : existing?.customerProfile ?? null,
     });
   } else {
     writeStoredSession(null);
@@ -200,7 +214,7 @@ export function getStoredStaffSessionInfo(): {
   expired: boolean;
   user?: AuthUser;
   riderProfile?: Rider | null;
-  subAdminProfile?: SubAdmin | null;
+  customerProfile?: Customer | null;
 } | null {
   const stored = readStoredSession();
   if (!stored) return null;
@@ -218,12 +232,12 @@ export function touchStaffSessionActivity(timestamp: number = Date.now()): void 
     lastActivity: timestamp,
     user: existing?.user ?? decodeTokenUserFallback(token),
     riderProfile: existing?.riderProfile ?? null,
-    subAdminProfile: existing?.subAdminProfile ?? null,
+    customerProfile: existing?.customerProfile ?? null,
   });
 }
 
 export function getStaffSessionStorageKey(): string {
-  return STAFF_SESSION_KEY;
+  return AUTH_SESSION_KEY;
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -252,8 +266,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(errMsg, res.status);
   }
 
-  // Keep 1-hour idle timer fresh on successful authenticated API activity
-  if (activeToken && !path.startsWith('/api/auth/')) {
+  if (activeToken && !path.startsWith('/api/auth/') && path !== '/api/login') {
     const now = Date.now();
     if (now - lastApiActivityTouch >= 5_000) {
       lastApiActivityTouch = now;
@@ -285,7 +298,6 @@ export function clearCatalogCaches(): void {
   try {
     localStorage.removeItem(CACHE_KEYS.PRODUCTS);
     localStorage.removeItem(CACHE_KEYS.PRODUCTS_META);
-    localStorage.removeItem(CACHE_KEYS.COLONIES);
     localStorage.removeItem(CACHE_KEYS.SETTINGS);
   } catch {
     // ignore
@@ -296,16 +308,8 @@ export function hasCachedProducts(): boolean {
   return readCache<Product[]>(CACHE_KEYS.PRODUCTS) !== null;
 }
 
-export function hasCachedColonies(): boolean {
-  return readCache<Colony[]>(CACHE_KEYS.COLONIES) !== null;
-}
-
 export function getCachedProducts(): Product[] {
   return readCache<Product[]>(CACHE_KEYS.PRODUCTS) ?? [];
-}
-
-export function getCachedColonies(): Colony[] {
-  return readCache<Colony[]>(CACHE_KEYS.COLONIES) ?? [];
 }
 
 export function getCachedSettings(): BusinessSettings {
@@ -313,7 +317,7 @@ export function getCachedSettings(): BusinessSettings {
   return { ...DEFAULT_SETTINGS, ...(cached ?? {}) };
 }
 
-// ---------- AUTHENTICATION ----------
+// ---------- AUTHENTICATION & PASSWORD RECOVERY ----------
 
 export async function fetchAuthStatus(): Promise<{
   adminConfigured: boolean;
@@ -326,20 +330,73 @@ export async function fetchAuthStatus(): Promise<{
 export async function setupFirstAdmin(
   username: string,
   password: string
-): Promise<{ token: string; user: AuthUser }> {
+): Promise<{ token: string; user: AuthUser; recoveryCodes?: string[] }> {
   return apiRequest('/api/auth/setup-admin', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });
 }
 
-export async function loginStaff(
+export async function loginAccount(
   username: string,
   password: string
-): Promise<{ token: string; user: AuthUser; riderProfile?: Rider | null; subAdminProfile?: SubAdmin | null }> {
-  return apiRequest('/api/auth/login', {
+): Promise<{
+  token: string;
+  user: AuthUser;
+  riderProfile?: Rider | null;
+  customerProfile?: Customer | null;
+}> {
+  return apiRequest('/api/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+  });
+}
+
+// Backward-compatible alias
+export const loginStaff = loginAccount;
+
+export async function registerCustomer(data: {
+  name: string;
+  username: string;
+  email?: string;
+  phone: string;
+  password: string;
+  houseNo?: string;
+  lat?: number | null;
+  lng?: number | null;
+}): Promise<{
+  token: string;
+  user: AuthUser;
+  customerProfile?: Customer | null;
+}> {
+  return apiRequest('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function resetCustomerPassword(data: {
+  username?: string;
+  email: string;
+  phone: string;
+  newPassword: string;
+  forgotUsername?: boolean;
+}): Promise<{ ok: boolean; username?: string }> {
+  return apiRequest('/api/auth/customer-reset-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function resetAdminPassword(data: {
+  username: string;
+  recoveryCode: string;
+  recoverySecret?: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; username: string; recoveryCodes: string[] }> {
+  return apiRequest('/api/auth/admin-reset-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
   });
 }
 
@@ -347,6 +404,8 @@ export async function fetchMainAdminAccount(): Promise<{
   username: string;
   source: string;
   updatedAt: string | null;
+  recoveryCodesRemaining?: number;
+  recoverySecretEnabled?: boolean;
 }> {
   return apiRequest('/api/admin/account');
 }
@@ -355,7 +414,7 @@ export async function updateMainAdminAccount(data: {
   currentPassword: string;
   newUsername?: string;
   newPassword?: string;
-}): Promise<{ ok: boolean; token: string; user: AuthUser }> {
+}): Promise<{ ok: boolean; token: string; user: AuthUser; recoveryCodes?: string[] }> {
   return apiRequest('/api/admin/account', {
     method: 'PUT',
     body: JSON.stringify(data),
@@ -366,7 +425,7 @@ export async function fetchCurrentStaff(): Promise<{
   token?: string;
   user: AuthUser;
   riderProfile: Rider | null;
-  subAdminProfile?: SubAdmin | null;
+  customerProfile?: Customer | null;
 }> {
   return apiRequest('/api/auth/me');
 }
@@ -375,7 +434,7 @@ export async function refreshStaffSession(): Promise<{
   token: string;
   user: AuthUser;
   riderProfile: Rider | null;
-  subAdminProfile?: SubAdmin | null;
+  customerProfile?: Customer | null;
 }> {
   return apiRequest('/api/auth/refresh', { method: 'POST' });
 }
@@ -386,6 +445,26 @@ export async function logoutStaff(): Promise<void> {
   } catch {
     // ignore network errors on logout
   }
+}
+
+export async function fetchCustomerOrders(): Promise<Order[]> {
+  const res = await apiRequest<{ orders: Order[] }>('/api/customer/orders');
+  return res.orders;
+}
+
+export async function updateCustomerProfile(data: {
+  name?: string;
+  phone?: string;
+  email?: string;
+  houseNo?: string;
+  lat?: number | null;
+  lng?: number | null;
+}): Promise<Customer | null> {
+  const res = await apiRequest<{ ok: boolean; customerProfile: Customer | null }>('/api/customer/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return res.customerProfile ?? null;
 }
 
 // ---------- PUBLIC CATALOG & SETTINGS ----------
@@ -437,21 +516,13 @@ export async function fetchProducts(
   }
 }
 
-export async function fetchColonies(): Promise<{ colonies: Colony[]; fromServer: boolean }> {
+export async function fetchBusinessSettings(forceFresh = false): Promise<BusinessSettings> {
   try {
-    const res = await apiRequest<{ colonies: Colony[] }>('/api/colonies');
-    writeCache(CACHE_KEYS.COLONIES, res.colonies);
-    return { colonies: res.colonies, fromServer: true };
-  } catch (err) {
-    console.warn('Using cached colonies:', err);
-    return { colonies: getCachedColonies(), fromServer: false };
-  }
-}
-
-export async function fetchBusinessSettings(): Promise<BusinessSettings> {
-  try {
-    const res = await apiRequest<{ settings: BusinessSettings }>('/api/settings');
-    const settings: BusinessSettings = { ...DEFAULT_SETTINGS, ...res.settings };
+    const url = forceFresh ? `/api/settings?fresh=1&_=${Date.now()}` : '/api/settings';
+    const res = await fetch(url, { cache: forceFresh ? 'no-store' : 'default' });
+    if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
+    const data = (await res.json()) as { settings: BusinessSettings };
+    const settings: BusinessSettings = { ...DEFAULT_SETTINGS, ...data.settings };
     writeCache(CACHE_KEYS.SETTINGS, settings);
     return settings;
   } catch {
@@ -483,7 +554,7 @@ export async function fetchOrderById(orderId: string): Promise<Order | null> {
   }
 }
 
-// ---------- ADMIN PRODUCTS & COLONIES ----------
+// ---------- ADMIN PRODUCTS & SETTINGS ----------
 
 export async function saveProduct(id: string, data: Omit<Product, 'id' | 'updatedAt'>): Promise<void> {
   await apiRequest(`/api/admin/products/${encodeURIComponent(id)}`, {
@@ -515,30 +586,6 @@ export async function deleteProduct(id: string): Promise<void> {
   }
 }
 
-export async function saveColony(
-  id: string,
-  data: Omit<Colony, 'id' | 'createdAt'>,
-  _isNew?: boolean
-): Promise<void> {
-  await apiRequest(`/api/admin/colonies/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-  const cached = getCachedColonies();
-  const idx = cached.findIndex((c) => c.id === id);
-  const nextItem: Colony = { id, ...data };
-  const nextList = idx >= 0 ? cached.map((c) => (c.id === id ? nextItem : c)) : [...cached, nextItem];
-  writeCache(CACHE_KEYS.COLONIES, nextList);
-}
-
-export async function deleteColony(id: string): Promise<void> {
-  await apiRequest(`/api/admin/colonies/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
-  const cached = getCachedColonies().filter((c) => c.id !== id);
-  writeCache(CACHE_KEYS.COLONIES, cached);
-}
-
 export async function saveBusinessSettings(settings: Omit<BusinessSettings, 'updatedAt'>): Promise<void> {
   await apiRequest('/api/admin/settings', {
     method: 'PUT',
@@ -551,15 +598,15 @@ export async function saveBusinessSettings(settings: Omit<BusinessSettings, 'upd
 
 export async function fetchOrdersPage(options: {
   dateKey?: string;
-  colonySlug?: string;
   status?: OrderStatus | 'all';
+  since?: string;
   pageSize?: number;
   offset?: number;
-}): Promise<{ orders: Order[]; nextOffset: number; hasMore: boolean }> {
+}): Promise<{ orders: Order[]; nextOffset: number; hasMore: boolean; serverTime?: string; incremental?: boolean }> {
   const params = new URLSearchParams();
   if (options.dateKey) params.set('dateKey', options.dateKey);
-  if (options.colonySlug && options.colonySlug !== 'all') params.set('colonySlug', options.colonySlug);
   if (options.status && options.status !== 'all') params.set('status', options.status);
+  if (options.since) params.set('since', options.since);
   params.set('limit', String(options.pageSize ?? 25));
   params.set('offset', String(options.offset ?? 0));
 
@@ -569,6 +616,21 @@ export async function fetchOrdersPage(options: {
 export async function fetchOrdersByDate(dateKey: string): Promise<Order[]> {
   const res = await fetchOrdersPage({ dateKey, pageSize: 200, offset: 0 });
   return res.orders;
+}
+
+export async function fetchArchivedOrders(dateKey?: string): Promise<ArchivedOrdersDay[]> {
+  if (dateKey) {
+    const res = await apiRequest<{ archive: ArchivedOrdersDay | null }>(
+      `/api/admin/orders/archived?dateKey=${encodeURIComponent(dateKey)}`
+    );
+    return res.archive ? [res.archive] : [];
+  }
+  const res = await apiRequest<{ archives: ArchivedOrdersDay[] }>('/api/admin/orders/archived');
+  return res.archives ?? [];
+}
+
+export async function triggerOrdersArchive(): Promise<{ archivedOrdersCount: number; archivedDays: number }> {
+  return apiRequest('/api/admin/orders/archive', { method: 'POST' });
 }
 
 export async function adminUpdateOrder(
@@ -644,7 +706,9 @@ export async function deleteRiderProfile(uid: string): Promise<void> {
   });
 }
 
-export async function fetchActiveRidersList(): Promise<{ uid: string; name: string; username?: string; active: boolean }[]> {
+export async function fetchActiveRidersList(): Promise<
+  { uid: string; name: string; username?: string; active: boolean }[]
+> {
   const res = await apiRequest<{ riders: { uid: string; name: string; username?: string; active?: boolean }[] }>(
     '/api/admin/orders/active-riders'
   );
@@ -654,56 +718,6 @@ export async function fetchActiveRidersList(): Promise<{ uid: string; name: stri
     username: r.username,
     active: r.active !== false,
   }));
-}
-
-// ---------- SUB-ADMINS / STAFF (MAIN ADMIN ONLY) ----------
-
-export async function fetchSubAdmins(): Promise<SubAdmin[]> {
-  const res = await apiRequest<{ subAdmins: SubAdmin[] }>('/api/admin/sub-admins');
-  return res.subAdmins;
-}
-
-export async function createSubAdminAccount(data: {
-  name: string;
-  username: string;
-  password: string;
-  phone?: string;
-}): Promise<string> {
-  const res = await apiRequest<{ ok: boolean; uid: string }>('/api/admin/sub-admins', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  return res.uid;
-}
-
-export async function updateSubAdminAccount(
-  uid: string,
-  data: {
-    name?: string;
-    username?: string;
-    phone?: string;
-    password?: string;
-    active?: boolean;
-  }
-): Promise<void> {
-  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(data),
-  });
-}
-
-export async function toggleSubAdminActive(uid: string, active: boolean): Promise<void> {
-  await updateSubAdminAccount(uid, { active });
-}
-
-export async function resetSubAdminPassword(uid: string, password: string): Promise<void> {
-  await updateSubAdminAccount(uid, { password });
-}
-
-export async function deleteSubAdminAccount(uid: string): Promise<void> {
-  await apiRequest(`/api/admin/sub-admins/${encodeURIComponent(uid)}`, {
-    method: 'DELETE',
-  });
 }
 
 // ---------- CUSTOMERS & SUMMARIES (ADMIN ONLY) ----------
@@ -858,8 +872,6 @@ export async function batchDeleteCollection(
       } catch {
         // ignore
       }
-    } else if (collectionName === 'colonies') {
-      writeCache(CACHE_KEYS.COLONIES, []);
     } else if (collectionName === 'settings') {
       writeCache(CACHE_KEYS.SETTINGS, DEFAULT_SETTINGS);
     }

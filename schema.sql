@@ -1,6 +1,9 @@
--- TazaSabzi Cloudflare D1 (SQLite) Database Schema
+-- Tokra Cloudflare D1 (SQLite) Database Schema (Phase 1 Optimized)
+-- Keep existing Cloudflare D1 binding/database names in wrangler.jsonc untouched.
 -- Run locally: npx wrangler d1 execute tazasabzi-db --local --file=./schema.sql
 -- Run remotely: npx wrangler d1 execute tazasabzi-db --remote --file=./schema.sql
+-- NOTE: All statements are idempotent (CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS)
+--       and never drop existing tables or data.
 
 CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY,
@@ -10,6 +13,7 @@ CREATE TABLE IF NOT EXISTS products (
   price_per_unit REAL NOT NULL,
   unit TEXT NOT NULL DEFAULT 'kg',
   in_stock INTEGER NOT NULL DEFAULT 1,
+  show_on_home INTEGER NOT NULL DEFAULT 1,
   image_url TEXT NOT NULL DEFAULT '', -- Supports 200-300KB+ base64 WebP/JPEG data URLs
   sort_order INTEGER NOT NULL DEFAULT 10,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -19,31 +23,15 @@ CREATE INDEX IF NOT EXISTS idx_products_sort ON products(sort_order, name_en);
 CREATE INDEX IF NOT EXISTS idx_products_instock ON products(in_stock);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 
-CREATE TABLE IF NOT EXISTS colonies (
-  id TEXT PRIMARY KEY,
-  name_en TEXT NOT NULL,
-  name_ur TEXT NOT NULL,
-  slug TEXT NOT NULL UNIQUE,
-  city TEXT NOT NULL DEFAULT 'Pakistan',
-  default_lat REAL NOT NULL DEFAULT 0,
-  default_lng REAL NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_colonies_slug ON colonies(slug);
-CREATE INDEX IF NOT EXISTS idx_colonies_active ON colonies(active);
-
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
   order_number TEXT NOT NULL,
-  colony_id TEXT NOT NULL,
-  colony_slug TEXT NOT NULL,
-  colony_name TEXT NOT NULL,
+  customer_id TEXT NOT NULL DEFAULT '',
   customer_name TEXT NOT NULL,
   customer_phone TEXT NOT NULL,
   house_no TEXT NOT NULL,
-  delivery_slot TEXT NOT NULL DEFAULT 'morning',
+  delivery_slot TEXT NOT NULL DEFAULT 'morning', -- 'morning' | 'evening' | 'urgent'
+  delivery_date TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   lat REAL,
   lng REAL,
@@ -51,13 +39,13 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal REAL NOT NULL,
   delivery_fee REAL NOT NULL DEFAULT 0,
   total REAL NOT NULL,
-  payment_method TEXT NOT NULL DEFAULT 'cod',
+  payment_method TEXT NOT NULL DEFAULT 'cod', -- 'cod' | 'online_on_delivery'
   payment_status TEXT NOT NULL DEFAULT 'pending',
   transaction_id TEXT NOT NULL DEFAULT '',
   sender_number TEXT NOT NULL DEFAULT '',
   is_urgent INTEGER NOT NULL DEFAULT 0,
   urgent_fee REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'new',
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'confirmed' | 'delivered' | 'cancelled'
   rider_id TEXT NOT NULL DEFAULT '',
   rider_name TEXT NOT NULL DEFAULT '',
   date_key TEXT NOT NULL,
@@ -65,11 +53,33 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Trimmed redundant indexes to stay well within Cloudflare D1 Free 100k row-writes/day limit
-CREATE INDEX IF NOT EXISTS idx_orders_colony_slug ON orders(colony_slug);
+-- Trimmed indexes optimized for D1 free-tier read/write budgets and incremental polling
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
 CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);
+
+-- Compressed archive of orders older than 2 days (older than yesterday), grouped by date_key
+CREATE TABLE IF NOT EXISTS archived_orders (
+  date_key TEXT PRIMARY KEY,
+  compressed_payload TEXT NOT NULL,
+  order_count INTEGER NOT NULL DEFAULT 0,
+  total_sales REAL NOT NULL DEFAULT 0,
+  archived_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Compressed archive of customer order history older than 2 days (keeps customer profiles & repeat counts intact)
+CREATE TABLE IF NOT EXISTS archived_customer_orders (
+  id TEXT PRIMARY KEY,
+  customer_key TEXT NOT NULL,
+  date_key TEXT NOT NULL,
+  compressed_payload TEXT NOT NULL,
+  order_count INTEGER NOT NULL DEFAULT 0,
+  total_spent REAL NOT NULL DEFAULT 0,
+  archived_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_archived_cust_orders_key ON archived_customer_orders(customer_key, date_key DESC);
 
 CREATE TABLE IF NOT EXISTS riders (
   id TEXT PRIMARY KEY,
@@ -86,28 +96,16 @@ CREATE TABLE IF NOT EXISTS riders (
 CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username);
 CREATE INDEX IF NOT EXISTS idx_riders_active ON riders(active);
 
-CREATE TABLE IF NOT EXISTS sub_admins (
-  id TEXT PRIMARY KEY,
-  uid TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  username TEXT NOT NULL UNIQUE,
-  phone TEXT NOT NULL DEFAULT '',
-  password_hash TEXT NOT NULL,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_sub_admins_username ON sub_admins(username);
-CREATE INDEX IF NOT EXISTS idx_sub_admins_active ON sub_admins(active);
-
 CREATE TABLE IF NOT EXISTS customers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   phone TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL DEFAULT '',
   last_house_no TEXT NOT NULL DEFAULT '',
-  last_colony_slug TEXT NOT NULL DEFAULT '',
   last_lat REAL,
-  last_lng REAL, 
+  last_lng REAL,
   total_orders INTEGER NOT NULL DEFAULT 0,
   total_spent REAL NOT NULL DEFAULT 0,
   last_order_at TEXT NOT NULL DEFAULT '',
@@ -116,6 +114,7 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE INDEX IF NOT EXISTS idx_customers_updated ON customers(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+CREATE INDEX IF NOT EXISTS idx_customers_username ON customers(username);
 
 CREATE TABLE IF NOT EXISTS suppliers (
   id TEXT PRIMARY KEY,
@@ -201,12 +200,15 @@ CREATE INDEX IF NOT EXISTS idx_daily_summary_date ON daily_summary(date_key DESC
 
 CREATE TABLE IF NOT EXISTS business_settings (
   id TEXT PRIMARY KEY,
-  business_name_en TEXT NOT NULL DEFAULT 'TazaSabzi',
-  business_name_ur TEXT NOT NULL DEFAULT 'تازہ سبزی',
+  business_name_en TEXT NOT NULL DEFAULT 'Tokra',
+  business_name_ur TEXT NOT NULL DEFAULT 'ٹوکرہ',
   whatsapp_number TEXT NOT NULL DEFAULT '',
+  facebook_url TEXT NOT NULL DEFAULT '',
+  tiktok_url TEXT NOT NULL DEFAULT '',
   delivery_fee REAL NOT NULL DEFAULT 50,
-  free_delivery_above REAL NOT NULL DEFAULT 1200,
-  urgent_delivery_fee REAL NOT NULL DEFAULT 50,
+  standard_delivery_fee REAL NOT NULL DEFAULT 50,
+  free_delivery_above REAL NOT NULL DEFAULT 0,
+  urgent_delivery_fee REAL NOT NULL DEFAULT 100,
   online_payment_enabled INTEGER NOT NULL DEFAULT 0,
   online_payment_mode TEXT NOT NULL DEFAULT 'personal',
   online_account_name TEXT NOT NULL DEFAULT '',
@@ -214,14 +216,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   online_business_name TEXT NOT NULL DEFAULT '',
   online_qr_code TEXT NOT NULL DEFAULT '',
   online_till_id TEXT NOT NULL DEFAULT '',
-  jazzcash_enabled INTEGER NOT NULL DEFAULT 0,
-  jazzcash_title TEXT NOT NULL DEFAULT '',
-  jazzcash_number TEXT NOT NULL DEFAULT '',
-  jazzcash_qr TEXT NOT NULL DEFAULT '',
-  easypaisa_enabled INTEGER NOT NULL DEFAULT 0,
-  easypaisa_title TEXT NOT NULL DEFAULT '',
-  easypaisa_number TEXT NOT NULL DEFAULT '',
-  easypaisa_qr TEXT NOT NULL DEFAULT '',
+  admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -230,6 +225,7 @@ CREATE TABLE IF NOT EXISTS admin_credentials (
   username TEXT NOT NULL UNIQUE,
   email TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
+  recovery_codes_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

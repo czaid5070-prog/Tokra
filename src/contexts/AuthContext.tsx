@@ -1,4 +1,4 @@
-// v5 - Worker / D1 Bearer token authentication with resilient localStorage persistence & 1-hour idle timeout
+// v6 - Unified Auto-Role Authentication (Admin, Rider, Customer) with 1-hour idle timeout
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -7,9 +7,10 @@ import {
   getApiAuthToken,
   getStaffSessionStorageKey,
   getStoredStaffSessionInfo,
-  loginStaff,
+  loginAccount,
   logoutStaff,
   refreshStaffSession,
+  registerCustomer,
   setApiAuthSession,
   setupFirstAdmin,
   STAFF_IDLE_TIMEOUT_MS,
@@ -17,22 +18,32 @@ import {
   touchStaffSessionActivity,
   type AuthUser,
 } from '../lib/apiService';
-import type { Rider, SubAdmin } from '../types';
+import type { Customer, Rider, UserRole } from '../types';
 
-export type StaffRole = 'admin' | 'sub_admin' | 'rider' | null;
+export type StaffRole = UserRole;
 
 interface AuthContextValue {
   user: AuthUser | null;
-  role: StaffRole;
+  role: UserRole;
   riderProfile: Rider | null;
-  subAdminProfile: SubAdmin | null;
+  customerProfile: Customer | null;
   loading: boolean;
   adminConfigured: boolean;
   defaultAdminUsername: string;
   sessionExpiredNotice: boolean;
   dismissSessionExpiredNotice: () => void;
-  signIn: (username: string, password: string) => Promise<void>;
-  claimAdmin: (username: string, password: string) => Promise<void>;
+  signIn: (username: string, password: string) => Promise<AuthUser>;
+  signUpCustomer: (data: {
+    name: string;
+    username: string;
+    email?: string;
+    phone: string;
+    password: string;
+    houseNo?: string;
+    lat?: number | null;
+    lng?: number | null;
+  }) => Promise<AuthUser>;
+  claimAdmin: (username: string, password: string) => Promise<{ recoveryCodes?: string[] }>;
   updateSessionFromAuth: (data: { token: string; user: AuthUser }) => void;
   signOut: () => Promise<void>;
   refreshAuthRole: () => Promise<void>;
@@ -41,7 +52,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const TOKEN_SLIDING_REFRESH_INTERVAL_MS = 5 * 60 * 1000; // Slide backend token every 5m while active
+const TOKEN_SLIDING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 function isAuthRejection(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 401 || err.status === 403);
@@ -49,9 +60,9 @@ function isAuthRejection(err: unknown): boolean {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [role, setRole] = useState<StaffRole>(null);
+  const [role, setRole] = useState<UserRole>(null);
   const [riderProfile, setRiderProfile] = useState<Rider | null>(null);
-  const [subAdminProfile, setSubAdminProfile] = useState<SubAdmin | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<Customer | null>(null);
   const [adminConfigured, setAdminConfigured] = useState<boolean>(true);
   const [defaultAdminUsername, setDefaultAdminUsername] = useState<string>('admintokra');
   const [loading, setLoading] = useState<boolean>(true);
@@ -66,7 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setRole(null);
     setRiderProfile(null);
-    setSubAdminProfile(null);
+    setCustomerProfile(null);
     if (expired) {
       setSessionExpiredNotice(true);
     }
@@ -90,7 +101,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await checkStatus();
   }, [checkStatus]);
 
-  // Restore persisted session on page load / reload / PWA launch if within 1-hour idle window
   useEffect(() => {
     let active = true;
 
@@ -98,7 +108,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const stored = getStoredStaffSessionInfo();
         if (!stored) {
-          // Skip /api/auth/status on normal customer storefront visits; LoginPage checks lazily if opened
           return;
         }
         if (stored.expired) {
@@ -106,19 +115,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        // Hydrate immediately from valid non-expired localStorage session so PWA reloads/route changes don't bounce
         syncApiAuthTokenFromStorage();
         if (stored.user && active) {
           setUser(stored.user);
           setRole(stored.user.role);
           setRiderProfile(stored.riderProfile ?? null);
-          setSubAdminProfile(stored.subAdminProfile ?? null);
+          setCustomerProfile(stored.customerProfile ?? null);
           setAdminConfigured(true);
           setSessionExpiredNotice(false);
           setLoading(false);
         }
 
-        // Verify and slide token against backend without wiping valid session on transient network/5xx errors
         try {
           const me = await fetchCurrentStaff();
           if (!active) return;
@@ -128,7 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 token: me.token,
                 user: me.user,
                 riderProfile: me.riderProfile,
-                subAdminProfile: me.subAdminProfile ?? null,
+                customerProfile: me.customerProfile ?? null,
               },
               Date.now()
             );
@@ -138,7 +145,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(me.user);
           setRole(me.user.role);
           setRiderProfile(me.riderProfile);
-          setSubAdminProfile(me.subAdminProfile ?? null);
+          setCustomerProfile(me.customerProfile ?? null);
           setAdminConfigured(true);
           setSessionExpiredNotice(false);
         } catch (err) {
@@ -147,7 +154,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             clearSessionState(true);
             await checkStatus();
           }
-          // For offline / transient network errors, preserve hydrated session until connectivity resumes
         }
       } finally {
         if (active) setLoading(false);
@@ -162,7 +168,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const userUid = user?.uid ?? null;
 
-  // 1-hour inactivity/idle timeout & sliding backend token refresh while user is active
   useEffect(() => {
     if (!userUid) return;
 
@@ -186,13 +191,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const refreshed = await refreshStaffSession();
           if (refreshed.token) {
-            // Preserve real user lastActivity timestamp unless triggered by resume/activity
             setApiAuthSession(
               {
                 token: refreshed.token,
                 user: refreshed.user,
                 riderProfile: refreshed.riderProfile,
-                subAdminProfile: refreshed.subAdminProfile ?? null,
+                customerProfile: refreshed.customerProfile ?? null,
               },
               stored.lastActivity
             );
@@ -200,13 +204,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser(refreshed.user);
             setRole(refreshed.user.role);
             setRiderProfile(refreshed.riderProfile);
-            setSubAdminProfile(refreshed.subAdminProfile ?? null);
+            setCustomerProfile(refreshed.customerProfile ?? null);
           }
         } catch (err) {
           if (isAuthRejection(err)) {
             clearSessionState(true);
           }
-          // Ignore transient offline/network errors so PWA doesn't log out on spotty mobile data
         }
       }
     };
@@ -280,15 +283,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [userUid, clearSessionState]);
 
-  const signIn = async (username: string, password: string) => {
-    const res = await loginStaff(username.trim(), password);
+  const signIn = async (username: string, password: string): Promise<AuthUser> => {
+    const res = await loginAccount(username.trim(), password);
     const now = Date.now();
     setApiAuthSession(
       {
         token: res.token,
         user: res.user,
         riderProfile: res.riderProfile ?? null,
-        subAdminProfile: res.subAdminProfile ?? null,
+        customerProfile: res.customerProfile ?? null,
       },
       now
     );
@@ -297,24 +300,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
     setRole(res.user.role);
     setRiderProfile(res.riderProfile ?? null);
-    setSubAdminProfile(res.subAdminProfile ?? null);
+    setCustomerProfile(res.customerProfile ?? null);
     setAdminConfigured(true);
     setSessionExpiredNotice(false);
+    return res.user;
   };
 
-  const claimAdmin = async (username: string, password: string) => {
+  const signUpCustomer = async (data: {
+    name: string;
+    username: string;
+    email?: string;
+    phone: string;
+    password: string;
+    houseNo?: string;
+    lat?: number | null;
+    lng?: number | null;
+  }): Promise<AuthUser> => {
+    const res = await registerCustomer(data);
+    const now = Date.now();
+    setApiAuthSession(
+      {
+        token: res.token,
+        user: res.user,
+        riderProfile: null,
+        customerProfile: res.customerProfile ?? null,
+      },
+      now
+    );
+    lastTouchWriteRef.current = now;
+    lastBackendRefreshRef.current = now;
+    setUser(res.user);
+    setRole('customer');
+    setRiderProfile(null);
+    setCustomerProfile(res.customerProfile ?? null);
+    setSessionExpiredNotice(false);
+    return res.user;
+  };
+
+  const claimAdmin = async (username: string, password: string): Promise<{ recoveryCodes?: string[] }> => {
     const res = await setupFirstAdmin(username.trim(), password);
     const now = Date.now();
-    setApiAuthSession({ token: res.token, user: res.user, riderProfile: null, subAdminProfile: null }, now);
+    setApiAuthSession({ token: res.token, user: res.user, riderProfile: null, customerProfile: null }, now);
     lastTouchWriteRef.current = now;
     lastBackendRefreshRef.current = now;
     setUser(res.user);
     setRole('admin');
     setRiderProfile(null);
-    setSubAdminProfile(null);
+    setCustomerProfile(null);
     setAdminConfigured(true);
     setDefaultAdminUsername(res.user.username);
     setSessionExpiredNotice(false);
+    return { recoveryCodes: res.recoveryCodes };
   };
 
   const updateSessionFromAuth = useCallback((data: { token: string; user: AuthUser }) => {
@@ -324,7 +360,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token: data.token,
         user: data.user,
         riderProfile: null,
-        subAdminProfile: null,
+        customerProfile: null,
       },
       now
     );
@@ -356,7 +392,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             token: me.token,
             user: me.user,
             riderProfile: me.riderProfile,
-            subAdminProfile: me.subAdminProfile ?? null,
+            customerProfile: me.customerProfile ?? null,
           },
           Date.now()
         );
@@ -366,7 +402,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(me.user);
       setRole(me.user.role);
       setRiderProfile(me.riderProfile);
-      setSubAdminProfile(me.subAdminProfile ?? null);
+      setCustomerProfile(me.customerProfile ?? null);
       setSessionExpiredNotice(false);
     } catch (err) {
       if (isAuthRejection(err)) {
@@ -381,13 +417,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         role,
         riderProfile,
-        subAdminProfile,
+        customerProfile,
         loading,
         adminConfigured,
         defaultAdminUsername,
         sessionExpiredNotice,
         dismissSessionExpiredNotice: () => setSessionExpiredNotice(false),
         signIn,
+        signUpCustomer,
         claimAdmin,
         updateSessionFromAuth,
         signOut,

@@ -79,9 +79,29 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadRepeatOrder = (order: LocalOrderRecord, products: Product[]) => {
     const nextItems: CartItem[] = [];
     for (const oi of order.items) {
-      const liveProd = products.find((p) => p.id === oi.productId);
-      if (liveProd && liveProd.inStock) {
-        nextItems.push({ product: liveProd, qty: oi.qty });
+      const liveProd =
+        products.find((p) => p.id === oi.productId) ??
+        products.find((p) => p.nameEn.toLowerCase() === oi.nameEn.toLowerCase());
+      if (liveProd) {
+        if (liveProd.inStock) {
+          nextItems.push({ product: liveProd, qty: oi.qty });
+        }
+      } else if (products.length === 0) {
+        nextItems.push({
+          product: {
+            id: oi.productId,
+            nameEn: oi.nameEn,
+            nameUr: oi.nameUr,
+            category: 'everyday',
+            unit: oi.unit,
+            pricePerUnit: oi.pricePerUnit,
+            imageUrl: '',
+            inStock: true,
+            showOnHome: true,
+            sortOrder: 0,
+          },
+          qty: oi.qty,
+        });
       }
     }
     setItems(nextItems);

@@ -1,5 +1,5 @@
-// v2
-import React, { useEffect, useRef, useState } from 'react';
+// v3 - Satellite-only Leaflet pin map (Esri World Imagery + Labels overlay)
+import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin } from 'lucide-react';
@@ -12,35 +12,28 @@ interface LeafletPinMapProps {
   resizeTrigger?: number;
 }
 
-type MapLayerMode = 'satellite' | 'street';
-
 const SATELLITE_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const SATELLITE_LABELS_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
-const STREET_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 const greenPinIcon = L.divIcon({
   className: 'custom-sabzi-pin',
-  html: `<div style="width:32px;height:32px;display:flex;align-items:center;justify-content:center;transform:translate(-16px,-32px);">
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="#15803d" stroke="#ffffff" stroke-width="2">
+  html: `<div style="width:34px;height:34px;display:flex;align-items:center;justify-content:center;transform:translate(-17px,-34px);">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="#15803d" stroke="#ffffff" stroke-width="2">
       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
       <circle cx="12" cy="10" r="3" fill="#ffffff"/>
     </svg>
   </div>`,
-  iconSize: [32, 32],
-  iconAnchor: [16, 32],
+  iconSize: [34, 34],
+  iconAnchor: [17, 34],
 });
 
 export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange, resizeTrigger = 0 }) => {
-  const { t } = useLanguage();
-  const [mapLayer, setMapLayer] = useState<MapLayerMode>('satellite');
+  const { lang, t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
-  const satelliteLayerRef = useRef<L.TileLayer | null>(null);
-  const satelliteLabelsLayerRef = useRef<L.TileLayer | null>(null);
-  const streetLayerRef = useRef<L.TileLayer | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -62,7 +55,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
 
     const map = L.map(containerRef.current, {
       center: [lat, lng],
-      zoom: 18,
+      zoom: 17,
       maxZoom: 19,
       zoomControl: true,
     });
@@ -79,12 +72,6 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       maxZoom: 19,
       maxNativeZoom: 18,
       zIndex: 2,
-    });
-
-    const streetLayer = L.tileLayer(STREET_TILE_URL, {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 19,
-      maxNativeZoom: 19,
     });
 
     satelliteLayer.addTo(map);
@@ -107,9 +94,6 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
 
     mapRef.current = map;
     markerRef.current = marker;
-    satelliteLayerRef.current = satelliteLayer;
-    satelliteLabelsLayerRef.current = satelliteLabelsLayer;
-    streetLayerRef.current = streetLayer;
 
     const cleanupScheduled = scheduleInvalidateSize(map);
 
@@ -127,32 +111,10 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
-      satelliteLayerRef.current = null;
-      satelliteLabelsLayerRef.current = null;
-      streetLayerRef.current = null;
     };
-    // Initialize map once; external lat/lng and layer updates handled below
+    // Initialize map once; external lat/lng updates handled below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const sat = satelliteLayerRef.current;
-    const satLabels = satelliteLabelsLayerRef.current;
-    const osm = streetLayerRef.current;
-    if (!map || !sat || !satLabels || !osm) return;
-
-    if (mapLayer === 'satellite') {
-      if (map.hasLayer(osm)) map.removeLayer(osm);
-      if (!map.hasLayer(sat)) sat.addTo(map);
-      if (!map.hasLayer(satLabels)) satLabels.addTo(map);
-    } else {
-      if (map.hasLayer(satLabels)) map.removeLayer(satLabels);
-      if (map.hasLayer(sat)) map.removeLayer(sat);
-      if (!map.hasLayer(osm)) osm.addTo(map);
-    }
-    map.invalidateSize({ pan: false });
-  }, [mapLayer]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -162,7 +124,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
     const cur = marker.getLatLng();
     if (Math.abs(cur.lat - lat) > 0.00001 || Math.abs(cur.lng - lng) > 0.00001) {
       marker.setLatLng([lat, lng]);
-      map.setView([lat, lng], Math.max(map.getZoom(), 18));
+      map.setView([lat, lng], Math.max(map.getZoom(), 17));
     }
     return scheduleInvalidateSize(map);
   }, [lat, lng]);
@@ -178,7 +140,7 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
       <div className="flex items-center justify-between text-xs text-[#5C665F]">
         <span className="font-semibold text-[#1A201C] flex items-center gap-1.5">
           <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
-          <span>{t.pinLocation}</span>
+          <span>{lang === 'ur' ? 'سیٹلائٹ میپ پن' : 'Satellite Map Pin'}</span>
         </span>
         <span className="font-mono tabular-nums">
           {lat.toFixed(4)}, {lng.toFixed(4)}
@@ -187,42 +149,12 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({ lat, lng, onChange
 
       <div
         dir="ltr"
-        className="relative w-full h-52 sm:h-56 rounded-2xl border border-stone-200 overflow-hidden bg-stone-200"
+        data-testid="satellite-pin-map"
+        className="relative w-full h-56 sm:h-60 rounded-2xl border border-stone-200 overflow-hidden bg-stone-900"
       >
         <div ref={containerRef} className="w-full h-full" />
-
-        <div
-          role="group"
-          aria-label="Map layer switcher"
-          className="absolute top-2.5 right-2.5 z-20 inline-flex items-center rounded-xl bg-white/95 backdrop-blur-sm p-0.5 shadow-md border border-stone-200"
-        >
-          <button
-            type="button"
-            onClick={() => setMapLayer('satellite')}
-            aria-pressed={mapLayer === 'satellite'}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-              mapLayer === 'satellite'
-                ? 'bg-[#15803d] text-white'
-                : 'text-[#1A201C] hover:bg-stone-100'
-            }`}
-          >
-            Satellite
-          </button>
-          <span className="text-stone-300 text-[10px] px-0.5 select-none" aria-hidden="true">
-            |
-          </span>
-          <button
-            type="button"
-            onClick={() => setMapLayer('street')}
-            aria-pressed={mapLayer === 'street'}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-              mapLayer === 'street'
-                ? 'bg-[#15803d] text-white'
-                : 'text-[#1A201C] hover:bg-stone-100'
-            }`}
-          >
-            Street
-          </button>
+        <div className="pointer-events-none absolute top-2.5 right-2.5 z-[400] rounded-lg bg-black/65 text-white text-[10px] font-semibold tracking-wide px-2.5 py-1 backdrop-blur-sm">
+          {lang === 'ur' ? 'سیٹلائٹ ویو' : 'Satellite View'}
         </div>
       </div>
 

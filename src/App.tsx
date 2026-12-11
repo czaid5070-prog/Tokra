@@ -1,19 +1,9 @@
-// v3 - Tokra mobile-first human header + footer
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Clock,
-  Globe,
-  KeyRound,
-  Menu,
-  MessageCircle,
-  Search,
-  ShoppingBasket,
-  Sprout,
-  X,
-} from 'lucide-react';
-import { CustomerStorefront } from './components/CustomerStorefront';
+// v5 - Tokra Phase 2: sticky header, clean drawer, floating bottom-right cart, no bottom nav bar
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Globe, Menu, Search, X } from 'lucide-react';
+import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { FloatingWhatsAppButton } from './components/FloatingWhatsAppButton';
+import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -21,16 +11,13 @@ import { CartProvider, useCart } from './contexts/CartContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import {
   fetchBusinessSettings,
-  fetchColonies,
   fetchProducts,
-  getCachedColonies,
   getCachedProducts,
   getCachedSettings,
-  hasCachedColonies,
   hasCachedProducts,
 } from './lib/apiService';
-import type { BusinessSettings, Colony, LocalOrderRecord, Product } from './types';
-import { buildWhatsAppContactUrl, calculateCartTotals, formatRs } from './utils/calculations';
+import type { BusinessSettings, LocalOrderRecord, Product } from './types';
+import { calculateCartTotals } from './utils/calculations';
 
 const LazyAdminPanel = React.lazy(() =>
   import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
@@ -47,7 +34,7 @@ const LazyOrderHistoryPage = React.lazy(() => import('./components/OrderHistoryP
 const LazyOrderStatusPage = React.lazy(() => import('./components/OrderStatusPage'));
 
 type RouteView =
-  | { name: 'shop'; colonySlug?: string }
+  | { name: 'shop' }
   | { name: 'history' }
   | { name: 'order_status'; orderId: string }
   | { name: 'confirmation'; order: LocalOrderRecord }
@@ -57,11 +44,6 @@ type RouteView =
 
 function parseLocationRoute(): RouteView {
   const path = window.location.pathname;
-
-  if (path.startsWith('/c/')) {
-    const slug = decodeURIComponent(path.slice(3).split('/')[0] || '');
-    return { name: 'shop', colonySlug: slug || undefined };
-  }
 
   if (path.startsWith('/order/')) {
     const orderId = decodeURIComponent(path.slice(7).split('/')[0] || '');
@@ -87,20 +69,21 @@ function PanelSkeleton() {
 
 function AppContent() {
   const { lang, toggleLang, t } = useLanguage();
-  const { role, loading: authLoading } = useAuth();
-  const { items, savedProfile } = useCart();
+  const { user, role, loading: authLoading, signOut } = useAuth();
+  const { items } = useCart();
 
   const [route, setRoute] = useState<RouteView>(() => parseLocationRoute());
+  const [storefrontView, setStorefrontView] = useState<StorefrontViewMode>('home');
   const [products, setProducts] = useState<Product[]>(() => getCachedProducts());
-  const [colonies, setColonies] = useState<Colony[]>(() => getCachedColonies());
   const [settings, setSettings] = useState<BusinessSettings>(() => getCachedSettings());
   const [loadingProducts, setLoadingProducts] = useState<boolean>(() => !hasCachedProducts());
-  const [loadingColonies, setLoadingColonies] = useState<boolean>(() => !hasCachedColonies());
-  const [rootColonySlug, setRootColonySlug] = useState<string>('');
   const [cartOpen, setCartOpen] = useState(false);
-  const [logoError, setLogoError] = useState(false);
   const [apiOffline, setApiOffline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const navigateTo = useCallback((nextPath: string, nextRoute: RouteView) => {
     if (window.location.pathname !== nextPath) {
@@ -110,28 +93,37 @@ function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const scrollToSection = useCallback(
-    (sectionId: string) => {
+  const openStorefrontCategory = useCallback(
+    (mode: StorefrontViewMode) => {
       setMenuOpen(false);
-
-      const runScroll = () => {
-        const el = document.getElementById(sectionId);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-      };
-
+      setStorefrontView(mode);
       if (route.name !== 'shop') {
         navigateTo('/', { name: 'shop' });
-        window.setTimeout(runScroll, 180);
       } else {
-        runScroll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
     [navigateTo, route.name]
   );
+
+  const handleToggleSearch = useCallback(() => {
+    if (route.name !== 'shop') {
+      navigateTo('/', { name: 'shop' });
+      setSearchOpen(true);
+      window.setTimeout(() => searchInputRef.current?.focus(), 100);
+      return;
+    }
+
+    setSearchOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => searchInputRef.current?.focus(), 60);
+      } else {
+        setSearchQuery('');
+      }
+      return next;
+    });
+  }, [navigateTo, route.name]);
 
   useEffect(() => {
     const onPopState = () => setRoute(parseLocationRoute());
@@ -139,21 +131,27 @@ function AppContent() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
   const loadPublicCatalog = useCallback(async (forceFresh = false) => {
     try {
-      const [prodRes, colRes, setRes] = await Promise.all([
+      const [prodRes, setRes] = await Promise.all([
         fetchProducts(forceFresh),
-        fetchColonies(),
-        fetchBusinessSettings(),
+        fetchBusinessSettings(forceFresh),
       ]);
 
       setProducts(prodRes.products);
-      setColonies(colRes.colonies);
       setSettings(setRes);
-      setApiOffline(!prodRes.fromServer && !colRes.fromServer);
+      setApiOffline(!prodRes.fromServer);
     } finally {
       setLoadingProducts(false);
-      setLoadingColonies(false);
     }
   }, []);
 
@@ -165,226 +163,233 @@ function AppContent() {
     if (authLoading) return;
 
     if (route.name === 'login') {
-      if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
+      if (role === 'admin') navigateTo('/admin', { name: 'admin' });
       else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
-    } else if (route.name === 'admin' && role !== 'admin' && role !== 'sub_admin') {
+      else if (role === 'customer') navigateTo('/', { name: 'shop' });
+    } else if (route.name === 'admin' && role !== 'admin') {
       if (role === 'rider') navigateTo('/rider', { name: 'rider' });
     } else if (route.name === 'rider' && role !== 'rider') {
-      if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
+      if (role === 'admin') navigateTo('/admin', { name: 'admin' });
     }
   }, [authLoading, role, route.name, navigateTo]);
 
-  const lockedColonySlug = route.name === 'shop' ? route.colonySlug : undefined;
-
-  const selectedColony = useMemo<Colony | null>(() => {
-    const active = colonies.filter((c) => c.active);
-
-    if (lockedColonySlug) {
-      return active.find((c) => c.slug === lockedColonySlug) ?? null;
-    }
-
-    if (rootColonySlug) {
-      const chosen = active.find((c) => c.slug === rootColonySlug);
-      if (chosen) return chosen;
-    }
-
-    if (savedProfile?.colonySlug) {
-      const remembered = active.find((c) => c.slug === savedProfile.colonySlug);
-      if (remembered) return remembered;
-    }
-
-    return active[0] ?? null;
-  }, [lockedColonySlug, rootColonySlug, savedProfile?.colonySlug, colonies]);
-
   const cartTotals = useMemo(
-    () => calculateCartTotals(items, settings.deliveryFee, settings.freeDeliveryAbove),
-    [items, settings.deliveryFee, settings.freeDeliveryAbove]
+    () =>
+      calculateCartTotals(
+        items,
+        settings.standardDeliveryFee ?? settings.deliveryFee,
+        settings.freeDeliveryAbove
+      ),
+    [items, settings.standardDeliveryFee, settings.deliveryFee, settings.freeDeliveryAbove]
   );
 
-  const brandName = lang === 'ur'
-    ? settings.businessNameUr || 'ٹوکرہ'
-    : settings.businessNameEn || 'Tokra';
+  const brandName =
+    lang === 'ur' ? settings.businessNameUr || 'ٹوکرہ' : settings.businessNameEn || 'Tokra';
 
   const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
-  const whatsappUrl = buildWhatsAppContactUrl(settings.whatsappNumber);
-
-  const openLoginOrPanel = () => {
-    setMenuOpen(false);
-    if (role === 'admin' || role === 'sub_admin') navigateTo('/admin', { name: 'admin' });
-    else if (role === 'rider') navigateTo('/rider', { name: 'rider' });
-    else navigateTo('/login', { name: 'login' });
-  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#1A201C]">
+    <div className="min-h-screen flex flex-col bg-white text-[#1A201C]">
       <OfflineIndicator apiOffline={apiOffline} />
 
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[68px] flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-50 bg-white border-b border-gray-200/90 no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3.5 min-h-[82px] sm:min-h-[90px] grid grid-cols-[auto_1fr_auto] items-center gap-2">
+          {/* Left: Green square hamburger menu button */}
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label={lang === 'ur' ? 'مینو کھولیں' : 'Open menu'}
-            className="w-11 h-11 rounded-2xl border border-stone-200 bg-white flex items-center justify-center text-[#1A201C] hover:bg-stone-50 active:scale-95 transition"
+            aria-expanded={menuOpen}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803d] focus-visible:ring-offset-2"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
+          {/* Center: Prominent Tokra Logo + FRESH & CLEAN inside taller sticky top bar */}
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
-              navigateTo('/', { name: 'shop' });
+              setSearchQuery('');
+              setSearchOpen(false);
+              openStorefrontCategory('home');
             }}
             aria-label={brandName}
-            className="inline-flex items-center justify-center min-w-0 flex-1"
+            className="flex flex-col items-center justify-center min-w-0 mx-auto group focus-visible:outline-none"
           >
-            {!logoError ? (
-              <img
-                src="/assets/aistudio/IMG-20261207-WA0000_ff8500eb.jpg"
-                alt={brandName}
-                width={220}
-                height={64}
-                referrerPolicy="no-referrer"
-                onError={() => setLogoError(true)}
-                className="h-12 sm:h-14 w-auto max-w-[172px] sm:max-w-[230px] object-contain mix-blend-multiply select-none"
-              />
-            ) : (
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#15803d] whitespace-nowrap">
-                {brandName}
-              </span>
-            )}
+            <img
+              src="/tokra-logo.png"
+              alt={brandName}
+              width={220}
+              height={100}
+              referrerPolicy="no-referrer"
+              className="h-11 sm:h-12 w-auto max-w-[175px] sm:max-w-[210px] object-contain mix-blend-multiply select-none"
+            />
+            <span className="mt-1 text-[9.5px] sm:text-[10.5px] font-semibold tracking-[0.26em] text-[#374151] whitespace-nowrap leading-none">
+              {t.freshAndClean}
+            </span>
           </a>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Right: Search icon + Urdu / English switcher (no Cart icon in header) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-end">
             <button
               type="button"
-              onClick={() => scrollToSection('tokra-search')}
-              aria-label={lang === 'ur' ? 'تلاش کریں' : 'Search'}
-              className="w-11 h-11 rounded-2xl border border-stone-200 bg-white flex items-center justify-center text-[#1A201C] hover:bg-stone-50 active:scale-95 transition"
+              onClick={handleToggleSearch}
+              aria-label={lang === 'ur' ? 'تلاش کریں' : 'Toggle search'}
+              aria-expanded={searchOpen}
+              className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803d] ${
+                searchOpen
+                  ? 'bg-emerald-50 text-[#15803d] border border-emerald-200'
+                  : 'text-[#1A201C] hover:bg-gray-100'
+              }`}
             >
-              <Search className="w-5 h-5" />
+              {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
             </button>
 
             <button
               type="button"
               onClick={toggleLang}
               aria-label="Toggle Urdu or English"
-              className="min-h-[44px] px-3 rounded-2xl border border-stone-200 bg-white text-xs font-extrabold text-[#1A201C] hover:bg-stone-50 flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[40px] px-2.5 sm:px-3 rounded-lg border border-gray-200 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] hover:border-[#15803d] hover:text-[#15803d] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Globe className="w-3.5 h-3.5 text-[#15803d]" />
+              <Globe className="w-3.5 h-3.5 text-[#15803d] shrink-0" aria-hidden="true" />
               <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
             </button>
           </div>
         </div>
 
-        {menuOpen && (
-          <div className="fixed inset-0 z-50">
-            <button
-              type="button"
-              aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
-              className="absolute inset-0 bg-black/35"
-              onClick={() => setMenuOpen(false)}
-            />
-
-            <aside className="absolute top-0 start-0 h-full w-[82%] max-w-sm bg-[#FAF9F6] shadow-2xl border-e border-stone-200 p-5 flex flex-col">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#15803d] uppercase tracking-wide">
-                    Fresh &amp; Clean
-                  </p>
-                  <p className="text-2xl font-extrabold text-[#1A201C] truncate">{brandName}</p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen(false)}
-                  className="w-10 h-10 rounded-2xl bg-white border border-stone-200 flex items-center justify-center"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+        {/* Toggleable search bar directly inside sticky header */}
+        {searchOpen && route.name === 'shop' && (
+          <div className="border-t border-gray-100 bg-white">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
+              <div className="relative flex items-center">
+                <Search
+                  className="w-4 h-4 text-gray-400 absolute start-3.5 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.searchPlaceholder}
+                  aria-label={t.searchPlaceholder}
+                  className="w-full min-h-[44px] ps-10 pe-10 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-sm text-[#1A201C] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#15803d] focus:border-transparent"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={lang === 'ur' ? 'تلاش صاف کریں' : 'Clear search'}
+                    className="absolute end-2 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-200/70"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
+            </div>
+          </div>
+        )}
+      </header>
 
-              <div className="mt-6 grid gap-2">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('vegetables-section')}
-                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
-                >
-                  {lang === 'ur' ? 'سبزیاں' : 'Vegetables'}
-                </button>
+      {/* Slide-out navigation drawer: ONLY Vegetables, Fruits, Your Orders (when customer logged in), Login/Logout */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label={lang === 'ur' ? 'مینو' : 'Navigation Menu'}>
+          <button
+            type="button"
+            aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setMenuOpen(false)}
+          />
 
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('fruits-section')}
-                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
-                >
-                  {lang === 'ur' ? 'پھل' : 'Fruits'}
-                </button>
+          <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white shadow-2xl flex flex-col">
+            <div className="flex items-center justify-between px-5 h-16 border-b border-gray-200">
+              <span className="text-lg font-bold text-[#111827] tracking-tight">{brandName}</span>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
+                className="w-10 h-10 rounded-lg border border-gray-200 flex items-center justify-center text-[#1A201C] hover:bg-gray-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
+            <nav className="flex-1 divide-y divide-gray-200 border-b border-gray-200">
+              <button
+                type="button"
+                onClick={() => openStorefrontCategory('vegetables')}
+                className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#15803d] transition-colors"
+              >
+                {t.vegetablesTab}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openStorefrontCategory('fruits')}
+                className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#15803d] transition-colors"
+              >
+                {t.fruitsTab}
+              </button>
+
+              {role === 'customer' && (
                 <button
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
                     navigateTo('/history', { name: 'history' });
                   }}
-                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#15803d] transition-colors"
                 >
-                  {lang === 'ur' ? 'میرے آرڈرز' : 'Your Orders'}
+                  {t.yourOrders}
                 </button>
+              )}
 
+              {user ? (
                 <button
                   type="button"
-                  onClick={openLoginOrPanel}
-                  className="w-full text-start rounded-2xl bg-white border border-stone-200 px-4 py-3 font-bold text-[#1A201C]"
+                  onClick={async () => {
+                    setMenuOpen(false);
+                    await signOut();
+                    navigateTo('/', { name: 'shop' });
+                  }}
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
                 >
-                  {role === 'admin'
-                    ? t.adminPanel
-                    : role === 'sub_admin'
-                    ? t.subAdminPanel
-                    : role === 'rider'
-                    ? t.riderPanel
-                    : lang === 'ur'
-                    ? 'لاگ اِن'
-                    : 'Login'}
+                  {t.logout}
                 </button>
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateTo('/login', { name: 'login' });
+                  }}
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#15803d] transition-colors"
+                >
+                  {t.staffLogin}
+                </button>
+              )}
+            </nav>
+          </aside>
+        </div>
+      )}
 
-              <div className="mt-auto pt-6 space-y-3">
-                {whatsappUrl && (
-                  <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full rounded-2xl bg-[#15803d] text-white px-4 py-3 font-extrabold flex items-center justify-center gap-2"
-                  >
-                    <MessageCircle className="w-5 h-5" />
-                    {lang === 'ur' ? 'واٹس ایپ مدد' : 'Help on WhatsApp'}
-                  </a>
-                )}
-
-                <p className="text-xs text-[#5C665F] leading-relaxed">
-                  {lang === 'ur'
-                    ? 'تازہ منڈی سبزیاں اور پھل اریف والا میں آپ کے گھر تک۔'
-                    : 'Fresh mandi vegetables and fruits delivered in Arifwala.'}
-                </p>
-              </div>
-            </aside>
-          </div>
-        )}
-      </header>
-
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-4">
+      <main
+        className={
+          route.name === 'shop'
+            ? 'flex-1 w-full'
+            : 'flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5'
+        }
+      >
         {route.name === 'shop' && (
           <CustomerStorefront
             products={products}
-            selectedColony={selectedColony}
-            lockedColonySlug={lockedColonySlug}
-            onGoHome={() => navigateTo('/', { name: 'shop' })}
             settings={settings}
             productsLoading={loadingProducts}
-            coloniesLoading={loadingColonies}
-            onOpenCart={() => setCartOpen(true)}
+            viewMode={storefrontView}
+            onChangeViewMode={setStorefrontView}
+            searchQuery={searchQuery}
+            onClearSearch={() => setSearchQuery('')}
           />
         )}
 
@@ -393,8 +398,13 @@ function AppContent() {
             <LazyOrderConfirmationView
               order={route.order}
               settings={settings}
-              onTrackOrder={(oid) => navigateTo(`/order/${oid}`, { name: 'order_status', orderId: oid })}
-              onBackToShop={() => navigateTo('/', { name: 'shop' })}
+              products={products}
+              onViewOrders={() => navigateTo('/history', { name: 'history' })}
+              onRepeatToCart={() => {
+                openStorefrontCategory('home');
+                setCartOpen(true);
+              }}
+              onBackToShop={() => openStorefrontCategory('home')}
             />
           </Suspense>
         )}
@@ -404,7 +414,13 @@ function AppContent() {
             <LazyOrderStatusPage
               orderId={route.orderId}
               settings={settings}
-              onBack={() => navigateTo('/', { name: 'shop' })}
+              products={products}
+              onRepeatToCart={() => {
+                openStorefrontCategory('home');
+                setCartOpen(true);
+              }}
+              onViewOrders={() => navigateTo('/history', { name: 'history' })}
+              onBack={() => openStorefrontCategory('home')}
             />
           </Suspense>
         )}
@@ -413,30 +429,29 @@ function AppContent() {
           <Suspense fallback={<PanelSkeleton />}>
             <LazyOrderHistoryPage
               products={products}
+              settings={settings}
               onRepeatToCart={() => {
-                navigateTo('/', { name: 'shop' });
+                openStorefrontCategory('home');
                 setCartOpen(true);
               }}
-              onTrackOrder={(oid) => navigateTo(`/order/${oid}`, { name: 'order_status', orderId: oid })}
-              onBackToShop={() => navigateTo('/', { name: 'shop' })}
+              onBackToShop={() => openStorefrontCategory('home')}
             />
           </Suspense>
         )}
 
         {route.name === 'login' && (
           <Suspense fallback={<PanelSkeleton />}>
-            <LazyLoginPage onBackToShop={() => navigateTo('/', { name: 'shop' })} />
+            <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
           </Suspense>
         )}
 
-        {route.name === 'admin' && (
-          authLoading ? (
+        {route.name === 'admin' &&
+          (authLoading ? (
             <PanelSkeleton />
-          ) : role === 'admin' || role === 'sub_admin' ? (
+          ) : role === 'admin' ? (
             <Suspense fallback={<PanelSkeleton />}>
               <LazyAdminPanel
                 products={products}
-                colonies={colonies}
                 settings={settings}
                 onRefreshPublic={() => loadPublicCatalog(true)}
                 onSettingsUpdated={setSettings}
@@ -444,13 +459,12 @@ function AppContent() {
             </Suspense>
           ) : (
             <Suspense fallback={<PanelSkeleton />}>
-              <LazyLoginPage onBackToShop={() => navigateTo('/', { name: 'shop' })} />
+              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
             </Suspense>
-          )
-        )}
+          ))}
 
-        {route.name === 'rider' && (
-          authLoading ? (
+        {route.name === 'rider' &&
+          (authLoading ? (
             <PanelSkeleton />
           ) : role === 'rider' ? (
             <Suspense fallback={<PanelSkeleton />}>
@@ -458,84 +472,19 @@ function AppContent() {
             </Suspense>
           ) : (
             <Suspense fallback={<PanelSkeleton />}>
-              <LazyLoginPage onBackToShop={() => navigateTo('/', { name: 'shop' })} />
+              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
             </Suspense>
-          )
-        )}
+          ))}
       </main>
 
-      {!isStaffView && (
-        <Footer
-          settings={settings}
-          onGoVegetables={() => scrollToSection('vegetables-section')}
-          onGoFruits={() => scrollToSection('fruits-section')}
-          onGoOrders={() => navigateTo('/history', { name: 'history' })}
-        />
-      )}
+      {!isStaffView && <Footer settings={settings} />}
 
       {!isStaffView && !cartOpen && (
-        <FloatingWhatsAppButton settings={settings} selectedColony={selectedColony} />
-      )}
-
-      {!isStaffView && (
-        <nav
-          aria-label="Mobile Navigation"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-stone-200 grid grid-cols-4 items-center no-print"
-        >
-          <button
-            type="button"
-            onClick={() => navigateTo('/', { name: 'shop' })}
-            className={`flex flex-col items-center justify-center h-full gap-0.5 ${
-              route.name === 'shop' ? 'text-[#15803d]' : 'text-[#5C665F]'
-            }`}
-          >
-            <Sprout className="w-5 h-5" />
-            <span className="text-[11px] font-semibold">{t.shop}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className={`flex flex-col items-center justify-center h-full gap-0.5 ${
-              items.length > 0 ? 'text-[#15803d]' : 'text-[#5C665F]'
-            }`}
-          >
-            <ShoppingBasket className="w-5 h-5" />
-            <span className="text-[11px] font-semibold tabular-nums">
-              {items.length > 0 ? `${items.length} · ${formatRs(cartTotals.total)}` : t.checkout}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateTo('/history', { name: 'history' })}
-            className={`flex flex-col items-center justify-center h-full gap-0.5 ${
-              route.name === 'history' ? 'text-[#15803d]' : 'text-[#5C665F]'
-            }`}
-          >
-            <Clock className="w-5 h-5" />
-            <span className="text-[11px] font-semibold">{t.orderHistory}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openLoginOrPanel}
-            className={`flex flex-col items-center justify-center h-full gap-0.5 ${
-              isStaffView ? 'text-[#15803d]' : 'text-[#5C665F]'
-            }`}
-          >
-                      <KeyRound className="w-5 h-5" />
-          <span className="text-[11px] font-semibold">
-            {role === 'admin'
-              ? t.adminPanel
-              : role === 'sub_admin'
-              ? t.subAdminPanel
-              : role === 'rider'
-              ? t.riderPanel
-              : t.staffLogin}
-          </span>
-        </button>
-      </nav>
+        <FloatingCartButton
+          itemCount={items.length}
+          cartTotal={cartTotals.subtotal}
+          onOpenCart={() => setCartOpen(true)}
+        />
       )}
 
       {cartOpen && (
@@ -543,19 +492,6 @@ function AppContent() {
           <LazyCheckoutModal
             open={cartOpen}
             onClose={() => setCartOpen(false)}
-            selectedColony={selectedColony}
-            colonies={colonies}
-            onSelectColony={(col) => {
-              setRootColonySlug(col.slug);
-
-              if (lockedColonySlug && lockedColonySlug !== col.slug) {
-                const nextPath = `/c/${col.slug}`;
-                if (window.location.pathname !== nextPath) {
-                  window.history.replaceState({}, '', nextPath);
-                }
-                setRoute({ name: 'shop', colonySlug: col.slug });
-              }
-            }}
             settings={settings}
             onOrderSuccess={(ord) => {
               setCartOpen(false);
@@ -581,5 +517,3 @@ export default function App() {
     </ErrorBoundary>
   );
 }
-
-        

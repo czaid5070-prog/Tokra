@@ -1,4 +1,4 @@
-// v3 - Admin Orders with Pending -> Confirm / Preparing, Cancel Order, and Online/Cash Payment Verification
+// v4 - Tokra Admin Orders (No colonies, no sub-admin restrictions, 4 simplified statuses & 2 payment methods)
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -13,12 +13,13 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { adminUpdateOrder, fetchOrdersPage } from '../../lib/apiService';
-import type { Colony, Language, Order, OrderStatus, Rider } from '../../types';
+import type { Language, Order, OrderStatus, Rider } from '../../types';
 import {
   buildGoogleMapsUrl,
   downloadCsv,
   formatQtyLabel,
   formatRs,
+  getDeliverySlotDisplayLabel,
   getPaymentMethodDisplayLabel,
   getTodayDateKey,
   isOnlinePaymentMethod,
@@ -27,7 +28,6 @@ import {
 import { getOrderStatusLabel } from '../../utils/i18n';
 
 interface AdminOrdersProps {
-  colonies: Colony[];
   riders: Rider[];
   todayKey?: string;
   todayOrders?: Order[];
@@ -35,7 +35,6 @@ interface AdminOrdersProps {
   latestOrders?: Order[];
   latestHasMore?: boolean;
   syncVersion?: number;
-  isSubAdmin?: boolean;
   onOrderUpdated: () => Promise<void>;
   onOrderMutated?: (
     orderId: string,
@@ -43,17 +42,15 @@ interface AdminOrdersProps {
   ) => Promise<void>;
 }
 
-const STATUS_OPTIONS: OrderStatus[] = ['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+const STATUS_OPTIONS: OrderStatus[] = ['pending', 'confirmed', 'delivered', 'cancelled'];
 
 function getStatusBadge(status: OrderStatus, lang: Language = 'en'): { label: string; className: string } {
   const label = getOrderStatusLabel(status, lang);
   switch (status) {
-    case 'new':
+    case 'pending':
       return { label, className: 'bg-amber-100 text-amber-900 border-amber-300' };
-    case 'preparing':
+    case 'confirmed':
       return { label, className: 'bg-blue-100 text-blue-900 border-blue-300' };
-    case 'out_for_delivery':
-      return { label, className: 'bg-indigo-100 text-indigo-900 border-indigo-300' };
     case 'delivered':
       return { label, className: 'bg-emerald-100 text-emerald-900 border-emerald-300' };
     case 'cancelled':
@@ -65,26 +62,7 @@ function getStatusBadge(status: OrderStatus, lang: Language = 'en'): { label: st
 
 function getPaymentBadge(ord: Order, lang: Language = 'en'): { label: string; className: string } {
   const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
-  const methodLabel =
-    ord.paymentMethod === 'online_now'
-      ? lang === 'ur'
-        ? 'آن لائن (پیشگی ادائیگی)'
-        : 'Online (Pay Now)'
-      : ord.paymentMethod === 'online_on_delivery'
-      ? lang === 'ur'
-        ? 'ڈیلیوری پر آن لائن'
-        : 'Online on Delivery'
-      : ord.paymentMethod === 'jazzcash'
-      ? lang === 'ur'
-        ? 'آن لائن · جاز کیش'
-        : 'Online · JazzCash'
-      : ord.paymentMethod === 'easypaisa'
-      ? lang === 'ur'
-        ? 'آن لائن · ایزی پیسہ'
-        : 'Online · Easypaisa'
-      : lang === 'ur'
-      ? 'کیش آن ڈیلیوری (نقد)'
-      : 'Cash (COD)';
+  const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod, lang);
 
   if (ord.paymentStatus === 'paid') {
     return {
@@ -94,16 +72,10 @@ function getPaymentBadge(ord: Order, lang: Language = 'en'): { label: string; cl
       className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
     };
   }
-  if (ord.paymentMethod === 'online_on_delivery') {
+  if (isOnline) {
     return {
       label: `${methodLabel} · ${lang === 'ur' ? 'ڈیلیوری پر ادائیگی' : 'Pay on Arrival'}`,
       className: 'bg-blue-50 text-blue-800 border-blue-200',
-    };
-  }
-  if (isOnline || ord.paymentStatus === 'pending_verification') {
-    return {
-      label: `${methodLabel} · ${lang === 'ur' ? 'تصدیق جاری ہے' : 'Pending Verification'}`,
-      className: 'bg-amber-50 text-amber-800 border-amber-200',
     };
   }
   return {
@@ -113,7 +85,6 @@ function getPaymentBadge(ord: Order, lang: Language = 'en'): { label: string; cl
 }
 
 export const AdminOrders: React.FC<AdminOrdersProps> = ({
-  colonies,
   riders,
   todayKey,
   todayOrders,
@@ -121,14 +92,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   latestOrders,
   latestHasMore = true,
   syncVersion = 0,
-  isSubAdmin = false,
   onOrderUpdated,
   onOrderMutated,
 }) => {
   const { lang, t } = useLanguage();
   const effectiveToday = todayKey || getTodayDateKey();
   const [dateFilter, setDateFilter] = useState(effectiveToday);
-  const [colonyFilter, setColonyFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
   const [remoteOrders, setRemoteOrders] = useState<Order[]>([]);
   const [nextOffset, setNextOffset] = useState<number>(0);
@@ -138,7 +107,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Use live orders already fetched by AdminPanel whenever covered (0 duplicate /api/admin/orders calls on 35s tick)
   const canUseTodayProp =
     todayOrders !== undefined && dateFilter === effectiveToday && !todayOverflowed;
   const canUseLatestProp = !canUseTodayProp && latestOrders !== undefined && !latestHasMore;
@@ -149,11 +117,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     const source = canUseTodayProp ? todayOrders ?? [] : latestOrders ?? [];
     return source.filter((o) => {
       if (dateFilter && o.dateKey !== dateFilter) return false;
-      if (colonyFilter !== 'all' && o.colonySlug !== colonyFilter) return false;
       if (statusFilter !== 'all' && o.status !== statusFilter) return false;
       return true;
     });
-  }, [usesLiveProps, canUseTodayProp, todayOrders, latestOrders, dateFilter, colonyFilter, statusFilter]);
+  }, [usesLiveProps, canUseTodayProp, todayOrders, latestOrders, dateFilter, statusFilter]);
 
   const orders = usesLiveProps ? liveFilteredOrders : remoteOrders;
 
@@ -164,7 +131,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       try {
         const res = await fetchOrdersPage({
           dateKey: dateFilter || undefined,
-          colonySlug: colonyFilter,
           status: statusFilter,
           pageSize: 20,
           offset: offsetVal,
@@ -184,7 +150,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         setLoading(false);
       }
     },
-    [dateFilter, colonyFilter, statusFilter, lang]
+    [dateFilter, statusFilter, lang]
   );
 
   useEffect(() => {
@@ -230,10 +196,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   };
 
   const handleMarkPaymentReceived = async (orderId: string) => {
-    const targetOrder = orders.find((o) => o.id === orderId);
-    if (isSubAdmin && targetOrder && isOnlinePaymentMethod(targetOrder.paymentMethod)) {
-      return;
-    }
     setSavingId(orderId);
     setErrorMsg(null);
     try {
@@ -289,37 +251,33 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       `orders-${dateFilter || 'all'}.csv`,
       [
         'Order #',
-        'Date',
-        'Colony',
+        'Order Date',
+        'Delivery Date',
         'Customer',
         'Phone',
-        'House/Flat',
+        'Address',
         'Slot',
-        'Speed',
         'Urgent Fee (Rs)',
         'Items',
         'Total (Rs)',
         'Payment Method',
         'Payment Status',
-        'Transaction ID',
         'Status',
         'Rider',
       ],
       orders.map((o) => [
         o.orderNumber,
         o.dateKey,
-        o.colonyName,
+        o.deliveryDate || o.dateKey,
         o.customerName,
         o.customerPhone,
         o.houseNo,
         o.deliverySlot,
-        o.isUrgent ? 'Urgent' : 'Normal',
         o.urgentFee ?? 0,
         o.items.map((i) => `${i.nameEn} ${formatQtyLabel(i.qty, i.unit)}`).join('; '),
         o.total,
         getPaymentMethodDisplayLabel(o.paymentMethod, 'en'),
         o.paymentStatus,
-        o.transactionId || '',
         getStatusBadge(o.status).label,
         o.riderName || 'Unassigned',
       ])
@@ -342,27 +300,26 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </button>
       </div>
 
-      {/* Workflow & Verification Notice */}
+      {/* Workflow Notice */}
       <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 leading-relaxed">
         <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
         {lang === 'ur' ? (
           <p>
-            <strong>آرڈر اور ادائیگی کا طریقہ کار:</strong> نئے آرڈرز <strong>زیرِ التواء (Pending)</strong> کے طور پر آتے ہیں۔ قبول کرنے کے لیے{' '}
-            <strong>کنفرم کریں اور تیاری شروع کریں</strong> دبائیں یا منسوخ کرنے کے لیے <strong>آرڈر منسوخ کریں</strong> منتخب کریں۔ آن لائن ادائیگی والے آرڈرز کے لیے واٹس ایپ پر رسید دیکھ کر{' '}
-            <strong>آن لائن ادائیگی تصدیق / موصول</strong> دبائیں تاکہ رائیڈر کو ادائیگی مکمل نظر آئے۔
+            <strong>آرڈر کا طریقہ کار:</strong> نئے آرڈرز <strong>زیرِ التواء (Pending)</strong> کے طور پر آتے ہیں۔
+            قبول کرنے کے لیے <strong>ایڈمن کی تصدیق</strong> دبائیں، رائیڈر لگائیں، اور ڈیلیوری مکمل ہونے پر{' '}
+            <strong>پہنچا دیا گیا</strong> مارک کریں۔
           </p>
         ) : (
           <p>
-            <strong>Order &amp; Payment Workflow:</strong> New orders arrive as <strong>Pending</strong>. Tap{' '}
-            <strong>Confirm &amp; Start Preparing</strong> to accept, or <strong>Cancel Order</strong> to cancel. For{' '}
-            <strong>Online (Pay Now)</strong> or <strong>Online on Delivery</strong> orders, verify the receipt on
-            WhatsApp and tap <strong>Online Payment Verified / Received</strong> so the Rider sees it is already paid.
+            <strong>Order Workflow:</strong> New orders arrive as <strong>Pending</strong>. Tap{' '}
+            <strong>Confirm Order</strong> to mark them <strong>Confirmed by Admin</strong>, assign a rider, and track
+            payment &amp; delivery completion.
           </p>
         )}
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-2xl border border-stone-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="bg-white rounded-2xl border border-stone-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label htmlFor="ord-date" className="block text-xs font-semibold text-[#5C665F] mb-1">
             {lang === 'ur' ? 'تاریخ' : 'Date'}
@@ -374,25 +331,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             onChange={(e) => setDateFilter(e.target.value)}
             className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
           />
-        </div>
-
-        <div>
-          <label htmlFor="ord-colony" className="block text-xs font-semibold text-[#5C665F] mb-1">
-            {lang === 'ur' ? 'کالونی' : 'Colony'}
-          </label>
-          <select
-            id="ord-colony"
-            value={colonyFilter}
-            onChange={(e) => setColonyFilter(e.target.value)}
-            className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
-          >
-            <option value="all">{lang === 'ur' ? 'تمام کالونیاں' : 'All Colonies'}</option>
-            {colonies.map((c) => (
-              <option key={c.id} value={c.slug}>
-                {lang === 'ur' ? c.nameUr || c.nameEn : c.nameEn}
-              </option>
-            ))}
-          </select>
         </div>
 
         <div>
@@ -442,14 +380,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
             const isActiveUrgent = ord.isUrgent && ord.status !== 'delivered' && ord.status !== 'cancelled';
             const isCancelled = ord.status === 'cancelled';
-            const slotLabel =
-              ord.deliverySlot === 'morning'
-                ? lang === 'ur'
-                  ? 'صبح'
-                  : 'morning'
-                : lang === 'ur'
-                ? 'شام'
-                : 'evening';
+            const slotLabel = getDeliverySlotDisplayLabel(ord.deliverySlot, lang);
 
             return (
               <div
@@ -466,7 +397,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
                       <span>
-                        {ord.orderNumber} · {ord.dateKey} · <span className="font-sans">{slotLabel}</span>
+                        {ord.orderNumber} · {ord.deliveryDate || ord.dateKey} ·{' '}
+                        <span className="font-sans">{slotLabel}</span>
                       </span>
                       <span
                         className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-sans font-bold ${statusBadge.className}`}
@@ -498,9 +430,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                         {t.landmarkBadgeLabel} {landmark}
                       </p>
                     )}
-                    <p className="text-xs text-[#5C665F]">
-                      {ord.colonyName} · {ord.customerPhone}
-                    </p>
+                    <p className="text-xs text-[#5C665F]">{ord.customerPhone}</p>
                   </div>
                   <div className="text-end space-y-1.5">
                     <div
@@ -534,78 +464,54 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                       )}
                     </div>
                     {ord.paymentStatus !== 'paid' && !isCancelled && (
-                      isSubAdmin ? (
-                        <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/70 border border-amber-300 rounded-lg px-2.5 py-1">
-                          {lang === 'ur' ? 'آن لائن تصدیق: صرف مین ایڈمن' : 'Online Verification: Main Admin only'}
+                      <button
+                        type="button"
+                        disabled={savingId === ord.id}
+                        onClick={() => handleMarkPaymentReceived(ord.id)}
+                        className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>
+                          {lang === 'ur' ? 'آن لائن ادائیگی تصدیق / موصول' : 'Online Payment Verified / Received'}
                         </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={savingId === ord.id}
-                          onClick={() => handleMarkPaymentReceived(ord.id)}
-                          className="min-h-[38px] px-3.5 rounded-lg bg-[#15803d] text-white font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60"
-                        >
-                          <ShieldCheck className="w-4 h-4" />
-                          <span>
-                            {lang === 'ur' ? 'آن لائن ادائیگی تصدیق / موصول' : 'Online Payment Verified / Received'}
-                          </span>
-                        </button>
-                      )
+                      </button>
                     )}
                   </div>
                 )}
 
-                {/* Quick Pending / Cancel / Payment Actions */}
-                {!isCancelled && (ord.status === 'new' || ord.status !== 'delivered' || ord.paymentStatus !== 'paid') && (
+                {/* Quick Actions */}
+                {!isCancelled && (ord.status === 'pending' || ord.status !== 'delivered' || ord.paymentStatus !== 'paid') && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {ord.status === 'new' && (
+                    {ord.status === 'pending' && (
                       <button
                         type="button"
                         disabled={savingId === ord.id}
-                        onClick={() => handleStatusChange(ord.id, 'preparing')}
+                        onClick={() => handleStatusChange(ord.id, 'confirmed')}
                         className="min-h-[42px] px-4 rounded-xl bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#166534] disabled:opacity-60 shadow-sm"
                       >
                         <PackageCheck className="w-4 h-4" />
-                        <span>
-                          {lang === 'ur' ? 'کنفرم کریں اور تیاری شروع کریں' : 'Confirm & Start Preparing'}
-                        </span>
+                        <span>{lang === 'ur' ? 'آرڈر کنفرم کریں' : 'Confirm Order'}</span>
                       </button>
                     )}
 
                     {ord.paymentStatus !== 'paid' && !ord.transactionId && (
-                      isOnline ? (
-                        isSubAdmin ? (
-                          <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/70 border border-amber-300 rounded-xl px-3 py-2">
-                            {lang === 'ur' ? 'آن لائن تصدیق: صرف مین ایڈمن' : 'Online Verification: Main Admin only'}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={savingId === ord.id}
-                            onClick={() => handleMarkPaymentReceived(ord.id)}
-                            className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>
-                              {lang === 'ur'
-                                ? 'آن لائن ادائیگی تصدیق / موصول'
-                                : 'Online Payment Verified / Received'}
-                            </span>
-                          </button>
-                        )
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={savingId === ord.id}
-                          onClick={() => handleMarkPaymentReceived(ord.id)}
-                          className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>
-                            {lang === 'ur' ? 'نقد ادائیگی موصول' : 'Mark Cash Received'}
-                          </span>
-                        </button>
-                      )
+                      <button
+                        type="button"
+                        disabled={savingId === ord.id}
+                        onClick={() => handleMarkPaymentReceived(ord.id)}
+                        className="min-h-[42px] px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          {isOnline
+                            ? lang === 'ur'
+                              ? 'آن لائن ادائیگی تصدیق / موصول'
+                              : 'Online Payment Verified / Received'
+                            : lang === 'ur'
+                            ? 'نقد ادائیگی موصول'
+                            : 'Mark Cash Received'}
+                        </span>
+                      </button>
                     )}
 
                     {ord.status !== 'delivered' && (

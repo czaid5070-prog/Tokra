@@ -1,26 +1,16 @@
-// v2
+// v3 - Tokra Phase 1 Types (No colonies, no sub-admins, simplified statuses & payments)
 export type Language = 'en' | 'ur';
 
 export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal' | 'fruits';
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
-export type DeliverySlot = 'morning' | 'evening';
-export type OrderStatus = 'new' | 'preparing' | 'out_for_delivery' | 'delivered' | 'cancelled';
-export type PaymentMethod = 'cod' | 'online_now' | 'online_on_delivery' | 'jazzcash' | 'easypaisa';
+export type DeliverySlot = 'morning' | 'evening' | 'urgent';
+export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
+export type PaymentMethod = 'cod' | 'online_on_delivery';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid';
 export type OnlinePaymentMode = 'personal' | 'business';
 export type ExpenseCategory = 'petrol' | 'rider_salary' | 'packing' | 'mobile_load' | 'other';
-
-export interface Colony {
-  id: string;
-  nameEn: string;
-  nameUr: string;
-  slug: string;
-  city: string;
-  defaultLat: number;
-  defaultLng: number;
-  active: boolean;
-  createdAt?: unknown;
-}
+export type UserRole = 'admin' | 'rider' | 'customer' | null;
+export type StaffRole = UserRole;
 
 export interface Product {
   id: string;
@@ -30,6 +20,7 @@ export interface Product {
   pricePerUnit: number;
   unit: ProductUnit;
   inStock: boolean;
+  showOnHome: boolean;
   imageUrl: string;
   sortOrder: number;
   updatedAt?: unknown;
@@ -48,13 +39,12 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: string;
-  colonyId: string;
-  colonySlug: string;
-  colonyName: string;
+  customerId?: string;
   customerName: string;
   customerPhone: string;
   houseNo: string;
   deliverySlot: DeliverySlot;
+  deliveryDate: string;
   note: string;
   lat: number | null;
   lng: number | null;
@@ -76,12 +66,21 @@ export interface Order {
   updatedAt?: unknown;
 }
 
+export interface ArchivedOrdersDay {
+  dateKey: string;
+  orderCount: number;
+  totalSales: number;
+  archivedAt?: string;
+  orders?: Order[];
+}
+
 export interface Customer {
   id: string;
   name: string;
   phone: string;
+  username?: string;
+  email?: string;
   lastHouseNo: string;
-  lastColonySlug: string;
   lastLat: number | null;
   lastLng: number | null;
   totalOrders: number;
@@ -96,18 +95,6 @@ export interface Rider {
   name: string;
   username: string;
   email?: string;
-  phone: string;
-  active: boolean;
-  createdAt?: unknown;
-}
-
-export type StaffRole = 'admin' | 'sub_admin' | 'rider' | null;
-
-export interface SubAdmin {
-  id: string;
-  uid: string;
-  name: string;
-  username: string;
   phone: string;
   active: boolean;
   createdAt?: unknown;
@@ -188,7 +175,10 @@ export interface BusinessSettings {
   businessNameEn: string;
   businessNameUr: string;
   whatsappNumber: string;
+  facebookUrl: string;
+  tiktokUrl: string;
   deliveryFee: number;
+  standardDeliveryFee: number;
   freeDeliveryAbove: number;
   urgentDeliveryFee: number;
   onlinePaymentEnabled: boolean;
@@ -198,14 +188,6 @@ export interface BusinessSettings {
   onlineBusinessName: string;
   onlineQrCode: string;
   onlineTillId: string;
-  jazzcashEnabled: boolean;
-  jazzcashTitle: string;
-  jazzcashNumber: string;
-  jazzcashQr: string;
-  easypaisaEnabled: boolean;
-  easypaisaTitle: string;
-  easypaisaNumber: string;
-  easypaisaQr: string;
   updatedAt?: unknown;
 }
 
@@ -217,23 +199,22 @@ export interface CartItem {
 export interface SavedCustomerProfile {
   name: string;
   phone: string;
+  email?: string;
   houseNo: string;
   landmark?: string;
   deliverySlot: DeliverySlot;
   lat: number | null;
   lng: number | null;
-  colonySlug: string;
 }
 
 export interface LocalOrderRecord {
   id: string;
   orderNumber: string;
-  colonySlug: string;
-  colonyName: string;
   customerName: string;
   customerPhone: string;
   houseNo: string;
   deliverySlot: DeliverySlot;
+  deliveryDate: string;
   note: string;
   lat: number | null;
   lng: number | null;

@@ -10,13 +10,12 @@ import { compressImageFile } from '../../utils/imageCompress';
 interface AdminProductsProps {
   products: Product[];
   onRefresh: () => Promise<void>;
-  isSubAdmin?: boolean;
 }
 
 const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits'];
 const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
 
-export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh, isSubAdmin = false }) => {
+export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
   const { lang } = useLanguage();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameEn, setNameEn] = useState('');
@@ -25,6 +24,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   const [pricePerUnit, setPricePerUnit] = useState('');
   const [unit, setUnit] = useState<ProductUnit>('kg');
   const [inStock, setInStock] = useState(true);
+  const [showOnHome, setShowOnHome] = useState(true);
   const [imageUrl, setImageUrl] = useState('');
   const [sortOrder, setSortOrder] = useState('10');
   const [saving, setSaving] = useState(false);
@@ -40,6 +40,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
     setPricePerUnit('');
     setUnit('kg');
     setInStock(true);
+    setShowOnHome(true);
     setImageUrl('');
     setSortOrder(String(products.length + 1));
   };
@@ -70,6 +71,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         pricePerUnit: rate,
         unit,
         inStock,
+        showOnHome,
         imageUrl: imageUrl || '',
         sortOrder: Number(sortOrder) || 10,
       });
@@ -95,6 +97,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         pricePerUnit: nextRate,
         unit: prod.unit,
         inStock: prod.inStock,
+        showOnHome: prod.showOnHome !== false,
         imageUrl: prod.imageUrl,
         sortOrder: prod.sortOrder,
       });
@@ -121,12 +124,33 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         pricePerUnit: prod.pricePerUnit,
         unit: prod.unit,
         inStock: !prod.inStock,
+        showOnHome: prod.showOnHome !== false,
         imageUrl: prod.imageUrl,
         sortOrder: prod.sortOrder,
       });
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update stock status.');
+    }
+  };
+
+  const handleToggleShowOnHome = async (prod: Product) => {
+    setErrorMsg(null);
+    try {
+      await saveProduct(prod.id, {
+        nameEn: prod.nameEn,
+        nameUr: prod.nameUr,
+        category: prod.category,
+        pricePerUnit: prod.pricePerUnit,
+        unit: prod.unit,
+        inStock: prod.inStock,
+        showOnHome: !(prod.showOnHome !== false),
+        imageUrl: prod.imageUrl,
+        sortOrder: prod.sortOrder,
+      });
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update home visibility.');
     }
   };
 
@@ -260,15 +284,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-[#1A201C] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={inStock}
-              onChange={(e) => setInStock(e.target.checked)}
-              className="w-4 h-4 accent-[#15803d]"
-            />
-            <span>{lang === 'ur' ? 'دستیاب ہے (In Stock)' : 'In Stock'}</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#1A201C] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={inStock}
+                onChange={(e) => setInStock(e.target.checked)}
+                className="w-4 h-4 accent-[#15803d]"
+              />
+              <span>{lang === 'ur' ? 'دستیاب ہے (In Stock)' : 'In Stock'}</span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#1A201C] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showOnHome}
+                onChange={(e) => setShowOnHome(e.target.checked)}
+                className="w-4 h-4 accent-[#15803d]"
+              />
+              <span>{lang === 'ur' ? 'ہوم پیج پر دکھائیں' : 'Show on Home'}</span>
+            </label>
+          </div>
 
           <button
             type="submit"
@@ -304,6 +339,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                 <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'یونٹ' : 'Unit'}</th>
                 <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'نرخ (روپے)' : 'Rate (Rs)'}</th>
                 <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'دستیابی' : 'Availability'}</th>
+                <th className="py-3 px-4 text-start font-semibold">{lang === 'ur' ? 'ہوم' : 'Home'}</th>
                 <th className="py-3 px-4 text-end font-semibold">{lang === 'ur' ? 'عمل' : 'Actions'}</th>
               </tr>
             </thead>
@@ -374,6 +410,25 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           : 'Out of Stock'}
                       </button>
                     </td>
+                    <td className="py-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleShowOnHome(prod)}
+                        className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border ${
+                          prod.showOnHome !== false
+                            ? 'bg-emerald-50 border-emerald-200 text-[#15803d]'
+                            : 'bg-stone-100 border-stone-300 text-stone-500'
+                        }`}
+                      >
+                        {prod.showOnHome !== false
+                          ? lang === 'ur'
+                            ? 'ہوم پر'
+                            : 'On Home'
+                          : lang === 'ur'
+                          ? 'پوشیدہ'
+                          : 'Hidden'}
+                      </button>
+                    </td>
                     <td className="py-3 px-4 text-end">
                       <div className="inline-flex items-center gap-1.5">
                         <button
@@ -387,6 +442,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                             setPricePerUnit(String(prod.pricePerUnit));
                             setUnit(prod.unit);
                             setInStock(prod.inStock);
+                            setShowOnHome(prod.showOnHome !== false);
                             setImageUrl(prod.imageUrl);
                             setSortOrder(String(prod.sortOrder));
                           }}
@@ -394,34 +450,32 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
-                        {!isSubAdmin && (
-                          confirmDeleteId === prod.id ? (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setErrorMsg(null);
-                                try {
-                                  await deleteProduct(prod.id);
-                                  setConfirmDeleteId(null);
-                                  await onRefresh();
-                                } catch (err) {
-                                  setErrorMsg(err instanceof Error ? err.message : 'Failed to delete vegetable.');
-                                }
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
-                            >
-                              {lang === 'ur' ? 'حذف کی تصدیق' : 'Confirm'}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              aria-label={`Delete ${prod.nameEn}`}
-                              onClick={() => setConfirmDeleteId(prod.id)}
-                              className="p-2 rounded-lg text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )
+                        {confirmDeleteId === prod.id ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              try {
+                                await deleteProduct(prod.id);
+                                setConfirmDeleteId(null);
+                                await onRefresh();
+                              } catch (err) {
+                                setErrorMsg(err instanceof Error ? err.message : 'Failed to delete vegetable.');
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                          >
+                            {lang === 'ur' ? 'حذف کی تصدیق' : 'Confirm'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${prod.nameEn}`}
+                            onClick={() => setConfirmDeleteId(prod.id)}
+                            className="p-2 rounded-lg text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
                     </td>

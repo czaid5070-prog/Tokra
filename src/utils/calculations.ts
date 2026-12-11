@@ -1,8 +1,9 @@
-// v2
+// v3 - Tokra calculations without colonies, with 2 payment methods & 3 delivery slots
 import type {
   BusinessSettings,
   CartItem,
   DailySummary,
+  DeliverySlot,
   Expense,
   OnlinePaymentMode,
   Order,
@@ -17,6 +18,12 @@ export function getTodayDateKey(date: Date = new Date()): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function getYesterdayDateKey(date: Date = new Date()): string {
+  const copy = new Date(date.getTime());
+  copy.setDate(copy.getDate() - 1);
+  return getTodayDateKey(copy);
 }
 
 export function generateUnguessableOrderId(): string {
@@ -40,17 +47,7 @@ export function generateOrderNumber(date: Date = new Date()): string {
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
   const rand = Math.floor(1000 + Math.random() * 9000);
-  return `TS-${mm}${dd}-${rand}`;
-}
-
-export function slugifyColony(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
+  return `TK-${mm}${dd}-${rand}`;
 }
 
 export function sanitizePhone(raw: string): string {
@@ -208,7 +205,12 @@ export function buildDailySummaryPayload(
   };
 }
 
-export function aggregateSummaryTotals(summaries: Pick<DailySummary, 'ordersCount' | 'totalSales' | 'totalMandiPurchases' | 'totalOtherExpenses' | 'grossProfit' | 'netProfit'>[]) {
+export function aggregateSummaryTotals(
+  summaries: Pick<
+    DailySummary,
+    'ordersCount' | 'totalSales' | 'totalMandiPurchases' | 'totalOtherExpenses' | 'grossProfit' | 'netProfit'
+  >[]
+) {
   return summaries.reduce(
     (acc, s) => ({
       ordersCount: acc.ordersCount + (s.ordersCount || 0),
@@ -260,28 +262,87 @@ export function splitHouseAndLandmark(rawHouseNo: string): { houseAddress: strin
 }
 
 export function isOnlinePaymentMethod(method?: PaymentMethod | string): boolean {
-  return (
-    method === 'online_now' ||
-    method === 'online_on_delivery' ||
-    method === 'jazzcash' ||
-    method === 'easypaisa'
-  );
+  return method === 'online_on_delivery';
 }
 
 export function getPaymentMethodDisplayLabel(method?: PaymentMethod | string, lang: 'en' | 'ur' = 'en'): string {
-  if (method === 'online_now') {
-    return lang === 'ur' ? 'آن لائن ادائیگی (ابھی ادا کریں)' : 'Online Payment (Pay Now)';
-  }
   if (method === 'online_on_delivery') {
-    return lang === 'ur' ? 'ڈیلیوری پر آن لائن ادائیگی' : 'Online Payment on Order Received';
+    return lang === 'ur' ? 'ڈیلیوری پر آن لائن ادائیگی' : 'Online Payment on Delivery';
   }
-  if (method === 'jazzcash') {
-    return lang === 'ur' ? 'آن لائن (JazzCash)' : 'Online (JazzCash)';
+  return lang === 'ur' ? 'کیش آن ڈیلیوری (نقد)' : 'Cash on Delivery';
+}
+
+export function getDeliverySlotDisplayLabel(slot: DeliverySlot, lang: 'en' | 'ur' = 'en'): string {
+  if (slot === 'urgent') {
+    return lang === 'ur' ? 'ارجنٹ (45 تا 60 منٹ)' : 'Urgent (45 – 60 mins)';
   }
-  if (method === 'easypaisa') {
-    return lang === 'ur' ? 'آن لائن (Easypaisa)' : 'Online (Easypaisa)';
+  if (slot === 'evening') {
+    return lang === 'ur' ? 'شام (3:00 تا 6:00 بجے)' : 'Evening (3:00 PM – 6:00 PM)';
   }
-  return lang === 'ur' ? 'کیش آن ڈیلیوری (نقد)' : 'Cash on Delivery (COD)';
+  return lang === 'ur' ? 'صبح (9:00 تا 1:00 بجے)' : 'Morning (9:00 AM – 1:00 PM)';
+}
+
+export interface DeliverySlotSchedule {
+  slot: DeliverySlot;
+  deliveryDate: string;
+  isTomorrow: boolean;
+  badgeEn: string | null;
+  badgeUr: string | null;
+}
+
+const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
+
+function formatUtcDateKey(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Resolves the scheduled delivery date in Pakistan Standard Time (PKT / UTC+5).
+ * - Morning (9:00 AM – 1:00 PM): rolls over to tomorrow at or after 13:00 PKT -> "Kal subah (Tomorrow Morning)".
+ * - Evening (3:00 PM – 6:00 PM): rolls over to tomorrow at or after 18:00 PKT -> "Kal shaam (Tomorrow Evening)".
+ * - Urgent (45 – 60 mins): never rolls over automatically.
+ */
+export function resolveDeliverySlotSchedule(
+  slot: DeliverySlot,
+  now: Date = new Date()
+): DeliverySlotSchedule {
+  const pktNowMs = now.getTime() + PKT_OFFSET_MS;
+  const pktDate = new Date(pktNowMs);
+  const pktMinutes = pktDate.getUTCHours() * 60 + pktDate.getUTCMinutes();
+  const todayPktKey = formatUtcDateKey(pktNowMs);
+  const tomorrowPktKey = formatUtcDateKey(pktNowMs + 24 * 60 * 60 * 1000);
+
+  if (slot === 'morning' && pktMinutes >= 13 * 60) {
+    return {
+      slot,
+      deliveryDate: tomorrowPktKey,
+      isTomorrow: true,
+      badgeEn: 'Kal subah (Tomorrow Morning)',
+      badgeUr: 'کل صبح (Tomorrow Morning)',
+    };
+  }
+
+  if (slot === 'evening' && pktMinutes >= 18 * 60) {
+    return {
+      slot,
+      deliveryDate: tomorrowPktKey,
+      isTomorrow: true,
+      badgeEn: 'Kal shaam (Tomorrow Evening)',
+      badgeUr: 'کل شام (Tomorrow Evening)',
+    };
+  }
+
+  return {
+    slot,
+    deliveryDate: todayPktKey,
+    isTomorrow: false,
+    badgeEn: null,
+    badgeUr: null,
+  };
 }
 
 export function getActiveOnlinePaymentConfig(settings: BusinessSettings): {
@@ -293,25 +354,12 @@ export function getActiveOnlinePaymentConfig(settings: BusinessSettings): {
   qrCode: string;
   tillId: string;
 } {
-  const legacyEnabled = Boolean(settings.jazzcashEnabled || settings.easypaisaEnabled);
-  const enabled = Boolean(settings.onlinePaymentEnabled || legacyEnabled);
+  const enabled = Boolean(settings.onlinePaymentEnabled);
   const mode: OnlinePaymentMode = settings.onlinePaymentMode === 'business' ? 'business' : 'personal';
-  const accountName =
-    settings.onlineAccountName?.trim() ||
-    settings.jazzcashTitle?.trim() ||
-    settings.easypaisaTitle?.trim() ||
-    '';
-  const accountNumber =
-    settings.onlineAccountNumber?.trim() ||
-    settings.jazzcashNumber?.trim() ||
-    settings.easypaisaNumber?.trim() ||
-    '';
-  const businessName = settings.onlineBusinessName?.trim() || settings.businessNameEn?.trim() || 'TazaSabzi';
-  const qrCode =
-    settings.onlineQrCode?.trim() ||
-    settings.jazzcashQr?.trim() ||
-    settings.easypaisaQr?.trim() ||
-    '';
+  const accountName = settings.onlineAccountName?.trim() || '';
+  const accountNumber = settings.onlineAccountNumber?.trim() || '';
+  const businessName = settings.onlineBusinessName?.trim() || settings.businessNameEn?.trim() || 'Tokra';
+  const qrCode = settings.onlineQrCode?.trim() || '';
   const tillId = settings.onlineTillId?.trim() || '';
 
   return {
@@ -329,11 +377,11 @@ export function buildWhatsAppOrderUrl(
   businessWhatsappRaw: string,
   order: {
     orderNumber: string;
-    colonyName: string;
     customerName: string;
     customerPhone: string;
     houseNo: string;
-    deliverySlot: 'morning' | 'evening';
+    deliverySlot: DeliverySlot;
+    deliveryDate?: string;
     note: string;
     lat: number | null;
     lng: number | null;
@@ -350,13 +398,18 @@ export function buildWhatsAppOrderUrl(
   const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
   const cleanHouse = order.houseNo.trim();
   const houseDisplay = cleanHouse || (order.lat != null && order.lng != null ? '(GPS Pin Only)' : '-');
+  const isUrgent = Boolean(order.isUrgent || order.deliverySlot === 'urgent');
   const lines = [
-    `*${businessName} - ${order.isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
-    `Colony: ${order.colonyName}`,
-    `House/Flat: ${houseDisplay}`,
+    `*${businessName} - ${isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
+    `Address: ${houseDisplay}`,
     `Customer: ${order.customerName} (${order.customerPhone})`,
-    `Slot: ${order.deliverySlot === 'morning' ? 'Morning (8AM - 12PM)' : 'Evening (4PM - 8PM)'}`,
-    `Speed: ${order.isUrgent ? `URGENT (+${formatRs(order.urgentFee ?? 0)})` : 'Normal'}`,
+    `Slot: ${getDeliverySlotDisplayLabel(order.deliverySlot, 'en')}`,
+  ];
+  if (order.deliveryDate?.trim()) {
+    lines.push(`Delivery Date: ${order.deliveryDate.trim()}`);
+  }
+  lines.push(
+    `Speed: ${isUrgent ? `URGENT (+${formatRs(order.urgentFee ?? 0)})` : 'Standard'}`,
     '',
     '*Items:*',
     ...order.items.map(
@@ -364,8 +417,8 @@ export function buildWhatsAppOrderUrl(
     ),
     '',
     `*Total: ${formatRs(order.total)}*`,
-    `Payment: ${paymentLabel}`,
-  ];
+    `Payment: ${paymentLabel}`
+  );
   if (order.lat != null && order.lng != null) {
     lines.push(`Map Pin: ${buildGoogleMapsUrl(order.lat, order.lng)}`);
   }
@@ -403,15 +456,10 @@ export function buildWhatsAppPaymentReceiptUrl(
   return digits ? `https://wa.me/${digits}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
 }
 
-export function buildWhatsAppContactUrl(
-  businessWhatsappRaw: string,
-  colonyName?: string
-): string | null {
+export function buildWhatsAppContactUrl(businessWhatsappRaw: string): string | null {
   const digits = sanitizePhone(businessWhatsappRaw);
   if (!digits) return null;
-  const greeting = colonyName
-    ? `Assalam-o-Alaikum! Mujhe ${colonyName} ke liye fresh sabzi order ya maloomat chahiye.`
-    : `Assalam-o-Alaikum! Mujhe fresh sabzi order ya maloomat chahiye.`;
+  const greeting = 'Assalam-o-Alaikum! Mujhe Tokra se fresh sabzi aur fruits order ya maloomat chahiye.';
   return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
 }
 

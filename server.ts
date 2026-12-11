@@ -76,6 +76,17 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     }
   };
 
+  const hasProductsTable = Boolean(
+    sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='products'").get()
+  );
+  if (hasProductsTable) {
+    const prodCols = sqliteDb.prepare('PRAGMA table_info(products)').all() as Array<{ name: string }>;
+    const prodColNames = new Set(prodCols.map((c) => c.name));
+    if (!prodColNames.has('show_on_home')) {
+      safeAlter('ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1;');
+    }
+  }
+
   const hasOrdersTable = Boolean(
     sqliteDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'").get()
   );
@@ -88,8 +99,22 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!orderColNames.has('urgent_fee')) {
       safeAlter('ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0;');
     }
+    if (!orderColNames.has('delivery_date')) {
+      safeAlter("ALTER TABLE orders ADD COLUMN delivery_date TEXT NOT NULL DEFAULT '';");
+      safeAlter("UPDATE orders SET delivery_date = date_key WHERE delivery_date = '';");
+    }
+    if (!orderColNames.has('customer_id')) {
+      safeAlter("ALTER TABLE orders ADD COLUMN customer_id TEXT NOT NULL DEFAULT '';");
+    }
+    // Non-destructive migration of legacy order statuses & payment methods
+    safeAlter("UPDATE orders SET status = 'pending' WHERE status = 'new';");
+    safeAlter("UPDATE orders SET status = 'confirmed' WHERE status IN ('preparing', 'out_for_delivery');");
+    safeAlter("UPDATE orders SET payment_method = 'online_on_delivery' WHERE payment_method IN ('online_now', 'jazzcash', 'easypaisa');");
     if (orderColNames.has('rider_id') && orderColNames.has('status') && orderColNames.has('created_at')) {
       safeAlter('CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);');
+    }
+    if (orderColNames.has('updated_at')) {
+      safeAlter('CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(updated_at DESC);');
     }
   }
 
@@ -102,6 +127,16 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!custColNames.has('last_order_at')) {
       safeAlter("ALTER TABLE customers ADD COLUMN last_order_at TEXT NOT NULL DEFAULT '';");
     }
+    if (!custColNames.has('username')) {
+      safeAlter("ALTER TABLE customers ADD COLUMN username TEXT NOT NULL DEFAULT '';");
+    }
+    if (!custColNames.has('email')) {
+      safeAlter("ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+    }
+    if (!custColNames.has('password_hash')) {
+      safeAlter("ALTER TABLE customers ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';");
+    }
+    safeAlter('CREATE INDEX IF NOT EXISTS idx_customers_username ON customers(username);');
   }
 
   const hasSettingsTable = Boolean(
@@ -111,7 +146,17 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     const settingCols = sqliteDb.prepare('PRAGMA table_info(business_settings)').all() as Array<{ name: string }>;
     const settingColNames = new Set(settingCols.map((c) => c.name));
     if (!settingColNames.has('urgent_delivery_fee')) {
-      safeAlter('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50;');
+      safeAlter('ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 100;');
+    }
+    if (!settingColNames.has('standard_delivery_fee')) {
+      safeAlter('ALTER TABLE business_settings ADD COLUMN standard_delivery_fee REAL NOT NULL DEFAULT 50;');
+      safeAlter('UPDATE business_settings SET standard_delivery_fee = delivery_fee WHERE standard_delivery_fee = 50 AND delivery_fee != 50;');
+    }
+    if (!settingColNames.has('facebook_url')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN facebook_url TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('tiktok_url')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN tiktok_url TEXT NOT NULL DEFAULT '';");
     }
     if (!settingColNames.has('online_payment_enabled')) {
       safeAlter('ALTER TABLE business_settings ADD COLUMN online_payment_enabled INTEGER NOT NULL DEFAULT 0;');
@@ -133,6 +178,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     }
     if (!settingColNames.has('online_till_id')) {
       safeAlter("ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('admin_recovery_codes_json')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]';");
     }
   }
 
@@ -166,6 +214,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!adminColNames.has('updated_at')) {
       safeAlter("ALTER TABLE admin_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
     }
+    if (!adminColNames.has('recovery_codes_json')) {
+      safeAlter("ALTER TABLE admin_credentials ADD COLUMN recovery_codes_json TEXT NOT NULL DEFAULT '[]';");
+    }
     safeAlter('CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username);');
   }
 }
@@ -187,6 +238,7 @@ async function startServer() {
     ADMIN_EMAIL: process.env.ADMIN_EMAIL,
     ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
     SESSION_SECRET: process.env.SESSION_SECRET,
+    ADMIN_RECOVERY_SECRET: process.env.ADMIN_RECOVERY_SECRET,
   };
 
   const app = express();

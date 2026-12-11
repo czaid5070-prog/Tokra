@@ -1,4 +1,4 @@
-// v4 - Rider Panel with stable userUid polling, PWA Web Audio unlock, and reliable new-delivery alerts
+// v5 - Tokra Rider Panel (No colonies, simplified statuses & 2 payment methods, PWA Web Audio alerts)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
@@ -24,6 +24,7 @@ import {
   buildGoogleMapsUrl,
   formatQtyLabel,
   formatRs,
+  getDeliverySlotDisplayLabel,
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../utils/calculations';
@@ -48,7 +49,6 @@ export const RiderPanel: React.FC = () => {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Order Notification & Audio Unlock State
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
@@ -60,7 +60,6 @@ export const RiderPanel: React.FC = () => {
     getBrowserNotificationPermission()
   );
 
-  // Auto-unlock Web Audio on first user tap/click/key anywhere in Rider panel or PWA
   useEffect(() => {
     if (muted) return;
 
@@ -164,7 +163,6 @@ export const RiderPanel: React.FC = () => {
     [userUid, lang]
   );
 
-  // Initial load + 35s interval auto-refresh paused when tab hidden
   useEffect(() => {
     void loadDeliveries(false);
 
@@ -198,16 +196,30 @@ export const RiderPanel: React.FC = () => {
     };
   }, [loadDeliveries]);
 
-  const groupedByColony = useMemo(() => {
-    const groups = new Map<string, Order[]>();
-    for (const o of orders) {
-      const key = o.colonyName || o.colonySlug;
-      const arr = groups.get(key) ?? [];
-      arr.push(o);
-      groups.set(key, arr);
+  const activeDeliveries = useMemo(
+    () => orders.filter((o) => o.status === 'pending' || o.status === 'confirmed'),
+    [orders]
+  );
+  const completedDeliveries = useMemo(() => orders.filter((o) => o.status === 'delivered'), [orders]);
+
+  const sections = useMemo(() => {
+    const res: { key: string; title: string; list: Order[] }[] = [];
+    if (activeDeliveries.length > 0) {
+      res.push({
+        key: 'active',
+        title: lang === 'ur' ? 'فعال ڈیلیوریز' : 'Active Deliveries',
+        list: activeDeliveries,
+      });
     }
-    return Array.from(groups.entries());
-  }, [orders]);
+    if (completedDeliveries.length > 0) {
+      res.push({
+        key: 'completed',
+        title: lang === 'ur' ? 'مکمل شدہ ڈیلیوریز' : 'Delivered Orders',
+        list: completedDeliveries,
+      });
+    }
+    return res;
+  }, [activeDeliveries, completedDeliveries, lang]);
 
   const handleMarkDelivered = async (orderId: string) => {
     setUpdatingId(orderId);
@@ -249,13 +261,6 @@ export const RiderPanel: React.FC = () => {
         isOnlineVerified: false,
       };
     }
-    if (isOnline) {
-      return {
-        label: t.onlinePendingRiderNote,
-        className: 'bg-amber-50 text-amber-800 border-amber-300',
-        isOnlineVerified: false,
-      };
-    }
     if (order.paymentStatus === 'paid') {
       return {
         label: t.cashPaidRiderNote,
@@ -273,7 +278,7 @@ export const RiderPanel: React.FC = () => {
     };
   };
 
-  const pendingCount = orders.filter((o) => o.status !== 'delivered').length;
+  const pendingCount = activeDeliveries.length;
 
   return (
     <div className="max-w-3xl mx-auto py-4 px-4 pb-20 space-y-5">
@@ -391,8 +396,12 @@ export const RiderPanel: React.FC = () => {
                 <span className="font-mono font-bold">{ord.orderNumber}</span>
                 <span>·</span>
                 <span className="font-bold">{ord.customerName}</span>
-                <span>·</span>
-                <span>{ord.colonyName}</span>
+                {ord.houseNo && (
+                  <>
+                    <span>·</span>
+                    <span className="truncate max-w-[160px]">{ord.houseNo}</span>
+                  </>
+                )}
                 <span>·</span>
                 <span className="font-extrabold tabular-nums">{formatRs(ord.total)}</span>
               </div>
@@ -421,7 +430,7 @@ export const RiderPanel: React.FC = () => {
             <div key={i} className="bg-white rounded-2xl border border-stone-200 p-5 h-32 animate-pulse" />
           ))}
         </div>
-      ) : groupedByColony.length === 0 ? (
+      ) : sections.length === 0 ? (
         <div className="bg-white rounded-3xl border border-stone-200 p-10 text-center space-y-2">
           <Truck className="w-9 h-9 text-stone-300 mx-auto" />
           <p className="font-bold text-[#1A201C]">
@@ -430,19 +439,19 @@ export const RiderPanel: React.FC = () => {
           <p className="text-xs text-[#5C665F]">
             {lang === 'ur'
               ? 'جب ایڈمن آپ کو آرڈر تفویض کرے گا تو وہ یہاں نظر آئے گا۔'
-              : 'Orders assigned to you by admin will appear here grouped by colony.'}
+              : 'Orders assigned to you by admin will appear here.'}
           </p>
         </div>
       ) : (
         <div className="space-y-6">
-          {groupedByColony.map(([colonyName, list]) => (
-            <section key={colonyName} className="space-y-3">
+          {sections.map((section) => (
+            <section key={section.key} className="space-y-3">
               <h2 className="text-sm font-bold text-[#15803d] uppercase tracking-wider px-1">
-                {colonyName} ({list.length})
+                {section.title} ({section.list.length})
               </h2>
 
               <div className="space-y-3">
-                {list.map((order) => {
+                {section.list.map((order) => {
                   const isDelivered = order.status === 'delivered';
                   const isActiveUrgent = order.isUrgent && !isDelivered;
                   const payBanner = getRiderPaymentBanner(order);
@@ -473,7 +482,10 @@ export const RiderPanel: React.FC = () => {
                             )}
                           </div>
                           <h3 className="text-base font-extrabold text-[#1A201C] mt-1">{order.customerName}</h3>
-                          <p className="text-xs text-[#5C665F]">{order.colonyName}</p>
+                          <p className="text-xs text-[#5C665F]">
+                            {order.deliveryDate || order.dateKey} ·{' '}
+                            {getDeliverySlotDisplayLabel(order.deliverySlot, lang)}
+                          </p>
                         </div>
                         <div className="text-end shrink-0 space-y-1 max-w-[55%]">
                           <div className="text-base font-extrabold text-[#15803d] tabular-nums">
@@ -488,28 +500,18 @@ export const RiderPanel: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Written Address, Landmark & GPS Pin Status Together */}
+                      {/* Written Address, Landmark & GPS Pin Status */}
                       <div className="rounded-xl border border-stone-200 bg-[#FAF9F6] p-3 space-y-1.5 text-xs">
                         <div className="flex items-start gap-2">
                           <MapPin className="w-4 h-4 text-[#15803d] shrink-0 mt-0.5" />
                           <div className="space-y-1 min-w-0">
                             <p className="text-sm font-bold text-[#1A201C] leading-snug break-words">
-                              {houseAddress ? (
-                                <>
-                                  {houseAddress} ·{' '}
-                                  <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
-                                </>
-                              ) : (
-                                <>
-                                  {hasPin && (
-                                    <>
-                                      <span>{lang === 'ur' ? 'GPS پن مقام' : 'Pinned Map Location'}</span>
-                                      {' · '}
-                                    </>
-                                  )}
-                                  <span className="text-[#5C665F] font-semibold">{order.colonyName}</span>
-                                </>
-                              )}
+                              {houseAddress ||
+                                (hasPin
+                                  ? lang === 'ur'
+                                    ? 'GPS پن مقام'
+                                    : 'Pinned Map Location'
+                                  : '—')}
                             </p>
                             {landmark && (
                               <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">

@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS } from './data/defaultSettings';
 import type {
+  ArchivedOrdersDay,
   BusinessSettings,
-  Colony,
   Customer,
   CustomerCredit,
   DailySummary,
@@ -19,11 +19,10 @@ import type {
   ProductUnit,
   Purchase,
   Rider,
-  SubAdmin,
   Supplier,
   SupplierPayment,
 } from './types';
-import { isOnlinePaymentMethod, sanitizePhone } from './utils/calculations';
+import { getTodayDateKey, getYesterdayDateKey, sanitizePhone } from './utils/calculations';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -51,30 +50,115 @@ export interface WorkerEnv {
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
+  ADMIN_RECOVERY_SECRET?: string;
 }
 
 export interface AuthTokenPayload {
   uid: string;
   username: string;
   email: string;
-  role: 'admin' | 'sub_admin' | 'rider';
+  role: 'admin' | 'rider' | 'customer';
   exp: number;
+}
+
+interface HashedRecoveryCode {
+  salt: string;
+  hash: string;
+  used: boolean;
+  usedAt?: string;
+}
+
+interface SchemaCapabilities {
+  ordersHasLegacyColonyCols: boolean;
+  customersHasLegacyColonyCol: boolean;
+}
+
+interface CompactArchivedOrder {
+  id: string;
+  n: string; // orderNumber
+  cid?: string; // customerId
+  cn: string; // customerName
+  cp: string; // customerPhone
+  h: string; // houseNo
+  sl: DeliverySlot; // deliverySlot
+  dd: string; // deliveryDate
+  nt?: string; // note
+  it: OrderItem[]; // items
+  sub: number; // subtotal
+  df: number; // deliveryFee
+  uf: number; // urgentFee
+  t: number; // total
+  pm: PaymentMethod; // paymentMethod
+  ps: PaymentStatus; // paymentStatus
+  u: 0 | 1; // isUrgent
+  st: OrderStatus; // status
+  rid?: string; // riderId
+  rn?: string; // riderName
+  dk: string; // dateKey
+  ca?: string; // createdAt
 }
 
 // Ephemeral fallback signing key only if no env vars AND no claimed admin exist yet
 let ephemeralSecretHex: string | null = null;
 let cachedEnvSecretHex: string | null = null;
 let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
-let settingsColumnsEnsured = false;
-let customerColumnsEnsured = false;
-let riderOrderIndexEnsured = false;
-const ensuredSubAdminsDbs = new WeakSet<D1DatabaseLike>();
-const ensuredRidersDbs = new WeakSet<D1DatabaseLike>();
-const ensuredAdminCredsDbs = new WeakSet<D1DatabaseLike>();
 
+// Per-database migration tracking (WeakSet so fresh test DBs always run migrations cleanly)
+const migratedDbs = new WeakMap<D1DatabaseLike, SchemaCapabilities>();
+const lastArchiveRunByDb = new WeakMap<D1DatabaseLike, number>();
+
+const ARCHIVE_CHECK_INTERVAL_MS = 10 * 60 * 1000; // Check archival at most once per 10 minutes per isolate
 const USERNAME_REGEX = /^[a-z0-9_.-]{3,50}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_REGEX = /^03\d{9}$/;
+const ORDER_ID_REGEX = /^ord_[A-Za-z0-9_-]{18,64}$/;
+const ORDER_NUMBER_REGEX = /^[A-Za-z0-9-]{4,24}$/;
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_PRODUCT_CATEGORIES = new Set<ProductCategory>([
+  'everyday',
+  'leafy',
+  'root',
+  'herbs',
+  'seasonal',
+  'fruits',
+]);
+const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch']);
+const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
+  'petrol',
+  'rider_salary',
+  'packing',
+  'mobile_load',
+  'other',
+]);
+const VALID_ORDER_STATUSES = new Set<OrderStatus>(['pending', 'confirmed', 'delivered', 'cancelled']);
+const VALID_PAYMENT_METHODS = new Set<PaymentMethod>(['cod', 'online_on_delivery']);
+const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid']);
+const VALID_DELIVERY_SLOTS = new Set<DeliverySlot>(['morning', 'evening', 'urgent']);
+
+const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
+const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
+const AUTH_JSON_MAX_BYTES = 16 * 1024;
+const ADMIN_JSON_MAX_BYTES = 1024 * 1024;
+const MAX_IMAGE_DATA_LEN = 400_000;
+
+interface PublicCacheEntry {
+  etag: string;
+  bodyJson: string;
+  expiresAt: number;
+}
+const PUBLIC_CACHE_TTL_MS = 120_000; // 2m isolate memory cache
+const PUBLIC_CACHE_CONTROL = 'public, max-age=120, s-maxage=300, stale-while-revalidate=600';
+const PUBLIC_CDN_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=600';
+
+// Per-DB memory caches so different test DB instances never bleed cached payloads
+const productsMemoryCacheByDb = new WeakMap<D1DatabaseLike, PublicCacheEntry>();
+const settingsMemoryCacheByDb = new WeakMap<D1DatabaseLike, PublicCacheEntry>();
 
 function normalizeUsername(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function normalizeEmail(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
@@ -83,128 +167,390 @@ function getEnvAdminUsername(env: WorkerEnv): string {
   return raw.toLowerCase();
 }
 
-async function ensureSubAdminsTable(db: D1DatabaseLike): Promise<void> {
-  if (ensuredSubAdminsDbs.has(db)) return;
-  try {
-    await db
-      .prepare(
-        `CREATE TABLE IF NOT EXISTS sub_admins (
-          id TEXT PRIMARY KEY,
-          uid TEXT NOT NULL UNIQUE,
-          name TEXT NOT NULL,
-          username TEXT NOT NULL UNIQUE,
-          phone TEXT NOT NULL DEFAULT '',
-          password_hash TEXT NOT NULL,
-          active INTEGER NOT NULL DEFAULT 1,
-          created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        )`
-      )
-      .run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sub_admins_username ON sub_admins(username)').run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sub_admins_active ON sub_admins(active)').run();
-  } catch {
-    // Column or index already exists on D1
-  }
-  ensuredSubAdminsDbs.add(db);
+function normalizeLegacyOrderStatus(raw: unknown): OrderStatus {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'confirmed' || s === 'preparing' || s === 'out_for_delivery') return 'confirmed';
+  if (s === 'delivered') return 'delivered';
+  if (s === 'cancelled') return 'cancelled';
+  return 'pending';
 }
 
-async function ensureRidersColumns(db: D1DatabaseLike): Promise<void> {
-  if (ensuredRidersDbs.has(db)) return;
-  try {
-    await db.prepare("ALTER TABLE riders ADD COLUMN username TEXT NOT NULL DEFAULT ''").run();
-  } catch {
-    // Column already exists on D1
+function normalizeLegacyPaymentMethod(raw: unknown): PaymentMethod {
+  const m = String(raw ?? '').trim().toLowerCase();
+  if (m === 'online_on_delivery' || m === 'online_now' || m === 'jazzcash' || m === 'easypaisa') {
+    return 'online_on_delivery';
   }
-  try {
-    await db
-      .prepare(
-        "UPDATE riders SET username = LOWER(CASE WHEN INSTR(email, '@') > 0 THEN SUBSTR(email, 1, INSTR(email, '@') - 1) ELSE email END) WHERE username = ''"
-      )
-      .run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username)').run();
-  } catch {
-    // Ignore if index already exists or table is empty
-  }
-  ensuredRidersDbs.add(db);
+  return 'cod';
 }
 
-async function ensureAdminCredentialsColumns(db: D1DatabaseLike): Promise<void> {
-  if (ensuredAdminCredsDbs.has(db)) return;
-  try {
-    await db.prepare("ALTER TABLE admin_credentials ADD COLUMN username TEXT NOT NULL DEFAULT ''").run();
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.prepare("ALTER TABLE admin_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''").run();
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db
-      .prepare(
-        "UPDATE admin_credentials SET username = CASE WHEN email != '' AND INSTR(email, '@') = 0 THEN LOWER(email) ELSE 'admintokra' END WHERE username = ''"
-      )
-      .run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username)').run();
-  } catch {
-    // Ignore if index already exists
-  }
-  ensuredAdminCredsDbs.add(db);
+function normalizeDeliverySlot(raw: unknown, isUrgentFlag?: boolean): DeliverySlot {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'urgent' || isUrgentFlag) return 'urgent';
+  if (s === 'evening') return 'evening';
+  return 'morning';
 }
 
-interface ProductsCacheEntry {
-  etag: string;
-  bodyJson: string;
-  expiresAt: number;
+function normalizeSinceTimestamp(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 40) return null;
+  // Already SQLite UTC format: YYYY-MM-DD HH:MM:SS
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return null;
+  // Convert to SQLite datetime('now') UTC format: 'YYYY-MM-DD HH:MM:SS'
+  return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 }
-const PRODUCTS_CACHE_TTL_MS = 60_000;
-let productsMemoryCache: ProductsCacheEntry | null = null;
-let coloniesMemoryCache: ProductsCacheEntry | null = null;
-let settingsMemoryCache: ProductsCacheEntry | null = null;
 
-async function ensureBusinessSettingsColumns(db: D1DatabaseLike): Promise<void> {
-  if (settingsColumnsEnsured) return;
-  const alterStatements = [
-    'ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 50',
-    'ALTER TABLE business_settings ADD COLUMN online_payment_enabled INTEGER NOT NULL DEFAULT 0',
-    "ALTER TABLE business_settings ADD COLUMN online_payment_mode TEXT NOT NULL DEFAULT 'personal'",
-    "ALTER TABLE business_settings ADD COLUMN online_account_name TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE business_settings ADD COLUMN online_account_number TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE business_settings ADD COLUMN online_business_name TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE business_settings ADD COLUMN online_qr_code TEXT NOT NULL DEFAULT ''",
-    "ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT ''",
-  ];
-  for (const sql of alterStatements) {
-    try {
-      await db.prepare(sql).run();
-    } catch {
-      // Column already exists on D1 table
+function isSafeUrlOrEmpty(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 300) return false;
+  return trimmed.startsWith('https://') || trimmed.startsWith('http://');
+}
+
+async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
+  try {
+    await db.prepare(sql).run();
+  } catch {
+    // Idempotent migration: column/index/table already exists or cannot be altered
+  }
+}
+
+async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
+  const cached = migratedDbs.get(db);
+  if (cached) return cached;
+
+  // 1. Archive tables (always non-destructive)
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS archived_orders (
+      date_key TEXT PRIMARY KEY,
+      compressed_payload TEXT NOT NULL,
+      order_count INTEGER NOT NULL DEFAULT 0,
+      total_sales REAL NOT NULL DEFAULT 0,
+      archived_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS archived_customer_orders (
+      id TEXT PRIMARY KEY,
+      customer_key TEXT NOT NULL,
+      date_key TEXT NOT NULL,
+      compressed_payload TEXT NOT NULL,
+      order_count INTEGER NOT NULL DEFAULT 0,
+      total_spent REAL NOT NULL DEFAULT 0,
+      archived_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_archived_cust_orders_key ON archived_customer_orders(customer_key, date_key DESC)'
+  );
+
+  // 2. Idempotent column additions for existing D1 tables (never drops tables or data)
+  await safeRun(db, 'ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1');
+
+  await safeRun(db, 'ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN delivery_date TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN customer_id TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "UPDATE orders SET delivery_date = date_key WHERE delivery_date = ''");
+  await safeRun(db, "UPDATE orders SET status = 'pending' WHERE status = 'new'");
+  await safeRun(db, "UPDATE orders SET status = 'confirmed' WHERE status IN ('preparing', 'out_for_delivery')");
+  await safeRun(
+    db,
+    "UPDATE orders SET payment_method = 'online_on_delivery' WHERE payment_method IN ('online_now', 'jazzcash', 'easypaisa')"
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC)'
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(updated_at DESC)');
+
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN last_order_at TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN username TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_customers_username ON customers(username)');
+
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN standard_delivery_fee REAL NOT NULL DEFAULT 50');
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN urgent_delivery_fee REAL NOT NULL DEFAULT 100');
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN facebook_url TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN tiktok_url TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN online_payment_enabled INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_payment_mode TEXT NOT NULL DEFAULT 'personal'");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_account_name TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_account_number TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_business_name TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_qr_code TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]'");
+
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN username TEXT NOT NULL DEFAULT ''");
+  await safeRun(
+    db,
+    "UPDATE riders SET username = LOWER(CASE WHEN INSTR(email, '@') > 0 THEN SUBSTR(email, 1, INSTR(email, '@') - 1) ELSE email END) WHERE username = ''"
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username)');
+
+  await safeRun(db, "ALTER TABLE admin_credentials ADD COLUMN username TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE admin_credentials ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE admin_credentials ADD COLUMN recovery_codes_json TEXT NOT NULL DEFAULT '[]'");
+  await safeRun(
+    db,
+    "UPDATE admin_credentials SET username = CASE WHEN email != '' AND INSTR(email, '@') = 0 THEN LOWER(email) ELSE 'admintokra' END WHERE username = ''"
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username)');
+
+  // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
+  let ordersHasLegacyColonyCols = false;
+  let customersHasLegacyColonyCol = false;
+  try {
+    const ordInfo = await db.prepare('PRAGMA table_info(orders)').all<{ name: string }>();
+    const ordCols = new Set((ordInfo.results ?? []).map((c) => String(c.name)));
+    ordersHasLegacyColonyCols =
+      ordCols.has('colony_id') && ordCols.has('colony_slug') && ordCols.has('colony_name');
+  } catch {
+    ordersHasLegacyColonyCols = false;
+  }
+  try {
+    const custInfo = await db.prepare('PRAGMA table_info(customers)').all<{ name: string }>();
+    const custCols = new Set((custInfo.results ?? []).map((c) => String(c.name)));
+    customersHasLegacyColonyCol = custCols.has('last_colony_slug');
+  } catch {
+    customersHasLegacyColonyCol = false;
+  }
+
+  const capabilities: SchemaCapabilities = {
+    ordersHasLegacyColonyCols,
+    customersHasLegacyColonyCol,
+  };
+  migratedDbs.set(db, capabilities);
+  return capabilities;
+}
+
+function compactOrderForArchive(order: Order): CompactArchivedOrder {
+  const out: CompactArchivedOrder = {
+    id: order.id,
+    n: order.orderNumber,
+    cn: order.customerName,
+    cp: order.customerPhone,
+    h: order.houseNo,
+    sl: order.deliverySlot,
+    dd: order.deliveryDate || order.dateKey,
+    it: order.items,
+    sub: order.subtotal,
+    df: order.deliveryFee,
+    uf: order.urgentFee,
+    t: order.total,
+    pm: order.paymentMethod,
+    ps: order.paymentStatus,
+    u: order.isUrgent ? 1 : 0,
+    st: order.status,
+    dk: order.dateKey,
+  };
+  if (order.customerId) out.cid = order.customerId;
+  if (order.note) out.nt = order.note;
+  if (order.riderId) out.rid = order.riderId;
+  if (order.riderName) out.rn = order.riderName;
+  if (order.createdAt) out.ca = String(order.createdAt);
+  return out;
+}
+
+function expandArchivedOrder(c: CompactArchivedOrder): Order {
+  return {
+    id: String(c.id),
+    orderNumber: String(c.n),
+    customerId: c.cid ? String(c.cid) : undefined,
+    customerName: String(c.cn),
+    customerPhone: String(c.cp),
+    houseNo: String(c.h ?? ''),
+    deliverySlot: normalizeDeliverySlot(c.sl, Boolean(c.u)),
+    deliveryDate: String(c.dd || c.dk),
+    note: String(c.nt ?? ''),
+    lat: null,
+    lng: null,
+    items: Array.isArray(c.it) ? c.it : [],
+    subtotal: Number(c.sub ?? 0),
+    deliveryFee: Number(c.df ?? 0),
+    total: Number(c.t ?? 0),
+    paymentMethod: normalizeLegacyPaymentMethod(c.pm),
+    paymentStatus: (c.ps as PaymentStatus) || 'pending',
+    transactionId: '',
+    senderNumber: '',
+    isUrgent: Boolean(c.u),
+    urgentFee: Number(c.uf ?? 0),
+    status: normalizeLegacyOrderStatus(c.st),
+    riderId: String(c.rid ?? ''),
+    riderName: String(c.rn ?? ''),
+    dateKey: String(c.dk),
+    createdAt: c.ca ?? c.dk,
+    updatedAt: c.ca ?? c.dk,
+  };
+}
+
+/**
+ * Compresses orders older than 2 days (older than yesterday: date_key < yesterdayDateKey)
+ * into `archived_orders` (grouped by date_key) and `archived_customer_orders` (grouped by customer_key + date_key),
+ * keeping customer profiles and repeat-order counts intact while keeping active `orders` small.
+ */
+export async function archiveOldOrders(
+  db: D1DatabaseLike,
+  referenceDate: Date = new Date()
+): Promise<{ archivedOrdersCount: number; archivedDays: number }> {
+  await ensureSchemaMigrations(db);
+  const cutoffDateKey = getYesterdayDateKey(referenceDate); // Active table holds Today & Yesterday only
+
+  const oldRes = await db
+    .prepare('SELECT * FROM orders WHERE date_key < ? ORDER BY date_key ASC, created_at ASC LIMIT 500')
+    .bind(cutoffDateKey)
+    .all();
+
+  const oldRows = oldRes.results ?? [];
+  if (oldRows.length === 0) {
+    return { archivedOrdersCount: 0, archivedDays: 0 };
+  }
+
+  const oldOrders = oldRows.map(mapOrderRow);
+  const byDate = new Map<string, Order[]>();
+  const byCustomerDate = new Map<string, { customerKey: string; dateKey: string; orders: Order[] }>();
+
+  for (const order of oldOrders) {
+    const dayBucket = byDate.get(order.dateKey) ?? [];
+    dayBucket.push(order);
+    byDate.set(order.dateKey, dayBucket);
+
+    const customerKey = order.customerId || sanitizePhone(order.customerPhone) || order.customerPhone.replace(/\W/g, '');
+    if (customerKey.length >= 7) {
+      const groupId = `${customerKey}::${order.dateKey}`;
+      const existingGroup = byCustomerDate.get(groupId);
+      if (existingGroup) {
+        existingGroup.orders.push(order);
+      } else {
+        byCustomerDate.set(groupId, { customerKey, dateKey: order.dateKey, orders: [order] });
+      }
     }
   }
-  settingsColumnsEnsured = true;
+
+  const batchStmts: D1PreparedStatementLike[] = [];
+
+  // 1. Merge and upsert into archived_orders by date_key
+  for (const [dateKey, dayOrders] of byDate.entries()) {
+    const existingRow = await db
+      .prepare('SELECT compressed_payload FROM archived_orders WHERE date_key = ? LIMIT 1')
+      .bind(dateKey)
+      .first<{ compressed_payload: string }>();
+
+    const mergedById = new Map<string, CompactArchivedOrder>();
+    if (existingRow?.compressed_payload) {
+      try {
+        const parsed = JSON.parse(existingRow.compressed_payload) as CompactArchivedOrder[];
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item?.id) mergedById.set(item.id, item);
+          }
+        }
+      } catch {
+        // Ignore malformed legacy payload
+      }
+    }
+    for (const o of dayOrders) {
+      mergedById.set(o.id, compactOrderForArchive(o));
+    }
+
+    const compactList = Array.from(mergedById.values());
+    const orderCount = compactList.length;
+    const totalSales = compactList.reduce(
+      (sum, o) => (o.st !== 'cancelled' ? sum + Number(o.t || 0) : sum),
+      0
+    );
+
+    batchStmts.push(
+      db
+        .prepare(
+          `INSERT INTO archived_orders (date_key, compressed_payload, order_count, total_sales, archived_at)
+           VALUES (?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(date_key) DO UPDATE SET
+             compressed_payload = excluded.compressed_payload,
+             order_count = excluded.order_count,
+             total_sales = excluded.total_sales,
+             archived_at = datetime('now')`
+        )
+        .bind(dateKey, JSON.stringify(compactList), orderCount, totalSales)
+    );
+  }
+
+  // 2. Merge and upsert into archived_customer_orders (customer profiles & repeat counts remain untouched)
+  for (const [groupId, group] of byCustomerDate.entries()) {
+    const existingRow = await db
+      .prepare('SELECT compressed_payload FROM archived_customer_orders WHERE id = ? LIMIT 1')
+      .bind(groupId)
+      .first<{ compressed_payload: string }>();
+
+    const mergedById = new Map<string, CompactArchivedOrder>();
+    if (existingRow?.compressed_payload) {
+      try {
+        const parsed = JSON.parse(existingRow.compressed_payload) as CompactArchivedOrder[];
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item?.id) mergedById.set(item.id, item);
+          }
+        }
+      } catch {
+        // Ignore malformed payload
+      }
+    }
+    for (const o of group.orders) {
+      mergedById.set(o.id, compactOrderForArchive(o));
+    }
+
+    const compactList = Array.from(mergedById.values());
+    const orderCount = compactList.length;
+    const totalSpent = compactList.reduce(
+      (sum, o) => (o.st !== 'cancelled' ? sum + Number(o.t || 0) : sum),
+      0
+    );
+
+    batchStmts.push(
+      db
+        .prepare(
+          `INSERT INTO archived_customer_orders (id, customer_key, date_key, compressed_payload, order_count, total_spent, archived_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             compressed_payload = excluded.compressed_payload,
+             order_count = excluded.order_count,
+             total_spent = excluded.total_spent,
+             archived_at = datetime('now')`
+        )
+        .bind(groupId, group.customerKey, group.dateKey, JSON.stringify(compactList), orderCount, totalSpent)
+    );
+  }
+
+  // 3. Delete archived order rows from active orders table in chunks
+  const idsToDelete = oldOrders.map((o) => o.id);
+  for (let i = 0; i < idsToDelete.length; i += 50) {
+    const chunk = idsToDelete.slice(i, i + 50);
+    const placeholders = chunk.map(() => '?').join(', ');
+    batchStmts.push(db.prepare(`DELETE FROM orders WHERE id IN (${placeholders})`).bind(...chunk));
+  }
+
+  await db.batch(batchStmts);
+  return { archivedOrdersCount: oldOrders.length, archivedDays: byDate.size };
 }
 
-async function ensureCustomerColumns(db: D1DatabaseLike): Promise<void> {
-  if (customerColumnsEnsured) return;
+async function maybeArchiveOldOrders(db: D1DatabaseLike): Promise<void> {
+  const now = Date.now();
+  const lastRun = lastArchiveRunByDb.get(db) ?? 0;
+  if (now - lastRun < ARCHIVE_CHECK_INTERVAL_MS) return;
+  lastArchiveRunByDb.set(db, now);
   try {
-    await db.prepare("ALTER TABLE customers ADD COLUMN last_order_at TEXT NOT NULL DEFAULT ''").run();
-  } catch {
-    // Column already exists on D1 table
+    await archiveOldOrders(db);
+  } catch (err) {
+    console.error('Background order archival error:', err);
   }
-  customerColumnsEnsured = true;
-}
-
-async function ensureRiderOrderIndex(db: D1DatabaseLike): Promise<void> {
-  if (riderOrderIndexEnsured) return;
-  try {
-    await db
-      .prepare('CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC)')
-      .run();
-  } catch {
-    // Ignore if index already exists or cannot be created on partial table
-  }
-  riderOrderIndexEnsured = true;
 }
 
 function getEdgeCache(): Cache | null {
@@ -220,8 +566,12 @@ function getProductsCacheKey(origin: string): Request {
   return new Request(`${origin}/api/products`, { method: 'GET' });
 }
 
-async function invalidateProductsCache(origin: string): Promise<void> {
-  productsMemoryCache = null;
+function getSettingsCacheKey(origin: string): Request {
+  return new Request(`${origin}/api/settings`, { method: 'GET' });
+}
+
+async function invalidateProductsCache(db: D1DatabaseLike, origin: string): Promise<void> {
+  productsMemoryCacheByDb.delete(db);
   const edgeCache = getEdgeCache();
   if (edgeCache) {
     try {
@@ -232,24 +582,12 @@ async function invalidateProductsCache(origin: string): Promise<void> {
   }
 }
 
-async function invalidateColoniesCache(origin: string): Promise<void> {
-  coloniesMemoryCache = null;
+async function invalidateSettingsCache(db: D1DatabaseLike, origin: string): Promise<void> {
+  settingsMemoryCacheByDb.delete(db);
   const edgeCache = getEdgeCache();
   if (edgeCache) {
     try {
-      await edgeCache.delete(new Request(`${origin}/api/colonies`, { method: 'GET' }));
-    } catch {
-      // Ignore edge cache delete failures
-    }
-  }
-}
-
-async function invalidateSettingsCache(origin: string): Promise<void> {
-  settingsMemoryCache = null;
-  const edgeCache = getEdgeCache();
-  if (edgeCache) {
-    try {
-      await edgeCache.delete(new Request(`${origin}/api/settings`, { method: 'GET' }));
+      await edgeCache.delete(getSettingsCacheKey(origin));
     } catch {
       // Ignore edge cache delete failures
     }
@@ -265,20 +603,6 @@ function matchesIfNoneMatch(headerVal: string | null, currentEtag: string): bool
     .map((part) => part.trim().replace(/^W\//, '').replace(/^"|"$/g, ''))
     .includes(cleanTarget);
 }
-
-const PHONE_REGEX = /^03\d{9}$/;
-const ORDER_ID_REGEX = /^ord_[A-Za-z0-9_-]{18,64}$/;
-const ORDER_NUMBER_REGEX = /^[A-Za-z0-9-]{4,24}$/;
-const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const VALID_PRODUCT_CATEGORIES = new Set<ProductCategory>(['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits']);
-const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch']);
-const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>(['petrol', 'rider_salary', 'packing', 'mobile_load', 'other']);
-
-const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling to cleanly support 60m idle timeout + sliding refresh
-const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
-const AUTH_JSON_MAX_BYTES = 16 * 1024;
-const ADMIN_JSON_MAX_BYTES = 1024 * 1024;
-const MAX_IMAGE_DATA_LEN = 400_000;
 
 class RequestValidationError extends Error {
   status: number;
@@ -312,7 +636,6 @@ class SlidingWindowLimiter {
       }
       if (this.store.size < this.maxKeys) return;
     }
-    // Evict oldest insertion if still at capacity
     const firstKey = this.store.keys().next().value;
     if (firstKey !== undefined) {
       this.store.delete(firstKey);
@@ -413,7 +736,6 @@ function isReasonableOrderDateKey(dateKey: string): boolean {
   if (!isValidDateKey(dateKey)) return false;
   const submittedMs = Date.parse(`${dateKey}T12:00:00Z`);
   const nowMs = Date.now();
-  // Allow -36h to +36h around UTC now to support PKT (UTC+5) and global client clocks safely
   return Math.abs(submittedMs - nowMs) <= 36 * 60 * 60 * 1000;
 }
 
@@ -426,7 +748,6 @@ async function getSigningSecret(env: WorkerEnv): Promise<string> {
   const configured = env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
 
-  // Prefer persistent D1 admin_credentials secret when claimed/updated
   try {
     const adminRow = await env.DB.prepare(
       "SELECT password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
@@ -435,19 +756,18 @@ async function getSigningSecret(env: WorkerEnv): Promise<string> {
       if (cachedDbSecretKey && cachedDbSecretKey.sourceHash === adminRow.password_hash) {
         return cachedDbSecretKey.derivedHex;
       }
-      const derivedHex = await sha256Hex(`tazasabzi-d1-session::${adminRow.password_hash}`);
+      const derivedHex = await sha256Hex(`tokra-d1-session::${adminRow.password_hash}`);
       cachedDbSecretKey = { sourceHash: adminRow.password_hash, derivedHex };
       return derivedHex;
     }
   } catch {
-    // Fallback below if admin_credentials cannot be queried
+    // Fallback below
   }
 
-  // Derive consistent secret across all worker isolates when ADMIN_PASSWORD is set
   if (env.ADMIN_PASSWORD) {
     if (!cachedEnvSecretHex) {
       cachedEnvSecretHex = await sha256Hex(
-        `tazasabzi-env-session::${getEnvAdminUsername(env)}::${env.ADMIN_PASSWORD}`
+        `tokra-env-session::${getEnvAdminUsername(env)}::${env.ADMIN_PASSWORD}`
       );
     }
     return cachedEnvSecretHex;
@@ -568,6 +888,93 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   return constantTimeEqualBytes(new Uint8Array(derived), expected);
 }
 
+const RECOVERY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function normalizeRecoveryCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+async function generateAdminRecoveryCodes(): Promise<{
+  plaintextCodes: string[];
+  hashedEntries: HashedRecoveryCode[];
+}> {
+  const plaintextCodes: string[] = [];
+  const hashedEntries: HashedRecoveryCode[] = [];
+
+  for (let i = 0; i < 8; i++) {
+    const rand = new Uint8Array(8);
+    crypto.getRandomValues(rand);
+    let chunk1 = '';
+    let chunk2 = '';
+    for (let j = 0; j < 4; j++) {
+      chunk1 += RECOVERY_CODE_ALPHABET[rand[j] % RECOVERY_CODE_ALPHABET.length];
+      chunk2 += RECOVERY_CODE_ALPHABET[rand[j + 4] % RECOVERY_CODE_ALPHABET.length];
+    }
+    const code = `TK-${chunk1}-${chunk2}`;
+    const saltBytes = new Uint8Array(12);
+    crypto.getRandomValues(saltBytes);
+    const salt = bytesToHex(saltBytes);
+    const hash = await sha256Hex(`${salt}::${normalizeRecoveryCode(code)}`);
+    plaintextCodes.push(code);
+    hashedEntries.push({ salt, hash, used: false });
+  }
+
+  return { plaintextCodes, hashedEntries };
+}
+
+function parseHashedRecoveryCodes(rawJson: unknown): HashedRecoveryCode[] {
+  if (typeof rawJson !== 'string' || !rawJson.trim()) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is HashedRecoveryCode =>
+        Boolean(item) &&
+        typeof item.salt === 'string' &&
+        typeof item.hash === 'string' &&
+        typeof item.used === 'boolean'
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function persistAdminRecoveryCodes(
+  db: D1DatabaseLike,
+  hashedEntries: HashedRecoveryCode[]
+): Promise<void> {
+  const serialized = JSON.stringify(hashedEntries);
+  await db
+    .prepare("UPDATE admin_credentials SET recovery_codes_json = ?, updated_at = datetime('now') WHERE id = 'primary'")
+    .bind(serialized)
+    .run();
+  // Mirror hashed codes in D1 business_settings as required
+  await db
+    .prepare(
+      `INSERT INTO business_settings (id, admin_recovery_codes_json, updated_at)
+       VALUES ('business', ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET
+         admin_recovery_codes_json = excluded.admin_recovery_codes_json,
+         updated_at = datetime('now')`
+    )
+    .bind(serialized)
+    .run();
+}
+
+async function loadAdminRecoveryCodes(db: D1DatabaseLike): Promise<HashedRecoveryCode[]> {
+  const [adminRow, settingsRow] = await Promise.all([
+    db
+      .prepare("SELECT recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1")
+      .first<{ recovery_codes_json?: string }>(),
+    db
+      .prepare("SELECT admin_recovery_codes_json FROM business_settings WHERE id = 'business' LIMIT 1")
+      .first<{ admin_recovery_codes_json?: string }>(),
+  ]);
+  const fromAdmin = parseHashedRecoveryCodes(adminRow?.recovery_codes_json);
+  if (fromAdmin.length > 0) return fromAdmin;
+  return parseHashedRecoveryCodes(settingsRow?.admin_recovery_codes_json);
+}
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     'raw',
@@ -605,7 +1012,7 @@ async function verifyAuthToken(token: string, secret: string): Promise<AuthToken
     if (!decoded || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
       return null;
     }
-    if (decoded.role !== 'admin' && decoded.role !== 'sub_admin' && decoded.role !== 'rider') return null;
+    if (decoded.role !== 'admin' && decoded.role !== 'rider' && decoded.role !== 'customer') return null;
     const uname = normalizeUsername(decoded.username || decoded.email);
     if (!uname) return null;
     return {
@@ -626,19 +1033,22 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
   const secret = await getSigningSecret(env);
   const payload = await verifyAuthToken(token, secret);
   if (!payload) return null;
+
+  await ensureSchemaMigrations(env.DB);
+
   if (payload.role === 'rider') {
-    await ensureRidersColumns(env.DB);
     const rider = await env.DB.prepare('SELECT uid, active FROM riders WHERE uid = ?')
       .bind(payload.uid)
       .first<{ uid: string; active: number }>();
     if (!rider || !rider.active) return null;
   }
-  if (payload.role === 'sub_admin') {
-    await ensureSubAdminsTable(env.DB);
-    const subAdmin = await env.DB.prepare('SELECT uid, active FROM sub_admins WHERE uid = ?')
+  if (payload.role === 'customer') {
+    const customer = await env.DB.prepare(
+      "SELECT id FROM customers WHERE id = ? AND password_hash != '' LIMIT 1"
+    )
       .bind(payload.uid)
-      .first<{ uid: string; active: number }>();
-    if (!subAdmin || !subAdmin.active) return null;
+      .first<{ id: string }>();
+    if (!customer) return null;
   }
   return payload;
 }
@@ -646,13 +1056,14 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
 async function isUsernameTakenAnywhere(
   env: WorkerEnv,
   usernameClean: string,
-  exclude?: { role: 'admin' } | { role: 'sub_admin' | 'rider'; uid: string }
+  exclude?: { role: 'admin' } | { role: 'rider'; uid: string } | { role: 'customer'; id: string }
 ): Promise<boolean> {
-  await Promise.all([
-    ensureAdminCredentialsColumns(env.DB),
-    ensureSubAdminsTable(env.DB),
-    ensureRidersColumns(env.DB),
-  ]);
+  await ensureSchemaMigrations(env.DB);
+
+  // Always reserve default admin username 'admintokra' for admin only
+  if (exclude?.role !== 'admin' && usernameClean === 'admintokra') {
+    return true;
+  }
 
   if (exclude?.role !== 'admin') {
     const adminRow = await env.DB.prepare(
@@ -661,20 +1072,11 @@ async function isUsernameTakenAnywhere(
     if (adminRow) {
       const adminUname = normalizeUsername(adminRow.username || adminRow.email);
       if (adminUname && adminUname === usernameClean) return true;
-    } else if (env.ADMIN_PASSWORD && getEnvAdminUsername(env) === usernameClean) {
+    }
+    if (getEnvAdminUsername(env) === usernameClean) {
       return true;
     }
   }
-
-  const subAdminMatch =
-    exclude?.role === 'sub_admin'
-      ? await env.DB.prepare('SELECT uid FROM sub_admins WHERE LOWER(username) = LOWER(?) AND uid != ? LIMIT 1')
-          .bind(usernameClean, exclude.uid)
-          .first()
-      : await env.DB.prepare('SELECT uid FROM sub_admins WHERE LOWER(username) = LOWER(?) LIMIT 1')
-          .bind(usernameClean)
-          .first();
-  if (subAdminMatch) return true;
 
   const riderMatch =
     exclude?.role === 'rider'
@@ -685,6 +1087,20 @@ async function isUsernameTakenAnywhere(
           .bind(usernameClean)
           .first();
   if (riderMatch) return true;
+
+  const customerMatch =
+    exclude?.role === 'customer'
+      ? await env.DB.prepare(
+          "SELECT id FROM customers WHERE LOWER(username) = LOWER(?) AND username != '' AND id != ? LIMIT 1"
+        )
+          .bind(usernameClean, exclude.id)
+          .first()
+      : await env.DB.prepare(
+          "SELECT id FROM customers WHERE LOWER(username) = LOWER(?) AND username != '' LIMIT 1"
+        )
+          .bind(usernameClean)
+          .first();
+  if (customerMatch) return true;
 
   return false;
 }
@@ -741,23 +1157,10 @@ function mapProductRow(row: Record<string, unknown>): Product {
     pricePerUnit: Number(row.price_per_unit),
     unit: String(row.unit) as ProductUnit,
     inStock: Boolean(row.in_stock),
+    showOnHome: row.show_on_home == null ? true : Boolean(row.show_on_home),
     imageUrl: String(row.image_url ?? ''),
     sortOrder: Number(row.sort_order ?? 10),
     updatedAt: row.updated_at,
-  };
-}
-
-function mapColonyRow(row: Record<string, unknown>): Colony {
-  return {
-    id: String(row.id),
-    nameEn: String(row.name_en),
-    nameUr: String(row.name_ur),
-    slug: String(row.slug),
-    city: String(row.city ?? 'Pakistan'),
-    defaultLat: Number(row.default_lat ?? 0),
-    defaultLng: Number(row.default_lng ?? 0),
-    active: Boolean(row.active),
-    createdAt: row.created_at,
   };
 }
 
@@ -781,6 +1184,19 @@ function mapPublicOrderRow(row: Record<string, unknown>): Order {
   };
 }
 
+function mapPublicOrderObject(mapped: Order): Order {
+  return {
+    ...mapped,
+    customerPhone: maskPhoneForPublic(mapped.customerPhone),
+    lat: null,
+    lng: null,
+    transactionId: '',
+    senderNumber: '',
+    riderId: '',
+    riderName: '',
+  };
+}
+
 function mapOrderRow(row: Record<string, unknown>): Order {
   let items: OrderItem[] = [];
   try {
@@ -788,16 +1204,19 @@ function mapOrderRow(row: Record<string, unknown>): Order {
   } catch {
     items = [];
   }
+  const isUrgent = Boolean(row.is_urgent) || String(row.delivery_slot ?? '') === 'urgent';
+  const dateKey = String(row.date_key);
+  const rawDeliveryDate = String(row.delivery_date ?? '').trim();
+
   return {
     id: String(row.id),
     orderNumber: String(row.order_number),
-    colonyId: String(row.colony_id),
-    colonySlug: String(row.colony_slug),
-    colonyName: String(row.colony_name),
+    customerId: row.customer_id ? String(row.customer_id) : undefined,
     customerName: String(row.customer_name),
     customerPhone: String(row.customer_phone),
     houseNo: String(row.house_no),
-    deliverySlot: String(row.delivery_slot) as DeliverySlot,
+    deliverySlot: normalizeDeliverySlot(row.delivery_slot, isUrgent),
+    deliveryDate: rawDeliveryDate || dateKey,
     note: String(row.note ?? ''),
     lat: row.lat == null ? null : Number(row.lat),
     lng: row.lng == null ? null : Number(row.lng),
@@ -805,16 +1224,16 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     subtotal: Number(row.subtotal),
     deliveryFee: Number(row.delivery_fee),
     total: Number(row.total),
-    paymentMethod: String(row.payment_method ?? 'cod') as PaymentMethod,
-    paymentStatus: String(row.payment_status ?? 'pending') as PaymentStatus,
+    paymentMethod: normalizeLegacyPaymentMethod(row.payment_method),
+    paymentStatus: (String(row.payment_status ?? 'pending') as PaymentStatus) || 'pending',
     transactionId: String(row.transaction_id ?? ''),
     senderNumber: String(row.sender_number ?? ''),
-    isUrgent: Boolean(row.is_urgent),
+    isUrgent,
     urgentFee: Number(row.urgent_fee ?? 0),
-    status: String(row.status ?? 'new') as OrderStatus,
+    status: normalizeLegacyOrderStatus(row.status),
     riderId: String(row.rider_id ?? ''),
     riderName: String(row.rider_name ?? ''),
-    dateKey: String(row.date_key),
+    dateKey,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -834,25 +1253,14 @@ function mapRiderRow(row: Record<string, unknown>): Rider {
   };
 }
 
-function mapSubAdminRow(row: Record<string, unknown>): SubAdmin {
-  return {
-    id: String(row.id),
-    uid: String(row.uid),
-    name: String(row.name),
-    username: String(row.username),
-    phone: String(row.phone ?? ''),
-    active: Boolean(row.active),
-    createdAt: row.created_at,
-  };
-}
-
 function mapCustomerRow(row: Record<string, unknown>): Customer {
   return {
     id: String(row.id),
     name: String(row.name),
     phone: String(row.phone),
+    username: row.username ? String(row.username) : undefined,
+    email: row.email ? String(row.email) : undefined,
     lastHouseNo: String(row.last_house_no ?? ''),
-    lastColonySlug: String(row.last_colony_slug ?? ''),
     lastLat: row.last_lat == null ? null : Number(row.last_lat),
     lastLng: row.last_lng == null ? null : Number(row.last_lng),
     totalOrders: Number(row.total_orders ?? 0),
@@ -947,28 +1355,30 @@ function mapSummaryRow(row: Record<string, unknown>): DailySummary {
 
 function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
   if (!row) return { ...DEFAULT_SETTINGS };
-  const legacyEnabled = Boolean(row.jazzcash_enabled || row.easypaisa_enabled);
-  const legacyTitle = String(row.jazzcash_title ?? '') || String(row.easypaisa_title ?? '');
-  const legacyNumber = String(row.jazzcash_number ?? '') || String(row.easypaisa_number ?? '');
-  const legacyQr = String(row.jazzcash_qr ?? '') || String(row.easypaisa_qr ?? '');
 
-  const onlinePaymentEnabled =
-    row.online_payment_enabled != null ? Boolean(row.online_payment_enabled) : legacyEnabled;
+  const onlinePaymentEnabled = Boolean(row.online_payment_enabled);
   const rawMode = String(row.online_payment_mode ?? '');
-  const onlinePaymentMode: OnlinePaymentMode =
-    rawMode === 'business'
-      ? 'business'
-      : rawMode === 'personal'
-      ? 'personal'
-      : legacyQr && !legacyNumber
-      ? 'business'
-      : 'personal';
+  const onlinePaymentMode: OnlinePaymentMode = rawMode === 'business' ? 'business' : 'personal';
+
+  const standardFeeRaw =
+    row.standard_delivery_fee != null
+      ? Number(row.standard_delivery_fee)
+      : row.delivery_fee != null
+      ? Number(row.delivery_fee)
+      : DEFAULT_SETTINGS.standardDeliveryFee;
+
+  const standardDeliveryFee = Number.isFinite(standardFeeRaw)
+    ? Math.max(0, standardFeeRaw)
+    : DEFAULT_SETTINGS.standardDeliveryFee;
 
   return {
     businessNameEn: String(row.business_name_en ?? DEFAULT_SETTINGS.businessNameEn),
     businessNameUr: String(row.business_name_ur ?? DEFAULT_SETTINGS.businessNameUr),
     whatsappNumber: String(row.whatsapp_number ?? ''),
-    deliveryFee: Number(row.delivery_fee ?? DEFAULT_SETTINGS.deliveryFee),
+    facebookUrl: String(row.facebook_url ?? ''),
+    tiktokUrl: String(row.tiktok_url ?? ''),
+    deliveryFee: standardDeliveryFee,
+    standardDeliveryFee,
     freeDeliveryAbove: Number(row.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove),
     urgentDeliveryFee:
       row.urgent_delivery_fee == null
@@ -976,19 +1386,11 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
         : Number(row.urgent_delivery_fee),
     onlinePaymentEnabled,
     onlinePaymentMode,
-    onlineAccountName: String(row.online_account_name ?? '') || legacyTitle,
-    onlineAccountNumber: String(row.online_account_number ?? '') || legacyNumber,
+    onlineAccountName: String(row.online_account_name ?? ''),
+    onlineAccountNumber: String(row.online_account_number ?? ''),
     onlineBusinessName: String(row.online_business_name ?? ''),
-    onlineQrCode: String(row.online_qr_code ?? '') || legacyQr,
+    onlineQrCode: String(row.online_qr_code ?? ''),
     onlineTillId: String(row.online_till_id ?? ''),
-    jazzcashEnabled: Boolean(row.jazzcash_enabled),
-    jazzcashTitle: String(row.jazzcash_title ?? ''),
-    jazzcashNumber: String(row.jazzcash_number ?? ''),
-    jazzcashQr: String(row.jazzcash_qr ?? ''),
-    easypaisaEnabled: Boolean(row.easypaisa_enabled),
-    easypaisaTitle: String(row.easypaisa_title ?? ''),
-    easypaisaNumber: String(row.easypaisa_number ?? ''),
-    easypaisaQr: String(row.easypaisa_qr ?? ''),
     updatedAt: row.updated_at,
   };
 }
@@ -999,10 +1401,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
   const method = request.method.toUpperCase();
 
   try {
+    // Run safe idempotent migrations once per D1 instance
+    const schemaCaps = await ensureSchemaMigrations(env.DB);
+
     // ---------- AUTHENTICATION ----------
 
     if (path === '/api/auth/status' && method === 'GET') {
-      await ensureAdminCredentialsColumns(env.DB);
       const row = await env.DB.prepare('SELECT username, email FROM admin_credentials WHERE id = ? LIMIT 1')
         .bind('primary')
         .first<{ username?: string; email?: string }>();
@@ -1028,7 +1432,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!authIpLimiter.allow(`setup:${clientIp}`)) {
         return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
       }
-      await ensureAdminCredentialsColumns(env.DB);
       if (env.ADMIN_PASSWORD) {
         return errorResponse('Admin credentials are already configured via environment variables.', 409);
       }
@@ -1054,15 +1457,20 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       const passwordHash = await hashPassword(password);
+      const { plaintextCodes, hashedEntries } = await generateAdminRecoveryCodes();
+      const serializedCodes = JSON.stringify(hashedEntries);
+
       const res = await env.DB.prepare(
-        "INSERT INTO admin_credentials (id, username, email, password_hash, updated_at, created_at) SELECT 'primary', ?, ?, ?, datetime('now'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
+        "INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at) SELECT 'primary', ?, ?, ?, ?, datetime('now'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
       )
-        .bind(username, username, passwordHash)
+        .bind(username, username, passwordHash, serializedCodes)
         .run();
 
       if ((res.meta?.changes ?? 0) === 0) {
         return errorResponse('Admin account is already claimed.', 409);
       }
+
+      await persistAdminRecoveryCodes(env.DB, hashedEntries);
 
       const token = await signAuthToken(
         { uid: 'admin', username, email: username, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
@@ -1071,10 +1479,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       return jsonResponse({
         token,
         user: { uid: 'admin', username, email: username, role: 'admin' },
+        recoveryCodes: plaintextCodes,
       });
     }
 
-    if (path === '/api/auth/login' && method === 'POST') {
+    // Unified Auto-Role Login (/api/login and /api/auth/login alias)
+    if ((path === '/api/login' || path === '/api/auth/login') && method === 'POST') {
       const clientIp = getClientIp(request);
       const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
         request,
@@ -1086,17 +1496,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Username and password are required.', 400);
       }
 
-      // Per-(IP + normalized username) rate limiting so failed attempts on one account never lock out others
       const accountKey = `login:${clientIp}::${username}`;
       if (!authAccountLimiter.isAllowed(accountKey)) {
         return errorResponse('Too many failed login attempts for this account. Please wait 15 minutes.', 429);
       }
-
-      await Promise.all([
-        ensureAdminCredentialsColumns(env.DB),
-        ensureSubAdminsTable(env.DB),
-        ensureRidersColumns(env.DB),
-      ]);
 
       // 1. Check Main Admin (D1 admin_credentials takes precedence once claimed/updated; otherwise env bootstrap)
       const adminRow = await env.DB.prepare(
@@ -1141,45 +1544,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
       }
 
-      // 2. Check Sub-Admins table (strictly by normalized username)
-      const subAdminRow = await env.DB.prepare(
-        'SELECT id, uid, name, username, phone, password_hash, active, created_at FROM sub_admins WHERE LOWER(username) = LOWER(?)'
-      )
-        .bind(username)
-        .first<{
-          id: string;
-          uid: string;
-          name: string;
-          username: string;
-          phone: string;
-          password_hash: string;
-          active: number;
-          created_at: string;
-        }>();
-
-      if (subAdminRow) {
-        const valid = await verifyPassword(password, subAdminRow.password_hash);
-        if (!valid) {
-          authAccountLimiter.record(accountKey);
-          return errorResponse('Invalid username or password.', 401);
-        }
-        if (!subAdminRow.active) {
-          return errorResponse('Your sub-admin account has been disabled by admin.', 403);
-        }
-        authAccountLimiter.reset(accountKey);
-        const subUsername = normalizeUsername(subAdminRow.username);
-        const token = await signAuthToken(
-          { uid: subAdminRow.uid, username: subUsername, email: subUsername, role: 'sub_admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-          await getSigningSecret(env)
-        );
-        return jsonResponse({
-          token,
-          user: { uid: subAdminRow.uid, username: subUsername, email: subUsername, role: 'sub_admin' },
-          subAdminProfile: mapSubAdminRow(subAdminRow as unknown as Record<string, unknown>),
-        });
-      }
-
-      // 3. Check Riders table (strictly by normalized username)
+      // 2. Check Riders table (any rider username created by admin)
       const riderRow = await env.DB.prepare(
         'SELECT id, uid, name, username, email, phone, password_hash, active, created_at FROM riders WHERE LOWER(username) = LOWER(?)'
       )
@@ -1218,8 +1583,358 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         });
       }
 
+      // 3. Check Customers table (registered customer accounts)
+      const customerRow = await env.DB.prepare(
+        "SELECT * FROM customers WHERE LOWER(username) = LOWER(?) AND password_hash != '' LIMIT 1"
+      )
+        .bind(username)
+        .first<Record<string, unknown>>();
+
+      if (customerRow) {
+        const valid = await verifyPassword(password, String(customerRow.password_hash ?? ''));
+        if (!valid) {
+          authAccountLimiter.record(accountKey);
+          return errorResponse('Invalid username or password.', 401);
+        }
+        authAccountLimiter.reset(accountKey);
+        const custUsername = normalizeUsername(customerRow.username);
+        const custEmail = String(customerRow.email ?? custUsername);
+        const custId = String(customerRow.id);
+        const token = await signAuthToken(
+          { uid: custId, username: custUsername, email: custEmail, role: 'customer', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+          await getSigningSecret(env)
+        );
+        return jsonResponse({
+          token,
+          user: { uid: custId, username: custUsername, email: custEmail, role: 'customer' },
+          customerProfile: mapCustomerRow(customerRow),
+        });
+      }
+
       authAccountLimiter.record(accountKey);
       return errorResponse('Invalid username or password.', 401);
+    }
+
+    // Customer Registration (prevents admintokra or any rider username)
+    if ((path === '/api/auth/register' || path === '/api/register') && method === 'POST') {
+      const clientIp = getClientIp(request);
+      if (!authIpLimiter.allow(`register:${clientIp}`)) {
+        return errorResponse('Too many registration attempts. Please wait 15 minutes.', 429);
+      }
+
+      const body = await readJsonBody<{
+        name?: string;
+        username?: string;
+        email?: string;
+        phone?: string;
+        password?: string;
+        houseNo?: string;
+        lat?: number | null;
+        lng?: number | null;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      const name = typeof body?.name === 'string' ? body.name.trim() : '';
+      const username = normalizeUsername(body?.username);
+      const email = normalizeEmail(body?.email);
+      const phoneRaw = typeof body?.phone === 'string' ? body.phone.trim() : '';
+      const phoneClean = phoneRaw.replace(/\D/g, '');
+      const password = typeof body?.password === 'string' ? body.password : '';
+      const houseNo = typeof body?.houseNo === 'string' ? body.houseNo.trim().slice(0, 200) : '';
+      const latVal =
+        typeof body?.lat === 'number' && Number.isFinite(body.lat) && body.lat >= -90 && body.lat <= 90
+          ? Number(body.lat.toFixed(6))
+          : null;
+      const lngVal =
+        typeof body?.lng === 'number' && Number.isFinite(body.lng) && body.lng >= -180 && body.lng <= 180
+          ? Number(body.lng.toFixed(6))
+          : null;
+
+      if (!name || name.length < 2 || name.length > 100) {
+        return errorResponse('First name (2-100 characters) is required.', 400);
+      }
+      if (!username || !USERNAME_REGEX.test(username)) {
+        return errorResponse('Valid username (3-50 lowercase letters, numbers, or _ . -) is required.', 400);
+      }
+      if (email && (email.length > 120 || !EMAIL_REGEX.test(email))) {
+        return errorResponse('Please enter a valid email address or leave it blank.', 400);
+      }
+      if (!PHONE_REGEX.test(phoneClean)) {
+        return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
+      }
+      if (password.length < 6 || password.length > 128) {
+        return errorResponse('Password must be between 6 and 128 characters.', 400);
+      }
+
+      if (await isUsernameTakenAnywhere(env, username)) {
+        return errorResponse('This username is reserved or already taken.', 409);
+      }
+
+      const customerId = sanitizePhone(phoneClean) || phoneClean;
+      const existingById = await env.DB.prepare('SELECT id, password_hash FROM customers WHERE id = ? LIMIT 1')
+        .bind(customerId)
+        .first<{ id: string; password_hash?: string }>();
+
+      if (existingById && existingById.password_hash) {
+        return errorResponse('An account with this phone number already exists. Please sign in or reset your password.', 409);
+      }
+
+      const passwordHash = await hashPassword(password);
+
+      if (existingById) {
+        await env.DB.prepare(
+          `UPDATE customers
+           SET name = ?, phone = ?, username = ?, email = ?, password_hash = ?,
+               last_house_no = CASE WHEN ? != '' THEN ? ELSE last_house_no END,
+               last_lat = COALESCE(?, last_lat),
+               last_lng = COALESCE(?, last_lng),
+               updated_at = datetime('now')
+           WHERE id = ?`
+        )
+          .bind(name, phoneClean, username, email, passwordHash, houseNo, houseNo, latVal, lngVal, customerId)
+          .run();
+      } else if (schemaCaps.customersHasLegacyColonyCol) {
+        await env.DB.prepare(
+          `INSERT INTO customers (
+            id, name, phone, username, email, password_hash, last_house_no, last_colony_slug,
+            last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, '', datetime('now'))`
+        )
+          .bind(customerId, name, phoneClean, username, email, passwordHash, houseNo, latVal, lngVal)
+          .run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO customers (
+            id, name, phone, username, email, password_hash, last_house_no,
+            last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', datetime('now'))`
+        )
+          .bind(customerId, name, phoneClean, username, email, passwordHash, houseNo, latVal, lngVal)
+          .run();
+      }
+
+      const createdRow = await env.DB.prepare('SELECT * FROM customers WHERE id = ? LIMIT 1')
+        .bind(customerId)
+        .first<Record<string, unknown>>();
+
+      const token = await signAuthToken(
+        { uid: customerId, username, email: email || username, role: 'customer', exp: Date.now() + SESSION_TOKEN_TTL_MS },
+        await getSigningSecret(env)
+      );
+
+      return jsonResponse(
+        {
+          token,
+          user: { uid: customerId, username, email, role: 'customer' },
+          customerProfile: createdRow ? mapCustomerRow(createdRow) : null,
+        },
+        201
+      );
+    }
+
+    // Customer Forgot Password (verifies username + email + phone, or forgotUsername via email + phone)
+    if (path === '/api/auth/customer-reset-password' && method === 'POST') {
+      const clientIp = getClientIp(request);
+      if (!authIpLimiter.allow(`custreset:${clientIp}`)) {
+        return errorResponse('Too many password reset attempts. Please wait 15 minutes.', 429);
+      }
+
+      const body = await readJsonBody<{
+        username?: string;
+        email?: string;
+        phone?: string;
+        newPassword?: string;
+        forgotUsername?: boolean;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      const forgotUsername = Boolean(body?.forgotUsername);
+      const username = normalizeUsername(body?.username);
+      const email = normalizeEmail(body?.email);
+      const phoneClean = typeof body?.phone === 'string' ? body.phone.replace(/\D/g, '') : '';
+      const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if ((!forgotUsername && !username) || !email || !PHONE_REGEX.test(phoneClean)) {
+        return errorResponse(
+          forgotUsername
+            ? 'Registered email and registered 11-digit phone number are required.'
+            : 'Username, registered email, and registered 11-digit phone number are required.',
+          400
+        );
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      }
+
+      const accountKey = `custreset:${clientIp}::${forgotUsername ? email : username}`;
+      if (!authAccountLimiter.isAllowed(accountKey)) {
+        return errorResponse('Too many failed reset attempts. Please wait 15 minutes.', 429);
+      }
+
+      // Strictly customer accounts only (never riders or admin)
+      let customerRow: {
+        id: string;
+        username: string;
+        email: string;
+        phone: string;
+        password_hash: string;
+      } | null = null;
+
+      if (forgotUsername) {
+        const candidates = await env.DB.prepare(
+          "SELECT id, username, email, phone, password_hash FROM customers WHERE LOWER(email) = LOWER(?) AND password_hash != '' LIMIT 10"
+        )
+          .bind(email)
+          .all<{ id: string; username: string; email: string; phone: string; password_hash: string }>();
+
+        customerRow =
+          (candidates.results ?? []).find((row) => {
+            const storedPhoneClean = String(row.phone ?? '').replace(/\D/g, '');
+            return (
+              Boolean(row.username) &&
+              (storedPhoneClean === phoneClean || sanitizePhone(storedPhoneClean) === sanitizePhone(phoneClean))
+            );
+          }) ?? null;
+      } else {
+        const found = await env.DB.prepare(
+          "SELECT id, username, email, phone, password_hash FROM customers WHERE LOWER(username) = LOWER(?) AND password_hash != '' LIMIT 1"
+        )
+          .bind(username)
+          .first<{ id: string; username: string; email: string; phone: string; password_hash: string }>();
+
+        const storedPhoneClean = found ? String(found.phone ?? '').replace(/\D/g, '') : '';
+        const storedEmail = found ? normalizeEmail(found.email) : '';
+        const phoneMatches =
+          Boolean(found) &&
+          (storedPhoneClean === phoneClean || sanitizePhone(storedPhoneClean) === sanitizePhone(phoneClean));
+
+        if (found && storedEmail === email && phoneMatches) {
+          customerRow = found;
+        }
+      }
+
+      if (!customerRow) {
+        authAccountLimiter.record(accountKey);
+        return errorResponse('Account details do not match our records.', 401);
+      }
+
+      authAccountLimiter.reset(accountKey);
+      const nextHash = await hashPassword(newPassword);
+      await env.DB.prepare(
+        "UPDATE customers SET password_hash = ?, updated_at = datetime('now') WHERE id = ?"
+      )
+        .bind(nextHash, customerRow.id)
+        .run();
+
+      return jsonResponse({ ok: true, username: customerRow.username });
+    }
+
+    // Admin High-Security Password Reset (username + unused 1-time recovery code + optional ADMIN_RECOVERY_SECRET)
+    if (path === '/api/auth/admin-reset-password' && method === 'POST') {
+      const clientIp = getClientIp(request);
+      if (!authIpLimiter.allow(`adminreset:${clientIp}`)) {
+        return errorResponse('Too many recovery attempts. Please wait 15 minutes.', 429);
+      }
+
+      const body = await readJsonBody<{
+        username?: string;
+        recoveryCode?: string;
+        recoverySecret?: string;
+        newPassword?: string;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      const username = normalizeUsername(body?.username);
+      const recoveryCodeInput = typeof body?.recoveryCode === 'string' ? normalizeRecoveryCode(body.recoveryCode) : '';
+      const recoverySecretInput = typeof body?.recoverySecret === 'string' ? body.recoverySecret.trim() : '';
+      const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if (!username || !recoveryCodeInput) {
+        return errorResponse('Admin username and a valid recovery code are required.', 400);
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      }
+
+      const accountKey = `adminreset:${clientIp}::${username}`;
+      if (!authAccountLimiter.isAllowed(accountKey)) {
+        return errorResponse('Too many failed recovery attempts. Please wait 15 minutes.', 429);
+      }
+
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string }>();
+      const activeAdminUsername = adminRow
+        ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
+        : getEnvAdminUsername(env);
+
+      if (username !== activeAdminUsername) {
+        authAccountLimiter.record(accountKey);
+        return errorResponse('Invalid admin recovery credentials.', 401);
+      }
+
+      // Optional Cloudflare Worker secret check (enforced whenever ADMIN_RECOVERY_SECRET is configured)
+      const configuredRecoverySecret = env.ADMIN_RECOVERY_SECRET?.trim() || '';
+      if (configuredRecoverySecret) {
+        if (!recoverySecretInput || !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))) {
+          authAccountLimiter.record(accountKey);
+          return errorResponse('Invalid admin recovery credentials.', 401);
+        }
+      }
+
+      const storedCodes = await loadAdminRecoveryCodes(env.DB);
+      if (storedCodes.length === 0) {
+        authAccountLimiter.record(accountKey);
+        return errorResponse('No recovery codes are configured for this admin account.', 401);
+      }
+
+      let matchedIndex = -1;
+      for (let i = 0; i < storedCodes.length; i++) {
+        const entry = storedCodes[i];
+        if (entry.used) continue;
+        const candidateHash = await sha256Hex(`${entry.salt}::${recoveryCodeInput}`);
+        if (await timingSafeCompareStrings(candidateHash, entry.hash)) {
+          matchedIndex = i;
+          break;
+        }
+      }
+
+      if (matchedIndex === -1) {
+        authAccountLimiter.record(accountKey);
+        return errorResponse('Invalid or already-used recovery code.', 401);
+      }
+
+      // Mark recovery code used immediately in D1 before updating password
+      storedCodes[matchedIndex] = {
+        ...storedCodes[matchedIndex],
+        used: true,
+        usedAt: new Date().toISOString(),
+      };
+      await persistAdminRecoveryCodes(env.DB, storedCodes);
+
+      // Update admin password and rotate to 8 fresh one-time recovery codes
+      const nextPasswordHash = await hashPassword(newPassword);
+      const { plaintextCodes: freshCodes, hashedEntries: freshHashedEntries } = await generateAdminRecoveryCodes();
+      const freshSerialized = JSON.stringify(freshHashedEntries);
+
+      await env.DB.prepare(
+        `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at)
+         VALUES ('primary', ?, ?, ?, ?, datetime('now'), datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           username = excluded.username,
+           email = excluded.email,
+           password_hash = excluded.password_hash,
+           recovery_codes_json = excluded.recovery_codes_json,
+           updated_at = datetime('now')`
+      )
+        .bind(activeAdminUsername, activeAdminUsername, nextPasswordHash, freshSerialized)
+        .run();
+
+      await persistAdminRecoveryCodes(env.DB, freshHashedEntries);
+      authAccountLimiter.reset(accountKey);
+
+      return jsonResponse({
+        ok: true,
+        username: activeAdminUsername,
+        recoveryCodes: freshCodes,
+      });
     }
 
     if ((path === '/api/auth/me' && method === 'GET') || (path === '/api/auth/refresh' && method === 'POST')) {
@@ -1227,7 +1942,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!authUser) return errorResponse('Unauthorized', 401);
 
       if (authUser.role === 'rider') {
-        await ensureRidersColumns(env.DB);
         const riderRow = await env.DB.prepare(
           'SELECT id, uid, name, username, email, phone, active, created_at FROM riders WHERE uid = ? AND active = 1'
         )
@@ -1249,36 +1963,38 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           token: refreshedToken,
           user: { uid: authUser.uid, username: mappedRider.username, email: mappedRider.username, role: authUser.role },
           riderProfile: mappedRider,
+          customerProfile: null,
         });
       }
-      if (authUser.role === 'sub_admin') {
-        await ensureSubAdminsTable(env.DB);
-        const subAdminRow = await env.DB.prepare(
-          'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins WHERE uid = ? AND active = 1'
+
+      if (authUser.role === 'customer') {
+        const customerRow = await env.DB.prepare(
+          "SELECT * FROM customers WHERE id = ? AND password_hash != '' LIMIT 1"
         )
           .bind(authUser.uid)
-          .first();
-        if (!subAdminRow) return errorResponse('Unauthorized', 401);
-        const mappedSub = mapSubAdminRow(subAdminRow);
+          .first<Record<string, unknown>>();
+        if (!customerRow) return errorResponse('Unauthorized', 401);
+        const mappedCustomer = mapCustomerRow(customerRow);
+        const custUsername = mappedCustomer.username || authUser.username;
+        const custEmail = mappedCustomer.email || authUser.email;
         const refreshedToken = await signAuthToken(
           {
-            uid: authUser.uid,
-            username: mappedSub.username,
-            email: mappedSub.username,
-            role: authUser.role,
+            uid: mappedCustomer.id,
+            username: custUsername,
+            email: custEmail,
+            role: 'customer',
             exp: Date.now() + SESSION_TOKEN_TTL_MS,
           },
           await getSigningSecret(env)
         );
         return jsonResponse({
           token: refreshedToken,
-          user: { uid: authUser.uid, username: mappedSub.username, email: mappedSub.username, role: authUser.role },
-          subAdminProfile: mappedSub,
+          user: { uid: mappedCustomer.id, username: custUsername, email: custEmail, role: 'customer' },
           riderProfile: null,
+          customerProfile: mappedCustomer,
         });
       }
 
-      await ensureAdminCredentialsColumns(env.DB);
       const adminRow = await env.DB.prepare(
         "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
       ).first<{ username?: string; email?: string }>();
@@ -1299,11 +2015,141 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         token: refreshedToken,
         user: { uid: authUser.uid, username: currentAdminUsername, email: currentAdminUsername, role: authUser.role },
         riderProfile: null,
+        customerProfile: null,
       });
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
       return jsonResponse({ ok: true });
+    }
+
+    // ---------- CUSTOMER PROTECTED ROUTES ----------
+
+    if (path === '/api/customer/orders' && method === 'GET') {
+      const authUser = await authenticateRequest(request, env);
+      if (!authUser || authUser.role !== 'customer') {
+        return errorResponse('Customer authentication required', 403);
+      }
+
+      const custRow = await env.DB.prepare('SELECT id, phone FROM customers WHERE id = ? LIMIT 1')
+        .bind(authUser.uid)
+        .first<{ id: string; phone: string }>();
+      if (!custRow) return errorResponse('Customer profile not found', 404);
+
+      const cleanPhone = String(custRow.phone ?? '').replace(/\D/g, '');
+      const [activeRes, archivedRes] = await Promise.all([
+        env.DB.prepare(
+          'SELECT * FROM orders WHERE customer_id = ? OR customer_phone = ? ORDER BY created_at DESC LIMIT 100'
+        )
+          .bind(custRow.id, cleanPhone)
+          .all(),
+        env.DB.prepare(
+          'SELECT compressed_payload FROM archived_customer_orders WHERE customer_key = ? ORDER BY date_key DESC LIMIT 60'
+        )
+          .bind(custRow.id)
+          .all<{ compressed_payload: string }>(),
+      ]);
+
+      const activeOrders = (activeRes.results ?? []).map(mapOrderRow);
+      const archivedOrders: Order[] = [];
+      for (const row of archivedRes.results ?? []) {
+        try {
+          const parsed = JSON.parse(String(row.compressed_payload ?? '[]')) as CompactArchivedOrder[];
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              archivedOrders.push(expandArchivedOrder(item));
+            }
+          }
+        } catch {
+          // Ignore malformed archive row
+        }
+      }
+
+      const seenIds = new Set<string>();
+      const combined: Order[] = [];
+      for (const o of [...activeOrders, ...archivedOrders]) {
+        if (!seenIds.has(o.id)) {
+          seenIds.add(o.id);
+          combined.push(o);
+        }
+      }
+      return jsonResponse({ orders: combined });
+    }
+
+    if (path === '/api/customer/profile' && method === 'PUT') {
+      const authUser = await authenticateRequest(request, env);
+      if (!authUser || authUser.role !== 'customer') {
+        return errorResponse('Customer authentication required', 403);
+      }
+
+      const body = await readJsonBody<{
+        name?: string;
+        phone?: string;
+        email?: string;
+        houseNo?: string;
+        lat?: number | null;
+        lng?: number | null;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      const existing = await env.DB.prepare('SELECT * FROM customers WHERE id = ? LIMIT 1')
+        .bind(authUser.uid)
+        .first<Record<string, unknown>>();
+      if (!existing) return errorResponse('Customer profile not found', 404);
+
+      const name = typeof body?.name === 'string' ? body.name.trim() : String(existing.name ?? '');
+      const phoneClean =
+        typeof body?.phone === 'string'
+          ? body.phone.replace(/\D/g, '')
+          : String(existing.phone ?? '').replace(/\D/g, '');
+      const email =
+        body?.email !== undefined ? normalizeEmail(body.email) : normalizeEmail(existing.email);
+      const houseNo =
+        typeof body?.houseNo === 'string'
+          ? body.houseNo.trim().slice(0, 200)
+          : String(existing.last_house_no ?? '');
+      const latVal =
+        body?.lat === null
+          ? null
+          : typeof body?.lat === 'number' && Number.isFinite(body.lat) && body.lat >= -90 && body.lat <= 90
+          ? Number(body.lat.toFixed(6))
+          : existing.last_lat == null
+          ? null
+          : Number(existing.last_lat);
+      const lngVal =
+        body?.lng === null
+          ? null
+          : typeof body?.lng === 'number' && Number.isFinite(body.lng) && body.lng >= -180 && body.lng <= 180
+          ? Number(body.lng.toFixed(6))
+          : existing.last_lng == null
+          ? null
+          : Number(existing.last_lng);
+
+      if (!name || name.length < 2 || name.length > 100) {
+        return errorResponse('First name (2-100 characters) is required.', 400);
+      }
+      if (!PHONE_REGEX.test(phoneClean)) {
+        return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
+      }
+      if (email && (email.length > 120 || !EMAIL_REGEX.test(email))) {
+        return errorResponse('Please enter a valid email address or leave it blank.', 400);
+      }
+
+      await env.DB.prepare(
+        `UPDATE customers
+         SET name = ?, phone = ?, email = ?, last_house_no = ?, last_lat = ?, last_lng = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      )
+        .bind(name, phoneClean, email, houseNo, latVal, lngVal, authUser.uid)
+        .run();
+
+      const updatedRow = await env.DB.prepare('SELECT * FROM customers WHERE id = ? LIMIT 1')
+        .bind(authUser.uid)
+        .first<Record<string, unknown>>();
+
+      return jsonResponse({
+        ok: true,
+        customerProfile: updatedRow ? mapCustomerRow(updatedRow) : null,
+      });
     }
 
     // ---------- PUBLIC CATALOG & ORDERING ----------
@@ -1314,24 +2160,27 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const now = Date.now();
       const cacheKey = getProductsCacheKey(url.origin);
       const edgeCache = getEdgeCache();
+      const memCache = productsMemoryCacheByDb.get(env.DB);
 
-      if (!bypassCache && productsMemoryCache && productsMemoryCache.expiresAt > now) {
-        if (matchesIfNoneMatch(ifNoneMatch, productsMemoryCache.etag)) {
+      if (!bypassCache && memCache && memCache.expiresAt > now) {
+        if (matchesIfNoneMatch(ifNoneMatch, memCache.etag)) {
           return new Response(null, {
             status: 304,
             headers: {
-              ETag: productsMemoryCache.etag,
-              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              ETag: memCache.etag,
+              'Cache-Control': PUBLIC_CACHE_CONTROL,
+              'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
               ...SECURITY_RESPONSE_HEADERS,
             },
           });
         }
-        return new Response(productsMemoryCache.bodyJson, {
+        return new Response(memCache.bodyJson, {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            ETag: productsMemoryCache.etag,
-            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ETag: memCache.etag,
+            'Cache-Control': PUBLIC_CACHE_CONTROL,
+            'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
             ...SECURITY_RESPONSE_HEADERS,
           },
         });
@@ -1343,13 +2192,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           if (edgeHit) {
             const bodyJson = await edgeHit.text();
             const edgeEtag = edgeHit.headers.get('ETag') || `"prod-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-            productsMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+            productsMemoryCacheByDb.set(env.DB, {
+              etag: edgeEtag,
+              bodyJson,
+              expiresAt: now + PUBLIC_CACHE_TTL_MS,
+            });
             if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
               return new Response(null, {
                 status: 304,
                 headers: {
                   ETag: edgeEtag,
-                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                  'Cache-Control': PUBLIC_CACHE_CONTROL,
+                  'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
                   ...SECURITY_RESPONSE_HEADERS,
                 },
               });
@@ -1359,13 +2213,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               headers: {
                 'Content-Type': 'application/json; charset=utf-8',
                 ETag: edgeEtag,
-                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                'Cache-Control': PUBLIC_CACHE_CONTROL,
+                'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
                 ...SECURITY_RESPONSE_HEADERS,
               },
             });
           }
         } catch {
-          // Fall back to D1 query if edge cache read fails
+          // Fall back to D1 query
         }
       }
 
@@ -1374,14 +2229,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       ).all();
       const bodyJson = JSON.stringify({ products: (res.results ?? []).map(mapProductRow) });
       const etag = `"prod-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-      productsMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+      productsMemoryCacheByDb.set(env.DB, { etag, bodyJson, expiresAt: now + PUBLIC_CACHE_TTL_MS });
 
       const response = new Response(bodyJson, {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
           ETag: etag,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          'Cache-Control': PUBLIC_CACHE_CONTROL,
+          'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
           ...SECURITY_RESPONSE_HEADERS,
         },
       });
@@ -1399,99 +2255,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           status: 304,
           headers: {
             ETag: etag,
-            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            'Cache-Control': PUBLIC_CACHE_CONTROL,
+            'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
             ...SECURITY_RESPONSE_HEADERS,
           },
         });
       }
 
-      return response;
-    }
-
-    if (path === '/api/colonies' && method === 'GET') {
-      const bypassCache = url.searchParams.get('fresh') === '1';
-      const ifNoneMatch = request.headers.get('If-None-Match');
-      const now = Date.now();
-      const cacheKey = new Request(`${url.origin}/api/colonies`, { method: 'GET' });
-      const edgeCache = getEdgeCache();
-
-      if (!bypassCache && coloniesMemoryCache && coloniesMemoryCache.expiresAt > now) {
-        if (matchesIfNoneMatch(ifNoneMatch, coloniesMemoryCache.etag)) {
-          return new Response(null, {
-            status: 304,
-            headers: {
-              ETag: coloniesMemoryCache.etag,
-              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-              ...SECURITY_RESPONSE_HEADERS,
-            },
-          });
-        }
-        return new Response(coloniesMemoryCache.bodyJson, {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            ETag: coloniesMemoryCache.etag,
-            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-            ...SECURITY_RESPONSE_HEADERS,
-          },
-        });
-      }
-
-      if (!bypassCache && edgeCache) {
-        try {
-          const edgeHit = await edgeCache.match(cacheKey);
-          if (edgeHit) {
-            const bodyJson = await edgeHit.text();
-            const edgeEtag = edgeHit.headers.get('ETag') || `"col-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-            coloniesMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
-            if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
-              return new Response(null, {
-                status: 304,
-                headers: {
-                  ETag: edgeEtag,
-                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-                  ...SECURITY_RESPONSE_HEADERS,
-                },
-              });
-            }
-            return new Response(bodyJson, {
-              status: 200,
-              headers: {
-                'Content-Type': 'application/json; charset=utf-8',
-                ETag: edgeEtag,
-                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-                ...SECURITY_RESPONSE_HEADERS,
-              },
-            });
-          }
-        } catch {
-          // Fall back to D1
-        }
-      }
-
-      const res = await env.DB.prepare(
-        'SELECT * FROM colonies ORDER BY name_en ASC LIMIT 100'
-      ).all();
-      const bodyJson = JSON.stringify({ colonies: (res.results ?? []).map(mapColonyRow) });
-      const etag = `"col-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-      coloniesMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
-
-      const response = new Response(bodyJson, {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          ETag: etag,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-          ...SECURITY_RESPONSE_HEADERS,
-        },
-      });
-      if (edgeCache) {
-        try {
-          await edgeCache.put(cacheKey, response.clone());
-        } catch {
-          // Ignore edge cache write failures
-        }
-      }
       return response;
     }
 
@@ -1499,26 +2269,29 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const bypassCache = url.searchParams.get('fresh') === '1';
       const ifNoneMatch = request.headers.get('If-None-Match');
       const now = Date.now();
-      const cacheKey = new Request(`${url.origin}/api/settings`, { method: 'GET' });
+      const cacheKey = getSettingsCacheKey(url.origin);
       const edgeCache = getEdgeCache();
+      const memCache = settingsMemoryCacheByDb.get(env.DB);
 
-      if (!bypassCache && settingsMemoryCache && settingsMemoryCache.expiresAt > now) {
-        if (matchesIfNoneMatch(ifNoneMatch, settingsMemoryCache.etag)) {
+      if (!bypassCache && memCache && memCache.expiresAt > now) {
+        if (matchesIfNoneMatch(ifNoneMatch, memCache.etag)) {
           return new Response(null, {
             status: 304,
             headers: {
-              ETag: settingsMemoryCache.etag,
-              'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+              ETag: memCache.etag,
+              'Cache-Control': PUBLIC_CACHE_CONTROL,
+              'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
               ...SECURITY_RESPONSE_HEADERS,
             },
           });
         }
-        return new Response(settingsMemoryCache.bodyJson, {
+        return new Response(memCache.bodyJson, {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            ETag: settingsMemoryCache.etag,
-            'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+            ETag: memCache.etag,
+            'Cache-Control': PUBLIC_CACHE_CONTROL,
+            'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
             ...SECURITY_RESPONSE_HEADERS,
           },
         });
@@ -1530,13 +2303,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           if (edgeHit) {
             const bodyJson = await edgeHit.text();
             const edgeEtag = edgeHit.headers.get('ETag') || `"set-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-            settingsMemoryCache = { etag: edgeEtag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+            settingsMemoryCacheByDb.set(env.DB, {
+              etag: edgeEtag,
+              bodyJson,
+              expiresAt: now + PUBLIC_CACHE_TTL_MS,
+            });
             if (matchesIfNoneMatch(ifNoneMatch, edgeEtag)) {
               return new Response(null, {
                 status: 304,
                 headers: {
                   ETag: edgeEtag,
-                  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                  'Cache-Control': PUBLIC_CACHE_CONTROL,
+                  'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
                   ...SECURITY_RESPONSE_HEADERS,
                 },
               });
@@ -1546,7 +2324,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               headers: {
                 'Content-Type': 'application/json; charset=utf-8',
                 ETag: edgeEtag,
-                'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+                'Cache-Control': PUBLIC_CACHE_CONTROL,
+                'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
                 ...SECURITY_RESPONSE_HEADERS,
               },
             });
@@ -1561,14 +2340,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         .first();
       const bodyJson = JSON.stringify({ settings: mapSettingsRow(row) });
       const etag = `"set-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
-      settingsMemoryCache = { etag, bodyJson, expiresAt: now + PRODUCTS_CACHE_TTL_MS };
+      settingsMemoryCacheByDb.set(env.DB, { etag, bodyJson, expiresAt: now + PUBLIC_CACHE_TTL_MS });
 
       const response = new Response(bodyJson, {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
           ETag: etag,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          'Cache-Control': PUBLIC_CACHE_CONTROL,
+          'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
           ...SECURITY_RESPONSE_HEADERS,
         },
       });
@@ -1579,6 +2359,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           // Ignore edge cache write failures
         }
       }
+
+      if (!bypassCache && matchesIfNoneMatch(ifNoneMatch, etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            'Cache-Control': PUBLIC_CACHE_CONTROL,
+            'CDN-Cache-Control': PUBLIC_CDN_CACHE_CONTROL,
+            ...SECURITY_RESPONSE_HEADERS,
+          },
+        });
+      }
+
       return response;
     }
 
@@ -1595,19 +2388,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!ORDER_NUMBER_REGEX.test(orderNumber)) {
         return errorResponse('Valid order number is required.');
       }
-      const colonyIdInput = typeof body.colonyId === 'string' ? body.colonyId.trim() : '';
-      const colonySlugInput = typeof body.colonySlug === 'string' ? body.colonySlug.trim() : '';
       const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
       const customerPhoneRaw = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
       const houseNo = typeof body.houseNo === 'string' ? body.houseNo.trim() : '';
       const note = typeof body.note === 'string' ? body.note.trim() : '';
-      const dateKey = typeof body.dateKey === 'string' ? body.dateKey.trim() : '';
+      const dateKey = typeof body.dateKey === 'string' && body.dateKey.trim() ? body.dateKey.trim() : getTodayDateKey();
+      const deliveryDateRaw = typeof body.deliveryDate === 'string' ? body.deliveryDate.trim() : '';
+      const deliveryDate = deliveryDateRaw || dateKey;
 
       if (
-        !colonyIdInput ||
-        !colonySlugInput ||
-        colonyIdInput.length > 80 ||
-        colonySlugInput.length > 80 ||
         customerName.length < 2 ||
         customerName.length > 100 ||
         !customerPhoneRaw ||
@@ -1626,14 +2415,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!isReasonableOrderDateKey(dateKey)) {
         return errorResponse('Invalid order date.');
       }
+      if (!isValidDateKey(deliveryDate)) {
+        return errorResponse('Invalid delivery date (expected YYYY-MM-DD).');
+      }
 
-      // Phone number validation: valid 11-digit Pakistani mobile starting with 03
       const phoneClean = customerPhoneRaw.replace(/\D/g, '');
       if (!PHONE_REGEX.test(phoneClean)) {
         return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03 (e.g. 03001234567).');
       }
 
-      // Validate optional GPS coordinates (must be both null/undefined or valid finite coordinates)
       let latVal: number | null = null;
       let lngVal: number | null = null;
       if (body.lat != null || body.lng != null) {
@@ -1654,15 +2444,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if ((latVal === null || lngVal === null) && houseNo.length === 0) {
-        return errorResponse('Flat / House / Street No. is required when no delivery map pin is selected.');
+        return errorResponse('Address is required when no delivery map pin is selected.');
       }
 
-      // Multi-dimensional rate limiting BEFORE hitting D1 (blocks IP phone-rotation and phone flooding)
       if (!orderIpLimiter.allow(`ip:${clientIp}`) || !orderPhoneLimiter.allow(`phone:${phoneClean}`)) {
         return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
       }
 
-      // Aggregate and validate requested items & quantities (0.05..200)
       const requestedQtyByProduct = new Map<string, number>();
       for (const rawItem of body.items) {
         if (!rawItem || typeof rawItem.productId !== 'string') {
@@ -1686,12 +2474,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Order must contain at least one valid item.');
       }
 
-      // Authoritative D1 lookup for Colony, Products (prices + stock), and Business Settings
       const placeholders = productIds.map(() => '?').join(', ');
-      const [colonyRow, productsRes, settingsRow] = await Promise.all([
-        env.DB.prepare('SELECT id, name_en, slug, active FROM colonies WHERE id = ? AND slug = ? LIMIT 1')
-          .bind(colonyIdInput, colonySlugInput)
-          .first<{ id: string; name_en: string; slug: string; active: number }>(),
+      const [productsRes, settingsRow] = await Promise.all([
         env.DB.prepare(
           `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock FROM products WHERE id IN (${placeholders})`
         )
@@ -1705,24 +2489,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             in_stock: number;
           }>(),
         env.DB.prepare(
-          `SELECT delivery_fee, free_delivery_above, urgent_delivery_fee,
-                  online_payment_enabled, jazzcash_enabled, easypaisa_enabled
+          `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled
            FROM business_settings WHERE id = ?`
         )
           .bind('business')
           .first<{
-            delivery_fee: number;
-            free_delivery_above: number;
-            urgent_delivery_fee: number;
+            delivery_fee?: number;
+            standard_delivery_fee?: number;
+            free_delivery_above?: number;
+            urgent_delivery_fee?: number;
             online_payment_enabled?: number;
-            jazzcash_enabled?: number;
-            easypaisa_enabled?: number;
           }>(),
       ]);
-
-      if (!colonyRow || !colonyRow.active) {
-        return errorResponse('Selected delivery colony is currently unavailable.', 400);
-      }
 
       const dbProductMap = new Map<
         string,
@@ -1761,116 +2539,158 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Order subtotal must be greater than Rs 0.', 400);
       }
 
-      const cfgFee = Number(settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.deliveryFee);
+      const cfgFee = Number(
+        settingsRow?.standard_delivery_fee ?? settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.standardDeliveryFee
+      );
       const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
       const cfgUrgentFee =
         settingsRow?.urgent_delivery_fee == null
           ? DEFAULT_SETTINGS.urgentDeliveryFee
           : Number(settingsRow.urgent_delivery_fee);
 
+      const rawSlot = typeof body.deliverySlot === 'string' ? body.deliverySlot.trim().toLowerCase() : 'morning';
+      const deliverySlot: DeliverySlot = VALID_DELIVERY_SLOTS.has(rawSlot as DeliverySlot)
+        ? (rawSlot as DeliverySlot)
+        : body.isUrgent
+        ? 'urgent'
+        : 'morning';
+      const isUrgent = deliverySlot === 'urgent' || Boolean(body.isUrgent);
+
       const deliveryFee = cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
-      const isUrgent = Boolean(body.isUrgent);
       const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
       const total = subtotal + deliveryFee + urgentFee;
 
-      const validPaymentMethods = new Set<PaymentMethod>([
-        'cod',
-        'online_now',
-        'online_on_delivery',
-        'jazzcash',
-        'easypaisa',
-      ]);
-      const paymentMethod: PaymentMethod = validPaymentMethods.has(body.paymentMethod)
-        ? body.paymentMethod
-        : 'cod';
+      if (body.paymentMethod !== undefined && !VALID_PAYMENT_METHODS.has(body.paymentMethod)) {
+        return errorResponse('Invalid payment method. Choose Cash on Delivery or Online Payment on Delivery.', 400);
+      }
+      const paymentMethod: PaymentMethod =
+        body.paymentMethod === 'online_on_delivery' ? 'online_on_delivery' : 'cod';
+
       const onlinePaymentAllowed = settingsRow
-        ? Boolean(
-            settingsRow.online_payment_enabled ||
-              settingsRow.jazzcash_enabled ||
-              settingsRow.easypaisa_enabled
-          )
+        ? Boolean(settingsRow.online_payment_enabled)
         : Boolean(DEFAULT_SETTINGS.onlinePaymentEnabled);
-      if (paymentMethod !== 'cod' && !onlinePaymentAllowed) {
+      if (paymentMethod === 'online_on_delivery' && !onlinePaymentAllowed) {
         return errorResponse('Online payment is currently disabled. Please choose Cash on Delivery.', 400);
       }
 
       const itemsSig = cleanItems.map((i) => `${i.productId}:${i.qty}`).join(',');
-      const dupFingerprint = `${phoneClean}|${colonyRow.slug}|${total}|${isUrgent ? 1 : 0}|${itemsSig}`;
+      const dupFingerprint = `${phoneClean}|${deliverySlot}|${deliveryDate}|${total}|${itemsSig}`;
       if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
         return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
       }
 
-      const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
-      const deliverySlot: DeliverySlot = body.deliverySlot === 'evening' ? 'evening' : 'morning';
+      // Attach authenticated customer ID if logged in, otherwise link by sanitized phone
+      const maybeAuth = await authenticateRequest(request, env);
+      const cleanCustomerId =
+        maybeAuth?.role === 'customer' ? maybeAuth.uid : sanitizePhone(customerPhoneRaw) || phoneClean;
 
-      await ensureCustomerColumns(env.DB);
-      const cleanCustomerId = sanitizePhone(customerPhoneRaw) || phoneClean;
+      const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
       const safeTxId = paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim().slice(0, 64);
       const safeSender = paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim().slice(0, 32);
 
-      const orderInsertStmt = env.DB.prepare(
-        `INSERT INTO orders (
-          id, order_number, colony_id, colony_slug, colony_name,
-          customer_name, customer_phone, house_no, delivery_slot, note,
-          lat, lng, items_json, subtotal, delivery_fee, total,
-          payment_method, payment_status, transaction_id, sender_number,
-          is_urgent, urgent_fee,
-          status, rider_id, rider_name, date_key, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', '', '', ?, datetime('now'), datetime('now'))`
-      ).bind(
-        body.id,
-        orderNumber,
-        colonyRow.id,
-        colonyRow.slug,
-        String(colonyRow.name_en),
-        customerName,
-        phoneClean,
-        houseNo,
-        deliverySlot,
-        note,
-        latVal,
-        lngVal,
-        JSON.stringify(cleanItems),
-        subtotal,
-        deliveryFee,
-        total,
-        paymentMethod,
-        paymentStatus,
-        safeTxId,
-        safeSender,
-        isUrgent ? 1 : 0,
-        urgentFee,
-        dateKey
-      );
-
-      try {
-        if (cleanCustomerId.length >= 7) {
-          const customerUpsertStmt = env.DB.prepare(
-            `INSERT INTO customers (
-              id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
-              total_orders, total_spent, last_order_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
-            ON CONFLICT(id) DO UPDATE SET
-              name = excluded.name,
-              phone = excluded.phone,
-              last_house_no = excluded.last_house_no,
-              last_colony_slug = excluded.last_colony_slug,
-              last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-              last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-              total_orders = customers.total_orders + 1,
-              total_spent = customers.total_spent + excluded.total_spent,
-              last_order_at = datetime('now'),
-              updated_at = datetime('now')`
+      const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
+        ? env.DB.prepare(
+            `INSERT INTO orders (
+              id, order_number, colony_id, colony_slug, colony_name, customer_id,
+              customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+              lat, lng, items_json, subtotal, delivery_fee, total,
+              payment_method, payment_status, transaction_id, sender_number,
+              is_urgent, urgent_fee,
+              status, rider_id, rider_name, date_key, created_at, updated_at
+            ) VALUES (?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
           ).bind(
+            body.id,
+            orderNumber,
             cleanCustomerId,
             customerName,
             phoneClean,
             houseNo,
-            colonyRow.slug,
+            deliverySlot,
+            deliveryDate,
+            note,
             latVal,
             lngVal,
-            total
+            JSON.stringify(cleanItems),
+            subtotal,
+            deliveryFee,
+            total,
+            paymentMethod,
+            paymentStatus,
+            safeTxId,
+            safeSender,
+            isUrgent ? 1 : 0,
+            urgentFee,
+            dateKey
+          )
+        : env.DB.prepare(
+            `INSERT INTO orders (
+              id, order_number, customer_id,
+              customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+              lat, lng, items_json, subtotal, delivery_fee, total,
+              payment_method, payment_status, transaction_id, sender_number,
+              is_urgent, urgent_fee,
+              status, rider_id, rider_name, date_key, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
+          ).bind(
+            body.id,
+            orderNumber,
+            cleanCustomerId,
+            customerName,
+            phoneClean,
+            houseNo,
+            deliverySlot,
+            deliveryDate,
+            note,
+            latVal,
+            lngVal,
+            JSON.stringify(cleanItems),
+            subtotal,
+            deliveryFee,
+            total,
+            paymentMethod,
+            paymentStatus,
+            safeTxId,
+            safeSender,
+            isUrgent ? 1 : 0,
+            urgentFee,
+            dateKey
           );
+
+      try {
+        if (cleanCustomerId.length >= 7) {
+          const customerUpsertStmt = schemaCaps.customersHasLegacyColonyCol
+            ? env.DB.prepare(
+                `INSERT INTO customers (
+                  id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
+                  total_orders, total_spent, last_order_at, updated_at
+                ) VALUES (?, ?, ?, ?, '', ?, ?, 1, ?, datetime('now'), datetime('now'))
+                ON CONFLICT(id) DO UPDATE SET
+                  name = excluded.name,
+                  phone = excluded.phone,
+                  last_house_no = excluded.last_house_no,
+                  last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                  last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                  total_orders = customers.total_orders + 1,
+                  total_spent = customers.total_spent + excluded.total_spent,
+                  last_order_at = datetime('now'),
+                  updated_at = datetime('now')`
+              ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total)
+            : env.DB.prepare(
+                `INSERT INTO customers (
+                  id, name, phone, last_house_no, last_lat, last_lng,
+                  total_orders, total_spent, last_order_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
+                ON CONFLICT(id) DO UPDATE SET
+                  name = excluded.name,
+                  phone = excluded.phone,
+                  last_house_no = excluded.last_house_no,
+                  last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                  last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                  total_orders = customers.total_orders + 1,
+                  total_spent = customers.total_spent + excluded.total_spent,
+                  last_order_at = datetime('now'),
+                  updated_at = datetime('now')`
+              ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total);
           await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
         } else {
           await orderInsertStmt.run();
@@ -1883,7 +2703,24 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         throw insertErr;
       }
 
-      return jsonResponse({ ok: true, id: body.id, subtotal, total, deliveryFee, urgentFee, isUrgent }, 201);
+      // Periodically compress orders older than 2 days in the background
+      await maybeArchiveOldOrders(env.DB);
+
+      return jsonResponse(
+        {
+          ok: true,
+          id: body.id,
+          status: 'pending',
+          subtotal,
+          total,
+          deliveryFee,
+          urgentFee,
+          isUrgent,
+          deliverySlot,
+          deliveryDate,
+        },
+        201
+      );
     }
 
     if (path.startsWith('/api/orders/') && method === 'GET') {
@@ -1896,8 +2733,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Invalid order ID', 400);
       }
       const row = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
-      if (!row) return errorResponse('Order not found', 404);
-      return jsonResponse({ order: mapPublicOrderRow(row) });
+      if (row) {
+        return jsonResponse({ order: mapPublicOrderRow(row) });
+      }
+      // Fallback lookup in recent archived_orders (last 30 days)
+      const archiveRes = await env.DB.prepare(
+        'SELECT compressed_payload FROM archived_orders ORDER BY date_key DESC LIMIT 30'
+      ).all<{ compressed_payload: string }>();
+      for (const aRow of archiveRes.results ?? []) {
+        if (!aRow.compressed_payload.includes(orderId)) continue;
+        try {
+          const items = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
+          const found = items.find((o) => o.id === orderId);
+          if (found) {
+            return jsonResponse({ order: mapPublicOrderObject(expandArchivedOrder(found)) });
+          }
+        } catch {
+          // Ignore malformed row
+        }
+      }
+      return errorResponse('Order not found', 404);
     }
 
     // ---------- RIDER PROTECTED ROUTES ----------
@@ -1909,11 +2764,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/rider/orders' && method === 'GET') {
-        await ensureRiderOrderIndex(env.DB);
         const res = await env.DB.prepare(
           `SELECT * FROM (
              SELECT * FROM orders
-             WHERE rider_id = ? AND status IN ('new', 'preparing', 'out_for_delivery')
+             WHERE rider_id = ? AND status IN ('pending', 'confirmed')
              UNION ALL
              SELECT * FROM (
                SELECT * FROM orders
@@ -1964,14 +2818,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       return errorResponse('Not found', 404);
     }
 
-    // ---------- ADMIN & SUB-ADMIN PROTECTED ROUTES ----------
+    // ---------- ADMIN PROTECTED ROUTES ----------
 
     if (path.startsWith('/api/admin/')) {
       const user = await authenticateRequest(request, env);
-      if (!user || (user.role !== 'admin' && user.role !== 'sub_admin')) {
+      if (!user || user.role !== 'admin') {
         return errorResponse('Admin authentication required', 403);
       }
-      const isMainAdmin = user.role === 'admin';
 
       // Products CRUD
       if (path.startsWith('/api/admin/products/')) {
@@ -1998,6 +2851,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const sortOrder = Number.isFinite(Number(body.sortOrder))
             ? Math.min(10000, Math.max(0, Math.round(Number(body.sortOrder))))
             : 10;
+          const showOnHome = body.showOnHome === false ? 0 : 1;
           const img = String(body.imageUrl ?? '').trim();
           if (img.length > MAX_IMAGE_DATA_LEN) {
             return errorResponse('Product image is too large.');
@@ -2006,8 +2860,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             return errorResponse('Invalid image URL format');
           }
           await env.DB.prepare(
-            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, image_url, sort_order, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, show_on_home, image_url, sort_order, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
              ON CONFLICT(id) DO UPDATE SET
                name_en = excluded.name_en,
                name_ur = excluded.name_ur,
@@ -2015,6 +2869,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                price_per_unit = excluded.price_per_unit,
                unit = excluded.unit,
                in_stock = excluded.in_stock,
+               show_on_home = excluded.show_on_home,
                image_url = excluded.image_url,
                sort_order = excluded.sort_order,
                updated_at = datetime('now')`
@@ -2027,113 +2882,61 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               price,
               unit,
               body.inStock ? 1 : 0,
+              showOnHome,
               img,
               sortOrder
             )
             .run();
-          await invalidateProductsCache(url.origin);
+          await invalidateProductsCache(env.DB, url.origin);
           return jsonResponse({ ok: true });
         }
 
         if (method === 'DELETE') {
-          if (!isMainAdmin) return errorResponse('Main Admin privileges required to delete products.', 403);
           await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
-          await invalidateProductsCache(url.origin);
+          await invalidateProductsCache(env.DB, url.origin);
           return jsonResponse({ ok: true });
         }
       }
 
-      // Colonies CRUD (Main Admin only)
-      if (path.startsWith('/api/admin/colonies/')) {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        const id = decodeURIComponent(path.slice('/api/admin/colonies/'.length)).trim();
-        if (!id || id.length > 100) return errorResponse('Valid colony ID required');
-
-        if (method === 'PUT') {
-          const body = await readJsonBody<Omit<Colony, 'id' | 'createdAt'>>(request, ADMIN_JSON_MAX_BYTES);
-          const slug = body?.slug?.trim() ?? '';
-          if (
-            !body ||
-            !body.nameEn?.trim() ||
-            !body.nameUr?.trim() ||
-            !slug ||
-            !/^[a-z0-9-]{1,80}$/.test(slug)
-          ) {
-            return errorResponse('Valid colony name and slug required');
-          }
-          const rawLat = Number(body.defaultLat);
-          const rawLng = Number(body.defaultLng);
-          const defaultLat = Number.isFinite(rawLat) && rawLat >= -90 && rawLat <= 90 ? rawLat : 0;
-          const defaultLng = Number.isFinite(rawLng) && rawLng >= -180 && rawLng <= 180 ? rawLng : 0;
-
-          await env.DB.prepare(
-            `INSERT INTO colonies (id, name_en, name_ur, slug, city, default_lat, default_lng, active, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-             ON CONFLICT(id) DO UPDATE SET
-               name_en = excluded.name_en,
-               name_ur = excluded.name_ur,
-               slug = excluded.slug,
-               city = excluded.city,
-               default_lat = excluded.default_lat,
-               default_lng = excluded.default_lng,
-               active = excluded.active`
-          )
-            .bind(
-              id,
-              body.nameEn.trim().slice(0, 120),
-              body.nameUr.trim().slice(0, 120),
-              slug,
-              String(body.city || 'Pakistan').trim().slice(0, 80),
-              defaultLat,
-              defaultLng,
-              body.active === false ? 0 : 1
-            )
-            .run();
-          await invalidateColoniesCache(url.origin);
-          return jsonResponse({ ok: true });
-        }
-
-        if (method === 'DELETE') {
-          await env.DB.prepare('DELETE FROM colonies WHERE id = ?').bind(id).run();
-          await invalidateColoniesCache(url.origin);
-          return jsonResponse({ ok: true });
-        }
-      }
-
-      // Settings (Main Admin only)
+      // Settings
       if (path === '/api/admin/settings' && method === 'PUT') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const body = await readJsonBody<Omit<BusinessSettings, 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid settings payload');
         const onlineQr = String(body.onlineQrCode ?? '').trim();
-        const jcQr = String(body.jazzcashQr ?? '').trim();
-        const epQr = String(body.easypaisaQr ?? '').trim();
-        if (!isSafeImageUrl(onlineQr) || !isSafeImageUrl(jcQr) || !isSafeImageUrl(epQr)) {
+        if (!isSafeImageUrl(onlineQr)) {
           return errorResponse('Invalid QR image URL');
         }
-        if (onlineQr.length > 260_000 || jcQr.length > 260_000 || epQr.length > 260_000) {
+        if (onlineQr.length > 260_000) {
           return errorResponse('QR image is too large. Please upload a smaller or compressed QR image.');
         }
 
-        await ensureBusinessSettingsColumns(env.DB);
+        const facebookUrl = String(body.facebookUrl ?? '').trim();
+        const tiktokUrl = String(body.tiktokUrl ?? '').trim();
+        if (!isSafeUrlOrEmpty(facebookUrl) || !isSafeUrlOrEmpty(tiktokUrl)) {
+          return errorResponse('Social URLs must start with http:// or https://');
+        }
 
         const onlineMode: OnlinePaymentMode = body.onlinePaymentMode === 'business' ? 'business' : 'personal';
         const onlineEnabled = body.onlinePaymentEnabled ? 1 : 0;
+        const standardDeliveryFee = Number.isFinite(Number(body.standardDeliveryFee ?? body.deliveryFee))
+          ? Math.max(0, Number(body.standardDeliveryFee ?? body.deliveryFee))
+          : DEFAULT_SETTINGS.standardDeliveryFee;
 
         await env.DB.prepare(
           `INSERT INTO business_settings (
-             id, business_name_en, business_name_ur, whatsapp_number, delivery_fee, free_delivery_above,
-             urgent_delivery_fee,
+             id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url,
+             delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee,
              online_payment_enabled, online_payment_mode, online_account_name, online_account_number,
-             online_business_name, online_qr_code, online_till_id,
-             jazzcash_enabled, jazzcash_title, jazzcash_number, jazzcash_qr,
-             easypaisa_enabled, easypaisa_title, easypaisa_number, easypaisa_qr, updated_at
-           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+             online_business_name, online_qr_code, online_till_id, updated_at
+           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              business_name_en = excluded.business_name_en,
              business_name_ur = excluded.business_name_ur,
              whatsapp_number = excluded.whatsapp_number,
+             facebook_url = excluded.facebook_url,
+             tiktok_url = excluded.tiktok_url,
              delivery_fee = excluded.delivery_fee,
+             standard_delivery_fee = excluded.standard_delivery_fee,
              free_delivery_above = excluded.free_delivery_above,
              urgent_delivery_fee = excluded.urgent_delivery_fee,
              online_payment_enabled = excluded.online_payment_enabled,
@@ -2143,21 +2946,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
              online_business_name = excluded.online_business_name,
              online_qr_code = excluded.online_qr_code,
              online_till_id = excluded.online_till_id,
-             jazzcash_enabled = excluded.jazzcash_enabled,
-             jazzcash_title = excluded.jazzcash_title,
-             jazzcash_number = excluded.jazzcash_number,
-             jazzcash_qr = excluded.jazzcash_qr,
-             easypaisa_enabled = excluded.easypaisa_enabled,
-             easypaisa_title = excluded.easypaisa_title,
-             easypaisa_number = excluded.easypaisa_number,
-             easypaisa_qr = excluded.easypaisa_qr,
              updated_at = datetime('now')`
         )
           .bind(
-            String(body.businessNameEn || 'TazaSabzi').trim().slice(0, 100),
-            String(body.businessNameUr || 'تازہ سبزی').trim().slice(0, 100),
+            String(body.businessNameEn || 'Tokra').trim().slice(0, 100),
+            String(body.businessNameUr || 'ٹوکرہ').trim().slice(0, 100),
             String(body.whatsappNumber || '').trim().slice(0, 32),
-            Number.isFinite(Number(body.deliveryFee)) ? Math.max(0, Number(body.deliveryFee)) : DEFAULT_SETTINGS.deliveryFee,
+            facebookUrl,
+            tiktokUrl,
+            standardDeliveryFee,
+            standardDeliveryFee,
             Number.isFinite(Number(body.freeDeliveryAbove))
               ? Math.max(0, Number(body.freeDeliveryAbove))
               : DEFAULT_SETTINGS.freeDeliveryAbove,
@@ -2170,31 +2968,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             String(body.onlineAccountNumber || '').trim().slice(0, 40),
             String(body.onlineBusinessName || '').trim().slice(0, 100),
             onlineQr,
-            String(body.onlineTillId || '').trim().slice(0, 50),
-            body.jazzcashEnabled ? 1 : 0,
-            String(body.jazzcashTitle || '').trim().slice(0, 100),
-            String(body.jazzcashNumber || '').trim().slice(0, 40),
-            jcQr,
-            body.easypaisaEnabled ? 1 : 0,
-            String(body.easypaisaTitle || '').trim().slice(0, 100),
-            String(body.easypaisaNumber || '').trim().slice(0, 40),
-            epQr
+            String(body.onlineTillId || '').trim().slice(0, 50)
           )
           .run();
-        await invalidateSettingsCache(url.origin);
+        await invalidateSettingsCache(env.DB, url.origin);
         return jsonResponse({ ok: true });
       }
 
-      // Orders management
+      // Orders management with incremental ?since=<iso_timestamp> polling & auto-archival
       if (path === '/api/admin/orders' && method === 'GET') {
+        await maybeArchiveOldOrders(env.DB);
+
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
-        const colonySlug = url.searchParams.get('colonySlug')?.trim() || '';
         const status = url.searchParams.get('status')?.trim() || '';
+        const sinceRaw = url.searchParams.get('since')?.trim() || '';
         const limitVal = parseBoundedInt(url.searchParams.get('limit'), 25, 1, 200);
         const offsetVal = parseBoundedInt(url.searchParams.get('offset'), 0, 0, 100_000);
 
         if (dateKey && !isValidDateKey(dateKey)) {
           return errorResponse('Invalid dateKey format (expected YYYY-MM-DD)', 400);
+        }
+
+        let sinceSqlTs: string | null = null;
+        if (sinceRaw) {
+          sinceSqlTs = normalizeSinceTimestamp(sinceRaw);
+          if (!sinceSqlTs) {
+            return errorResponse('Invalid since timestamp format (expected ISO-8601 timestamp)', 400);
+          }
         }
 
         const clauses: string[] = [];
@@ -2203,17 +3003,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           clauses.push('date_key = ?');
           bindings.push(dateKey);
         }
-        if (colonySlug && colonySlug !== 'all') {
-          clauses.push('colony_slug = ?');
-          bindings.push(colonySlug);
-        }
         if (status && status !== 'all') {
+          if (!VALID_ORDER_STATUSES.has(status as OrderStatus)) {
+            return errorResponse('Invalid order status filter', 400);
+          }
           clauses.push('status = ?');
           bindings.push(status);
         }
+        if (sinceSqlTs) {
+          clauses.push('(updated_at > ? OR created_at > ?)');
+          bindings.push(sinceSqlTs, sinceSqlTs);
+        }
 
         const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-        const sql = `SELECT * FROM orders ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+        const orderBySql = sinceSqlTs ? 'ORDER BY updated_at DESC, created_at DESC' : 'ORDER BY created_at DESC';
+        const sql = `SELECT * FROM orders ${whereSql} ${orderBySql} LIMIT ? OFFSET ?`;
         const res = await env.DB.prepare(sql)
           .bind(...bindings, limitVal + 1, offsetVal)
           .all();
@@ -2221,15 +3025,78 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const rows = res.results ?? [];
         const hasMore = rows.length > limitVal;
         const pageRows = hasMore ? rows.slice(0, limitVal) : rows;
+        const serverTime = new Date().toISOString();
+
         return jsonResponse({
           orders: pageRows.map(mapOrderRow),
           hasMore,
           nextOffset: offsetVal + pageRows.length,
+          serverTime,
+          incremental: Boolean(sinceSqlTs),
         });
       }
 
+      if (path === '/api/admin/orders/archive' && method === 'POST') {
+        const result = await archiveOldOrders(env.DB);
+        return jsonResponse({ ok: true, ...result });
+      }
+
+      if (path === '/api/admin/orders/archived' && method === 'GET') {
+        const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        if (dateKey) {
+          if (!isValidDateKey(dateKey)) {
+            return errorResponse('Invalid dateKey format (expected YYYY-MM-DD)', 400);
+          }
+          const row = await env.DB.prepare('SELECT * FROM archived_orders WHERE date_key = ? LIMIT 1')
+            .bind(dateKey)
+            .first<{
+              date_key: string;
+              compressed_payload: string;
+              order_count: number;
+              total_sales: number;
+              archived_at: string;
+            }>();
+          if (!row) {
+            return jsonResponse({ archive: null });
+          }
+          let orders: Order[] = [];
+          try {
+            const parsed = JSON.parse(row.compressed_payload) as CompactArchivedOrder[];
+            orders = Array.isArray(parsed) ? parsed.map(expandArchivedOrder) : [];
+          } catch {
+            orders = [];
+          }
+          const archive: ArchivedOrdersDay = {
+            dateKey: row.date_key,
+            orderCount: Number(row.order_count ?? 0),
+            totalSales: Number(row.total_sales ?? 0),
+            archivedAt: row.archived_at,
+            orders,
+          };
+          return jsonResponse({ archive });
+        }
+
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 30, 1, 90);
+        const res = await env.DB.prepare(
+          'SELECT date_key, order_count, total_sales, archived_at FROM archived_orders ORDER BY date_key DESC LIMIT ?'
+        )
+          .bind(limitVal)
+          .all<{
+            date_key: string;
+            order_count: number;
+            total_sales: number;
+            archived_at: string;
+          }>();
+        const archives: ArchivedOrdersDay[] = (res.results ?? []).map((r) => ({
+          dateKey: String(r.date_key),
+          orderCount: Number(r.order_count ?? 0),
+          totalSales: Number(r.total_sales ?? 0),
+          archivedAt: String(r.archived_at ?? ''),
+        }));
+        return jsonResponse({ archives });
+      }
+
       if (path === '/api/admin/orders/active-riders' && method === 'GET') {
-        await ensureRidersColumns(env.DB);
         const res = await env.DB.prepare(
           'SELECT uid, name, username, active FROM riders WHERE active = 1 ORDER BY name ASC'
         ).all<{ uid: string; name: string; username?: string; active: number }>();
@@ -2256,30 +3123,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!body) return errorResponse('Invalid update payload');
 
         const existingOrderForStats = await env.DB.prepare(
-          'SELECT status, customer_phone, total, payment_method FROM orders WHERE id = ?'
+          'SELECT status, customer_id, customer_phone, total, payment_method FROM orders WHERE id = ?'
         )
           .bind(orderId)
-          .first<{ status: string; customer_phone: string; total: number; payment_method: string }>();
+          .first<{
+            status: string;
+            customer_id?: string;
+            customer_phone: string;
+            total: number;
+            payment_method: string;
+          }>();
         if (!existingOrderForStats) {
           return errorResponse('Order not found', 404);
         }
-
-        // Sub-admin permission guard: cannot verify/confirm online payments
-        if (!isMainAdmin && body.paymentStatus !== undefined) {
-          if (isOnlinePaymentMethod(existingOrderForStats.payment_method)) {
-            return errorResponse('Sub-admins are not authorized to verify or confirm online payments.', 403);
-          }
-        }
-
-        const validStatuses = new Set<OrderStatus>(['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']);
-        const validPaymentStatuses = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid']);
 
         const sets: string[] = ["updated_at = datetime('now')"];
         const vals: unknown[] = [];
 
         if (body.status !== undefined) {
-          if (!validStatuses.has(body.status)) {
-            return errorResponse('Invalid order status', 400);
+          if (!VALID_ORDER_STATUSES.has(body.status)) {
+            return errorResponse('Invalid order status (allowed: pending, confirmed, delivered, cancelled)', 400);
           }
           sets.push('status = ?');
           vals.push(body.status);
@@ -2304,7 +3167,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(String(body.riderName).trim().slice(0, 100));
         }
         if (body.paymentStatus !== undefined) {
-          if (!validPaymentStatuses.has(body.paymentStatus)) {
+          if (!VALID_PAYMENT_STATUSES.has(body.paymentStatus)) {
             return errorResponse('Invalid payment status', 400);
           }
           sets.push('payment_status = ?');
@@ -2316,6 +3179,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         if (body.status !== undefined && existingOrderForStats.status !== body.status) {
           const customerId =
+            existingOrderForStats.customer_id ||
             sanitizePhone(existingOrderForStats.customer_phone) ||
             existingOrderForStats.customer_phone.replace(/\W/g, '');
           const orderTotal = Number(existingOrderForStats.total ?? 0);
@@ -2347,30 +3211,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Main Admin Account management (Main Admin only)
+      // Main Admin Account management (with 8 one-time hashed recovery codes)
       if (path === '/api/admin/account' && method === 'GET') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureAdminCredentialsColumns(env.DB);
         const adminRow = await env.DB.prepare(
-          "SELECT username, email, updated_at FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-        ).first<{ username?: string; email?: string; updated_at?: string }>();
+          "SELECT username, email, updated_at, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+        ).first<{ username?: string; email?: string; updated_at?: string; recovery_codes_json?: string }>();
+        const codes = await loadAdminRecoveryCodes(env.DB);
+        const recoveryCodesRemaining = codes.filter((c) => !c.used).length;
+
         if (adminRow) {
           return jsonResponse({
             username: normalizeUsername(adminRow.username || adminRow.email) || 'admintokra',
             source: 'd1',
             updatedAt: adminRow.updated_at || null,
+            recoveryCodesRemaining,
+            recoverySecretEnabled: Boolean(env.ADMIN_RECOVERY_SECRET?.trim()),
           });
         }
         return jsonResponse({
           username: getEnvAdminUsername(env),
           source: 'env',
           updatedAt: null,
+          recoveryCodesRemaining,
+          recoverySecretEnabled: Boolean(env.ADMIN_RECOVERY_SECRET?.trim()),
         });
       }
 
       if (path === '/api/admin/account' && method === 'PUT') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureAdminCredentialsColumns(env.DB);
         const body = await readJsonBody<{
           currentPassword?: string;
           newUsername?: string;
@@ -2383,8 +3250,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const adminRow = await env.DB.prepare(
-          "SELECT username, email, password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-        ).first<{ username: string; email: string; password_hash: string }>();
+          "SELECT username, email, password_hash, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+        ).first<{ username: string; email: string; password_hash: string; recovery_codes_json?: string }>();
 
         let currentUsername = '';
         let currentHash = '';
@@ -2432,17 +3299,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           ? await hashPassword(requestedPassword)
           : currentHash || (await hashPassword(currentPassword));
 
+        // Whenever admin changes their password (or initializes D1 credentials), generate 8 fresh one-time recovery codes
+        let recoveryCodesOnce: string[] | undefined;
+        let nextRecoveryCodesJson = adminRow?.recovery_codes_json || '[]';
+        const existingParsedCodes = parseHashedRecoveryCodes(nextRecoveryCodesJson);
+
+        if (requestedPassword || existingParsedCodes.length === 0) {
+          const generated = await generateAdminRecoveryCodes();
+          recoveryCodesOnce = generated.plaintextCodes;
+          nextRecoveryCodesJson = JSON.stringify(generated.hashedEntries);
+        }
+
         await env.DB.prepare(
-          `INSERT INTO admin_credentials (id, username, email, password_hash, updated_at, created_at)
-           VALUES ('primary', ?, ?, ?, datetime('now'), datetime('now'))
+          `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at)
+           VALUES ('primary', ?, ?, ?, ?, datetime('now'), datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              username = excluded.username,
              email = excluded.email,
              password_hash = excluded.password_hash,
+             recovery_codes_json = excluded.recovery_codes_json,
              updated_at = datetime('now')`
         )
-          .bind(requestedUsername, requestedUsername, nextPasswordHash)
+          .bind(requestedUsername, requestedUsername, nextPasswordHash, nextRecoveryCodesJson)
           .run();
+
+        if (recoveryCodesOnce) {
+          await persistAdminRecoveryCodes(env.DB, parseHashedRecoveryCodes(nextRecoveryCodesJson));
+        }
 
         const nextToken = await signAuthToken(
           {
@@ -2459,13 +3342,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           ok: true,
           token: nextToken,
           user: { uid: 'admin', username: requestedUsername, email: requestedUsername, role: 'admin' },
+          ...(recoveryCodesOnce ? { recoveryCodes: recoveryCodesOnce } : {}),
         });
       }
 
-      // Riders management (Main Admin only)
+      // Riders management (Admin creates riders with custom usernames & resets rider passwords)
       if (path === '/api/admin/riders' && method === 'GET') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureRidersColumns(env.DB);
         const res = await env.DB.prepare(
           'SELECT id, uid, name, username, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
         ).all();
@@ -2473,8 +3355,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/riders' && method === 'POST') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureRidersColumns(env.DB);
         const body = await readJsonBody<{ name?: string; username?: string; email?: string; password?: string; phone?: string }>(
           request,
           AUTH_JSON_MAX_BYTES
@@ -2515,8 +3395,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'PATCH') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureRidersColumns(env.DB);
         const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
 
@@ -2594,164 +3472,17 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path.startsWith('/api/admin/riders/') && method === 'DELETE') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
         const uid = decodeURIComponent(path.slice('/api/admin/riders/'.length)).trim();
         if (!uid || uid.length > 100) return errorResponse('Invalid rider ID');
         await env.DB.prepare('DELETE FROM riders WHERE uid = ?').bind(uid).run();
         return jsonResponse({ ok: true });
       }
 
-      // Sub-Admins / Staff management (Main Admin only)
-      if (path === '/api/admin/sub-admins' && method === 'GET') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureSubAdminsTable(env.DB);
-        const res = await env.DB.prepare(
-          'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins ORDER BY created_at DESC LIMIT 100'
-        ).all();
-        return jsonResponse({ subAdmins: (res.results ?? []).map(mapSubAdminRow) });
-      }
-
-      if (path === '/api/admin/sub-admins' && method === 'POST') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureSubAdminsTable(env.DB);
-        const body = await readJsonBody<{ name?: string; username?: string; password?: string; phone?: string }>(
-          request,
-          AUTH_JSON_MAX_BYTES
-        );
-        const name = body?.name?.trim() ?? '';
-        const usernameClean = normalizeUsername(body?.username);
-        const password = typeof body?.password === 'string' ? body.password : '';
-        const phone = body?.phone?.trim() ?? '';
-
-        if (
-          !name ||
-          name.length > 100 ||
-          !usernameClean ||
-          !USERNAME_REGEX.test(usernameClean) ||
-          password.length < 6 ||
-          password.length > 128
-        ) {
-          return errorResponse(
-            'Name, valid username (3-50 letters, numbers, or _ . -), and password (6-128 chars) are required.'
-          );
-        }
-
-        if (await isUsernameTakenAnywhere(env, usernameClean)) {
-          return errorResponse('This username is already in use by another account.', 409);
-        }
-
-        const randBytes = new Uint8Array(8);
-        crypto.getRandomValues(randBytes);
-        const uid = `subadmin_${bytesToHex(randBytes)}`;
-        const passwordHash = await hashPassword(password);
-
-        await env.DB.prepare(
-          "INSERT INTO sub_admins (id, uid, name, username, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now'))"
-        )
-          .bind(uid, uid, name, usernameClean, phone.slice(0, 32), passwordHash)
-          .run();
-
-        return jsonResponse({ ok: true, uid }, 201);
-      }
-
-      if (path.startsWith('/api/admin/sub-admins/') && method === 'PATCH') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureSubAdminsTable(env.DB);
-        const uid = decodeURIComponent(path.slice('/api/admin/sub-admins/'.length)).trim();
-        if (!uid || uid.length > 100) return errorResponse('Invalid sub-admin ID');
-
-        const existingSubAdmin = await env.DB.prepare(
-          'SELECT uid, name, username, phone, active FROM sub_admins WHERE uid = ? LIMIT 1'
-        )
-          .bind(uid)
-          .first<{ uid: string; name: string; username: string; phone: string; active: number }>();
-        if (!existingSubAdmin) {
-          return errorResponse('Sub-admin not found', 404);
-        }
-
-        const body = await readJsonBody<{
-          active?: boolean;
-          password?: string;
-          name?: string;
-          username?: string;
-          phone?: string;
-        }>(request, AUTH_JSON_MAX_BYTES);
-        if (!body) return errorResponse('Invalid update payload', 400);
-
-        const sets: string[] = [];
-        const vals: unknown[] = [];
-
-        if (body.name !== undefined) {
-          const cleanName = body.name.trim();
-          if (!cleanName || cleanName.length > 100) {
-            return errorResponse('Name must be between 1 and 100 characters.', 400);
-          }
-          sets.push('name = ?');
-          vals.push(cleanName);
-        }
-
-        if (body.username !== undefined) {
-          const cleanUname = normalizeUsername(body.username);
-          if (!cleanUname || !USERNAME_REGEX.test(cleanUname)) {
-            return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.', 400);
-          }
-          if (cleanUname !== normalizeUsername(existingSubAdmin.username)) {
-            if (await isUsernameTakenAnywhere(env, cleanUname, { role: 'sub_admin', uid })) {
-              return errorResponse('This username is already in use by another account.', 409);
-            }
-          }
-          sets.push('username = ?');
-          vals.push(cleanUname);
-        }
-
-        if (body.phone !== undefined) {
-          sets.push('phone = ?');
-          vals.push(String(body.phone ?? '').trim().slice(0, 32));
-        }
-
-        if (body.password !== undefined && body.password !== '') {
-          const newPass = typeof body.password === 'string' ? body.password : '';
-          if (newPass.length < 6 || newPass.length > 128) {
-            return errorResponse('Password must be between 6 and 128 characters.', 400);
-          }
-          const passwordHash = await hashPassword(newPass);
-          sets.push('password_hash = ?');
-          vals.push(passwordHash);
-        }
-
-        if (body.active !== undefined) {
-          sets.push('active = ?');
-          vals.push(body.active ? 1 : 0);
-        }
-
-        if (sets.length === 0) {
-          return errorResponse('No update fields provided', 400);
-        }
-
-        vals.push(uid);
-        await env.DB.prepare(`UPDATE sub_admins SET ${sets.join(', ')} WHERE uid = ?`).bind(...vals).run();
-        return jsonResponse({ ok: true });
-      }
-
-      if (path.startsWith('/api/admin/sub-admins/') && method === 'DELETE') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureSubAdminsTable(env.DB);
-        const uid = decodeURIComponent(path.slice('/api/admin/sub-admins/'.length)).trim();
-        if (!uid || uid.length > 100) return errorResponse('Invalid sub-admin ID');
-        await env.DB.prepare('DELETE FROM sub_admins WHERE uid = ?').bind(uid).run();
-        return jsonResponse({ ok: true });
-      }
-
-      // All subsequent financial, Mandi, supplier, expense, credit, customer, summary, export, and reset routes require Main Admin
-      if (!isMainAdmin) {
-        return errorResponse('Main Admin privileges required.', 403);
-      }
-
-      // Customers directory (Main Admin only)
+      // Customers directory
       if (path === '/api/admin/customers' && method === 'GET') {
         const limitVal = parseBoundedInt(url.searchParams.get('limit'), 60, 1, 200);
         const res = await env.DB.prepare(
-          'SELECT * FROM customers ORDER BY updated_at DESC LIMIT ?'
+          'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
         )
           .bind(limitVal)
           .all();
@@ -2759,24 +3490,37 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/customers/sync' && method === 'POST') {
-        if (!isMainAdmin) return errorResponse('Main Admin privileges required.', 403);
-        await ensureCustomerColumns(env.DB);
         const body = await readJsonBody<{ orders?: Order[] }>(request, ADMIN_JSON_MAX_BYTES);
         let ordersToSync: Order[] = Array.isArray(body?.orders) ? body.orders.slice(0, 500) : [];
         if (ordersToSync.length === 0) {
-          const ordRes = await env.DB.prepare(
-            "SELECT * FROM orders WHERE status != 'cancelled' ORDER BY created_at DESC LIMIT 200"
-          ).all();
+          const [ordRes, archRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM orders WHERE status != 'cancelled' ORDER BY created_at DESC LIMIT 200").all(),
+            env.DB.prepare('SELECT compressed_payload FROM archived_orders ORDER BY date_key DESC LIMIT 60').all<{
+              compressed_payload: string;
+            }>(),
+          ]);
           ordersToSync = (ordRes.results ?? []).map(mapOrderRow);
+          for (const aRow of archRes.results ?? []) {
+            try {
+              const parsed = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
+              if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                  if (item.st !== 'cancelled') ordersToSync.push(expandArchivedOrder(item));
+                }
+              }
+            } catch {
+              // Ignore malformed row
+            }
+          }
         }
 
         const byPhone = new Map<
           string,
-          { name: string; phone: string; houseNo: string; slug: string; lat: number | null; lng: number | null; count: number; spent: number }
+          { name: string; phone: string; houseNo: string; lat: number | null; lng: number | null; count: number; spent: number }
         >();
         for (const o of ordersToSync) {
           if (o.status === 'cancelled') continue;
-          const cleanPhone = sanitizePhone(o.customerPhone) || o.customerPhone.replace(/\W/g, '');
+          const cleanPhone = o.customerId || sanitizePhone(o.customerPhone) || o.customerPhone.replace(/\W/g, '');
           if (cleanPhone.length < 7) continue;
           const prev = byPhone.get(cleanPhone);
           if (prev) {
@@ -2784,7 +3528,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             prev.spent += o.total;
             prev.name = o.customerName;
             prev.houseNo = o.houseNo;
-            prev.slug = o.colonySlug;
             if (o.lat != null && o.lng != null) {
               prev.lat = o.lat;
               prev.lng = o.lng;
@@ -2794,7 +3537,6 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               name: o.customerName,
               phone: o.customerPhone,
               houseNo: o.houseNo,
-              slug: o.colonySlug,
               lat: o.lat ?? null,
               lng: o.lng ?? null,
               count: 1,
@@ -2804,23 +3546,41 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         for (const [phoneId, c] of byPhone.entries()) {
-          await env.DB.prepare(
-            `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-             ON CONFLICT(id) DO UPDATE SET
-               name = excluded.name,
-               phone = excluded.phone,
-               last_house_no = excluded.last_house_no,
-               last_colony_slug = excluded.last_colony_slug,
-               last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-               last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-               total_orders = excluded.total_orders,
-               total_spent = excluded.total_spent,
-               last_order_at = excluded.last_order_at,
-               updated_at = datetime('now')`
-          )
-            .bind(phoneId, c.name, c.phone, c.houseNo, c.slug, c.lat, c.lng, c.count, c.spent)
-            .run();
+          if (schemaCaps.customersHasLegacyColonyCol) {
+            await env.DB.prepare(
+              `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
+               VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, datetime('now'), datetime('now'))
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 phone = excluded.phone,
+                 last_house_no = excluded.last_house_no,
+                 last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                 last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                 total_orders = MAX(customers.total_orders, excluded.total_orders),
+                 total_spent = MAX(customers.total_spent, excluded.total_spent),
+                 last_order_at = excluded.last_order_at,
+                 updated_at = datetime('now')`
+            )
+              .bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
+              .run();
+          } else {
+            await env.DB.prepare(
+              `INSERT INTO customers (id, name, phone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 phone = excluded.phone,
+                 last_house_no = excluded.last_house_no,
+                 last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                 last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                 total_orders = MAX(customers.total_orders, excluded.total_orders),
+                 total_spent = MAX(customers.total_spent, excluded.total_spent),
+                 last_order_at = excluded.last_order_at,
+                 updated_at = datetime('now')`
+            )
+              .bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
+              .run();
+          }
         }
         return jsonResponse({ ok: true, synced: byPhone.size });
       }
@@ -3096,7 +3856,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Daily Summaries (Mandi Accounting)
+      // Daily Summaries (Mandi Accounting — combines active + archived_orders)
       if (path === '/api/admin/daily-summaries' && method === 'GET') {
         const maxDays = parseBoundedInt(url.searchParams.get('limit'), 31, 1, 90);
         const res = await env.DB.prepare(
@@ -3113,12 +3873,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!isValidDateKey(dateKey)) {
           return errorResponse('Invalid dateKey format (expected YYYY-MM-DD)', 400);
         }
-        const [ordAgg, purAgg, expAgg, payAgg] = await Promise.all([
+        const [ordAgg, archRow, purAgg, expAgg, payAgg] = await Promise.all([
           env.DB.prepare(
             "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status != 'cancelled'"
           )
             .bind(dateKey)
             .first<{ orders_count: number; total_sales: number }>(),
+          env.DB.prepare('SELECT compressed_payload, total_sales FROM archived_orders WHERE date_key = ? LIMIT 1')
+            .bind(dateKey)
+            .first<{ compressed_payload: string; total_sales: number }>(),
           env.DB.prepare(
             'SELECT COALESCE(SUM(total_amount), 0) AS total_mandi_purchases, COALESCE(SUM(amount_paid_now), 0) AS purchases_paid FROM purchases WHERE date_key = ?'
           )
@@ -3136,8 +3899,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             .first<{ extra_paid: number }>(),
         ]);
 
-        const ordersCount = Number(ordAgg?.orders_count ?? 0);
-        const totalSales = Number(ordAgg?.total_sales ?? 0);
+        let archivedActiveCount = 0;
+        let archivedActiveSales = 0;
+        if (archRow?.compressed_payload) {
+          try {
+            const parsed = JSON.parse(archRow.compressed_payload) as CompactArchivedOrder[];
+            if (Array.isArray(parsed)) {
+              for (const item of parsed) {
+                if (item.st !== 'cancelled') {
+                  archivedActiveCount += 1;
+                  archivedActiveSales += Number(item.t || 0);
+                }
+              }
+            }
+          } catch {
+            archivedActiveSales = Number(archRow.total_sales ?? 0);
+          }
+        }
+
+        const ordersCount = Number(ordAgg?.orders_count ?? 0) + archivedActiveCount;
+        const totalSales = Number(ordAgg?.total_sales ?? 0) + archivedActiveSales;
         const totalMandiPurchases = Number(purAgg?.total_mandi_purchases ?? 0);
         const totalMandiPaid = Number(purAgg?.purchases_paid ?? 0) + Number(payAgg?.extra_paid ?? 0);
         const totalOtherExpenses = Number(expAgg?.total_other_expenses ?? 0);
@@ -3186,9 +3967,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ summary: { id: dateKey, ...payload } });
       }
 
-      // Data Export & Danger Zone Reset (strictly allowlisted tables using own-property lookup)
+      // Data Export & Danger Zone Reset (strictly allowlisted tables; never exposes password hashes or recovery codes)
       const TABLE_ALLOWLIST: Record<string, string> = {
         orders: 'orders',
+        archivedOrders: 'archived_orders',
         customers: 'customers',
         purchases: 'purchases',
         supplierPayments: 'supplier_payments',
@@ -3196,10 +3978,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         customerCredit: 'customer_credit',
         dailySummaries: 'daily_summary',
         products: 'products',
-        colonies: 'colonies',
         settings: 'business_settings',
         riders: 'riders',
-        subAdmins: 'sub_admins',
       };
 
       if (path.startsWith('/api/admin/export/') && method === 'GET') {
@@ -3210,8 +3990,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const selectSql =
           tableName === 'riders'
             ? 'SELECT id, uid, name, username, phone, active, created_at FROM riders LIMIT ?'
-            : tableName === 'sub_admins'
-            ? 'SELECT id, uid, name, username, phone, active, created_at FROM sub_admins LIMIT ?'
+            : tableName === 'customers'
+            ? 'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT ?'
+            : tableName === 'business_settings'
+            ? 'SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_qr_code, online_till_id, updated_at FROM business_settings LIMIT ?'
             : `SELECT * FROM ${tableName} LIMIT ?`;
         const res = await env.DB.prepare(selectSql).bind(maxDocs).all();
         return jsonResponse({ rows: res.results ?? [] });
@@ -3223,7 +4005,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!tableName) return errorResponse('Invalid table name', 400);
         const res = await env.DB.prepare(`DELETE FROM ${tableName}`).run();
         if (tableName === 'products') {
-          await invalidateProductsCache(url.origin);
+          await invalidateProductsCache(env.DB, url.origin);
+        } else if (tableName === 'business_settings') {
+          await invalidateSettingsCache(env.DB, url.origin);
         }
         return jsonResponse({ ok: true, deleted: res.meta?.changes ?? 0 });
       }

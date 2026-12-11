@@ -1,4 +1,4 @@
-// v4 - Admin Panel with reliable cross-timezone new-order detection, PWA Web Audio unlock, and minimal D1 writes
+// v5 - Tokra Admin Panel with incremental ?since= polling (D1 optimized), no colonies/sub-admins
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -7,11 +7,9 @@ import {
   ClipboardList,
   LayoutDashboard,
   LogOut,
-  MapPin,
   Package,
   RefreshCw,
   Settings,
-  Shield,
   ShoppingBasket,
   UserCog,
   Users,
@@ -24,14 +22,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   ApiError,
-  fetchActiveRidersList,
   fetchOrdersByDate,
   fetchOrdersPage,
   fetchRiders,
-  fetchSubAdmins,
   recomputeAndSaveDailySummary,
 } from '../lib/apiService';
-import type { BusinessSettings, Colony, DailySummary, Order, Product, Rider, SubAdmin } from '../types';
+import type { BusinessSettings, DailySummary, Order, Product, Rider } from '../types';
 import { formatRs, getTodayDateKey } from '../utils/calculations';
 import {
   getAlertsMuted,
@@ -43,7 +39,6 @@ import {
   triggerOrderBrowserNotification,
   unlockOrderAlertAudio,
 } from '../utils/notifications';
-import { AdminColonies } from './admin/AdminColonies';
 import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
 import { AdminDashboard } from './admin/AdminDashboard';
 import { AdminExpensesReports } from './admin/AdminExpensesReports';
@@ -52,11 +47,9 @@ import { AdminMandiAccount } from './admin/AdminMandiAccount';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProducts } from './admin/AdminProducts';
 import { AdminRiders } from './admin/AdminRiders';
-import { AdminSubAdmins } from './admin/AdminSubAdmins';
 
 interface AdminPanelProps {
   products: Product[];
-  colonies: Colony[];
   settings: BusinessSettings;
   onRefreshPublic: () => Promise<void>;
   onSettingsUpdated: (next: BusinessSettings) => void;
@@ -66,11 +59,9 @@ type AdminTab =
   | 'dashboard'
   | 'orders'
   | 'products'
-  | 'colonies'
   | 'mandi'
   | 'expenses'
   | 'riders'
-  | 'subadmins'
   | 'account'
   | 'settings';
 
@@ -78,28 +69,23 @@ const TABS: { id: AdminTab; labelEn: string; labelUr: string; icon: React.FC<{ c
   { id: 'dashboard', labelEn: 'Dashboard', labelUr: 'ڈیش بورڈ', icon: LayoutDashboard },
   { id: 'orders', labelEn: 'Orders', labelUr: 'آرڈرز', icon: ClipboardList },
   { id: 'products', labelEn: 'Items', labelUr: 'سبزیاں و پھل', icon: Package },
-  { id: 'colonies', labelEn: 'Colonies & QR', labelUr: 'کالونیاں و QR', icon: MapPin },
   { id: 'mandi', labelEn: 'Mandi Account', labelUr: 'منڈی کھاتہ', icon: ShoppingBasket },
   { id: 'expenses', labelEn: 'Expenses & P&L', labelUr: 'اخراجات و منافع', icon: BarChart3 },
   { id: 'riders', labelEn: 'Riders', labelUr: 'رائیڈرز', icon: Users },
-  { id: 'subadmins', labelEn: 'Sub-Admins', labelUr: 'سب ایڈمن / اسٹاف', icon: Shield },
   { id: 'account', labelEn: 'Main Admin Account', labelUr: 'مین ایڈمن اکاؤنٹ', icon: UserCog },
   { id: 'settings', labelEn: 'Settings', labelUr: 'سیٹنگز', icon: Settings },
 ];
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   products,
-  colonies,
   settings,
   onRefreshPublic,
   onSettingsUpdated,
 }) => {
-  const { user, role, signOut, refreshAuthRole } = useAuth();
-  const isSubAdmin = role === 'sub_admin';
+  const { user, signOut, refreshAuthRole } = useAuth();
   const { lang, t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<AdminTab>(() => (role === 'sub_admin' ? 'orders' : 'dashboard'));
+  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [riders, setRiders] = useState<Rider[]>([]);
-  const [subAdmins, setSubAdmins] = useState<SubAdmin[]>([]);
   const [latestOrders, setLatestOrders] = useState<Order[]>([]);
   const [latestOrdersHasMore, setLatestOrdersHasMore] = useState<boolean>(false);
   const [todayKeyState, setTodayKeyState] = useState<string>(() => getTodayDateKey());
@@ -111,27 +97,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lastSynced, setLastSynced] = useState<Date>(new Date());
   const [syncVersion, setSyncVersion] = useState(0);
 
-  // Auto-enforce tab restriction if user role changes or is sub_admin
-  useEffect(() => {
-    if (isSubAdmin && activeTab !== 'orders' && activeTab !== 'products') {
-      setActiveTab('orders');
-    }
-  }, [isSubAdmin, activeTab]);
-
-  // Order Notification & Audio Unlock State
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const lastServerCursorRef = useRef<string | null>(null);
+  const latestOrdersRef = useRef<Order[]>([]);
   const lastTodaySignatureRef = useRef<string>('');
   const hasTodaySummaryRef = useRef<boolean>(false);
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
   const lastRidersFetchRef = useRef<number>(0);
-  const lastSubAdminsFetchRef = useRef<number>(0);
   const lastSummaryRecomputeAtRef = useRef<number>(0);
   const summaryDirtyRef = useRef<boolean>(true);
   const summaryInFlightRef = useRef<boolean>(false);
   const todayOrdersRef = useRef<Order[]>([]);
 
-  const SUMMARY_RECOMPUTE_INTERVAL_MS = 3.5 * 60 * 1000; // ~6-7 active 35s ticks
+  const SUMMARY_RECOMPUTE_INTERVAL_MS = 3.5 * 60 * 1000;
 
   const [newOrderAlerts, setNewOrderAlerts] = useState<Order[]>([]);
   const [muted, setMuted] = useState<boolean>(() => getAlertsMuted());
@@ -140,7 +119,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     getBrowserNotificationPermission()
   );
 
-  // Auto-unlock Web Audio on first user tap/click/key anywhere in the Admin panel or PWA
   useEffect(() => {
     if (muted) return;
 
@@ -209,48 +187,70 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, []);
 
   const syncTodayAndLoad = useCallback(
-    async (options: boolean | { forceRiders?: boolean; forceSummary?: boolean } = false) => {
+    async (options: boolean | { forceRiders?: boolean; forceSummary?: boolean; fullReload?: boolean } = false) => {
       if (inFlightRef.current) return;
       const forceRiders = typeof options === 'boolean' ? options : Boolean(options.forceRiders);
       const forceSummary = typeof options === 'boolean' ? options : Boolean(options.forceSummary);
+      const fullReload = typeof options === 'boolean' ? options : Boolean(options.fullReload);
+
       inFlightRef.current = true;
       setSyncError(null);
       setIsRefreshing(true);
       try {
         const today = getTodayDateKey();
+        const dateRolledOver = today !== todayKeyState;
         setTodayKeyState(today);
 
         const shouldFetchRiders = forceRiders || Date.now() - lastRidersFetchRef.current >= 5 * 60_000;
-        const shouldFetchSubAdmins = !isSubAdmin && (forceRiders || Date.now() - lastSubAdminsFetchRef.current >= 5 * 60_000);
+        const canIncremental = !fullReload && !dateRolledOver && Boolean(lastServerCursorRef.current);
 
-        const [riderList, subAdminList, latestRes] = await Promise.all([
-          shouldFetchRiders
-            ? isSubAdmin
-              ? fetchActiveRidersList()
-              : fetchRiders()
-            : Promise.resolve(null),
-          shouldFetchSubAdmins ? fetchSubAdmins() : Promise.resolve(null),
-          fetchOrdersPage({ pageSize: 50, offset: 0 }),
+        const [riderList, latestRes] = await Promise.all([
+          shouldFetchRiders ? fetchRiders() : Promise.resolve(null),
+          canIncremental
+            ? fetchOrdersPage({ since: lastServerCursorRef.current!, pageSize: 100, offset: 0 })
+            : fetchOrdersPage({ pageSize: 50, offset: 0 }),
         ]);
 
         if (riderList !== null) {
           lastRidersFetchRef.current = Date.now();
-          setRiders(riderList as Rider[]);
-        }
-        if (subAdminList !== null) {
-          lastSubAdminsFetchRef.current = Date.now();
-          setSubAdmins(subAdminList);
+          setRiders(riderList);
         }
 
-        const fetchedOrders = latestRes.orders;
-        setLatestOrders(fetchedOrders);
-        setLatestOrdersHasMore(latestRes.hasMore);
+        if (latestRes.serverTime) {
+          // Slight 2-second overlap buffer so orders written in the same second are never missed
+          const cursorMs = Date.parse(latestRes.serverTime);
+          lastServerCursorRef.current = Number.isFinite(cursorMs)
+            ? new Date(cursorMs - 2000).toISOString()
+            : latestRes.serverTime;
+        }
 
-        // Detect newly arrived orders across all recent orders (avoids timezone dateKey misses)
-        if (knownOrderIdsRef.current === null) {
-          knownOrderIdsRef.current = new Set(fetchedOrders.map((o) => o.id));
+        let mergedLatest: Order[];
+        if (canIncremental) {
+          const updatesById = new Map<string, Order>();
+          for (const o of latestRes.orders) {
+            updatesById.set(o.id, o);
+          }
+          const combined: Order[] = [...latestRes.orders];
+          for (const prev of latestOrdersRef.current) {
+            if (!updatesById.has(prev.id)) {
+              combined.push(prev);
+            }
+          }
+          combined.sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+          mergedLatest = combined.slice(0, 120);
         } else {
-          const freshlyArrived = fetchedOrders.filter((o) => !knownOrderIdsRef.current!.has(o.id));
+          mergedLatest = latestRes.orders;
+          setLatestOrdersHasMore(latestRes.hasMore);
+        }
+
+        latestOrdersRef.current = mergedLatest;
+        setLatestOrders(mergedLatest);
+
+        // Detect newly arrived orders
+        if (knownOrderIdsRef.current === null) {
+          knownOrderIdsRef.current = new Set(mergedLatest.map((o) => o.id));
+        } else {
+          const freshlyArrived = latestRes.orders.filter((o) => !knownOrderIdsRef.current!.has(o.id));
           if (freshlyArrived.length > 0) {
             freshlyArrived.forEach((o) => knownOrderIdsRef.current!.add(o.id));
             setNewOrderAlerts((prev) => {
@@ -274,10 +274,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           }
         }
 
-        // Reuse latest 50 rows for today's orders unless more than 50 orders exist today
-        let todayOrdList = fetchedOrders.filter((o) => o.dateKey === today);
+        let todayOrdList = mergedLatest.filter((o) => o.dateKey === today);
         let overflowed = false;
-        if (latestRes.hasMore && fetchedOrders.length === 50 && fetchedOrders[49]?.dateKey === today) {
+        if (!canIncremental && latestRes.hasMore && mergedLatest.length === 50 && mergedLatest[49]?.dateKey === today) {
           todayOrdList = await fetchOrdersByDate(today);
           overflowed = todayOrdList.length >= 200;
         }
@@ -285,7 +284,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setTodayOrders(todayOrdList);
         setTodayOverflowed(overflowed);
 
-        // Track whether active sales/cancellation state changed since last summary recompute
         const sig = todayOrdList
           .map((o) => `${o.id}:${o.status === 'cancelled' ? 0 : 1}:${o.total}`)
           .join('|');
@@ -294,16 +292,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           summaryDirtyRef.current = true;
         }
 
-        if (!isSubAdmin) {
-          const intervalElapsed =
-            Date.now() - lastSummaryRecomputeAtRef.current >= SUMMARY_RECOMPUTE_INTERVAL_MS;
-          if (
-            forceSummary ||
-            !hasTodaySummaryRef.current ||
-            (summaryDirtyRef.current && intervalElapsed)
-          ) {
-            await runSummaryRecompute(today);
-          }
+        const intervalElapsed =
+          Date.now() - lastSummaryRecomputeAtRef.current >= SUMMARY_RECOMPUTE_INTERVAL_MS;
+        if (forceSummary || !hasTodaySummaryRef.current || (summaryDirtyRef.current && intervalElapsed)) {
+          await runSummaryRecompute(today);
         }
 
         setLastSynced(new Date());
@@ -324,15 +316,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setIsRefreshing(false);
       }
     },
-    [isSubAdmin, refreshAuthRole, runSummaryRecompute, SUMMARY_RECOMPUTE_INTERVAL_MS, lang]
+    [todayKeyState, refreshAuthRole, runSummaryRecompute, SUMMARY_RECOMPUTE_INTERVAL_MS, lang]
   );
 
-  // Immediately sync daily summary when Main Admin switches to Dashboard tab if changes occurred
   useEffect(() => {
-    if (!isSubAdmin && activeTab === 'dashboard' && summaryDirtyRef.current && hasTodaySummaryRef.current) {
+    if (activeTab === 'dashboard' && summaryDirtyRef.current && hasTodaySummaryRef.current) {
       void runSummaryRecompute(getTodayDateKey());
     }
-  }, [isSubAdmin, activeTab, runSummaryRecompute]);
+  }, [activeTab, runSummaryRecompute]);
 
   const handleOrderMutatedLocally = useCallback(
     async (
@@ -344,7 +335,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         o.id === orderId ? { ...o, ...patch } : o
       );
       todayOrdersRef.current = nextTodayList;
-      setLatestOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)));
+      latestOrdersRef.current = latestOrdersRef.current.map((o) =>
+        o.id === orderId ? { ...o, ...patch } : o
+      );
+      setLatestOrders(latestOrdersRef.current);
       setTodayOrders(nextTodayList);
 
       if (patch.status !== undefined && prevOrder && prevOrder.status !== patch.status) {
@@ -374,9 +368,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     []
   );
 
-  // 35-second interval auto-refresh with page visibility pause/resume
+  // 35-second incremental auto-refresh with page visibility pause/resume
   useEffect(() => {
-    void syncTodayAndLoad();
+    void syncTodayAndLoad({ fullReload: true, forceRiders: true });
 
     let timer: number | null = null;
 
@@ -384,14 +378,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (timer) window.clearInterval(timer);
       timer = window.setInterval(() => {
         if (document.visibilityState === 'visible') {
-          void syncTodayAndLoad();
+          void syncTodayAndLoad(false);
         }
       }, 35_000);
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void syncTodayAndLoad();
+        void syncTodayAndLoad(false);
         scheduleNext();
       } else if (timer) {
         window.clearInterval(timer);
@@ -411,16 +405,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   return (
     <div className="max-w-7xl mx-auto py-4 px-4 pb-16">
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* Desktop Sidebar */}
         <aside className="w-full lg:w-60 shrink-0 bg-white rounded-2xl border border-stone-200 p-3 shadow-sm no-print">
           <div className="px-3 py-2 border-b border-stone-100 mb-2 flex items-center justify-between lg:block">
             <div>
-              <div className="text-sm font-extrabold text-[#1A201C]">
-                {isSubAdmin ? t.subAdminPanel : t.adminPanel}
-              </div>
-              <div className="text-xs text-[#5C665F] truncate">
-                @{user?.username || user?.email}
-              </div>
+              <div className="text-sm font-extrabold text-[#1A201C]">{t.adminPanel}</div>
+              <div className="text-xs text-[#5C665F] truncate">@{user?.username || user?.email}</div>
             </div>
             <button
               type="button"
@@ -436,10 +425,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             aria-label="Admin sections"
             className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1.5 lg:gap-1"
           >
-            {TABS.filter((tab) => {
-              if (!isSubAdmin) return true;
-              return tab.id === 'orders' || tab.id === 'products';
-            }).map((tab) => {
+            {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
@@ -470,11 +456,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         </aside>
 
-        {/* Active Admin Workspace */}
         <div className="flex-1 min-w-0 w-full space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm no-print">
             <div className="text-xs text-[#5C665F]">
-              {lang === 'ur' ? 'خودکار اپڈیٹ (ہر 35 سیکنڈ) · آخری اپڈیٹ: ' : 'Auto-refresh active (every 35s) · Last updated: '}
+              {lang === 'ur'
+                ? 'خودکار اپڈیٹ (ہر 35 سیکنڈ) · آخری اپڈیٹ: '
+                : 'Auto-refresh active (every 35s) · Last updated: '}
               <span className="font-semibold text-[#1A201C] tabular-nums">
                 {lastSynced.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
@@ -537,7 +524,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
 
-          {/* Visual New Order Notifications */}
           {newOrderAlerts.length > 0 && (
             <div className="space-y-2 no-print" role="status" aria-live="polite">
               <div className="flex items-center justify-between px-1">
@@ -578,8 +564,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <span className="font-mono font-bold">{ord.orderNumber}</span>
                     <span>·</span>
                     <span className="font-bold">{ord.customerName}</span>
-                    <span>·</span>
-                    <span>{ord.colonyName}</span>
+                    {ord.houseNo && (
+                      <>
+                        <span>·</span>
+                        <span className="truncate max-w-[180px]">{ord.houseNo}</span>
+                      </>
+                    )}
                     <span>·</span>
                     <span className="font-extrabold tabular-nums">{formatRs(ord.total)}</span>
                   </div>
@@ -621,17 +611,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {activeTab === 'dashboard' && !isSubAdmin && (
+          {activeTab === 'dashboard' && (
             <AdminDashboard
               todaySummary={todaySummary}
               todayOrders={todayOrders}
               onRefreshSync={() => syncTodayAndLoad({ forceSummary: true })}
-              onNavigateTab={(t) => setActiveTab(t as AdminTab)}
+              onNavigateTab={(tabName) => setActiveTab(tabName as AdminTab)}
             />
           )}
           {activeTab === 'orders' && (
             <AdminOrders
-              colonies={colonies}
               riders={riders}
               todayKey={todayKeyState}
               todayOrders={todayOrders}
@@ -639,27 +628,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               latestOrders={latestOrders}
               latestHasMore={latestOrdersHasMore}
               syncVersion={syncVersion}
-              isSubAdmin={isSubAdmin}
               onOrderUpdated={() => syncTodayAndLoad(false)}
               onOrderMutated={handleOrderMutatedLocally}
             />
           )}
-          {activeTab === 'products' && (
-            <AdminProducts products={products} onRefresh={onRefreshPublic} isSubAdmin={isSubAdmin} />
-          )}
-          {activeTab === 'colonies' && !isSubAdmin && (
-            <AdminColonies colonies={colonies} onRefresh={onRefreshPublic} />
-          )}
-          {activeTab === 'mandi' && !isSubAdmin && (
+          {activeTab === 'products' && <AdminProducts products={products} onRefresh={onRefreshPublic} />}
+          {activeTab === 'mandi' && (
             <AdminMandiAccount
               products={products}
               onDataChanged={() => syncTodayAndLoad({ forceSummary: true })}
             />
           )}
-          {activeTab === 'expenses' && !isSubAdmin && (
+          {activeTab === 'expenses' && (
             <AdminExpensesReports onDataChanged={() => syncTodayAndLoad({ forceSummary: true })} />
           )}
-          {activeTab === 'riders' && !isSubAdmin && (
+          {activeTab === 'riders' && (
             <AdminRiders
               riders={riders}
               onRefresh={async () => {
@@ -668,17 +651,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }}
             />
           )}
-          {activeTab === 'subadmins' && !isSubAdmin && (
-            <AdminSubAdmins
-              subAdmins={subAdmins}
-              onRefresh={async () => {
-                lastSubAdminsFetchRef.current = Date.now();
-                setSubAdmins(await fetchSubAdmins());
-              }}
-            />
-          )}
-          {activeTab === 'account' && !isSubAdmin && <AdminMainAccount />}
-          {activeTab === 'settings' && !isSubAdmin && (
+          {activeTab === 'account' && <AdminMainAccount />}
+          {activeTab === 'settings' && (
             <AdminCustomersSettings
               settings={settings}
               onSettingsSaved={onSettingsUpdated}

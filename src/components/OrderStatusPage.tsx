@@ -1,25 +1,26 @@
-// v3
+// v5 - Tokra Phase 4 Single Order Details View (Clean status badge only, expandable Online Payment Details, Repeat Order)
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  CheckCircle2,
+  Banknote,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Clock,
-  MessageCircle,
-  PackageCheck,
+  CreditCard,
+  MapPin,
   RefreshCw,
-  ShieldCheck,
-  Truck,
-  XCircle,
+  RotateCcw,
   Zap,
 } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { fetchOrderById } from '../lib/apiService';
-import type { BusinessSettings, Order, OrderStatus } from '../types';
+import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
 import {
-  buildWhatsAppPaymentReceiptUrl,
   formatQtyLabel,
   formatRs,
+  getDeliverySlotDisplayLabel,
   getPaymentMethodDisplayLabel,
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
@@ -30,29 +31,46 @@ import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 interface OrderStatusPageProps {
   orderId: string;
   settings: BusinessSettings;
+  products: Product[];
+  onRepeatToCart: () => void;
+  onViewOrders: () => void;
   onBack: () => void;
 }
 
-const STEPS: { key: OrderStatus; icon: React.FC<{ className?: string }> }[] = [
-  { key: 'new', icon: Clock },
-  { key: 'preparing', icon: PackageCheck },
-  { key: 'out_for_delivery', icon: Truck },
-  { key: 'delivered', icon: CheckCircle2 },
-];
+const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
+  pending: 'bg-amber-50 text-amber-800 border-amber-200',
+  confirmed: 'bg-blue-50 text-blue-700 border-blue-200',
+  delivered: 'bg-emerald-50 text-[#15803d] border-emerald-200',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
 
-export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, settings, onBack }) => {
+function formatDisplayOrderNumber(num: string): string {
+  const cleaned = String(num || '').trim();
+  if (!cleaned) return '#—';
+  return cleaned.startsWith('#') ? cleaned : `#${cleaned}`;
+}
+
+export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
+  orderId,
+  settings,
+  products,
+  onRepeatToCart,
+  onViewOrders,
+  onBack,
+}) => {
   const { lang, t } = useLanguage();
-  const { orderHistory, updateLocalOrderStatus } = useCart();
+  const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [paymentExpanded, setPaymentExpanded] = useState(false);
 
   const buildLocalFallback = (): Order | null => {
     const local = orderHistory.find((o) => o.id === orderId);
     if (!local) return null;
     return {
       ...local,
-      colonyId: local.colonySlug,
+      deliveryDate: local.deliveryDate || local.dateKey,
       paymentMethod: local.paymentMethod ?? 'cod',
       paymentStatus: local.paymentStatus ?? 'pending',
       transactionId: local.transactionId ?? '',
@@ -91,52 +109,43 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
-  useEffect(() => {
-    if (!order || order.status === 'delivered' || order.status === 'cancelled') return;
-    const timer = window.setInterval(() => {
-      void fetchOrderById(orderId).then((remote) => {
-        if (remote) {
-          setOrder(remote);
-          updateLocalOrderStatus(orderId, remote.status);
-        }
-      }).catch(() => {});
-    }, 20_000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId, order?.status]);
-
-  const currentIndex = order ? STEPS.findIndex((s) => s.key === order.status) : 0;
   const isOnline = order ? isOnlinePaymentMethod(order.paymentMethod) : false;
-  const isPaid = order?.paymentStatus === 'paid';
-  const businessName = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
-
   const paymentMethodLabel = order ? getPaymentMethodDisplayLabel(order.paymentMethod, lang) : '';
-  const paymentStatusLabel = order
-    ? order.paymentMethod === 'cod'
-      ? isPaid
-        ? `${paymentMethodLabel} · ${t.paymentReceivedBadge}`
-        : paymentMethodLabel
-      : `${paymentMethodLabel} · ${isPaid ? t.paymentVerifiedBadge : t.pendingVerificationBadge}`
-    : '';
-
-  const receiptWhatsAppHref = order
-    ? buildWhatsAppPaymentReceiptUrl(
-        settings.whatsappNumber,
-        {
-          id: order.id,
-          orderNumber: order.orderNumber,
-          paymentMethod: order.paymentMethod,
-          total: order.total,
-          customerName: order.customerName,
-        },
-        businessName
-      )
-    : '';
-
   const parsedAddress = order ? splitHouseAndLandmark(order.houseNo) : { houseAddress: '', landmark: '' };
 
+  const handleRepeat = () => {
+    if (!order) return;
+    const record: LocalOrderRecord = {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      houseNo: order.houseNo,
+      deliverySlot: order.deliverySlot,
+      deliveryDate: order.deliveryDate || order.dateKey,
+      note: order.note,
+      lat: order.lat,
+      lng: order.lng,
+      items: order.items,
+      subtotal: order.subtotal,
+      deliveryFee: order.deliveryFee,
+      total: order.total,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      transactionId: order.transactionId,
+      senderNumber: order.senderNumber,
+      isUrgent: order.isUrgent,
+      urgentFee: order.urgentFee,
+      status: order.status,
+      dateKey: order.dateKey,
+      createdAtIso: typeof order.createdAt === 'string' ? order.createdAt : `${order.dateKey}T00:00:00.000Z`,
+    };
+    loadRepeatOrder(record, products);
+    onRepeatToCart();
+  };
+
   return (
-    <div className="max-w-xl mx-auto py-6 px-4 pb-36 md:pb-24 space-y-4">
+    <div className="max-w-xl mx-auto py-6 px-4 pb-32 md:pb-24 space-y-4">
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -167,12 +176,14 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
           <p className="font-bold text-[#1A201C]">{error ?? (lang === 'ur' ? 'آرڈر نہیں ملا۔' : 'Order not found.')}</p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl border border-stone-200 p-6 space-y-6 shadow-sm">
-          <div className="flex items-start justify-between gap-4 border-b border-stone-100 pb-4">
-            <div>
+        <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 space-y-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4">
+            <div className="space-y-1">
               <p className="text-xs text-[#5C665F]">{t.orderStatusTitle}</p>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-extrabold text-[#1A201C] font-mono">{order.orderNumber}</h1>
+                <h1 className="text-xl font-extrabold text-[#1A201C] font-mono">
+                  {formatDisplayOrderNumber(order.orderNumber)}
+                </h1>
                 {order.isUrgent && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[11px] font-extrabold">
                     <Zap className="w-3 h-3" />
@@ -180,140 +191,41 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#5C665F] mt-1">
-                {order.colonyName}
-                {parsedAddress.houseAddress
-                  ? ` · ${parsedAddress.houseAddress}`
-                  : order.lat != null && order.lng != null
-                  ? lang === 'ur'
-                    ? ' · GPS پن'
-                    : ' · GPS Pin'
-                  : ''}
-                {parsedAddress.landmark ? ` (${parsedAddress.landmark})` : ''}
+              <p className="text-xs text-[#5C665F] flex flex-wrap items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" />
+                <span>{order.deliveryDate || order.dateKey}</span>
+                <span>·</span>
+                <span>{getDeliverySlotDisplayLabel(order.deliverySlot, lang)}</span>
               </p>
-            </div>
-            <div className="text-end space-y-1">
-              <div className="text-base font-extrabold text-[#15803d] tabular-nums">
-                {formatRs(order.total)}
-              </div>
-              <div className="text-xs text-[#5C665F]">{paymentStatusLabel}</div>
-              {isPaid && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 text-[#15803d] px-2 py-0.5 text-[11px] font-extrabold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{t.paymentVerifiedBadge}</span>
-                </span>
+              {(parsedAddress.houseAddress || (order.lat != null && order.lng != null)) && (
+                <p className="text-xs text-[#5C665F] flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#15803d]" />
+                  <span>
+                    {parsedAddress.houseAddress || (lang === 'ur' ? 'سیٹلائٹ GPS پن' : 'Satellite GPS Pin')}
+                    {parsedAddress.landmark ? ` (${parsedAddress.landmark})` : ''}
+                  </span>
+                </p>
               )}
+            </div>
+
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${
+                  STATUS_BADGE_STYLES[order.status] ?? 'bg-stone-100 text-stone-700 border-stone-200'
+                }`}
+              >
+                {getOrderStatusLabel(order.status, lang)}
+              </span>
+              <span className="text-lg font-extrabold text-[#15803d] tabular-nums">
+                {formatRs(order.total)}
+              </span>
             </div>
           </div>
 
-          {/* Online Payment Details Card + QR Code + WhatsApp Receipt CTA (visible until paid/verified) */}
-          {isOnline && order.status !== 'cancelled' && (
-            isPaid ? (
-              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center gap-3 text-emerald-950">
-                <div className="w-10 h-10 rounded-xl bg-[#15803d] text-white flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-extrabold">{t.paymentVerifiedBadge}</p>
-                  <p className="text-xs text-[#15803d]">
-                    {lang === 'ur'
-                      ? 'آپ کی آن لائن ادائیگی موصول اور تصدیق ہو چکی ہے۔ شکریہ!'
-                      : 'Your online payment has been received and verified. Thank you!'}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <OnlinePaymentDetailsCard settings={settings} largeQr />
-
-                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 font-medium">
-                  {order.paymentMethod === 'online_on_delivery'
-                    ? t.onlineOnDeliveryHint
-                    : t.onlinePayNowHint}
-                </p>
-
-                <a
-                  href={receiptWhatsAppHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full min-h-[48px] rounded-2xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition shadow-sm"
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  <span>{t.sendReceiptOnWhatsApp}</span>
-                </a>
-              </div>
-            )
-          )}
-
-          {order.riderName && order.status !== 'cancelled' && (
-            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[#5C665F]">
-                {lang === 'ur' ? 'مقررہ رائیڈر' : 'Assigned Rider'}
-              </span>
-              <span className="font-extrabold text-[#15803d] flex items-center gap-1.5">
-                <Truck className="w-4 h-4" />
-                <span>{order.riderName}</span>
-              </span>
-            </div>
-          )}
-
-          {/* Cancelled Banner or 4-Step Progress Timeline */}
-          {order.status === 'cancelled' ? (
-            <div className="rounded-2xl bg-red-50 border border-red-200 p-5 flex items-center gap-3.5 text-red-900">
-              <div className="w-11 h-11 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
-                <XCircle className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-base font-extrabold">{getOrderStatusLabel('cancelled', lang)}</p>
-                <p className="text-xs text-red-700 mt-0.5">
-                  {lang === 'ur'
-                    ? 'یہ آرڈر منسوخ کر دیا گیا ہے۔ مزید معلومات کے لیے واٹس ایپ پر رابطہ کریں۔'
-                    : 'This order has been cancelled. Please contact us on WhatsApp if you have any questions.'}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {STEPS.map((step, idx) => {
-                const Icon = step.icon;
-                const done = idx <= currentIndex;
-                const isCurrent = idx === currentIndex;
-                return (
-                  <div
-                    key={step.key}
-                    className={`flex items-center gap-3.5 p-3 rounded-2xl border ${
-                      isCurrent
-                        ? 'bg-emerald-50 border-emerald-300 text-[#15803d]'
-                        : done
-                        ? 'bg-[#FAF9F6] border-stone-200 text-[#1A201C]'
-                        : 'bg-white border-stone-100 text-stone-400'
-                    }`}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        done ? 'bg-[#15803d] text-white' : 'bg-stone-100 text-stone-400'
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-bold">{getOrderStatusLabel(step.key, lang)}</p>
-                    </div>
-                    {isCurrent && (
-                      <span className="text-xs font-semibold text-[#15803d]">
-                        {lang === 'ur' ? 'موجودہ مرحلہ' : 'Current'}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Items */}
+          {/* Itemized List */}
           <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 space-y-2">
-            {order.items.map((item) => (
-              <div key={item.productId} className="flex justify-between text-sm">
+            {order.items.map((item, idx) => (
+              <div key={`${item.productId}-${idx}`} className="flex justify-between text-sm">
                 <span>
                   {lang === 'ur' ? item.nameUr : item.nameEn} ({formatQtyLabel(item.qty, item.unit, lang)})
                 </span>
@@ -321,6 +233,10 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
               </div>
             ))}
             <div className="pt-2 border-t border-stone-200/70 flex justify-between text-xs text-[#5C665F]">
+              <span>{t.subtotal}</span>
+              <span className="font-medium tabular-nums">{formatRs(order.subtotal)}</span>
+            </div>
+            <div className="flex justify-between text-xs text-[#5C665F]">
               <span>{t.deliveryFee}</span>
               <span className="font-semibold tabular-nums">
                 {order.deliveryFee === 0 ? t.free : formatRs(order.deliveryFee)}
@@ -332,6 +248,67 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderId, setti
                 <span className="tabular-nums">+{formatRs(order.urgentFee ?? 0)}</span>
               </div>
             )}
+            <div className="pt-2 border-t border-stone-200 flex justify-between text-sm font-extrabold text-[#1A201C]">
+              <span>{t.total}</span>
+              <span className="text-[#15803d] tabular-nums">{formatRs(order.total)}</span>
+            </div>
+          </div>
+
+          {/* Interactive Payment Details */}
+          {isOnline ? (
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setPaymentExpanded((prev) => !prev)}
+                aria-expanded={paymentExpanded}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-50 flex items-center justify-between gap-2 transition-colors"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <CreditCard className="w-4 h-4 text-[#15803d] shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold text-[#14532D] truncate">
+                    {paymentMethodLabel}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803d] shrink-0">
+                  <span>{paymentExpanded ? t.hidePaymentDetails : t.viewPaymentDetails}</span>
+                  {paymentExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </button>
+
+              {paymentExpanded && (
+                <div className="space-y-2.5">
+                  <OnlinePaymentDetailsCard settings={settings} />
+                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 font-medium">
+                    {t.onlineOnDeliveryHint}
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl bg-stone-50 border border-stone-200 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#1A201C]">
+              <Banknote className="w-4 h-4 text-[#15803d] shrink-0" />
+              <span>{paymentMethodLabel}</span>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={handleRepeat}
+              className="flex-1 min-h-[46px] rounded-xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{t.repeatOrder}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onViewOrders}
+              className="min-h-[46px] px-4 rounded-xl border border-stone-300 bg-white text-sm font-semibold text-[#1A201C] hover:bg-stone-50 flex items-center justify-center gap-2"
+            >
+              <ClipboardList className="w-4 h-4 text-[#15803d]" />
+              <span>{t.yourOrders}</span>
+            </button>
           </div>
         </div>
       )}

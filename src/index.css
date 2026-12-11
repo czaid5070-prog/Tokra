@@ -1,23 +1,23 @@
-/* v3 - Tokra fresh human storefront design */
+/* v4 - Tokra Phase 2 storefront design with Poppins English & untouched Urdu typography */
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, sans-serif;
-    --font-body: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, sans-serif;
+    --font-display: 'Poppins', 'Noto Sans Arabic', system-ui, sans-serif;
+    --font-body: 'Poppins', 'Noto Sans Arabic', system-ui, sans-serif;
     --font-urdu: 'Noto Nastaliq Urdu', 'Noto Sans Arabic', 'Segoe UI', system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
   html {
     scroll-behavior: smooth;
-    background-color: #FAF9F6;
+    background-color: #FFFFFF;
   }
 
   body {
     margin: 0;
     font-family: var(--font-body);
-    background-color: #FAF9F6;
+    background-color: #FFFFFF;
     color: #1A201C;
     -webkit-tap-highlight-color: transparent;
   }

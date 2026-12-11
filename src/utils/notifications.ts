@@ -144,10 +144,11 @@ export function triggerOrderBrowserNotification(order: Order, lang: Language = '
     : 'Normal Order';
 
   const title = `${speedLabel} · ${order.orderNumber}`;
+  const addressSnippet = order.houseNo ? order.houseNo.slice(0, 42) : '';
   const body =
     lang === 'ur'
-      ? `${order.customerName} (${order.colonyName}) — کل: ${formatRs(order.total)}`
-      : `${order.customerName} · ${order.colonyName} · ${formatRs(order.total)}`;
+      ? `${order.customerName}${addressSnippet ? ` (${addressSnippet})` : ''} — کل: ${formatRs(order.total)}`
+      : `${order.customerName}${addressSnippet ? ` · ${addressSnippet}` : ''} · ${formatRs(order.total)}`;
 
   const options: NotificationOptions = {
     body,
