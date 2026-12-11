@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
   aggregateMandiShoppingList,
   aggregateSummaryTotals,
+  buildAnalyticsChartSeries,
   buildDailySummaryPayload,
+  buildDateRangeKeys,
   buildGoogleMapsUrl,
   buildWhatsAppContactUrl,
   buildWhatsAppOrderUrl,
@@ -12,6 +14,7 @@ import {
   calculateCartTotals,
   calculateLineTotal,
   calculateMandiDailyResult,
+  calculateRemainingUdhaar,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
@@ -19,6 +22,7 @@ import {
   getYesterdayDateKey,
   isOnlinePaymentMethod,
   joinHouseAndLandmark,
+  resolveAnalyticsDateRange,
   resolveDeliverySlotSchedule,
   sanitizePhone,
   splitHouseAndLandmark,
@@ -360,3 +364,53 @@ test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 
   assert.equal(u3.isTomorrow, false);
   assert.equal(u3.badgeEn, null);
 });
+
+test('Phase 6 helpers: calculateRemainingUdhaar, resolveAnalyticsDateRange, buildDateRangeKeys, and buildAnalyticsChartSeries', () => {
+  assert.equal(calculateRemainingUdhaar(5000, 3000), 2000);
+  assert.equal(calculateRemainingUdhaar(5000, 6000), 0);
+  assert.equal(calculateRemainingUdhaar(0, 0), 0);
+
+  const fixedNow = new Date('2026-12-11T10:00:00Z');
+  assert.deepEqual(resolveAnalyticsDateRange('today', undefined, undefined, fixedNow), {
+    startDate: '2026-12-11',
+    endDate: '2026-12-11',
+  });
+  assert.deepEqual(resolveAnalyticsDateRange('7d', undefined, undefined, fixedNow), {
+    startDate: '2026-12-05',
+    endDate: '2026-12-11',
+  });
+  assert.deepEqual(resolveAnalyticsDateRange('custom_month', '2026-02', undefined, fixedNow), {
+    startDate: '2026-02-01',
+    endDate: '2026-02-28',
+  });
+  assert.deepEqual(resolveAnalyticsDateRange('custom_date', undefined, '2026-11-15', fixedNow), {
+    startDate: '2026-11-15',
+    endDate: '2026-11-15',
+  });
+
+  assert.deepEqual(buildDateRangeKeys('2026-12-09', '2026-12-11'), [
+    '2026-12-09',
+    '2026-12-10',
+    '2026-12-11',
+  ]);
+
+  const series = buildAnalyticsChartSeries('2026-12-09', '2026-12-11', [
+    {
+      id: '2026-12-10',
+      dateKey: '2026-12-10',
+      ordersCount: 4,
+      totalSales: 4000,
+      totalMandiPurchases: 2500,
+      totalMandiPaid: 2000,
+      totalOtherExpenses: 300,
+      grossProfit: 1500,
+      netProfit: 1200,
+    },
+  ]);
+  assert.equal(series.length, 3);
+  assert.equal(series[0].sales, 0);
+  assert.equal(series[1].totalExpenses, 2800);
+  assert.equal(series[1].netProfit, 1200);
+  assert.equal(series[1].shortLabel, '10 Dec');
+});
+

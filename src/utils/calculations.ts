@@ -492,3 +492,128 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function downloadJson(filename: string, payload: unknown): void {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function calculateRemainingUdhaar(totalBill: number, paidAmount: number): number {
+  const total = Number.isFinite(totalBill) ? Math.max(0, totalBill) : 0;
+  const paid = Number.isFinite(paidAmount) ? Math.max(0, paidAmount) : 0;
+  return Math.max(0, Math.round(total - paid));
+}
+
+export type AnalyticsRangePreset = 'today' | '7d' | '30d' | 'custom_month' | 'custom_date';
+
+export function resolveAnalyticsDateRange(
+  preset: AnalyticsRangePreset,
+  customMonth?: string,
+  customDate?: string,
+  now: Date = new Date()
+): { startDate: string; endDate: string } {
+  const today = getTodayDateKey(now);
+  if (preset === 'today') {
+    return { startDate: today, endDate: today };
+  }
+  if (preset === '7d') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    return { startDate: getTodayDateKey(start), endDate: today };
+  }
+  if (preset === '30d') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    return { startDate: getTodayDateKey(start), endDate: today };
+  }
+  if (preset === 'custom_date' && customDate && /^\d{4}-\d{2}-\d{2}$/.test(customDate)) {
+    return { startDate: customDate, endDate: customDate };
+  }
+  if (preset === 'custom_month' && customMonth && /^\d{4}-\d{2}$/.test(customMonth)) {
+    const [yStr, mStr] = customMonth.split('-');
+    const year = Number(yStr);
+    const month = Number(mStr);
+    if (year >= 2020 && month >= 1 && month <= 12) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return {
+        startDate: `${yStr}-${mStr}-01`,
+        endDate: `${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}`,
+      };
+    }
+  }
+  return { startDate: today, endDate: today };
+}
+
+export function buildDateRangeKeys(startDate: string, endDate: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+    return [];
+  }
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const end = new Date(Date.UTC(ey, em - 1, ed));
+  const keys: string[] = [];
+  let guard = 0;
+  while (cursor.getTime() <= end.getTime() && guard < 62) {
+    const y = cursor.getUTCFullYear();
+    const m = String(cursor.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cursor.getUTCDate()).padStart(2, '0');
+    keys.push(`${y}-${m}-${d}`);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard += 1;
+  }
+  return keys;
+}
+
+export interface AnalyticsChartPoint {
+  dateKey: string;
+  shortLabel: string;
+  ordersCount: number;
+  sales: number;
+  mandiExpenses: number;
+  operatingExpenses: number;
+  totalExpenses: number;
+  netProfit: number;
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function buildAnalyticsChartSeries(
+  startDate: string,
+  endDate: string,
+  days: DailySummary[]
+): AnalyticsChartPoint[] {
+  const byKey = new Map<string, DailySummary>();
+  for (const d of days) byKey.set(d.dateKey, d);
+  const keys = buildDateRangeKeys(startDate, endDate);
+  const list = keys.length > 0 ? keys : days.map((d) => d.dateKey);
+
+  return list.map((dateKey) => {
+    const row = byKey.get(dateKey);
+    const sales = Math.round(row?.totalSales ?? 0);
+    const mandiExpenses = Math.round(row?.totalMandiPurchases ?? 0);
+    const operatingExpenses = Math.round(row?.totalOtherExpenses ?? 0);
+    const totalExpenses = mandiExpenses + operatingExpenses;
+    const netProfit = sales - totalExpenses;
+    const parts = dateKey.split('-');
+    const monthIdx = Math.max(0, Math.min(11, Number(parts[1]) - 1));
+    const dayNum = Number(parts[2]);
+    const shortLabel = `${dayNum} ${SHORT_MONTHS[monthIdx]}`;
+    return {
+      dateKey,
+      shortLabel,
+      ordersCount: row?.ordersCount ?? 0,
+      sales,
+      mandiExpenses,
+      operatingExpenses,
+      totalExpenses,
+      netProfit,
+    };
+  });
+}
+

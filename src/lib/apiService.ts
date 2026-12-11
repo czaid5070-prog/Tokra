@@ -436,6 +436,7 @@ export async function updateMainAdminAccount(data: {
   currentPassword: string;
   newUsername?: string;
   newPassword?: string;
+  regenerateRecoveryCodes?: boolean;
 }): Promise<{ ok: boolean; token: string; user: AuthUser; recoveryCodes?: string[] }> {
   return apiRequest('/api/admin/account', {
     method: 'PUT',
@@ -772,11 +773,14 @@ export async function saveSupplier(id: string, data: Omit<Supplier, 'id' | 'upda
   });
 }
 
-export async function fetchPurchasesByDate(dateKey: string): Promise<Purchase[]> {
-  const res = await apiRequest<{ purchases: Purchase[] }>(
-    `/api/admin/purchases?dateKey=${encodeURIComponent(dateKey)}`
-  );
+export async function fetchPurchases(dateKey?: string): Promise<Purchase[]> {
+  const queryStr = dateKey ? `?dateKey=${encodeURIComponent(dateKey)}` : '';
+  const res = await apiRequest<{ purchases: Purchase[] }>(`/api/admin/purchases${queryStr}`);
   return res.purchases;
+}
+
+export async function fetchPurchasesByDate(dateKey: string): Promise<Purchase[]> {
+  return fetchPurchases(dateKey);
 }
 
 export async function addPurchaseAndUpdateSupplier(
@@ -847,6 +851,15 @@ export async function deleteCustomerCredit(creditId: string): Promise<void> {
   await apiRequest(`/api/admin/credits/${encodeURIComponent(creditId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function fetchAnalyticsRange(
+  startDate: string,
+  endDate: string
+): Promise<{ days: DailySummary[]; pendingSupplierUdhaar: number }> {
+  return apiRequest(
+    `/api/admin/analytics?start=${encodeURIComponent(startDate)}&end=${encodeURIComponent(endDate)}`
+  );
 }
 
 export async function fetchDailySummaries(maxDays = 31): Promise<DailySummary[]> {

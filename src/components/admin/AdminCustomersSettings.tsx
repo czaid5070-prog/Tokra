@@ -1,951 +1,1828 @@
-// v3 - Tokra Business & Payment Settings + Customers List + Danger Zone (No colonies, social links, standard/urgent fees)
-import React, { useEffect, useState } from 'react';
+// v5 - Tokra Phase 6: Settings (Delivery Fees, Online Payment + Clear/Disable, Social Links), 2-Day + Archive Customers, CSV Exports, Admin Security, and Danger Zone + Full JSON Backup
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
   Download,
-  Info,
+  Eye,
+  EyeOff,
+  FileJson,
+  FileSpreadsheet,
+  KeyRound,
+  Loader2,
+  Lock,
+  Phone,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
   Save,
-  Smartphone,
+  Share2,
+  ShieldCheck,
   Trash2,
-  Upload,
-  UserCheck,
+  Truck,
+  User,
   Users,
+  X,
 } from 'lucide-react';
-import { useLanguage } from '../../contexts/LanguageContext';
-import { DEFAULT_SETTINGS } from '../../data/seedData';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   batchDeleteCollection,
-  clearCatalogCaches,
   exportCollectionDocs,
+  fetchArchivedOrders,
   fetchCustomers,
+  fetchMainAdminAccount,
+  fetchOrdersByDate,
+  fetchOrdersPage,
   resetSupplierBalancesInBatches,
   saveBusinessSettings,
+  setApiAuthSession,
+  updateMainAdminAccount,
 } from '../../lib/apiService';
-import type { BusinessSettings, Customer, OnlinePaymentMode } from '../../types';
-import { downloadCsv, formatRs } from '../../utils/calculations';
+import type {
+  ArchivedOrdersDay,
+  BusinessSettings,
+  Customer,
+  OnlinePaymentMode,
+  Order,
+} from '../../types';
+import {
+  downloadCsv,
+  downloadJson,
+  formatRs,
+  getTodayDateKey,
+  getYesterdayDateKey,
+} from '../../utils/calculations';
 import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminCustomersSettingsProps {
   settings: BusinessSettings;
-  onSettingsSaved: (next: BusinessSettings) => void;
+  onSettingsSaved: (s: BusinessSettings) => void;
   onDataReset?: () => Promise<void>;
 }
 
-type ResetTargetKey =
-  | 'orders'
-  | 'customers'
-  | 'mandi'
-  | 'expenses'
-  | 'customerCredit'
-  | 'dailySummaries'
-  | 'products'
-  | 'settings'
-  | 'riders';
+interface CustomerDisplayRow {
+  key: string;
+  name: string;
+  phone: string;
+  address: string;
+  ordersInPeriod: number;
+  totalOrders: number;
+  totalSpent: number;
+  lastDateKey: string;
+}
 
-const DAILY_RESET_OPTIONS: {
-  key: ResetTargetKey;
-  labelEn: string;
-  labelUr: string;
-  descEn: string;
-  descUr: string;
-}[] = [
+interface DangerOption {
+  key: string;
+  label: string;
+  description: string;
+  kind: 'collection' | 'resetSupplierBalances';
+}
+
+const DANGER_OPTIONS: DangerOption[] = [
+  { key: 'orders', label: 'Active Orders', description: 'Today & yesterday orders table', kind: 'collection' },
+  { key: 'archivedOrders', label: 'Archived Orders', description: 'Compressed historical order days', kind: 'collection' },
+  { key: 'customers', label: 'Customer Accounts & Directory', description: 'Customer profiles & login records', kind: 'collection' },
+  { key: 'purchases', label: 'Mandi Purchases', description: 'Wholesale mandi purchase records', kind: 'collection' },
+  { key: 'supplierPayments', label: 'Supplier Payments', description: 'Udhaar payments history', kind: 'collection' },
   {
-    key: 'orders',
-    labelEn: 'Orders (Active & Archived)',
-    labelUr: 'آرڈرز',
-    descEn: 'All customer order records and archived order history',
-    descUr: 'تمام کسٹمر آرڈرز اور محفوظ شدہ ریکارڈ',
+    key: 'resetSupplierBalances',
+    label: 'Reset Supplier Udhaar to Rs 0',
+    description: 'Keeps supplier names, clears balances',
+    kind: 'resetSupplierBalances',
   },
-  {
-    key: 'customers',
-    labelEn: 'Customers',
-    labelUr: 'کسٹمرز',
-    descEn: 'Synced customer directory and customer accounts',
-    descUr: 'محفوظ شدہ کسٹمر لسٹ',
-  },
-  {
-    key: 'mandi',
-    labelEn: 'Mandi Purchases & Supplier Payments',
-    labelUr: 'منڈی خریداری و آڑھتی ادائیگیاں',
-    descEn: 'Deletes purchases + supplierPayments and resets supplier balances to Rs 0',
-    descUr: 'منڈی خریداری و ادائیگیاں حذف کر کے آڑھتی بقایا Rs 0 کر دیتا ہے',
-  },
-  {
-    key: 'expenses',
-    labelEn: 'Expenses',
-    labelUr: 'دیگر اخراجات',
-    descEn: 'All daily expense entries (expenses collection)',
-    descUr: 'تمام روزمرہ اخراجات کا ریکارڈ',
-  },
-  {
-    key: 'customerCredit',
-    labelEn: 'Customer Udhaar / Credit',
-    labelUr: 'کسٹمر ادھار کھاتہ',
-    descEn: 'All credit/udhaar records (customerCredit)',
-    descUr: 'تمام کسٹمر ادھار اندراجات',
-  },
-  {
-    key: 'dailySummaries',
-    labelEn: 'Daily Profit Summaries',
-    labelUr: 'روزانہ منافع خلاصے',
-    descEn: 'Pre-computed daily report totals (dailySummaries)',
-    descUr: 'روزانہ رپورٹ کے کل حسابات',
-  },
+  { key: 'expenses', label: 'Daily Expenses', description: 'Operating expense records', kind: 'collection' },
+  { key: 'customerCredit', label: 'Customer Credit / Udhaar', description: 'Customer credit entries', kind: 'collection' },
+  { key: 'dailySummaries', label: 'Daily Summaries', description: 'Cached daily summary rows', kind: 'collection' },
+  { key: 'products', label: 'Items Catalog', description: 'All fruits & vegetables listings', kind: 'collection' },
+  { key: 'riders', label: 'Rider Accounts', description: 'All delivery rider accounts', kind: 'collection' },
+  { key: 'settings', label: 'Business Settings', description: 'Reset fees, payment & social links', kind: 'collection' },
 ];
 
-const MASTER_RESET_OPTIONS: {
-  key: ResetTargetKey;
-  labelEn: string;
-  labelUr: string;
-  descEn: string;
-  descUr: string;
-}[] = [
-  {
-    key: 'products',
-    labelEn: 'Products & Daily Rates',
-    labelUr: 'سبزیاں، پھل اور نرخ',
-    descEn: 'Vegetable & fruit catalog (protected master data)',
-    descUr: 'سبزی و پھلوں کی فہرست (محفوظ بنیادی ڈیٹا)',
-  },
-  {
-    key: 'settings',
-    labelEn: 'Business & Payment Settings',
-    labelUr: 'کاروبار اور ادائیگی کی سیٹنگز',
-    descEn: 'Store name, WhatsApp, social links & online payment settings',
-    descUr: 'دکان کا نام، واٹس ایپ اور آن لائن ادائیگی کی سیٹنگز',
-  },
-  {
-    key: 'riders',
-    labelEn: 'Rider Profiles',
-    labelUr: 'رائیڈر پروفائلز',
-    descEn: 'Rider directory accounts',
-    descUr: 'رائیڈرز کی فہرست',
-  },
-];
+function cleanPhoneKey(raw: string): string {
+  return raw.replace(/\D/g, '').slice(-10) || raw.trim().toLowerCase();
+}
 
 export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   settings,
   onSettingsSaved,
   onDataReset,
 }) => {
-  const { lang } = useLanguage();
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [businessNameEn, setBusinessNameEn] = useState(settings.businessNameEn);
-  const [businessNameUr, setBusinessNameUr] = useState(settings.businessNameUr);
-  const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber);
-  const [facebookUrl, setFacebookUrl] = useState(settings.facebookUrl || '');
-  const [tiktokUrl, setTiktokUrl] = useState(settings.tiktokUrl || '');
-  const [standardDeliveryFee, setStandardDeliveryFee] = useState(
-    String(settings.standardDeliveryFee ?? settings.deliveryFee ?? 50)
-  );
-  const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(String(settings.freeDeliveryAbove));
-  const [urgentDeliveryFee, setUrgentDeliveryFee] = useState(String(settings.urgentDeliveryFee ?? 100));
+  const { refreshAuthRole } = useAuth();
+  const todayKey = useMemo(() => getTodayDateKey(), []);
+  const yesterdayKey = useMemo(() => getYesterdayDateKey(), []);
 
-  // Online Payment Setup (Personal vs Business)
-  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(Boolean(settings.onlinePaymentEnabled));
-  const [onlinePaymentMode, setOnlinePaymentMode] = useState<OnlinePaymentMode>(
-    settings.onlinePaymentMode === 'business' ? 'business' : 'personal'
-  );
-  const [onlineAccountName, setOnlineAccountName] = useState(settings.onlineAccountName || '');
-  const [onlineAccountNumber, setOnlineAccountNumber] = useState(settings.onlineAccountNumber || '');
-  const [onlineBusinessName, setOnlineBusinessName] = useState(settings.onlineBusinessName || '');
-  const [onlineQrCode, setOnlineQrCode] = useState(settings.onlineQrCode || '');
-  const [onlineTillId, setOnlineTillId] = useState(settings.onlineTillId || '');
-
-  const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState(false);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
-
-  // Danger Zone Reset Data state
-  const [selectedReset, setSelectedReset] = useState<Record<ResetTargetKey, boolean>>({
-    orders: false,
-    customers: false,
-    mandi: false,
-    expenses: false,
-    customerCredit: false,
-    dailySummaries: false,
-    products: false,
-    settings: false,
-    riders: false,
+  // ---------- Store Settings State ----------
+  const [form, setForm] = useState<Omit<BusinessSettings, 'updatedAt'>>({
+    businessNameEn: settings.businessNameEn || 'Tokra',
+    businessNameUr: settings.businessNameUr || 'ٹوکرا',
+    whatsappNumber: settings.whatsappNumber || '',
+    facebookUrl: settings.facebookUrl || '',
+    tiktokUrl: settings.tiktokUrl || '',
+    deliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
+    standardDeliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
+    freeDeliveryAbove: settings.freeDeliveryAbove ?? 1500,
+    urgentDeliveryFee: settings.urgentDeliveryFee ?? 120,
+    onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
+    onlinePaymentMode: (settings.onlinePaymentMode === 'business' ? 'business' : 'personal') as OnlinePaymentMode,
+    onlineAccountName: settings.onlineAccountName || '',
+    onlineAccountNumber: settings.onlineAccountNumber || '',
+    onlineBusinessName: settings.onlineBusinessName || '',
+    onlineQrCode: settings.onlineQrCode || '',
+    onlineTillId: settings.onlineTillId || '',
   });
-  const [exportingBackup, setExportingBackup] = useState(false);
-  const [exportedOnce, setExportedOnce] = useState(false);
-  const [confirmResetText, setConfirmResetText] = useState('');
-  const [resetRunning, setResetRunning] = useState(false);
-  const [resetProgress, setResetProgress] = useState<string | null>(null);
-  const [resetError, setResetError] = useState<string | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [clearingOnlinePayment, setClearingOnlinePayment] = useState(false);
+  const [settingsSuccess, setSettingsSuccess] = useState('');
+  const [settingsError, setSettingsError] = useState('');
 
   useEffect(() => {
-    setBusinessNameEn(settings.businessNameEn);
-    setBusinessNameUr(settings.businessNameUr);
-    setWhatsappNumber(settings.whatsappNumber);
-    setFacebookUrl(settings.facebookUrl || '');
-    setTiktokUrl(settings.tiktokUrl || '');
-    setStandardDeliveryFee(String(settings.standardDeliveryFee ?? settings.deliveryFee ?? 50));
-    setFreeDeliveryAbove(String(settings.freeDeliveryAbove));
-    setUrgentDeliveryFee(String(settings.urgentDeliveryFee ?? 100));
-    setOnlinePaymentEnabled(Boolean(settings.onlinePaymentEnabled));
-    setOnlinePaymentMode(settings.onlinePaymentMode === 'business' ? 'business' : 'personal');
-    setOnlineAccountName(settings.onlineAccountName || '');
-    setOnlineAccountNumber(settings.onlineAccountNumber || '');
-    setOnlineBusinessName(settings.onlineBusinessName || '');
-    setOnlineQrCode(settings.onlineQrCode || '');
-    setOnlineTillId(settings.onlineTillId || '');
+    setForm({
+      businessNameEn: settings.businessNameEn || 'Tokra',
+      businessNameUr: settings.businessNameUr || 'ٹوکرا',
+      whatsappNumber: settings.whatsappNumber || '',
+      facebookUrl: settings.facebookUrl || '',
+      tiktokUrl: settings.tiktokUrl || '',
+      deliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
+      standardDeliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
+      freeDeliveryAbove: settings.freeDeliveryAbove ?? 1500,
+      urgentDeliveryFee: settings.urgentDeliveryFee ?? 120,
+      onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
+      onlinePaymentMode: (settings.onlinePaymentMode === 'business' ? 'business' : 'personal') as OnlinePaymentMode,
+      onlineAccountName: settings.onlineAccountName || '',
+      onlineAccountNumber: settings.onlineAccountNumber || '',
+      onlineBusinessName: settings.onlineBusinessName || '',
+      onlineQrCode: settings.onlineQrCode || '',
+      onlineTillId: settings.onlineTillId || '',
+    });
   }, [settings]);
 
+  // ---------- Customers (2-Day Active + Compressed Archive) ----------
+  const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
+  const [activeTwoDayOrders, setActiveTwoDayOrders] = useState<Order[]>([]);
+  const [archiveDatePicker, setArchiveDatePicker] = useState<string>('');
+  const [archiveCustomers, setArchiveCustomers] = useState<CustomerDisplayRow[] | null>(null);
+  const [customersLoading, setCustomersLoading] = useState(true);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [customersError, setCustomersError] = useState('');
+
+  const loadTwoDayCustomers = useCallback(async () => {
+    setCustomersLoading(true);
+    setCustomersError('');
+    try {
+      const [custList, ordPage] = await Promise.all([
+        fetchCustomers(200),
+        fetchOrdersPage({ pageSize: 200, offset: 0 }),
+      ]);
+      setAllCustomers(custList);
+      const twoDay = ordPage.orders.filter(
+        (o) => o.dateKey === todayKey || o.dateKey === yesterdayKey
+      );
+      setActiveTwoDayOrders(twoDay);
+    } catch (err) {
+      setCustomersError(err instanceof Error ? err.message : 'Failed to load customers.');
+    } finally {
+      setCustomersLoading(false);
+    }
+  }, [todayKey, yesterdayKey]);
+
   useEffect(() => {
-    fetchCustomers(60).then(setCustomers).catch(() => {});
+    void loadTwoDayCustomers();
+  }, [loadTwoDayCustomers]);
+
+  const customerLookupByPhone = useMemo(() => {
+    const map = new Map<string, Customer>();
+    for (const c of allCustomers) {
+      map.set(cleanPhoneKey(c.phone), c);
+    }
+    return map;
+  }, [allCustomers]);
+
+  const twoDayCustomerRows = useMemo<CustomerDisplayRow[]>(() => {
+    const map = new Map<string, CustomerDisplayRow>();
+
+    for (const ord of activeTwoDayOrders) {
+      const key = cleanPhoneKey(ord.customerPhone || ord.customerName || ord.id);
+      const dirMatch = customerLookupByPhone.get(key);
+      const existing = map.get(key);
+      if (existing) {
+        existing.ordersInPeriod += 1;
+        existing.totalSpent += ord.status === 'cancelled' ? 0 : Number(ord.total || 0);
+        if (ord.dateKey > existing.lastDateKey) existing.lastDateKey = ord.dateKey;
+        if (!existing.address && ord.houseNo) existing.address = ord.houseNo;
+      } else {
+        map.set(key, {
+          key,
+          name: ord.customerName || dirMatch?.name || 'Customer',
+          phone: ord.customerPhone || dirMatch?.phone || '',
+          address: ord.houseNo || dirMatch?.lastHouseNo || '',
+          ordersInPeriod: 1,
+          totalOrders: Math.max(1, dirMatch?.totalOrders ?? 1),
+          totalSpent: ord.status === 'cancelled' ? 0 : Number(ord.total || 0),
+          lastDateKey: ord.dateKey,
+        });
+      }
+    }
+
+    // Also include customers whose lastOrderAt falls in today or yesterday if not already in orders list
+    for (const c of allCustomers) {
+      const lastIso = typeof c.lastOrderAt === 'string' ? c.lastOrderAt.slice(0, 10) : '';
+      if (lastIso === todayKey || lastIso === yesterdayKey) {
+        const key = cleanPhoneKey(c.phone || c.id);
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            name: c.name || 'Customer',
+            phone: c.phone || '',
+            address: c.lastHouseNo || '',
+            ordersInPeriod: 1,
+            totalOrders: Math.max(1, c.totalOrders || 1),
+            totalSpent: Number(c.totalSpent || 0),
+            lastDateKey: lastIso,
+          });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => b.totalOrders - a.totalOrders || b.lastDateKey.localeCompare(a.lastDateKey)
+    );
+  }, [activeTwoDayOrders, allCustomers, customerLookupByPhone, todayKey, yesterdayKey]);
+
+  const handleLookupArchivedCustomers = async (dateKey: string) => {
+    setArchiveDatePicker(dateKey);
+    setCustomersError('');
+    if (!dateKey) {
+      setArchiveCustomers(null);
+      return;
+    }
+
+    setArchiveLoading(true);
+    try {
+      const archivedDays = await fetchArchivedOrders(dateKey);
+      const map = new Map<string, CustomerDisplayRow>();
+
+      const addRecord = (name: string, phone: string, address: string, total: number, status: string) => {
+        const key = cleanPhoneKey(phone || name);
+        const dirMatch = customerLookupByPhone.get(key);
+        const existing = map.get(key);
+        if (existing) {
+          existing.ordersInPeriod += 1;
+          existing.totalSpent += status === 'cancelled' ? 0 : total;
+        } else {
+          map.set(key, {
+            key,
+            name: name || dirMatch?.name || 'Customer',
+            phone: phone || dirMatch?.phone || '',
+            address: address || dirMatch?.lastHouseNo || '',
+            ordersInPeriod: 1,
+            totalOrders: Math.max(1, dirMatch?.totalOrders ?? 1),
+            totalSpent: status === 'cancelled' ? 0 : total,
+            lastDateKey: dateKey,
+          });
+        }
+      };
+
+      const archivedOrdersList = archivedDays[0]?.orders ?? [];
+      if (archivedOrdersList.length > 0) {
+        for (const ao of archivedOrdersList) {
+          addRecord(
+            ao.customerName,
+            ao.customerPhone,
+            ao.houseNo || '',
+            Number(ao.total || 0),
+            ao.status || 'delivered'
+          );
+        }
+      } else {
+        // Fallback to active orders table in case user picked today/yesterday or unarchived date
+        const directOrders = await fetchOrdersByDate(dateKey);
+        for (const o of directOrders) {
+          addRecord(o.customerName, o.customerPhone, o.houseNo || '', Number(o.total || 0), o.status);
+        }
+      }
+
+      setArchiveCustomers(
+        Array.from(map.values()).sort((a, b) => b.totalOrders - a.totalOrders)
+      );
+    } catch (err) {
+      setCustomersError(err instanceof Error ? err.message : 'Failed to load archived customers.');
+      setArchiveCustomers([]);
+    } finally {
+      setArchiveLoading(false);
+    }
+  };
+
+  // ---------- Export CSV State ----------
+  const [exportingCsvType, setExportingCsvType] = useState<'orders' | 'expenses' | 'customers' | null>(null);
+  const [exportNotice, setExportNotice] = useState('');
+  const [exportError, setExportError] = useState('');
+
+  const handleExportOrdersCsv = async () => {
+    setExportingCsvType('orders');
+    setExportNotice('');
+    setExportError('');
+    try {
+      const [activeRows, archivedDays] = await Promise.all([
+        exportCollectionDocs('orders', 5000),
+        fetchArchivedOrders(),
+      ]);
+      const headers = [
+        'Source',
+        'Date',
+        'Order #',
+        'Customer Name',
+        'Phone',
+        'Address',
+        'Slot',
+        'Status',
+        'Payment Method',
+        'Total (Rs)',
+      ];
+      const rows: (string | number | boolean)[][] = [];
+
+      for (const r of activeRows) {
+        rows.push([
+          'Active',
+          String(r.date_key ?? ''),
+          String(r.order_number ?? r.id ?? ''),
+          String(r.customer_name ?? ''),
+          String(r.customer_phone ?? ''),
+          String(r.house_no ?? ''),
+          String(r.delivery_slot ?? ''),
+          String(r.status ?? ''),
+          String(r.payment_method ?? ''),
+          Number(r.total ?? 0),
+        ]);
+      }
+
+      for (const day of archivedDays) {
+        for (const o of day.orders ?? []) {
+          rows.push([
+            'Archived',
+            day.dateKey,
+            o.orderNumber || o.id,
+            o.customerName,
+            o.customerPhone,
+            o.houseNo || '',
+            o.deliverySlot || '',
+            o.status || '',
+            o.paymentMethod || '',
+            Number(o.total || 0),
+          ]);
+        }
+      }
+
+      downloadCsv(`tokra-orders-${todayKey}.csv`, headers, rows);
+      setExportNotice(`Exported ${rows.length} orders to CSV.`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export orders CSV.');
+    } finally {
+      setExportingCsvType(null);
+    }
+  };
+
+  const handleExportExpensesCsv = async () => {
+    setExportingCsvType('expenses');
+    setExportNotice('');
+    setExportError('');
+    try {
+      const [expRows, purRows] = await Promise.all([
+        exportCollectionDocs('expenses', 5000),
+        exportCollectionDocs('purchases', 5000),
+      ]);
+      const headers = [
+        'Type',
+        'Date',
+        'Category / Supplier',
+        'Description / Items',
+        'Total Amount (Rs)',
+        'Paid Amount (Rs)',
+        'Remaining Udhaar (Rs)',
+      ];
+      const rows: (string | number | boolean)[][] = [];
+
+      for (const e of expRows) {
+        const amt = Number(e.amount ?? 0);
+        rows.push([
+          'Daily Expense',
+          String(e.date_key ?? ''),
+          String(e.category ?? 'other'),
+          String(e.note ?? ''),
+          amt,
+          amt,
+          0,
+        ]);
+      }
+
+      for (const p of purRows) {
+        const total = Number(p.total_amount ?? 0);
+        const paid = Number(p.amount_paid_now ?? 0);
+        rows.push([
+          'Mandi Purchase',
+          String(p.date_key ?? ''),
+          String(p.supplier_name ?? 'Mandi Supplier'),
+          String(p.note || p.vegetable_name || ''),
+          total,
+          paid,
+          Math.max(0, total - paid),
+        ]);
+      }
+
+      rows.sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+      downloadCsv(`tokra-expenses-${todayKey}.csv`, headers, rows);
+      setExportNotice(`Exported ${rows.length} expense & mandi entries to CSV.`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export expenses CSV.');
+    } finally {
+      setExportingCsvType(null);
+    }
+  };
+
+  const handleExportCustomersCsv = async () => {
+    setExportingCsvType('customers');
+    setExportNotice('');
+    setExportError('');
+    try {
+      const custRows = await exportCollectionDocs('customers', 5000);
+      const headers = [
+        'Customer Name',
+        'Phone',
+        'Username',
+        'Address',
+        'Total Orders',
+        'Repeated Customer',
+        'Total Spent (Rs)',
+        'Last Order Date',
+      ];
+      const rows: (string | number | boolean)[][] = custRows.map((c) => {
+        const totalOrders = Number(c.total_orders ?? 0);
+        return [
+          String(c.name ?? ''),
+          String(c.phone ?? ''),
+          String(c.username ?? ''),
+          String(c.last_house_no ?? ''),
+          totalOrders,
+          totalOrders > 1 ? 'Yes' : 'No',
+          Number(c.total_spent ?? 0),
+          String(c.last_order_at ?? ''),
+        ];
+      });
+      downloadCsv(`tokra-customers-${todayKey}.csv`, headers, rows);
+      setExportNotice(`Exported ${rows.length} customers to CSV.`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export customers CSV.');
+    } finally {
+      setExportingCsvType(null);
+    }
+  };
+
+  // ---------- Admin Security State ----------
+  const [adminUsername, setAdminUsername] = useState<string>('admintokra');
+  const [recoveryCodesRemaining, setRecoveryCodesRemaining] = useState<number>(8);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [updatingSecurity, setUpdatingSecurity] = useState(false);
+  const [regeneratingCodes, setRegeneratingCodes] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+  const [securitySuccess, setSecuritySuccess] = useState('');
+  const [freshRecoveryCodes, setFreshRecoveryCodes] = useState<string[] | null>(null);
+  const [copiedCodes, setCopiedCodes] = useState(false);
+
+  const loadAdminAccountInfo = useCallback(async () => {
+    try {
+      const info = await fetchMainAdminAccount();
+      setAdminUsername(info.username || 'admintokra');
+      if (typeof info.recoveryCodesRemaining === 'number') {
+        setRecoveryCodesRemaining(info.recoveryCodesRemaining);
+      }
+    } catch {
+      // ignore initial read error
+    }
   }, []);
 
-  const handleQrUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    setter: (val: string) => void
-  ) => {
+  useEffect(() => {
+    void loadAdminAccountInfo();
+  }, [loadAdminAccountInfo]);
+
+  const handleChangeAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityError('');
+    setSecuritySuccess('');
+
+    if (!currentPassword.trim()) {
+      setSecurityError('Please enter your current admin password.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setSecurityError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setSecurityError('New password and confirmation do not match.');
+      return;
+    }
+
+    setUpdatingSecurity(true);
+    try {
+      const res = await updateMainAdminAccount({
+        currentPassword,
+        newPassword,
+      });
+      if (res.token && res.user) {
+        setApiAuthSession({ token: res.token, user: res.user });
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        setFreshRecoveryCodes(res.recoveryCodes);
+        setRecoveryCodesRemaining(res.recoveryCodes.length);
+      }
+      setSecuritySuccess('Admin password updated and 8 fresh recovery codes generated.');
+      await refreshAuthRole();
+    } catch (err) {
+      setSecurityError(err instanceof Error ? err.message : 'Failed to update admin password.');
+    } finally {
+      setUpdatingSecurity(false);
+    }
+  };
+
+  const handleRegenerateRecoveryCodes = async () => {
+    setSecurityError('');
+    setSecuritySuccess('');
+    if (!currentPassword.trim()) {
+      setSecurityError('Enter your Current Password above first to regenerate 8 recovery codes.');
+      return;
+    }
+
+    setRegeneratingCodes(true);
+    try {
+      const res = await updateMainAdminAccount({
+        currentPassword,
+        regenerateRecoveryCodes: true,
+      });
+      if (res.token && res.user) {
+        setApiAuthSession({ token: res.token, user: res.user });
+      }
+      if (res.recoveryCodes && res.recoveryCodes.length > 0) {
+        setFreshRecoveryCodes(res.recoveryCodes);
+        setRecoveryCodesRemaining(res.recoveryCodes.length);
+      }
+      setCurrentPassword('');
+      setSecuritySuccess('8 new one-time recovery codes generated. Previous codes are now invalid.');
+    } catch (err) {
+      setSecurityError(err instanceof Error ? err.message : 'Failed to regenerate recovery codes.');
+    } finally {
+      setRegeneratingCodes(false);
+    }
+  };
+
+  const handleCopyRecoveryCodes = async () => {
+    if (!freshRecoveryCodes || freshRecoveryCodes.length === 0) return;
+    const text = [
+      `Tokra Admin (${adminUsername}) — 8 One-Time Recovery Codes`,
+      `Generated: ${new Date().toLocaleString()}`,
+      '',
+      ...freshRecoveryCodes.map((c, idx) => `${idx + 1}. ${c}`),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCodes(true);
+      window.setTimeout(() => setCopiedCodes(false), 2500);
+    } catch {
+      setSecurityError('Clipboard copy blocked — please copy or screenshot the codes manually.');
+    }
+  };
+
+  // ---------- Danger Zone State ----------
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
+  const [dangerError, setDangerError] = useState('');
+  const [selectedDangerKeys, setSelectedDangerKeys] = useState<string[]>([]);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [runningReset, setRunningReset] = useState(false);
+  const [resetStatus, setResetStatus] = useState('');
+
+  const handleDownloadFullBackup = async () => {
+    setDownloadingBackup(true);
+    setBackupNotice('');
+    setDangerError('');
+    try {
+      const [
+        orders,
+        archivedOrdersRaw,
+        archivedOrdersParsed,
+        products,
+        expenses,
+        purchases,
+        suppliers,
+        supplierPayments,
+        customerCredit,
+        customers,
+        riders,
+        dailySummaries,
+        settingsRows,
+      ] = await Promise.all([
+        exportCollectionDocs('orders', 5000),
+        exportCollectionDocs('archivedOrders', 5000),
+        fetchArchivedOrders().catch(() => [] as ArchivedOrdersDay[]),
+        exportCollectionDocs('products', 5000),
+        exportCollectionDocs('expenses', 5000),
+        exportCollectionDocs('purchases', 5000),
+        exportCollectionDocs('suppliers', 5000),
+        exportCollectionDocs('supplierPayments', 5000),
+        exportCollectionDocs('customerCredit', 5000),
+        exportCollectionDocs('customers', 5000),
+        exportCollectionDocs('riders', 5000),
+        exportCollectionDocs('dailySummaries', 5000),
+        exportCollectionDocs('settings', 50),
+      ]);
+
+      const backupPayload = {
+        app: 'Tokra',
+        exportedAt: new Date().toISOString(),
+        dateKey: todayKey,
+        counts: {
+          orders: orders.length,
+          archivedOrderDays: archivedOrdersRaw.length,
+          products: products.length,
+          expenses: expenses.length,
+          purchases: purchases.length,
+          suppliers: suppliers.length,
+          supplierPayments: supplierPayments.length,
+          customerCredit: customerCredit.length,
+          customers: customers.length,
+          riders: riders.length,
+          dailySummaries: dailySummaries.length,
+        },
+        data: {
+          orders,
+          archivedOrders: archivedOrdersParsed.length > 0 ? archivedOrdersParsed : archivedOrdersRaw,
+          products,
+          expenses,
+          purchases,
+          suppliers,
+          supplierPayments,
+          customerCredit,
+          customers,
+          riders,
+          dailySummaries,
+          settings: settingsRows,
+        },
+      };
+
+      downloadJson(`tokra-full-backup-${todayKey}.json`, backupPayload);
+      setBackupNotice(
+        `Full JSON backup downloaded (${orders.length} active orders, ${archivedOrdersRaw.length} archived days, ${products.length} items, ${customers.length} customers).`
+      );
+    } catch (err) {
+      setDangerError(err instanceof Error ? err.message : 'Failed to generate full JSON backup.');
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
+
+  const toggleDangerKey = (key: string) => {
+    setSelectedDangerKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleRunDangerReset = async () => {
+    setDangerError('');
+    setResetStatus('');
+    if (selectedDangerKeys.length === 0) {
+      setDangerError('Select at least one dataset to reset.');
+      return;
+    }
+    if (resetConfirmText.trim() !== 'RESET') {
+      setDangerError('Type RESET in all caps to confirm deletion.');
+      return;
+    }
+
+    setRunningReset(true);
+    let totalDeleted = 0;
+    const failed: string[] = [];
+    try {
+      for (const key of selectedDangerKeys) {
+        const opt = DANGER_OPTIONS.find((o) => o.key === key);
+        if (!opt) continue;
+        if (opt.kind === 'resetSupplierBalances') {
+          const res = await resetSupplierBalancesInBatches();
+          if (res.errorMessage) failed.push(`${opt.label}: ${res.errorMessage}`);
+          else totalDeleted += res.updated;
+        } else {
+          const res = await batchDeleteCollection(opt.key);
+          if (res.errorMessage) failed.push(`${opt.label}: ${res.errorMessage}`);
+          else totalDeleted += res.deleted;
+        }
+      }
+
+      if (failed.length > 0) {
+        setDangerError(`Completed with errors: ${failed.join(' | ')}`);
+      } else {
+        setResetStatus(`Selected data cleared cleanly (${totalDeleted} records affected).`);
+      }
+      setSelectedDangerKeys([]);
+      setResetConfirmText('');
+      await loadTwoDayCustomers();
+      if (onDataReset) await onDataReset();
+    } catch (err) {
+      setDangerError(err instanceof Error ? err.message : 'Failed during data reset.');
+    } finally {
+      setRunningReset(false);
+    }
+  };
+
+  // ---------- Store Settings Save & Clear Online Payment ----------
+  const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const compressed = await compressImageFile(file, 420, 120_000);
-    setter(compressed);
+    setSettingsError('');
+    try {
+      const dataUrl = await compressImageFile(file, 520);
+      setForm((prev) => ({
+        ...prev,
+        onlineQrCode: dataUrl,
+        onlinePaymentEnabled: true,
+        onlinePaymentMode: 'business',
+      }));
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Failed to process QR code image.');
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    setSavedNotice(false);
-    setSettingsError(null);
+    setSettingsError('');
+    setSettingsSuccess('');
+
+    const stdFee = Math.max(0, Number(form.standardDeliveryFee) || 0);
+    const urgFee = Math.max(0, Number(form.urgentDeliveryFee) || 0);
+    const freeAbove = Math.max(0, Number(form.freeDeliveryAbove) || 0);
+
+    const hasBusinessDetails = Boolean(
+      form.onlineBusinessName.trim() || form.onlineTillId.trim() || form.onlineQrCode.trim()
+    );
+    const hasPersonalDetails = Boolean(
+      form.onlineAccountName.trim() || form.onlineAccountNumber.trim()
+    );
+    const effectiveOnlineEnabled =
+      form.onlinePaymentEnabled &&
+      (form.onlinePaymentMode === 'business' ? hasBusinessDetails : hasPersonalDetails);
+
+    const payload: Omit<BusinessSettings, 'updatedAt'> = {
+      ...form,
+      businessNameEn: form.businessNameEn.trim() || 'Tokra',
+      businessNameUr: form.businessNameUr.trim() || 'ٹوکرا',
+      whatsappNumber: form.whatsappNumber.trim(),
+      facebookUrl: form.facebookUrl.trim(),
+      tiktokUrl: form.tiktokUrl.trim(),
+      deliveryFee: stdFee,
+      standardDeliveryFee: stdFee,
+      urgentDeliveryFee: urgFee,
+      freeDeliveryAbove: freeAbove,
+      onlinePaymentEnabled: effectiveOnlineEnabled,
+      onlineAccountName: form.onlineAccountName.trim(),
+      onlineAccountNumber: form.onlineAccountNumber.trim(),
+      onlineBusinessName: form.onlineBusinessName.trim(),
+      onlineTillId: form.onlineTillId.trim(),
+      onlineQrCode: form.onlineQrCode.trim(),
+    };
+
+    setSavingSettings(true);
     try {
-      const stdFee = Math.max(0, Number(standardDeliveryFee) || 0);
-      const next: BusinessSettings = {
-        businessNameEn: businessNameEn.trim() || 'Tokra',
-        businessNameUr: businessNameUr.trim() || 'ٹوکرہ',
-        whatsappNumber: whatsappNumber.trim(),
-        facebookUrl: facebookUrl.trim(),
-        tiktokUrl: tiktokUrl.trim(),
-        deliveryFee: stdFee,
-        standardDeliveryFee: stdFee,
-        freeDeliveryAbove: Math.max(0, Number(freeDeliveryAbove) || 0),
-        urgentDeliveryFee:
-          urgentDeliveryFee.trim() === ''
-            ? 100
-            : Math.max(0, Number(urgentDeliveryFee) || 0),
-        onlinePaymentEnabled,
-        onlinePaymentMode,
-        onlineAccountName: onlineAccountName.trim(),
-        onlineAccountNumber: onlineAccountNumber.trim(),
-        onlineBusinessName: onlineBusinessName.trim(),
-        onlineQrCode,
-        onlineTillId: onlineTillId.trim(),
-      };
-      await saveBusinessSettings(next);
-      onSettingsSaved(next);
-      setSavedNotice(true);
+      await saveBusinessSettings(payload);
+      setForm(payload);
+      onSettingsSaved(payload);
+      setSettingsSuccess('Store settings saved successfully.');
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'Failed to save settings.');
     } finally {
-      setSaving(false);
+      setSavingSettings(false);
     }
   };
 
-  const checkedKeys = (Object.keys(selectedReset) as ResetTargetKey[]).filter((k) => selectedReset[k]);
-
-  const getCollectionsForTarget = (key: ResetTargetKey): string[] => {
-    if (key === 'mandi') return ['purchases', 'supplierPayments'];
-    return [key];
-  };
-
-  const handleExportSelectedCsv = async () => {
-    if (checkedKeys.length === 0) return;
-    setExportingBackup(true);
-    setResetError(null);
-    setResetProgress('Preparing CSV backup...');
+  const handleClearDisableOnlinePayment = async () => {
+    setSettingsError('');
+    setSettingsSuccess('');
+    setClearingOnlinePayment(true);
+    const stdFee = Math.max(0, Number(form.standardDeliveryFee) || 0);
+    const clearedPayload: Omit<BusinessSettings, 'updatedAt'> = {
+      ...form,
+      deliveryFee: stdFee,
+      standardDeliveryFee: stdFee,
+      urgentDeliveryFee: Math.max(0, Number(form.urgentDeliveryFee) || 0),
+      freeDeliveryAbove: Math.max(0, Number(form.freeDeliveryAbove) || 0),
+      onlinePaymentEnabled: false,
+      onlineAccountName: '',
+      onlineAccountNumber: '',
+      onlineBusinessName: '',
+      onlineTillId: '',
+      onlineQrCode: '',
+    };
     try {
-      const collectionsToExport = Array.from(
-        new Set(checkedKeys.flatMap((key) => getCollectionsForTarget(key)))
-      );
-      let fileCount = 0;
-      for (const colName of collectionsToExport) {
-        setResetProgress(`Exporting ${colName}...`);
-        const docs = await exportCollectionDocs(colName, 2000);
-        if (docs.length === 0) continue;
-        const headerSet = new Set<string>(['id']);
-        for (const doc of docs) {
-          for (const k of Object.keys(doc)) headerSet.add(k);
-        }
-        const headers = Array.from(headerSet);
-        const rows = docs.map((d) =>
-          headers.map((h) => {
-            const val = d[h];
-            if (val === null || val === undefined) return '';
-            if (typeof val === 'object') return JSON.stringify(val);
-            return String(val);
-          })
-        );
-        downloadCsv(`backup-${colName}-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
-        fileCount += 1;
-      }
-      setExportedOnce(true);
-      setResetProgress(
-        fileCount > 0
-          ? `Exported ${fileCount} CSV backup file(s).`
-          : 'Selected collections are already empty — nothing to export.'
+      await saveBusinessSettings(clearedPayload);
+      setForm(clearedPayload);
+      onSettingsSaved(clearedPayload);
+      setSettingsSuccess(
+        'Online payment details cleared and disabled. Customers will see no online account details.'
       );
     } catch (err) {
-      setResetError(err instanceof Error ? err.message : 'Failed to export backup CSV.');
+      setSettingsError(err instanceof Error ? err.message : 'Failed to clear online payment details.');
     } finally {
-      setExportingBackup(false);
+      setClearingOnlinePayment(false);
     }
   };
 
-  const handleResetSelectedData = async () => {
-    if (checkedKeys.length === 0 || confirmResetText.trim() !== 'RESET') return;
-    setResetRunning(true);
-    setResetError(null);
-    let totalDeleted = 0;
-
-    try {
-      const collectionsToDelete = Array.from(
-        new Set(checkedKeys.flatMap((key) => getCollectionsForTarget(key)))
-      );
-
-      for (const colName of collectionsToDelete) {
-        setResetProgress(`Deleting ${colName}... (${totalDeleted} total deleted)`);
-        const res = await batchDeleteCollection(colName, (deletedInCol) => {
-          setResetProgress(`Deleting ${colName}: ${deletedInCol} removed (Total: ${totalDeleted + deletedInCol})`);
-        });
-        totalDeleted += res.deleted;
-        if (res.errorMessage) {
-          setResetError(res.errorMessage);
-          setResetRunning(false);
-          return;
-        }
-      }
-
-      if (selectedReset.mandi) {
-        setResetProgress('Resetting supplier balances to Rs 0...');
-        const supRes = await resetSupplierBalancesInBatches();
-        if (supRes.errorMessage) {
-          setResetError(supRes.errorMessage);
-          setResetRunning(false);
-          return;
-        }
-      }
-
-      if (selectedReset.customers) {
-        setCustomers([]);
-      }
-      if (selectedReset.settings) {
-        clearCatalogCaches();
-        onSettingsSaved(DEFAULT_SETTINGS);
-      }
-
-      setConfirmResetText('');
-      setSelectedReset({
-        orders: false,
-        customers: false,
-        mandi: false,
-        expenses: false,
-        customerCredit: false,
-        dailySummaries: false,
-        products: false,
-        settings: false,
-        riders: false,
-      });
-      setResetProgress(`Reset complete: ${totalDeleted} record(s) deleted.`);
-      if (onDataReset) {
-        await onDataReset();
-      }
-    } finally {
-      setResetRunning(false);
-    }
-  };
+  const displayedCustomers = archiveDatePicker ? archiveCustomers ?? [] : twoDayCustomerRows;
 
   return (
-    <div className="space-y-8">
-      {/* Settings Section */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-extrabold text-[#1A201C]">
-          {lang === 'ur' ? 'کاروبار اور ادائیگی کی سیٹنگز' : 'Business & Payment Settings'}
-        </h2>
-        <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-6 shadow-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="s-name-en" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                {lang === 'ur' ? 'کاروبار کا نام (انگریزی)' : 'Business Name (English)'}
-              </label>
-              <input
-                id="s-name-en"
-                type="text"
-                required
-                value={businessNameEn}
-                onChange={(e) => setBusinessNameEn(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="s-name-ur" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                {lang === 'ur' ? 'کاروبار کا نام (اردو)' : 'Business Name (Urdu)'}
-              </label>
-              <input
-                id="s-name-ur"
-                type="text"
-                dir="rtl"
-                required
-                value={businessNameUr}
-                onChange={(e) => setBusinessNameUr(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="s-wa" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                {lang === 'ur'
-                  ? 'رسیدوں اور آرڈرز کے لیے واٹس ایپ نمبر (مثلاً 03001234567)'
-                  : 'WhatsApp Number for Receipts & Orders (e.g. 03001234567)'}
-              </label>
-              <input
-                id="s-wa"
-                type="tel"
-                placeholder="03001234567"
-                value={whatsappNumber}
-                onChange={(e) => setWhatsappNumber(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="s-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {lang === 'ur' ? 'معیاری فیس (روپے)' : 'Standard Fee (Rs)'}
-                </label>
-                <input
-                  id="s-fee"
-                  type="number"
-                  min="0"
-                  value={standardDeliveryFee}
-                  onChange={(e) => setStandardDeliveryFee(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="s-free" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {lang === 'ur' ? 'مفت ڈیلیوری حد (روپے)' : 'Free Above (Rs)'}
-                </label>
-                <input
-                  id="s-free"
-                  type="number"
-                  min="0"
-                  value={freeDeliveryAbove}
-                  onChange={(e) => setFreeDeliveryAbove(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="s-urgent-fee" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {lang === 'ur' ? 'ارجنٹ فیس (روپے)' : 'Urgent Fee (Rs)'}
-                </label>
-                <input
-                  id="s-urgent-fee"
-                  type="number"
-                  min="0"
-                  value={urgentDeliveryFee}
-                  onChange={(e) => setUrgentDeliveryFee(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
-                />
-              </div>
-            </div>
+    <div className="space-y-4">
+      {/* Page Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <h2 className="text-lg font-extrabold text-slate-900">Settings & Store Controls</h2>
+        <p className="text-xs text-slate-500">
+          Delivery fees, online payment accounts, social links, customers, exports, and admin security
+        </p>
+      </div>
 
-            <div>
-              <label htmlFor="s-fb" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                {lang === 'ur' ? 'فیس بک پیج لنک (اختیاری)' : 'Facebook Page URL (Optional)'}
-              </label>
-              <input
-                id="s-fb"
-                type="url"
-                placeholder="https://facebook.com/tokra"
-                value={facebookUrl}
-                onChange={(e) => setFacebookUrl(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
-            </div>
+      {/* Inline Settings Feedback */}
+      {settingsError && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{settingsError}</span>
+          <button type="button" onClick={() => setSettingsError('')} aria-label="Dismiss error">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {settingsSuccess && (
+        <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {settingsSuccess}
+          </span>
+          <button type="button" onClick={() => setSettingsSuccess('')} aria-label="Dismiss message">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
+      {/* ================================================================== */}
+      {/* FORM: DELIVERY FEES + ONLINE PAYMENT + SOCIAL & WHATSAPP LINKS     */}
+      {/* ================================================================== */}
+      <form onSubmit={handleSaveSettings} className="space-y-4">
+        {/* 1. Delivery Fees */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <Truck className="w-4 h-4" />
+            </div>
             <div>
-              <label htmlFor="s-tt" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                {lang === 'ur' ? 'ٹک ٹاک لنک (اختیاری)' : 'TikTok URL (Optional)'}
-              </label>
-              <input
-                id="s-tt"
-                type="url"
-                placeholder="https://tiktok.com/@tokra"
-                value={tiktokUrl}
-                onChange={(e) => setTiktokUrl(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
+              <h3 className="text-sm font-extrabold text-slate-900">Delivery Fees</h3>
+              <p className="text-[11px] text-slate-500">
+                Applies immediately to customer checkout
+              </p>
             </div>
           </div>
 
-          {/* Online Payment Mode Configuration (Personal vs Business) */}
-          <div className="border-t border-stone-200 pt-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-base font-extrabold text-[#1A201C] flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[#15803d]" />
-                <span>
-                  {lang === 'ur'
-                    ? 'آن لائن ادائیگی سیٹ اپ (پرسنل بمقابلہ بزنس اکاؤنٹ)'
-                    : 'Online Payment Setup (Personal vs Business Mode)'}
-                </span>
-              </h3>
-              <label className="inline-flex items-center gap-2.5 cursor-pointer bg-[#FAF9F6] border border-stone-200 rounded-xl px-3.5 py-2">
-                <input
-                  type="checkbox"
-                  checked={onlinePaymentEnabled}
-                  onChange={(e) => setOnlinePaymentEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-[#15803d]"
-                />
-                <span className="text-xs font-bold text-[#1A201C]">
-                  {lang === 'ur' ? 'چیک آؤٹ پر آن لائن ادائیگی فعال کریں' : 'Enable Online Payment on Delivery'}
-                </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label
+                htmlFor="settings-standard-fee"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                Standard Delivery Fee (Rs.)
               </label>
+              <input
+                id="settings-standard-fee"
+                type="number"
+                min="0"
+                step="1"
+                value={form.standardDeliveryFee}
+                onChange={(e) => {
+                  const val = Number(e.target.value) || 0;
+                  setForm((prev) => ({ ...prev, standardDeliveryFee: val, deliveryFee: val }));
+                }}
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">Morning & Evening slots</p>
             </div>
 
-            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 flex items-start gap-2 text-xs text-blue-900 leading-relaxed">
-              <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-              {lang === 'ur' ? (
-                <p>
-                  کسٹمرز <strong>کیش آن ڈیلیوری</strong> یا <strong>ڈیلیوری پر آن لائن ادائیگی</strong> منتخب کر سکتے
-                  ہیں۔ آن لائن ادائیگی پر آپ کا فعال پرسنل اکاؤنٹ یا بزنس QR دکھایا جاتا ہے۔
-                </p>
-              ) : (
-                <p>
-                  Customers choose between <strong>Cash on Delivery</strong> and{' '}
-                  <strong>Online Payment on Delivery</strong>, where your active Personal account details or Business
-                  Till ID &amp; QR code are displayed.
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setOnlinePaymentMode('personal')}
-                className={`min-h-[54px] rounded-2xl border-2 px-4 py-3 text-start flex items-center gap-3 transition ${
-                  onlinePaymentMode === 'personal'
-                    ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
-                    : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
-                }`}
+            <div>
+              <label
+                htmlFor="settings-urgent-fee"
+                className="block text-xs font-bold text-slate-700 mb-1"
               >
-                <UserCheck className="w-5 h-5 shrink-0" />
-                <div>
-                  <div className="text-sm font-extrabold">
-                    {lang === 'ur' ? 'پرسنل اکاؤنٹ موڈ' : 'Personal Account Mode'}
-                  </div>
-                  <div className="text-[11px] opacity-80">
-                    {lang === 'ur'
-                      ? 'اکاؤنٹ ٹائٹل + اکاؤنٹ نمبر'
-                      : 'Account Title + Account Number'}
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOnlinePaymentMode('business')}
-                className={`min-h-[54px] rounded-2xl border-2 px-4 py-3 text-start flex items-center gap-3 transition ${
-                  onlinePaymentMode === 'business'
-                    ? 'border-[#15803d] bg-emerald-50 text-[#15803d]'
-                    : 'border-stone-200 bg-[#FAF9F6] text-[#1A201C]'
-                }`}
-              >
-                <Building2 className="w-5 h-5 shrink-0" />
-                <div>
-                  <div className="text-sm font-extrabold">
-                    {lang === 'ur' ? 'بزنس اکاؤنٹ موڈ' : 'Business Account Mode'}
-                  </div>
-                  <div className="text-[11px] opacity-80">
-                    {lang === 'ur'
-                      ? 'بزنس نام + ٹِل آئی ڈی + بزنس QR'
-                      : 'Business Name + Till ID + QR Code'}
-                  </div>
-                </div>
-              </button>
+                Urgent Delivery Fee (Rs.)
+              </label>
+              <input
+                id="settings-urgent-fee"
+                type="number"
+                min="0"
+                step="1"
+                value={form.urgentDeliveryFee}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, urgentDeliveryFee: Number(e.target.value) || 0 }))
+                }
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">45–60 min Urgent slot</p>
             </div>
 
-            {onlinePaymentMode === 'personal' ? (
-              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="settings-free-above"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                Free Delivery Above (Rs.)
+              </label>
+              <input
+                id="settings-free-above"
+                type="number"
+                min="0"
+                step="1"
+                value={form.freeDeliveryAbove}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, freeDeliveryAbove: Number(e.target.value) || 0 }))
+                }
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">Set 0 to disable free delivery</p>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Online Payment Details */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Online Payment Details</h3>
+                <p className="text-[11px] text-slate-500">
+                  Shown to customers who choose Online Payment on Delivery
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.onlinePaymentEnabled}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, onlinePaymentEnabled: e.target.checked }))
+                }
+                className="w-4 h-4 accent-[#1B7F4B] rounded"
+              />
+              <span className="text-xs font-bold text-slate-800">
+                {form.onlinePaymentEnabled ? 'Enabled' : 'Disabled'}
+              </span>
+            </label>
+          </div>
+
+          {/* Business vs Personal Mode Switcher */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setForm((prev) => ({
+                  ...prev,
+                  onlinePaymentMode: 'business',
+                  onlinePaymentEnabled: true,
+                }))
+              }
+              className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                form.onlinePaymentMode === 'business'
+                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              Business Account
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setForm((prev) => ({
+                  ...prev,
+                  onlinePaymentMode: 'personal',
+                  onlinePaymentEnabled: true,
+                }))
+              }
+              className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                form.onlinePaymentMode === 'personal'
+                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              Personal Account
+            </button>
+          </div>
+
+          {form.onlinePaymentMode === 'business' ? (
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="online-acc-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    {lang === 'ur' ? 'اکاؤنٹ ٹائٹل / ہولڈر کا نام' : 'Account Title / Holder Name'}
+                  <label
+                    htmlFor="online-business-name"
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                  >
+                    Business Name
                   </label>
                   <input
-                    id="online-acc-name"
+                    id="online-business-name"
                     type="text"
-                    placeholder="e.g. Muhammad Ali"
-                    value={onlineAccountName}
-                    onChange={(e) => setOnlineAccountName(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    value={form.onlineBusinessName}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        onlineBusinessName: e.target.value,
+                        onlinePaymentEnabled: true,
+                      }))
+                    }
+                    placeholder="e.g. Tokra Fresh Mart"
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="online-acc-num" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    {lang === 'ur'
-                      ? 'موبائل / اکاؤنٹ نمبر'
-                      : 'Account / Mobile Number'}
+                  <label
+                    htmlFor="online-till-id"
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                  >
+                    Till ID / Merchant Number
                   </label>
                   <input
-                    id="online-acc-num"
-                    type="tel"
-                    placeholder="03001234567"
-                    value={onlineAccountNumber}
-                    onChange={(e) => setOnlineAccountNumber(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono tabular-nums"
+                    id="online-till-id"
+                    type="text"
+                    value={form.onlineTillId}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        onlineTillId: e.target.value,
+                        onlinePaymentEnabled: true,
+                      }))
+                    }
+                    placeholder="e.g. 009812345"
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-mono"
                   />
                 </div>
               </div>
-            ) : (
-              <div className="rounded-2xl border border-stone-200 bg-[#FAF9F6] p-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="online-biz-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {lang === 'ur' ? 'بزنس کا نام' : 'Business Name'}
-                    </label>
-                    <input
-                      id="online-biz-name"
-                      type="text"
-                      placeholder="e.g. Tokra Fresh Mart"
-                      value={onlineBusinessName}
-                      onChange={(e) => setOnlineBusinessName(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="online-till-id" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {lang === 'ur' ? 'ٹِل آئی ڈی (Till ID)' : 'Till ID'}
-                    </label>
-                    <input
-                      id="online-till-id"
-                      type="text"
-                      placeholder="e.g. 98765432"
-                      value={onlineTillId}
-                      onChange={(e) => setOnlineTillId(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono tabular-nums"
-                    />
-                  </div>
-                </div>
 
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'بزنس QR کوڈ (تیز لوڈنگ کے لیے خودکار ہلکی تصویر)'
-                      : 'Business QR Code (auto-compressed for fast D1 loading)'}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="min-h-[42px] px-4 rounded-xl border border-dashed border-stone-300 bg-white text-xs font-semibold text-[#15803d] flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
-                      <Upload className="w-4 h-4" />
-                      <span>
-                        {onlineQrCode
-                          ? lang === 'ur'
-                            ? 'بزنس QR تبدیل کریں'
-                            : 'Change Business QR'
-                          : lang === 'ur'
-                          ? 'بزنس QR اپ لوڈ کریں'
-                          : 'Upload Business QR'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleQrUpload(e, setOnlineQrCode)}
-                        className="hidden"
-                      />
-                    </label>
-                    {onlineQrCode && (
-                      <>
-                        <img
-                          src={onlineQrCode}
-                          alt="Business QR preview"
-                          className="w-16 h-16 rounded-xl border border-stone-200 object-contain bg-white p-1"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setOnlineQrCode('')}
-                          className="text-xs font-semibold text-red-600 hover:underline"
-                        >
-                          {lang === 'ur' ? 'QR ہٹائیں' : 'Remove QR'}
-                        </button>
-                      </>
-                    )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
+                  <QrCode className="w-4 h-4 text-[#1B7F4B]" />
+                  {form.onlineQrCode ? 'Replace QR Code' : 'Upload QR Code Image'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleQrUpload}
+                    className="hidden"
+                  />
+                </label>
+                {form.onlineQrCode && (
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src={form.onlineQrCode}
+                      alt="Business payment QR"
+                      className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, onlineQrCode: '' }))}
+                      className="text-xs font-bold text-red-600 hover:underline"
+                    >
+                      Remove QR
+                    </button>
                   </div>
-                </div>
+                )}
               </div>
-            )}
-          </div>
-
-          {settingsError && (
-            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-              {settingsError}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label
+                  htmlFor="online-account-title"
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                >
+                  Account Title
+                </label>
+                <input
+                  id="online-account-title"
+                  type="text"
+                  value={form.onlineAccountName}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      onlineAccountName: e.target.value,
+                      onlinePaymentEnabled: true,
+                    }))
+                  }
+                  placeholder="e.g. Muhammad Usman (JazzCash / EasyPaisa)"
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="online-account-number"
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                >
+                  Account Number / IBAN
+                </label>
+                <input
+                  id="online-account-number"
+                  type="text"
+                  value={form.onlineAccountNumber}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      onlineAccountNumber: e.target.value,
+                      onlinePaymentEnabled: true,
+                    }))
+                  }
+                  placeholder="e.g. 0300-1234567"
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-mono"
+                />
+              </div>
             </div>
           )}
 
-          <div className="flex items-center justify-between">
-            {savedNotice ? (
-              <span className="text-xs font-semibold text-[#15803d]">
-                {lang === 'ur' ? 'سیٹنگز ڈیٹا بیس میں محفوظ ہو گئیں!' : 'Settings saved to database!'}
-              </span>
+          {/* Clear / Disable Online Payment Details */}
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">
+              Leave blank or click clear to hide online account details from checkout.
+            </p>
+            <button
+              type="button"
+              disabled={clearingOnlinePayment}
+              onClick={() => void handleClearDisableOnlinePayment()}
+              className="px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              {clearingOnlinePayment ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              Clear / Disable Online Payment Details
+            </button>
+          </div>
+        </section>
+
+        {/* 3. Social & WhatsApp Links */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <Share2 className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">Social & WhatsApp Links</h3>
+              <p className="text-[11px] text-slate-500">
+                Shown in the floating WhatsApp button and storefront footer (clear any field to hide)
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div>
+              <label
+                htmlFor="settings-whatsapp"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                WhatsApp Number
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-whatsapp"
+                  type="text"
+                  value={form.whatsappNumber}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                  }
+                  placeholder="923001234567"
+                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                />
+                {form.whatsappNumber && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, whatsappNumber: '' }))}
+                    aria-label="Clear WhatsApp number"
+                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-facebook"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                Facebook Page URL
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-facebook"
+                  type="url"
+                  value={form.facebookUrl}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, facebookUrl: e.target.value }))
+                  }
+                  placeholder="https://facebook.com/tokraarifwala"
+                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                />
+                {form.facebookUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, facebookUrl: '' }))}
+                    aria-label="Clear Facebook URL"
+                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-tiktok"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                TikTok Account URL
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-tiktok"
+                  type="url"
+                  value={form.tiktokUrl}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, tiktokUrl: e.target.value }))
+                  }
+                  placeholder="https://tiktok.com/@tokraarifwala"
+                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                />
+                {form.tiktokUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, tiktokUrl: '' }))}
+                    aria-label="Clear TikTok URL"
+                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="w-full py-3 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+          >
+            {savingSettings ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <span />
+              <Save className="w-4 h-4" />
             )}
+            Save Delivery, Payment & Social Settings
+          </button>
+        </section>
+      </form>
+
+      {/* ================================================================== */}
+      {/* 4. CUSTOMERS LIST (2-DAY ACTIVE + COMPRESSED ARCHIVE DATE PICKER)  */}
+      {/* ================================================================== */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {archiveDatePicker
+                  ? `Customers on ${archiveDatePicker}`
+                  : `Active Customers (Last 2 Days)`}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {archiveDatePicker
+                  ? 'Loaded from compressed historical archive'
+                  : `Today (${todayKey}) & Yesterday (${yesterdayKey})`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadTwoDayCustomers()}
+            aria-label="Refresh customers"
+            className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${customersLoading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        {/* Historical Archive Date Picker */}
+        <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+          <label
+            htmlFor="customers-archive-date"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700"
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#1B7F4B]" />
+            Older Date Archive:
+          </label>
+          <input
+            id="customers-archive-date"
+            type="date"
+            value={archiveDatePicker}
+            onChange={(e) => void handleLookupArchivedCustomers(e.target.value)}
+            className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+          />
+          {archiveDatePicker && (
+            <button
+              type="button"
+              onClick={() => {
+                setArchiveDatePicker('');
+                setArchiveCustomers(null);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-[#1B7F4B] text-white text-xs font-bold"
+            >
+              Back to Last 2 Days
+            </button>
+          )}
+        </div>
+
+        {customersError && (
+          <p className="text-xs font-semibold text-red-600">{customersError}</p>
+        )}
+
+        {customersLoading || archiveLoading ? (
+          <div className="py-6 flex items-center justify-center text-xs text-slate-500 gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading customer records...
+          </div>
+        ) : displayedCustomers.length === 0 ? (
+          <p className="text-xs text-slate-500 py-5 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+            {archiveDatePicker
+              ? `No customer orders found for ${archiveDatePicker}.`
+              : 'No customer orders recorded in the last 2 days yet.'}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {displayedCustomers.map((c) => {
+              const isRepeated = c.totalOrders > 1;
+              return (
+                <div
+                  key={c.key}
+                  className="rounded-xl border border-slate-200 p-3 bg-slate-50/40 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-extrabold text-slate-900 truncate">
+                          {c.name}
+                        </p>
+                        {isRepeated && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-[#1B7F4B] border border-emerald-200">
+                            Repeated Customer
+                          </span>
+                        )}
+                      </div>
+                      {c.phone && (
+                        <a
+                          href={`tel:${c.phone}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B7F4B] mt-0.5"
+                        >
+                          <Phone className="w-3 h-3" />
+                          {c.phone}
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-xs font-extrabold text-slate-900">
+                        {c.totalOrders} {c.totalOrders === 1 ? 'Order' : 'Orders'}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        {formatRs(c.totalSpent)}
+                      </p>
+                    </div>
+                  </div>
+                  {c.address && (
+                    <p className="text-xs text-slate-600 break-words">{c.address}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================== */}
+      {/* 5. EXPORT CSV SECTION (ORDERS, EXPENSES, CUSTOMERS)                */}
+      {/* ================================================================== */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+            <FileSpreadsheet className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900">Export CSV</h3>
+            <p className="text-[11px] text-slate-500">
+              Download spreadsheets for Excel or accounting records
+            </p>
+          </div>
+        </div>
+
+        {exportError && (
+          <p className="text-xs font-semibold text-red-600">{exportError}</p>
+        )}
+        {exportNotice && (
+          <p className="text-xs font-semibold text-[#1B7F4B]">{exportNotice}</p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button
+            type="button"
+            disabled={exportingCsvType !== null}
+            onClick={() => void handleExportOrdersCsv()}
+            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+          >
+            {exportingCsvType === 'orders' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            Export Orders CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingCsvType !== null}
+            onClick={() => void handleExportExpensesCsv()}
+            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+          >
+            {exportingCsvType === 'expenses' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            Export Expenses CSV
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingCsvType !== null}
+            onClick={() => void handleExportCustomersCsv()}
+            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+          >
+            {exportingCsvType === 'customers' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            Export Customers CSV
+          </button>
+        </div>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 6. ADMIN SECURITY (PLACED DIRECTLY ABOVE DANGER ZONE)              */}
+      {/* ================================================================== */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">Admin Security</h3>
+              <p className="text-[11px] text-slate-500">
+                Account: <span className="font-bold text-slate-700">{adminUsername}</span> •{' '}
+                {recoveryCodesRemaining} / 8 recovery codes remaining
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {securityError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
+            {securityError}
+          </div>
+        )}
+        {securitySuccess && (
+          <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {securitySuccess}
+          </div>
+        )}
+
+        {/* Freshly Generated 8 Recovery Codes Card */}
+        {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
+          <div className="rounded-2xl border-2 border-[#1B7F4B] bg-emerald-50/70 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[#1B7F4B]">
+                <KeyRound className="w-4 h-4" />
+                <span className="text-xs font-extrabold uppercase tracking-wide">
+                  Save Your 8 One-Time Recovery Codes
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyRecoveryCodes()}
+                className="px-3 py-1.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                {copiedCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCodes ? 'Copied!' : 'Copy All 8 Codes'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {freshRecoveryCodes.map((code, idx) => (
+                <div
+                  key={code}
+                  className="bg-white border border-emerald-200 rounded-lg px-2.5 py-2 font-mono text-xs font-bold text-slate-900 flex items-center justify-between"
+                >
+                  <span className="text-slate-400 text-[10px]">{idx + 1}.</span>
+                  <span>{code}</span>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-[11px] font-semibold text-emerald-900">
+              Store these codes in a safe place (screenshot or write them down). Each code works once to reset your admin password if you forget it, and they will not be shown again after leaving this page.
+            </p>
+          </div>
+        )}
+
+        <form onSubmit={handleChangeAdminPassword} className="space-y-3">
+          <div>
+            <label
+              htmlFor="admin-sec-current-pw"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Current Admin Password *
+            </label>
+            <div className="relative">
+              <input
+                id="admin-sec-current-pw"
+                type={showCurrentPw ? 'text' : 'password'}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+                autoComplete="current-password"
+                className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrentPw((v) => !v)}
+                aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+              >
+                {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="admin-sec-new-pw"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                New Password (min 6 chars)
+              </label>
+              <div className="relative">
+                <input
+                  id="admin-sec-new-pw"
+                  type={showNewPw ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPw((v) => !v)}
+                  aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                >
+                  {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-sec-confirm-pw"
+                className="block text-xs font-bold text-slate-700 mb-1"
+              >
+                Confirm New Password
+              </label>
+              <div className="relative">
+                <input
+                  id="admin-sec-confirm-pw"
+                  type={showConfirmPw ? 'text' : 'password'}
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPw((v) => !v)}
+                  aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                >
+                  {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <button
               type="submit"
-              disabled={saving}
-              className="min-h-[44px] px-5 rounded-xl bg-[#15803d] text-white text-sm font-bold flex items-center gap-2 hover:bg-[#166534] disabled:opacity-60"
+              disabled={updatingSecurity || regeneratingCodes}
+              className="py-2.5 px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
             >
-              <Save className="w-4 h-4" />
-              <span>
-                {saving
-                  ? lang === 'ur'
-                    ? 'محفوظ ہو رہا ہے...'
-                    : 'Saving...'
-                  : lang === 'ur'
-                  ? 'سیٹنگز محفوظ کریں'
-                  : 'Save Settings'}
-              </span>
+              {updatingSecurity ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              Change Admin Password
+            </button>
+
+            <button
+              type="button"
+              disabled={updatingSecurity || regeneratingCodes}
+              onClick={() => void handleRegenerateRecoveryCodes()}
+              className="py-2.5 px-4 rounded-xl border border-[#1B7F4B] bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              {regeneratingCodes ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RotateCcw className="w-4 h-4" />
+              )}
+              Regenerate 8 Recovery Codes
             </button>
           </div>
         </form>
       </section>
 
-      {/* Customers List */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-extrabold text-[#1A201C] flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#15803d]" />
-            <span>
-              {lang === 'ur' ? `کسٹمرز (${customers.length})` : `Customers (${customers.length})`}
-            </span>
-          </h3>
+      {/* ================================================================== */}
+      {/* 7. DANGER ZONE (FULL JSON BACKUP + SELECTIVE / FULL RESET)         */}
+      {/* ================================================================== */}
+      <section className="bg-white rounded-2xl border-2 border-red-200 p-4 shadow-sm space-y-4">
+        <div className="flex items-center gap-2 text-red-700">
+          <div className="w-8 h-8 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-red-800">Danger Zone</h3>
+            <p className="text-[11px] text-red-600">
+              Download a full JSON backup before clearing or resetting store data
+            </p>
+          </div>
+        </div>
+
+        {/* Full JSON Backup Card */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <p className="text-xs font-extrabold text-slate-900">Full Store Backup (JSON)</p>
+            <p className="text-[11px] text-slate-500">
+              Includes active + compressed archived orders, items, expenses, mandi ledger, customers & settings
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() =>
-              downloadCsv(
-                'customers-list.csv',
-                ['Name', 'Username', 'Email', 'Phone', 'Address', 'Orders', 'Total Spent (Rs)'],
-                customers.map((c) => [
-                  c.name,
-                  c.username || '',
-                  c.email || '',
-                  c.phone,
-                  c.lastHouseNo,
-                  c.totalOrders,
-                  c.totalSpent,
-                ])
-              )
-            }
-            className="min-h-[38px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold flex items-center gap-1.5"
+            disabled={downloadingBackup}
+            onClick={() => void handleDownloadFullBackup()}
+            className="px-4 py-2.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
           >
-            <Download className="w-4 h-4 text-[#15803d]" />
-            <span>{lang === 'ur' ? 'CSV ڈاؤن لوڈ' : 'Export CSV'}</span>
+            {downloadingBackup ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileJson className="w-4 h-4" />
+            )}
+            Download Full Backup (JSON)
           </button>
         </div>
 
-        <div className="bg-white rounded-2xl border border-stone-200 overflow-x-auto shadow-sm">
-          <table className="w-full text-sm text-start">
-            <thead className="bg-[#FAF9F6] text-xs text-[#5C665F] border-b border-stone-200">
-              <tr>
-                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'کسٹمر' : 'Customer'}</th>
-                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'فون' : 'Phone'}</th>
-                <th className="py-3 px-4 text-start">{lang === 'ur' ? 'پتہ' : 'Address'}</th>
-                <th className="py-3 px-4 text-end">{lang === 'ur' ? 'آرڈرز' : 'Orders'}</th>
-                <th className="py-3 px-4 text-end">{lang === 'ur' ? 'کل خریداری' : 'Total Spent'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {customers.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'آرڈرز آنے پر کسٹمرز کا ریکارڈ خودکار یہاں شامل ہوتا ہے۔'
-                      : 'Customers appear automatically after orders or customer registration.'}
-                  </td>
-                </tr>
+        {backupNotice && (
+          <p className="text-xs font-semibold text-[#1B7F4B]">{backupNotice}</p>
+        )}
+        {dangerError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
+            {dangerError}
+          </div>
+        )}
+        {resetStatus && (
+          <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold">
+            {resetStatus}
+          </div>
+        )}
+
+        {/* Selective / Full Reset Options */}
+        <div className="space-y-2.5 pt-2 border-t border-red-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-extrabold text-slate-900">
+              Selective / Full Data Reset
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedDangerKeys(DANGER_OPTIONS.map((o) => o.key))}
+                className="text-[11px] font-bold text-red-700 hover:underline"
+              >
+                Select All
+              </button>
+              <span className="text-slate-300">•</span>
+              <button
+                type="button"
+                onClick={() => setSelectedDangerKeys([])}
+                className="text-[11px] font-bold text-slate-600 hover:underline"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {DANGER_OPTIONS.map((opt) => {
+              const checked = selectedDangerKeys.includes(opt.key);
+              return (
+                <label
+                  key={opt.key}
+                  className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                    checked
+                      ? 'border-red-300 bg-red-50/70'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleDangerKey(opt.key)}
+                    className="mt-0.5 w-4 h-4 accent-red-600 rounded shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">{opt.label}</p>
+                    <p className="text-[11px] text-slate-500">{opt.description}</p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5 pt-2">
+            <div className="flex-1">
+              <label
+                htmlFor="danger-reset-confirm"
+                className="block text-xs font-bold text-red-800 mb-1"
+              >
+                Type <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> to confirm permanent deletion
+              </label>
+              <input
+                id="danger-reset-confirm"
+                type="text"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="Type RESET"
+                className="w-full px-3 py-2.5 border border-red-300 rounded-xl text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-red-200"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={runningReset || selectedDangerKeys.length === 0 || resetConfirmText.trim() !== 'RESET'}
+              onClick={() => void handleRunDangerReset()}
+              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
+            >
+              {runningReset ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                customers.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-[#1A201C]">{c.name}</div>
-                      {c.username && <div className="text-xs text-[#5C665F]">@{c.username}</div>}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs">{c.phone}</td>
-                    <td className="py-3 px-4 text-xs text-[#5C665F]">{c.lastHouseNo || '—'}</td>
-                    <td className="py-3 px-4 text-end tabular-nums">{c.totalOrders}</td>
-                    <td className="py-3 px-4 text-end tabular-nums font-bold text-[#15803d]">
-                      {formatRs(c.totalSpent)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Danger Zone: Reset Data */}
-      <section className="space-y-4">
-        <div className="rounded-2xl border-2 border-red-200 bg-red-50/40 p-5 space-y-5">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-lg font-extrabold text-red-900">
-                {lang === 'ur' ? 'خطرناک زون: ڈیٹا ری سیٹ کریں' : 'Danger Zone: Reset Data'}
-              </h3>
-              <p className="text-xs text-red-800 mt-0.5">
-                {lang === 'ur'
-                  ? 'منتخب کردہ ڈیٹا مستقل طور پر حذف ہو جائے گا۔ ری سیٹ سے پہلے CSV بیک اپ ضرور ڈاؤن لوڈ کریں۔'
-                  : 'Permanently delete selected data. Export a CSV backup before resetting. Master data stays untouched unless explicitly ticked below.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-xl border border-stone-200 p-4 space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#5C665F]">
-                {lang === 'ur' ? 'روزمرہ آپریشنل و حسابات کا ڈیٹا' : 'Operational & Accounting Data'}
-              </h4>
-              {DAILY_RESET_OPTIONS.map((opt) => (
-                <label
-                  key={opt.key}
-                  className="flex items-start gap-2.5 p-2 rounded-lg hover:bg-stone-50 cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedReset[opt.key]}
-                    disabled={resetRunning}
-                    onChange={(e) =>
-                      setSelectedReset((prev) => ({ ...prev, [opt.key]: e.target.checked }))
-                    }
-                    className="w-4 h-4 mt-0.5 accent-red-600"
-                  />
-                  <div>
-                    <div className="text-xs font-bold text-[#1A201C]">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                    <div className="text-[11px] text-[#5C665F]">{lang === 'ur' ? opt.descUr : opt.descEn}</div>
-                  </div>
-                </label>
-              ))}
-            </div>
-
-            <div className="bg-white rounded-xl border border-amber-200 p-4 space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                {lang === 'ur' ? 'محفوظ بنیادی ڈیٹا (صرف ضرورت پر منتخب کریں)' : 'Protected Master Data (Tick Only If Intended)'}
-              </h4>
-              {MASTER_RESET_OPTIONS.map((opt) => (
-                <label
-                  key={opt.key}
-                  className="flex items-start gap-2.5 p-2 rounded-lg hover:bg-amber-50/40 cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedReset[opt.key]}
-                    disabled={resetRunning}
-                    onChange={(e) =>
-                      setSelectedReset((prev) => ({ ...prev, [opt.key]: e.target.checked }))
-                    }
-                    className="w-4 h-4 mt-0.5 accent-red-600"
-                  />
-                  <div>
-                    <div className="text-xs font-bold text-[#1A201C]">{lang === 'ur' ? opt.labelUr : opt.labelEn}</div>
-                    <div className="text-[11px] text-[#5C665F]">{lang === 'ur' ? opt.descUr : opt.descEn}</div>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-red-200 p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold text-[#1A201C]">
-                  {lang === 'ur' ? 'مرحلہ 1: پہلے CSV بیک اپ ڈاؤن لوڈ کریں (تجویز کردہ)' : 'Step 1: Export CSV Backup First (Recommended)'}
-                </p>
-                <p className="text-[11px] text-[#5C665F]">
-                  {lang === 'ur'
-                    ? 'حذف کرنے سے پہلے منتخب کردہ ہر ڈیٹا کی CSV فائل ڈاؤن لوڈ کرتا ہے۔'
-                    : 'Downloads CSV files for every selected collection before deletion.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={checkedKeys.length === 0 || exportingBackup || resetRunning}
-                onClick={handleExportSelectedCsv}
-                className="min-h-[40px] px-4 rounded-xl border border-stone-300 bg-white text-xs font-bold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-50"
-              >
-                <Download className="w-4 h-4 text-[#15803d]" />
-                <span>
-                  {exportingBackup
-                    ? lang === 'ur'
-                      ? 'ڈاؤن لوڈ ہو رہا ہے...'
-                      : 'Exporting...'
-                    : exportedOnce
-                    ? lang === 'ur'
-                      ? 'دوبارہ CSV ڈاؤن لوڈ کریں'
-                      : 'Export CSV Again'
-                    : lang === 'ur'
-                    ? 'CSV بیک اپ ڈاؤن لوڈ کریں'
-                    : 'Export CSV Backup'}
-                </span>
-              </button>
-            </div>
-
-            <div className="border-t border-stone-100 pt-4 flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="flex-1">
-                <label htmlFor="confirm-reset-input" className="block text-xs font-bold text-red-900 mb-1">
-                  {lang === 'ur' ? (
-                    <>
-                      مرحلہ 2: مستقل حذف کی تصدیق کے لیے <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> لکھیں
-                    </>
-                  ) : (
-                    <>
-                      Step 2: Type <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> to confirm permanent deletion
-                    </>
-                  )}
-                </label>
-                <input
-                  id="confirm-reset-input"
-                  type="text"
-                  placeholder="RESET"
-                  value={confirmResetText}
-                  disabled={resetRunning}
-                  onChange={(e) => setConfirmResetText(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-red-300 px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-600"
-                />
-              </div>
-
-              <button
-                type="button"
-                disabled={checkedKeys.length === 0 || confirmResetText.trim() !== 'RESET' || resetRunning}
-                onClick={handleResetSelectedData}
-                className="min-h-[42px] px-5 rounded-xl bg-red-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-red-800 disabled:opacity-40"
-              >
                 <Trash2 className="w-4 h-4" />
-                <span>
-                  {resetRunning
-                    ? lang === 'ur'
-                      ? 'حذف ہو رہا ہے...'
-                      : 'Deleting...'
-                    : lang === 'ur'
-                    ? `منتخب کردہ حذف کریں (${checkedKeys.length})`
-                    : `Reset Selected (${checkedKeys.length})`}
-                </span>
-              </button>
-            </div>
-
-            {resetProgress && (
-              <div className="rounded-xl bg-stone-50 border border-stone-200 px-3 py-2 text-xs font-semibold text-[#1A201C]">
-                {resetProgress}
-              </div>
-            )}
-
-            {resetError && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-800">
-                {resetError}
-              </div>
-            )}
+              )}
+              Delete Selected ({selectedDangerKeys.length})
+            </button>
           </div>
         </div>
       </section>

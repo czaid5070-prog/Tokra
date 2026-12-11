@@ -235,7 +235,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {activeTab === 'settings' && (
-        <AdminCustomersSettings settings={settings} onSettingsSaved={onSettingsUpdated} />
+        <AdminCustomersSettings
+          settings={settings}
+          onSettingsSaved={onSettingsUpdated}
+          onDataReset={async () => {
+            await loadInitialOrdersAndRiders();
+            await onRefreshPublic();
+          }}
+        />
       )}
     </div>
   );

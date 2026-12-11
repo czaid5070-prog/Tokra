@@ -3242,6 +3242,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           currentPassword?: string;
           newUsername?: string;
           newPassword?: string;
+          regenerateRecoveryCodes?: boolean;
         }>(request, AUTH_JSON_MAX_BYTES);
 
         const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
@@ -3281,12 +3282,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const requestedPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+        const wantsRegenerateCodes = Boolean(body?.regenerateRecoveryCodes);
         if (requestedPassword && (requestedPassword.length < 6 || requestedPassword.length > 128)) {
           return errorResponse('New password must be between 6 and 128 characters.', 400);
         }
 
-        if (requestedUsername === currentUsername && !requestedPassword) {
-          return errorResponse('Please change the username or enter a new password to update.', 400);
+        if (requestedUsername === currentUsername && !requestedPassword && !wantsRegenerateCodes) {
+          return errorResponse('Please enter a new password, change username, or choose to regenerate recovery codes.', 400);
         }
 
         if (requestedUsername !== currentUsername) {
@@ -3299,12 +3301,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           ? await hashPassword(requestedPassword)
           : currentHash || (await hashPassword(currentPassword));
 
-        // Whenever admin changes their password (or initializes D1 credentials), generate 8 fresh one-time recovery codes
+        // Whenever admin changes their password, explicitly requests regeneration, or initializes D1 credentials, generate 8 fresh one-time recovery codes
         let recoveryCodesOnce: string[] | undefined;
         let nextRecoveryCodesJson = adminRow?.recovery_codes_json || '[]';
         const existingParsedCodes = parseHashedRecoveryCodes(nextRecoveryCodesJson);
 
-        if (requestedPassword || existingParsedCodes.length === 0) {
+        if (requestedPassword || wantsRegenerateCodes || existingParsedCodes.length === 0) {
           const generated = await generateAdminRecoveryCodes();
           recoveryCodesOnce = generated.plaintextCodes;
           nextRecoveryCodesJson = JSON.stringify(generated.hashedEntries);
@@ -3635,7 +3637,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           ? await env.DB.prepare('SELECT * FROM purchases WHERE date_key = ? ORDER BY created_at DESC LIMIT 200')
               .bind(dateKey)
               .all()
-          : await env.DB.prepare('SELECT * FROM purchases ORDER BY created_at DESC LIMIT 100').all();
+          : await env.DB.prepare('SELECT * FROM purchases ORDER BY date_key DESC, created_at DESC LIMIT 200').all();
         return jsonResponse({ purchases: (res.results ?? []).map(mapPurchaseRow) });
       }
 
@@ -3649,19 +3651,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!id || id.length > 100 || !p || !p.supplierId || !p.vegetableName?.trim() || !isValidDateKey(String(p.dateKey || ''))) {
           return errorResponse('Invalid purchase payload');
         }
-        const kgBought = Number(p.kgBought);
-        const ratePerKg = Number(p.ratePerKg);
         const totalAmount = Number(p.totalAmount);
+        const rawKg = Number(p.kgBought);
+        const kgBought = Number.isFinite(rawKg) && rawKg > 0 ? rawKg : 1;
+        const rawRate = Number(p.ratePerKg);
+        const ratePerKg = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : totalAmount;
         const paidNow = Number(p.amountPaidNow) || 0;
         if (
-          !Number.isFinite(kgBought) ||
-          kgBought <= 0 ||
-          !Number.isFinite(ratePerKg) ||
-          ratePerKg < 0 ||
           !Number.isFinite(totalAmount) ||
-          totalAmount < 0 ||
+          totalAmount <= 0 ||
+          totalAmount > 100_000_000 ||
           !Number.isFinite(paidNow) ||
-          paidNow < 0
+          paidNow < 0 ||
+          paidNow > 100_000_000
         ) {
           return errorResponse('Invalid numeric values in purchase payload');
         }
@@ -3701,10 +3703,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
         if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         const res = dateKey
-          ? await env.DB.prepare('SELECT * FROM supplier_payments WHERE date_key = ? ORDER BY created_at DESC LIMIT 100')
+          ? await env.DB.prepare('SELECT * FROM supplier_payments WHERE date_key = ? ORDER BY created_at DESC LIMIT 200')
               .bind(dateKey)
               .all()
-          : await env.DB.prepare('SELECT * FROM supplier_payments ORDER BY created_at DESC LIMIT 50').all();
+          : await env.DB.prepare('SELECT * FROM supplier_payments ORDER BY date_key DESC, created_at DESC LIMIT 200').all();
         return jsonResponse({ payments: (res.results ?? []).map(mapSupplierPaymentRow) });
       }
 
@@ -3757,10 +3759,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
         if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         const res = dateKey
-          ? await env.DB.prepare('SELECT * FROM expenses WHERE date_key = ? ORDER BY created_at DESC LIMIT 100')
+          ? await env.DB.prepare('SELECT * FROM expenses WHERE date_key = ? ORDER BY created_at DESC LIMIT 200')
               .bind(dateKey)
               .all()
-          : await env.DB.prepare('SELECT * FROM expenses ORDER BY created_at DESC LIMIT 50').all();
+          : await env.DB.prepare('SELECT * FROM expenses ORDER BY date_key DESC, created_at DESC LIMIT 200').all();
         return jsonResponse({ expenses: (res.results ?? []).map(mapExpenseRow) });
       }
 
@@ -3856,9 +3858,145 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
+      // Live Sales & Profit Analytics across active orders, archived_orders, purchases, expenses, and supplier udhaar
+      if (path === '/api/admin/analytics' && method === 'GET') {
+        const startDate = url.searchParams.get('start')?.trim() || '';
+        const endDate = url.searchParams.get('end')?.trim() || '';
+        if (!isValidDateKey(startDate) || !isValidDateKey(endDate) || startDate > endDate) {
+          return errorResponse('Valid start and end dateKey parameters (YYYY-MM-DD) are required.', 400);
+        }
+
+        const [ordRows, archRows, purRows, expRows, payRows, udhaarRow] = await Promise.all([
+          env.DB.prepare(
+            `SELECT date_key, COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales
+             FROM orders
+             WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'
+             GROUP BY date_key`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; orders_count: number; total_sales: number }>(),
+          env.DB.prepare(
+            `SELECT date_key, order_count, total_sales, compressed_payload
+             FROM archived_orders
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; order_count: number; total_sales: number; compressed_payload: string }>(),
+          env.DB.prepare(
+            `SELECT date_key, COALESCE(SUM(total_amount), 0) AS total_mandi_purchases, COALESCE(SUM(amount_paid_now), 0) AS purchases_paid
+             FROM purchases
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY date_key`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; total_mandi_purchases: number; purchases_paid: number }>(),
+          env.DB.prepare(
+            `SELECT date_key, COALESCE(SUM(amount), 0) AS total_other_expenses
+             FROM expenses
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY date_key`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; total_other_expenses: number }>(),
+          env.DB.prepare(
+            `SELECT date_key, COALESCE(SUM(amount), 0) AS extra_paid
+             FROM supplier_payments
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY date_key`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; extra_paid: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS pending_udhaar FROM suppliers`
+          ).first<{ pending_udhaar: number }>(),
+        ]);
+
+        const byDate = new Map<string, DailySummary>();
+        const ensureDay = (dk: string): DailySummary => {
+          let row = byDate.get(dk);
+          if (!row) {
+            row = {
+              id: dk,
+              dateKey: dk,
+              ordersCount: 0,
+              totalSales: 0,
+              totalMandiPurchases: 0,
+              totalMandiPaid: 0,
+              totalOtherExpenses: 0,
+              grossProfit: 0,
+              netProfit: 0,
+            };
+            byDate.set(dk, row);
+          }
+          return row;
+        };
+
+        for (const r of ordRows.results ?? []) {
+          const day = ensureDay(String(r.date_key));
+          day.ordersCount += Number(r.orders_count || 0);
+          day.totalSales += Number(r.total_sales || 0);
+        }
+
+        for (const r of archRows.results ?? []) {
+          const day = ensureDay(String(r.date_key));
+          let activeCount = 0;
+          let activeSales = 0;
+          if (r.compressed_payload) {
+            try {
+              const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
+              if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                  if (item.st !== 'cancelled') {
+                    activeCount += 1;
+                    activeSales += Number(item.t || 0);
+                  }
+                }
+              }
+            } catch {
+              activeCount = Number(r.order_count || 0);
+              activeSales = Number(r.total_sales || 0);
+            }
+          } else {
+            activeCount = Number(r.order_count || 0);
+            activeSales = Number(r.total_sales || 0);
+          }
+          day.ordersCount += activeCount;
+          day.totalSales += activeSales;
+        }
+
+        for (const r of purRows.results ?? []) {
+          const day = ensureDay(String(r.date_key));
+          day.totalMandiPurchases += Number(r.total_mandi_purchases || 0);
+          day.totalMandiPaid += Number(r.purchases_paid || 0);
+        }
+
+        for (const r of payRows.results ?? []) {
+          const day = ensureDay(String(r.date_key));
+          day.totalMandiPaid += Number(r.extra_paid || 0);
+        }
+
+        for (const r of expRows.results ?? []) {
+          const day = ensureDay(String(r.date_key));
+          day.totalOtherExpenses += Number(r.total_other_expenses || 0);
+        }
+
+        const days = Array.from(byDate.values())
+          .map((d) => {
+            const grossProfit = d.totalSales - d.totalMandiPurchases;
+            const netProfit = grossProfit - d.totalOtherExpenses;
+            return { ...d, grossProfit, netProfit };
+          })
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+        return jsonResponse({
+          days,
+          pendingSupplierUdhaar: Math.round(Number(udhaarRow?.pending_udhaar ?? 0)),
+        });
+      }
+
       // Daily Summaries (Mandi Accounting — combines active + archived_orders)
       if (path === '/api/admin/daily-summaries' && method === 'GET') {
-        const maxDays = parseBoundedInt(url.searchParams.get('limit'), 31, 1, 90);
+        const maxDays = parseBoundedInt(url.searchParams.get('limit'), 31, 1, 365);
         const res = await env.DB.prepare(
           'SELECT * FROM daily_summary ORDER BY date_key DESC LIMIT ?'
         )
@@ -3972,6 +4110,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         orders: 'orders',
         archivedOrders: 'archived_orders',
         customers: 'customers',
+        suppliers: 'suppliers',
         purchases: 'purchases',
         supplierPayments: 'supplier_payments',
         expenses: 'expenses',

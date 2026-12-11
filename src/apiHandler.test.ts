@@ -862,3 +862,157 @@ test('Customer can register with username + password without email and update sa
   );
   assert.equal(unauthRes.status, 403);
 });
+
+test('Phase 6: recovery code regeneration without password change, Mandi purchase + Pay Udhaar, live /api/admin/analytics, and suppliers export', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.91');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Regenerate 8 recovery codes without changing password
+  const regenRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        currentPassword: 'StrongAdminPassword123!',
+        regenerateRecoveryCodes: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(regenRes.status, 200);
+  const regenBody = (await regenRes.json()) as { ok: boolean; recoveryCodes?: string[] };
+  assert.equal(regenBody.ok, true);
+  assert.equal(regenBody.recoveryCodes?.length, 8);
+
+  // 2. Create supplier, add Mandi purchase with partial payment, pay partial udhaar
+  const today = getTodayDateKey();
+  const supRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/suppliers/sup_mandi_1', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Haji Ashraf Mandi',
+        phone: '03001112233',
+        mandiLocation: 'Sabzi Mandi Arifwala',
+        totalBought: 0,
+        totalPaid: 0,
+        balance: 0,
+      }),
+    }),
+    env
+  );
+  assert.equal(supRes.status, 200);
+
+  const purRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/purchases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'pur_test_1',
+        purchase: {
+          dateKey: today,
+          vegetableName: 'Tomatoes & Potatoes',
+          productId: '',
+          kgBought: 1,
+          ratePerKg: 5000,
+          totalAmount: 5000,
+          supplierId: 'sup_mandi_1',
+          supplierName: 'Haji Ashraf Mandi',
+          amountPaidNow: 3000,
+          note: 'Tomatoes & Potatoes',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(purRes.status, 201);
+
+  const payRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/supplier-payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'spay_test_1',
+        payment: {
+          supplierId: 'sup_mandi_1',
+          supplierName: 'Haji Ashraf Mandi',
+          dateKey: today,
+          amount: 1000,
+          note: 'Cash installment',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(payRes.status, 201);
+
+  // Add a daily expense & order for today
+  const expRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_test_1',
+        expense: {
+          dateKey: today,
+          category: 'petrol',
+          amount: 400,
+          note: 'Bike petrol',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(expRes.status, 201);
+
+  const ordRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.92' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_AnalyticsOrder12345678',
+          customerPhone: '03009997766',
+          dateKey: today,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(ordRes.status, 201);
+
+  // 3. Live analytics endpoint aggregates sales, mandi, operating expenses, and pending udhaar (5000 - 3000 - 1000 = 1000)
+  const anaRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(anaRes.status, 200);
+  const anaBody = (await anaRes.json()) as {
+    days: Array<{ totalSales: number; totalMandiPurchases: number; totalOtherExpenses: number; netProfit: number }>;
+    pendingSupplierUdhaar: number;
+  };
+  assert.equal(anaBody.pendingSupplierUdhaar, 1000);
+  assert.equal(anaBody.days.length, 1);
+  assert.equal(anaBody.days[0].totalSales, 430);
+  assert.equal(anaBody.days[0].totalMandiPurchases, 5000);
+  assert.equal(anaBody.days[0].totalOtherExpenses, 400);
+  assert.equal(anaBody.days[0].netProfit, 430 - 5000 - 400);
+
+  // 4. Export suppliers allowlisted for Full JSON Backup
+  const supExpRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/export/suppliers', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(supExpRes.status, 200);
+  const supExpBody = (await supExpRes.json()) as { rows: Array<{ name: string; balance: number }> };
+  assert.equal(supExpBody.rows.length, 1);
+  assert.equal(supExpBody.rows[0].name, 'Haji Ashraf Mandi');
+  assert.equal(supExpBody.rows[0].balance, 1000);
+});
+
