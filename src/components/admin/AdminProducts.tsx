@@ -1,7 +1,6 @@
-// v4 - Tokra Phase 5 Admin Items: Mobile-friendly vertical cards (zero horizontal scroll), inline price/unit/stock/Show-on-Home editing
+// v5 - Flat modern Admin Items with hairline dividers, inline price/unit/stock/home controls, and preserved Product Urdu Name field
 import React, { useMemo, useState } from 'react';
 import { Check, Home, Pencil, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
-import { useLanguage } from '../../contexts/LanguageContext';
 import { deleteProduct, saveProduct } from '../../lib/apiService';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
 import { getCategoryLabel } from '../../utils/i18n';
@@ -16,7 +15,6 @@ const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'se
 const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
 
 export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
-  const { lang } = useLanguage();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -157,14 +155,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   };
 
   return (
-    <div className="space-y-4">
-      {/* Header & Add Button */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+    <div className="bg-white px-4 sm:px-6 py-4 space-y-5">
+      {/* Clean Header & Add Button */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-gray-100">
         <div className="flex items-center gap-2">
-          <h2 className="text-lg sm:text-xl font-extrabold text-[#1A201C]">
-            {lang === 'ur' ? 'اشیاء اور ریٹس' : 'Items & Daily Rates'}
-          </h2>
-          <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] tabular-nums">
+          <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">Items & Daily Rates</h2>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-xs font-bold text-[#1B7F4B] tabular-nums">
             {products.length}
           </span>
         </div>
@@ -172,47 +168,42 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         <button
           type="button"
           onClick={startNew}
-          className="min-h-[40px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xs transition"
+          className="min-h-[40px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors"
         >
           <Plus className="w-4 h-4" />
-          <span>{lang === 'ur' ? 'نئی آئٹم شامل کریں' : 'Add Item'}</span>
+          <span>Add Item</span>
         </button>
       </div>
 
-      {/* Search Bar */}
+      {/* Flat Search Bar */}
       <div className="relative flex items-center">
-        <Search className="w-4 h-4 text-stone-400 absolute start-3 pointer-events-none" />
+        <Search className="w-4 h-4 text-gray-400 absolute start-3.5 pointer-events-none" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={lang === 'ur' ? 'سبزی یا پھل تلاش کریں...' : 'Search items by name or category...'}
-          aria-label={lang === 'ur' ? 'آئٹم تلاش کریں' : 'Search items'}
-          className="w-full min-h-[40px] ps-9 pe-3 rounded-xl border border-stone-300 bg-white text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+          placeholder="Search items by English name, Urdu name, or category..."
+          aria-label="Search items"
+          className="w-full min-h-[42px] ps-10 pe-3.5 rounded-xl bg-gray-50 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#1B7F4B]/30"
         />
       </div>
 
-      {/* Add / Edit Item Form */}
+      {/* Flat Add / Edit Item Form (Preserves Urdu Name Field) */}
       {editing && (
         <form
           onSubmit={handleSave}
-          className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 space-y-3.5 shadow-sm"
+          className="rounded-2xl bg-gray-50/80 p-4 sm:p-5 space-y-3.5"
+          data-testid="admin-item-form"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">
-              {editing.nameEn
-                ? lang === 'ur'
-                  ? 'آئٹم میں ترمیم کریں'
-                  : 'Edit Item'
-                : lang === 'ur'
-                ? 'نئی آئٹم شامل کریں'
-                : 'New Item'}
+            <h3 className="text-sm sm:text-base font-bold text-gray-900">
+              {editing.nameEn ? 'Edit Item' : 'New Item'}
             </h3>
             <button
               type="button"
               onClick={() => setEditing(null)}
               aria-label="Close item form"
-              className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500"
+              className="p-1.5 rounded-lg hover:bg-gray-200/70 text-gray-500"
             >
               <X className="w-4 h-4" />
             </button>
@@ -220,39 +211,43 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1">English Name *</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                English Name *
+              </label>
               <input
                 type="text"
                 required
                 value={editing.nameEn || ''}
                 onChange={(e) => setEditing({ ...editing, nameEn: e.target.value })}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                placeholder="e.g. Fresh Tomatoes"
+                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Urdu Name (اردو نام) *</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Urdu Name (اردو نام) *
+              </label>
               <input
                 type="text"
                 required
                 dir="rtl"
                 value={editing.nameUr || ''}
                 onChange={(e) => setEditing({ ...editing, nameUr: e.target.value })}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm font-urdu focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                placeholder="مثلاً ٹماٹر"
+                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm font-urdu focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">
-                {lang === 'ur' ? 'کیٹیگری' : 'Category'}
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Category</label>
               <select
                 value={editing.category || 'everyday'}
                 onChange={(e) => setEditing({ ...editing, category: e.target.value as ProductCategory })}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
+                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {getCategoryLabel(c, lang)}
+                    {getCategoryLabel(c, 'en')}
                   </option>
                 ))}
               </select>
@@ -260,8 +255,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-semibold mb-1">
-                  {lang === 'ur' ? 'ریٹ (روپے) *' : 'Price (Rs) *'}
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Price (Rs) *
                 </label>
                 <input
                   type="number"
@@ -269,17 +264,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   required
                   value={editing.pricePerUnit ?? 0}
                   onChange={(e) => setEditing({ ...editing, pricePerUnit: Number(e.target.value) })}
-                  className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
+                  className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">
-                  {lang === 'ur' ? 'یونٹ' : 'Unit'}
-                </label>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Unit</label>
                 <select
                   value={editing.unit || 'kg'}
                   onChange={(e) => setEditing({ ...editing, unit: e.target.value as ProductUnit })}
-                  className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm bg-white"
+                  className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm"
                 >
                   {UNITS.map((u) => (
                     <option key={u} value={u}>
@@ -291,47 +284,43 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">
-                {lang === 'ur' ? 'تصویر اپ لوڈ' : 'Photo Upload'}
-              </label>
-              <label className="min-h-[40px] px-3 rounded-xl border border-dashed border-stone-300 flex items-center gap-2 text-xs font-semibold text-[#1B7F4B] cursor-pointer hover:bg-emerald-50">
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Photo Upload</label>
+              <label className="min-h-[40px] px-3 rounded-xl bg-white border border-dashed border-gray-300 flex items-center gap-2 text-xs font-semibold text-[#1B7F4B] cursor-pointer hover:bg-emerald-50/50">
                 <Upload className="w-4 h-4 shrink-0" />
-                <span>{lang === 'ur' ? 'تصویر منتخب کریں' : 'Choose Image'}</span>
+                <span>{editing.imageUrl ? 'Replace Image' : 'Choose Image'}</span>
                 <input type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
               </label>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">
-                {lang === 'ur' ? 'ترتیب نمبر' : 'Sort Order'}
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Sort Order</label>
               <input
                 type="number"
                 value={editing.sortOrder ?? 10}
                 onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
+                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm tabular-nums"
               />
             </div>
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-[#1A201C]">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-gray-800">
                 <input
                   type="checkbox"
                   checked={editing.inStock !== false}
                   onChange={(e) => setEditing({ ...editing, inStock: e.target.checked })}
-                  className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
+                  className="w-4 h-4 rounded accent-[#1B7F4B]"
                 />
-                <span>{lang === 'ur' ? 'اسٹاک میں دستیاب' : 'In Stock'}</span>
+                <span>In Stock</span>
               </label>
 
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-[#1A201C]">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-gray-800">
                 <input
                   type="checkbox"
                   checked={Boolean(editing.showOnHome)}
                   onChange={(e) => setEditing({ ...editing, showOnHome: e.target.checked })}
-                  className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
+                  className="w-4 h-4 rounded accent-[#1B7F4B]"
                 />
-                <span>{lang === 'ur' ? 'ہوم پیج پر دکھائیں' : 'Show on Home Page'}</span>
+                <span>Show on Home Page</span>
               </label>
             </div>
           </div>
@@ -340,40 +329,38 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             <button
               type="button"
               onClick={() => setEditing(null)}
-              className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold"
+              className="min-h-[38px] px-4 rounded-xl bg-white text-gray-600 hover:bg-gray-100 text-xs font-semibold"
             >
-              {lang === 'ur' ? 'منسوخ' : 'Cancel'}
+              Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[40px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5"
+              className="min-h-[38px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? '...' : lang === 'ur' ? 'محفوظ کریں' : 'Save Item'}</span>
+              <span>{saving ? 'Saving...' : 'Save Item'}</span>
             </button>
           </div>
         </form>
       )}
 
-      {/* Mobile-friendly Vertical Cards Grid (Zero Horizontal Scroll) */}
+      {/* Flat Hairline-Divided Items List */}
       {filtered.length === 0 ? (
-        <div className="bg-white rounded-xl border border-stone-200 p-6 text-center text-sm text-[#5C665F]">
-          {lang === 'ur' ? 'کوئی آئٹم نہیں ملی۔' : 'No matching items found.'}
-        </div>
+        <p className="py-10 text-center text-sm text-gray-400">No matching items found.</p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="admin-items-cards">
+        <div
+          className="divide-y divide-gray-100"
+          data-testid="admin-items-cards"
+        >
           {filtered.map((p) => {
             const draftPrice = quickPrices[p.id];
             const isDirty = draftPrice !== undefined && Number(draftPrice) !== p.pricePerUnit;
             const isBusy = busyId === p.id;
 
             return (
-              <article
-                key={p.id}
-                className="bg-white rounded-xl border border-stone-200 p-3.5 space-y-3 shadow-xs"
-              >
-                {/* Top row: thumbnail + title + edit/delete */}
+              <article key={p.id} className="py-4 space-y-3">
+                {/* Top row: thumbnail + English/Urdu name + Edit/Delete */}
                 <div className="flex items-start gap-3">
                   {p.imageUrl ? (
                     <img
@@ -381,17 +368,23 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       alt={p.nameEn}
                       loading="lazy"
                       decoding="async"
-                      className="w-14 h-14 rounded-xl object-cover border border-stone-200 shrink-0"
+                      className="w-14 h-14 rounded-xl object-cover bg-gray-50 shrink-0"
                     />
                   ) : (
-                    <div className="w-14 h-14 rounded-xl bg-stone-100 border border-stone-200 shrink-0" />
+                    <div className="w-14 h-14 rounded-xl bg-gray-100 shrink-0" />
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-[#1A201C] truncate">{p.nameEn}</h3>
-                    <p className="text-xs text-[#5C665F] font-urdu leading-relaxed py-0.5">{p.nameUr}</p>
-                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-stone-100 text-[10.5px] font-semibold text-[#5C665F]">
-                      {getCategoryLabel(p.category, lang)}
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <h3 className="text-sm font-bold text-gray-900 truncate">{p.nameEn}</h3>
+                      {p.nameUr && (
+                        <span className="text-xs text-gray-500 font-urdu leading-relaxed" dir="rtl">
+                          {p.nameUr}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600">
+                      {getCategoryLabel(p.category, 'en')}
                     </span>
                   </div>
 
@@ -400,7 +393,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       type="button"
                       onClick={() => setEditing(p)}
                       aria-label={`Edit ${p.nameEn}`}
-                      className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-600 hover:bg-stone-100"
+                      className="w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200/70 flex items-center justify-center text-gray-600"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -411,14 +404,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleConfirmDelete(p.id)}
-                          className="px-2 h-8 rounded-lg bg-red-600 text-white text-[11px] font-bold"
+                          className="px-2.5 h-8 rounded-lg bg-red-600 text-white text-[11px] font-bold"
                         >
-                          {lang === 'ur' ? 'حذف' : 'Del'}
+                          Del
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="w-7 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500"
+                          className="w-7 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-500"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -428,7 +421,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
                         aria-label={`Delete ${p.nameEn}`}
-                        className="w-8 h-8 rounded-lg border border-red-100 flex items-center justify-center text-red-600 hover:bg-red-50"
+                        className="w-8 h-8 rounded-lg bg-red-50/70 hover:bg-red-100/70 flex items-center justify-center text-red-600"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -436,10 +429,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   </div>
                 </div>
 
-                {/* Inline Price & Unit Editor */}
-                <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
+                {/* Inline Price, Unit & Toggles */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-[#5C665F]">Rs</span>
+                    <span className="text-xs font-semibold text-gray-500">Rs</span>
                     <input
                       type="number"
                       min="0"
@@ -448,8 +441,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       onChange={(e) =>
                         setQuickPrices((prev) => ({ ...prev, [p.id]: e.target.value }))
                       }
-                      className="w-24 min-h-[36px] rounded-lg border border-stone-300 px-2.5 text-sm font-bold tabular-nums text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                      className="w-24 min-h-[36px] rounded-lg bg-gray-50 border border-gray-200 px-2.5 text-sm font-bold tabular-nums text-gray-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#1B7F4B]/30"
                     />
+                    <select
+                      aria-label={`Unit for ${p.nameEn}`}
+                      disabled={isBusy}
+                      value={p.unit}
+                      onChange={(e) => handleQuickUnitChange(p, e.target.value as ProductUnit)}
+                      className="min-h-[36px] px-2 rounded-lg bg-gray-50 border border-gray-200 text-xs font-semibold text-gray-800"
+                    >
+                      {UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          / {u}
+                        </option>
+                      ))}
+                    </select>
                     {isDirty && (
                       <button
                         type="button"
@@ -459,64 +465,41 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         className="min-h-[36px] px-2.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold inline-flex items-center gap-1"
                       >
                         <Check className="w-3.5 h-3.5" />
-                        <span>{lang === 'ur' ? 'سیو' : 'Save'}</span>
+                        <span>Save</span>
                       </button>
                     )}
                   </div>
 
-                  <select
-                    aria-label={`Unit for ${p.nameEn}`}
-                    disabled={isBusy}
-                    value={p.unit}
-                    onChange={(e) => handleQuickUnitChange(p, e.target.value as ProductUnit)}
-                    className="min-h-[36px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#1A201C]"
-                  >
-                    {UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        / {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleToggleStock(p)}
+                      aria-pressed={p.inStock}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                        p.inStock
+                          ? 'bg-emerald-50 text-[#1B7F4B] hover:bg-emerald-100'
+                          : 'bg-red-50 text-red-700 hover:bg-red-100'
+                      }`}
+                    >
+                      {p.inStock ? 'In Stock' : 'Out of Stock'}
+                    </button>
 
-                {/* Toggles Row: In Stock + Show on Home Page */}
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-100">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleToggleStock(p)}
-                    aria-pressed={p.inStock}
-                    className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold border transition ${
-                      p.inStock
-                        ? 'bg-emerald-50 text-[#1B7F4B] border-emerald-200 hover:bg-emerald-100'
-                        : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                    }`}
-                  >
-                    {p.inStock
-                      ? lang === 'ur'
-                        ? 'اسٹاک میں دستیاب'
-                        : 'In Stock'
-                      : lang === 'ur'
-                      ? 'اسٹاک ختم'
-                      : 'Out of Stock'}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleToggleHome(p)}
-                    aria-pressed={p.showOnHome}
-                    className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold border transition inline-flex items-center justify-center gap-1.5 ${
-                      p.showOnHome
-                        ? 'bg-[#1B7F4B] text-white border-[#1B7F4B] hover:bg-[#15663C]'
-                        : 'bg-stone-50 text-[#5C665F] border-stone-200 hover:bg-stone-100'
-                    }`}
-                  >
-                    <Home className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {lang === 'ur' ? 'ہوم پیج' : 'Show on Home'}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleToggleHome(p)}
+                      aria-pressed={p.showOnHome}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 ${
+                        p.showOnHome
+                          ? 'bg-[#1B7F4B] text-white hover:bg-[#15663C]'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200/70'
+                      }`}
+                    >
+                      <Home className="w-3.5 h-3.5 shrink-0" />
+                      <span>Home</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );

@@ -182,6 +182,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!settingColNames.has('admin_recovery_codes_json')) {
       safeAlter("ALTER TABLE business_settings ADD COLUMN admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]';");
     }
+    if (!settingColNames.has('backup_webhook_url')) {
+      safeAlter("ALTER TABLE business_settings ADD COLUMN backup_webhook_url TEXT NOT NULL DEFAULT '';");
+    }
   }
 
   const hasRidersTable = Boolean(

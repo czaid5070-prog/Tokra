@@ -214,6 +214,39 @@ export function getStaffSessionStorageKey(): string {
   return AUTH_SESSION_KEY;
 }
 
+const MAX_SILENT_RETRIES = 2;
+const RETRY_BACKOFF_MS = 600;
+const RETRYABLE_HTTP_STATUSES = new Set([502, 503, 504, 520, 522, 524]);
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithSilentRetry(
+  url: string,
+  init: RequestInit,
+  maxRetries = MAX_SILENT_RETRIES
+): Promise<Response> {
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < maxRetries) {
+        await delayMs(RETRY_BACKOFF_MS * (attempt + 1));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await delayMs(RETRY_BACKOFF_MS * (attempt + 1));
+        continue;
+      }
+    }
+  }
+  throw lastErr ?? new Error('Temporary connection hiccup');
+}
+
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const headers = new Headers(init.headers);
@@ -230,14 +263,14 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(normalizedPath, {
+    res = await fetchWithSilentRetry(normalizedPath, {
       ...init,
       headers,
       cache: 'no-store',
       credentials: 'same-origin',
     });
   } catch {
-    throw new ApiError('Unable to reach server. Please check your internet connection and try again.', 0);
+    throw new ApiError('Request timed out. Please try again in a moment.', 0);
   }
 
   const contentType = res.headers.get('content-type') || '';
@@ -259,7 +292,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (payload === null && res.status !== 204) {
-    throw new ApiError('Unexpected server response. Please refresh and try again.', res.status);
+    throw new ApiError('Unexpected server response. Please try again.', res.status);
   }
 
   if (activeToken && !normalizedPath.startsWith('/api/auth/') && normalizedPath !== '/api/login') {
@@ -478,7 +511,7 @@ export async function fetchProducts(
     }
 
     const url = forceFresh ? `/api/products?fresh=1&_=${Date.now()}` : '/api/products';
-    const res = await fetch(url, {
+    const res = await fetchWithSilentRetry(url, {
       headers,
       cache: forceFresh ? 'no-store' : 'no-cache',
     });
@@ -507,8 +540,7 @@ export async function fetchProducts(
     writeCache(CACHE_KEYS.PRODUCTS, data.products);
     writeCache(CACHE_KEYS.PRODUCTS_META, { etag, cachedAt: Date.now() });
     return { products: data.products, fromServer: true };
-  } catch (err) {
-    console.warn('Using cached products:', err);
+  } catch {
     return { products: getCachedProducts(), fromServer: false };
   }
 }
@@ -516,7 +548,7 @@ export async function fetchProducts(
 export async function fetchBusinessSettings(forceFresh = false): Promise<BusinessSettings> {
   try {
     const url = forceFresh ? `/api/settings?fresh=1&_=${Date.now()}` : '/api/settings';
-    const res = await fetch(url, { cache: forceFresh ? 'no-store' : 'default' });
+    const res = await fetchWithSilentRetry(url, { cache: forceFresh ? 'no-store' : 'default' });
     if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
     const data = (await res.json()) as { settings: BusinessSettings };
     const settings: BusinessSettings = { ...DEFAULT_SETTINGS, ...data.settings };
@@ -913,3 +945,26 @@ export async function resetSupplierBalancesInBatches(): Promise<{
     };
   }
 }
+
+// ---------- ADMIN AUTO-BACKUP WEBHOOK (GMAIL / GOOGLE DRIVE VIA APPS SCRIPT) ----------
+
+export async function fetchBackupWebhookConfig(): Promise<{ webhookUrl: string }> {
+  return apiRequest('/api/admin/backup/config');
+}
+
+export async function saveBackupWebhookConfig(webhookUrl: string): Promise<{ ok: boolean; webhookUrl: string }> {
+  return apiRequest('/api/admin/backup/config', {
+    method: 'PUT',
+    body: JSON.stringify({ webhookUrl }),
+  });
+}
+
+export async function sendBackupNow(
+  webhookUrl?: string
+): Promise<{ ok: boolean; status: number; sentAt: string; summary: Record<string, number> }> {
+  return apiRequest('/api/admin/backup/send', {
+    method: 'POST',
+    body: JSON.stringify(webhookUrl !== undefined ? { webhookUrl } : {}),
+  });
+}
+

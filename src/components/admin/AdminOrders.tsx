@@ -1,8 +1,9 @@
-// v5 - Tokra Phase 5 Admin Orders: Compact Date+Status bar, Today & Yesterday 2-day sections, compressed archive lookup, zero popups/CSV
+// v6 - Flat modern Admin Orders with hairline dividers, visible "Filter by Date" pill, and 2-day + archive lookup
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Banknote,
+  Calendar,
   CheckCircle2,
   CreditCard,
   MapPin,
@@ -12,7 +13,6 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import { useLanguage } from '../../contexts/LanguageContext';
 import {
   adminUpdateOrder,
   fetchArchivedOrders,
@@ -37,19 +37,19 @@ interface AdminOrdersProps {
   onRefresh: () => Promise<void>;
 }
 
-const STATUS_FILTERS: { id: 'all' | OrderStatus; en: string; ur: string }[] = [
-  { id: 'all', en: 'All Statuses', ur: 'تمام اسٹیٹس' },
-  { id: 'pending', en: 'Pending', ur: 'زیرِ التواء' },
-  { id: 'confirmed', en: 'Confirmed', ur: 'تصدیق شدہ' },
-  { id: 'delivered', en: 'Delivered', ur: 'پہنچا دیا گیا' },
-  { id: 'cancelled', en: 'Cancelled', ur: 'منسوخ' },
+const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
+  { id: 'all', label: 'All Statuses' },
+  { id: 'pending', label: 'Pending' },
+  { id: 'confirmed', label: 'Confirmed' },
+  { id: 'delivered', label: 'Delivered' },
+  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 const STATUS_BADGE_MAP: Record<OrderStatus, string> = {
-  pending: 'bg-amber-50 text-amber-800 border-amber-200',
-  confirmed: 'bg-sky-50 text-sky-800 border-sky-200',
-  delivered: 'bg-emerald-50 text-[#1B7F4B] border-emerald-200',
-  cancelled: 'bg-red-50 text-red-700 border-red-200',
+  pending: 'bg-amber-50 text-amber-800',
+  confirmed: 'bg-sky-50 text-sky-800',
+  delivered: 'bg-emerald-50 text-[#1B7F4B]',
+  cancelled: 'bg-red-50 text-red-700',
 };
 
 function sortOrdersNewestFirst(list: Order[]): Order[] {
@@ -68,13 +68,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   loading = false,
   onRefresh,
 }) => {
-  const { lang, t } = useLanguage();
   const [dateFilter, setDateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
-  // Older date archive state
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
   const [archivedOrders, setArchivedOrders] = useState<Order[]>([]);
   const [archiveMeta, setArchiveMeta] = useState<{
@@ -88,7 +86,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     dateFilter && dateFilter !== todayKey && dateFilter !== yesterdayKey
   );
 
-  // Fetch archived orders automatically when an older date (< yesterday) is picked
   useEffect(() => {
     if (!isOlderDateSelected) {
       setArchivedOrders([]);
@@ -114,7 +111,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           });
           return;
         }
-        // Fallback to active orders table if not yet compressed
         const page = await fetchOrdersPage({ dateKey: dateFilter, pageSize: 100, offset: 0 });
         if (cancelled) return;
         const list = sortOrdersNewestFirst(page.orders);
@@ -196,7 +192,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     }
   };
 
-  const renderOrderCard = (order: Order, readOnly = false) => {
+  const renderOrderRow = (order: Order, readOnly = false) => {
     const isBusy = busyId === order.id;
     const isOnline = isOnlinePaymentMethod(order.paymentMethod);
     const isPaid = order.paymentStatus === 'paid';
@@ -205,51 +201,45 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       order.lat != null && order.lng != null ? buildGoogleMapsUrl(order.lat, order.lng) : null;
     const slotText =
       order.deliverySlot === 'urgent'
-        ? lang === 'ur'
-          ? 'ارجنٹ (45–60 منٹ)'
-          : 'Urgent (45–60m)'
+        ? 'Urgent (45–60m)'
         : order.deliverySlot === 'evening'
-        ? lang === 'ur'
-          ? 'شام (3–6 PM)'
-          : 'Evening (3–6 PM)'
-        : lang === 'ur'
-        ? 'صبح (9–1 PM)'
+        ? 'Evening (3–6 PM)'
         : 'Morning (9–1 PM)';
 
     return (
       <article
         key={order.id}
-        className={`bg-white rounded-xl border p-3.5 sm:p-4 space-y-3 shadow-xs ${
+        className={`py-4 space-y-3 ${
           order.isUrgent && order.status !== 'delivered' && order.status !== 'cancelled'
-            ? 'border-amber-300 ring-1 ring-amber-200/70'
-            : 'border-stone-200'
+            ? 'bg-amber-50/40 -mx-3 px-3 rounded-xl'
+            : ''
         }`}
       >
-        {/* Header row */}
+        {/* Top Row: Order # + Status + Total */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-xs font-extrabold text-[#1A201C]">
+              <span className="font-mono text-xs font-extrabold text-gray-900">
                 {order.orderNumber}
               </span>
               <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                   STATUS_BADGE_MAP[order.status] ?? STATUS_BADGE_MAP.pending
                 }`}
               >
-                {getOrderStatusLabel(order.status, lang)}
+                {getOrderStatusLabel(order.status, 'en')}
               </span>
               {order.isUrgent && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-bold">
                   <Zap className="w-3 h-3" />
-                  <span>{t.urgentBadge}</span>
+                  <span>Urgent</span>
                 </span>
               )}
             </div>
-            <p className="text-sm font-bold text-[#1A201C] mt-1 truncate">
+            <p className="text-sm font-bold text-gray-900 mt-1 truncate">
               {order.customerName}
               {order.customerPhone ? (
-                <span className="font-normal text-xs text-[#5C665F] ms-1.5 tabular-nums">
+                <span className="font-normal text-xs text-gray-500 ms-1.5 tabular-nums">
                   · {order.customerPhone}
                 </span>
               ) : null}
@@ -260,12 +250,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <div className="text-base font-extrabold text-[#1B7F4B] tabular-nums">
               {formatRs(order.total)}
             </div>
-            <div className="text-[11px] text-[#5C665F]">{slotText}</div>
+            <div className="text-[11px] text-gray-500">{slotText}</div>
           </div>
         </div>
 
-        {/* Address & Payment badges */}
-        <div className="space-y-1.5 text-xs text-[#374151]">
+        {/* Address, Note & Payment Metadata */}
+        <div className="space-y-1.5 text-xs text-gray-600">
           {(houseAddress || landmark) && (
             <p className="flex items-start gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0 mt-0.5" />
@@ -276,30 +266,28 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             </p>
           )}
           {order.note && (
-            <p className="rounded-lg bg-amber-50/70 border border-amber-100 px-2.5 py-1 text-[11px] text-amber-950">
-              <span className="font-semibold">{t.deliveryNoteLabel}</span> {order.note}
+            <p className="rounded-lg bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
+              <span className="font-semibold">Note:</span> {order.note}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-[#1A201C] text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 text-gray-800 text-[11px] font-medium">
               {isOnline ? (
                 <CreditCard className="w-3 h-3 text-[#1B7F4B]" />
               ) : (
                 <Banknote className="w-3 h-3 text-[#1B7F4B]" />
               )}
-              <span>{isOnline ? t.onlineOnDeliveryLabel : t.codLabel}</span>
+              <span>{isOnline ? 'Online on Delivery' : 'Cash on Delivery'}</span>
             </span>
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                isPaid
-                  ? 'bg-emerald-50 text-[#1B7F4B] border border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                isPaid ? 'bg-emerald-50 text-[#1B7F4B]' : 'bg-amber-50 text-amber-800'
               }`}
             >
-              {isPaid ? t.paymentReceivedBadge : t.pendingVerificationBadge}
+              {isPaid ? 'Paid' : 'Unpaid'}
             </span>
             {order.riderName && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 text-[11px] font-semibold">
                 <Truck className="w-3 h-3" />
                 <span>{order.riderName}</span>
               </span>
@@ -307,44 +295,49 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           </div>
         </div>
 
-        {/* Ordered Items */}
-        <div className="rounded-lg bg-[#FAF9F6] border border-stone-200/80 px-3 py-2 divide-y divide-stone-100">
+        {/* Flat Itemized Strip (with English + Urdu product names) */}
+        <div className="rounded-xl bg-gray-50/70 px-3 py-2.5 divide-y divide-gray-200/60">
           {order.items.map((item, idx) => (
             <div
               key={`${order.id}-${item.productId}-${idx}`}
-              className="py-1 flex items-center justify-between gap-2 text-xs"
+              className="py-1.5 first:pt-0 flex items-center justify-between gap-2 text-xs"
             >
-              <span className="text-[#1A201C] font-medium truncate">
-                {lang === 'ur' ? item.nameUr || item.nameEn : item.nameEn}
-                <span className="text-[#5C665F] ms-1">
-                  × {formatQtyLabel(item.qty, item.unit, lang)}
+              <span className="text-gray-900 font-medium truncate">
+                {item.nameEn}
+                {item.nameUr ? (
+                  <span className="font-urdu text-gray-500 font-normal ms-1.5" dir="rtl">
+                    {item.nameUr}
+                  </span>
+                ) : null}
+                <span className="text-gray-500 ms-1.5 font-normal">
+                  × {formatQtyLabel(item.qty, item.unit, 'en')}
                 </span>
               </span>
-              <span className="font-bold text-[#1A201C] tabular-nums shrink-0">
+              <span className="font-semibold text-gray-900 tabular-nums shrink-0">
                 {formatRs(item.lineTotal)}
               </span>
             </div>
           ))}
-          <div className="pt-1.5 flex items-center justify-between text-[11px] text-[#5C665F]">
+          <div className="pt-2 flex items-center justify-between text-[11px] text-gray-500">
             <span>
-              {t.subtotal}: {formatRs(order.subtotal)} · {t.deliveryFee}:{' '}
+              Subtotal {formatRs(order.subtotal)} · Delivery{' '}
               {order.deliveryFee + (order.urgentFee || 0) === 0
-                ? t.free
+                ? 'Free'
                 : formatRs(order.deliveryFee + (order.urgentFee || 0))}
             </span>
-            <span className="font-bold text-[#1A201C]">{order.deliveryDate || order.dateKey}</span>
+            <span className="font-semibold text-gray-700">{order.deliveryDate || order.dateKey}</span>
           </div>
         </div>
 
-        {/* Quick Links & Controls */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        {/* Quick Links & Rider Assignment */}
+        <div className="flex flex-wrap items-center gap-2">
           {order.customerPhone && (
             <a
               href={`tel:${order.customerPhone}`}
-              className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+              className="min-h-[36px] px-3 rounded-lg bg-gray-100 hover:bg-gray-200/70 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors"
             >
               <Phone className="w-3.5 h-3.5 text-[#1B7F4B]" />
-              <span>{lang === 'ur' ? 'کال کریں' : 'Call'}</span>
+              <span>Call</span>
             </a>
           )}
           {mapsUrl && (
@@ -352,10 +345,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               href={mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+              className="min-h-[36px] px-3 rounded-lg bg-gray-100 hover:bg-gray-200/70 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors"
             >
               <MapPin className="w-3.5 h-3.5 text-[#1B7F4B]" />
-              <span>{lang === 'ur' ? 'میپ پن' : 'Map'}</span>
+              <span>Map</span>
             </a>
           )}
 
@@ -365,11 +358,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               disabled={isBusy}
               value={order.riderId || ''}
               onChange={(e) => handleAssignRider(order, e.target.value)}
-              className="min-h-[36px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] flex-1 min-w-[140px]"
+              className="min-h-[36px] px-2.5 rounded-lg bg-gray-100 hover:bg-gray-200/60 text-xs font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 flex-1 min-w-[140px]"
             >
-              <option value="">
-                {lang === 'ur' ? '— رائیڈر منتخب کریں —' : '— Assign Rider —'}
-              </option>
+              <option value="">Assign Rider</option>
               {activeRiders.map((r) => (
                 <option key={r.id} value={r.uid}>
                   {r.name}
@@ -381,16 +372,16 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
         {/* Action Buttons for Active Orders */}
         {!readOnly && order.status !== 'cancelled' && (
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-100">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             {order.status === 'pending' && (
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleUpdateStatus(order, 'confirmed')}
-                className="min-h-[38px] px-3 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{lang === 'ur' ? 'آرڈر کنفرم کریں' : 'Confirm Order'}</span>
+                <span>Confirm</span>
               </button>
             )}
 
@@ -399,10 +390,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleUpdateStatus(order, 'delivered')}
-                className="min-h-[38px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#1B7F4B] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <Truck className="w-3.5 h-3.5" />
-                <span>{t.markDeliveredBtn}</span>
+                <span>Mark Delivered</span>
               </button>
             )}
 
@@ -411,30 +402,30 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleMarkPaymentPaid(order)}
-                className="min-h-[38px] px-3 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <Banknote className="w-3.5 h-3.5" />
-                <span>{t.paymentReceivedBtn}</span>
+                <span>Mark Paid</span>
               </button>
             )}
 
             {order.status !== 'delivered' &&
               (confirmCancelId === order.id ? (
-                <div className="inline-flex items-center gap-1.5">
+                <div className="inline-flex items-center gap-1.5 ms-auto">
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleUpdateStatus(order, 'cancelled')}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
                   >
-                    {lang === 'ur' ? 'ہاں منسوخ کریں' : 'Confirm Cancel'}
+                    Confirm Cancel
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmCancelId(null)}
-                    className="min-h-[36px] px-2 rounded-lg border border-stone-200 text-xs font-semibold text-stone-600"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-gray-100 text-xs font-semibold text-gray-600"
                   >
-                    {lang === 'ur' ? 'نہیں' : 'No'}
+                    No
                   </button>
                 </div>
               ) : (
@@ -442,10 +433,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => setConfirmCancelId(order.id)}
-                  className="min-h-[38px] px-3 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold inline-flex items-center gap-1 transition disabled:opacity-60 ms-auto"
+                  className="min-h-[36px] px-3 rounded-lg bg-red-50/70 text-red-700 hover:bg-red-100/70 text-xs font-semibold inline-flex items-center gap-1 transition disabled:opacity-60 ms-auto"
                 >
                   <XCircle className="w-3.5 h-3.5" />
-                  <span>{lang === 'ur' ? 'منسوخ' : 'Cancel'}</span>
+                  <span>Cancel</span>
                 </button>
               ))}
           </div>
@@ -455,27 +446,38 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Compact single-row horizontal filter bar: Date Picker + Status Filter (NO Export CSV, NO Colony filter) */}
+    <div className="bg-white px-4 sm:px-6 py-4 space-y-5">
+      {/* Flat Filter Bar with Visible "Filter by Date" Overlay (Never Empty Box) */}
       <div
-        className="grid grid-cols-2 gap-2 items-center bg-white rounded-xl border border-stone-200 p-2.5 shadow-xs"
+        className="grid grid-cols-2 gap-2.5 items-center pb-4 border-b border-gray-100"
         data-testid="admin-orders-filter-bar"
       >
-        <div className="relative flex items-center">
+        <div
+          className="relative flex items-center min-h-[40px] rounded-xl bg-gray-50 hover:bg-gray-100/80 px-3 transition-colors"
+          data-testid="admin-orders-date-filter"
+        >
+          <Calendar className="w-4 h-4 text-[#1B7F4B] shrink-0 me-2 pointer-events-none" />
+          <span
+            className={`text-xs sm:text-sm font-semibold truncate pointer-events-none ${
+              dateFilter ? 'text-gray-900 tabular-nums' : 'text-gray-600'
+            }`}
+          >
+            {dateFilter || 'Filter by Date'}
+          </span>
           <input
             type="date"
-            aria-label={lang === 'ur' ? 'تاریخ منتخب کریں' : 'Select order date'}
+            aria-label="Filter by Date"
             value={dateFilter}
             max={todayKey}
             onChange={(e) => setDateFilter(e.target.value)}
-            className="w-full min-h-[40px] px-2.5 pe-7 rounded-lg border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
           {dateFilter && (
             <button
               type="button"
               onClick={() => setDateFilter('')}
-              aria-label={lang === 'ur' ? 'تاریخ صاف کریں' : 'Clear date filter'}
-              className="absolute end-1.5 w-6 h-6 rounded-md flex items-center justify-center text-stone-500 hover:bg-stone-100"
+              aria-label="Clear date filter"
+              className="relative z-10 ms-auto w-6 h-6 rounded-md flex items-center justify-center text-gray-500 hover:bg-gray-200/80"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -483,14 +485,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
 
         <select
-          aria-label={lang === 'ur' ? 'اسٹیٹس فلٹر' : 'Filter by status'}
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
-          className="w-full min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+          className="w-full min-h-[40px] px-3 rounded-xl bg-gray-50 hover:bg-gray-100/80 text-xs sm:text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
         >
           {STATUS_FILTERS.map((sf) => (
             <option key={sf.id} value={sf.id}>
-              {lang === 'ur' ? sf.ur : sf.en}
+              {sf.label}
             </option>
           ))}
         </select>
@@ -499,15 +501,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       {/* Older Archived Date View */}
       {isOlderDateSelected ? (
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <Archive className="w-4 h-4 text-[#1B7F4B]" />
-              <h2 className="text-base font-extrabold text-[#1A201C]">
-                {lang === 'ur'
-                  ? `آرکائیو آرڈرز · ${dateFilter}`
-                  : `Archived Orders · ${dateFilter}`}
+              <h2 className="text-base font-extrabold text-gray-900">
+                Archived Orders · {dateFilter}
               </h2>
-              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-xs font-bold text-[#1A201C] tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-gray-100 text-xs font-bold text-gray-700 tabular-nums">
                 {filteredArchivedOrders.length}
               </span>
             </div>
@@ -515,95 +515,92 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <button
               type="button"
               onClick={() => setDateFilter('')}
-              className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-bold text-[#1B7F4B]"
+              className="min-h-[34px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-[#1B7F4B]"
             >
-              {lang === 'ur' ? 'آج اور کل کے آرڈرز دیکھیں' : 'Today & Yesterday'}
+              Back to Today & Yesterday
             </button>
           </div>
 
           {archiveMeta && (
-            <div className="text-xs font-semibold text-[#5C665F]">
-              {lang === 'ur' ? 'کل فروخت:' : 'Total Sales:'}{' '}
-              <span className="text-[#1A201C] font-bold tabular-nums">
+            <p className="text-xs font-medium text-gray-500">
+              Total Sales:{' '}
+              <span className="text-gray-900 font-bold tabular-nums">
                 {formatRs(archiveMeta.totalSales)}
               </span>
-            </div>
+            </p>
           )}
 
           {archiveLoading ? (
             <div className="space-y-3 animate-pulse">
-              <div className="h-32 bg-stone-200 rounded-xl" />
-              <div className="h-32 bg-stone-200 rounded-xl" />
+              <div className="h-28 bg-gray-100 rounded-xl" />
+              <div className="h-28 bg-gray-100 rounded-xl" />
             </div>
           ) : filteredArchivedOrders.length === 0 ? (
-            <div className="bg-white rounded-xl border border-stone-200 p-6 text-center text-sm text-[#5C665F]">
-              {lang === 'ur'
-                ? `${dateFilter} کے لیے کوئی آرڈر موجود نہیں۔`
-                : `No archived orders found for ${dateFilter}.`}
+            <div className="py-10 text-center text-sm text-gray-500">
+              No archived orders found for {dateFilter}.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-gray-100">
               {filteredArchivedOrders.map((ord) =>
-                renderOrderCard(ord, Boolean(archiveMeta?.isArchived))
+                renderOrderRow(ord, Boolean(archiveMeta?.isArchived))
               )}
             </div>
           )}
         </section>
       ) : loading ? (
         <div className="space-y-3 animate-pulse">
-          <div className="h-32 bg-stone-200 rounded-xl" />
-          <div className="h-32 bg-stone-200 rounded-xl" />
+          <div className="h-28 bg-gray-100 rounded-xl" />
+          <div className="h-28 bg-gray-100 rounded-xl" />
         </div>
       ) : (
-        /* Default 2-Day View: Today's Orders at top, Yesterday's Orders directly below */
-        <div className="space-y-6">
+        <div className="space-y-8">
           {(dateFilter === '' || dateFilter === todayKey) && (
-            <section className="space-y-2.5" aria-label="Today's Orders">
-              <div className="flex items-center justify-between gap-2">
+            <section aria-label="Today's Orders">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'آج کے آرڈرز' : "Today's Orders"}
+                  <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+                    Today&apos;s Orders
                   </h2>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-xs font-bold text-[#1B7F4B] tabular-nums">
                     {todayOrders.length}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-[#5C665F]">{todayKey}</span>
+                <span className="text-xs font-mono text-gray-400">{todayKey}</span>
               </div>
 
               {todayOrders.length === 0 ? (
-                <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-sm text-[#5C665F]">
-                  {lang === 'ur' ? 'آج کوئی آرڈر نہیں ملا۔' : 'No orders for today.'}
-                </div>
+                <p className="py-8 text-center text-sm text-gray-400">
+                  No orders for today yet.
+                </p>
               ) : (
-                <div className="space-y-3">
-                  {todayOrders.map((order) => renderOrderCard(order, false))}
+                <div className="divide-y divide-gray-100">
+                  {todayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}
             </section>
           )}
 
           {(dateFilter === '' || dateFilter === yesterdayKey) && (
-            <section className="space-y-2.5" aria-label="Yesterday's Orders">
-              <div className="flex items-center justify-between gap-2">
+            <section aria-label="Yesterday's Orders">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'کل کے آرڈرز' : "Yesterday's Orders"}
+                  <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+                    Yesterday&apos;s Orders
                   </h2>
-                  <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-xs font-bold text-[#374151] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-gray-100 text-xs font-bold text-gray-600 tabular-nums">
                     {yesterdayOrders.length}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-[#5C665F]">{yesterdayKey}</span>
+                <span className="text-xs font-mono text-gray-400">{yesterdayKey}</span>
               </div>
 
               {yesterdayOrders.length === 0 ? (
-                <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-sm text-[#5C665F]">
-                  {lang === 'ur' ? 'کل کوئی آرڈر نہیں تھا۔' : 'No orders from yesterday.'}
-                </div>
+                <p className="py-8 text-center text-sm text-gray-400">
+                  No orders from yesterday.
+                </p>
               ) : (
-                <div className="space-y-3">
-                  {yesterdayOrders.map((order) => renderOrderCard(order, false))}
+                <div className="divide-y divide-gray-100">
+                  {yesterdayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}
             </section>

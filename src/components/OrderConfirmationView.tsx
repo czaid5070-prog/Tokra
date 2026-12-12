@@ -1,4 +1,4 @@
-// v5 - Tokra Phase 4 Order Confirmation View (Clean status badge, expandable Online Payment Details, Your Orders & Repeat Order CTAs)
+// v6 - Sleek flat digital receipt Order Confirmation View with English + Urdu product names
 import React, { useState } from 'react';
 import {
   Banknote,
@@ -6,13 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Clock,
   CreditCard,
+  MapPin,
   MessageCircle,
   RotateCcw,
   Zap,
 } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
-import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings, LocalOrderRecord, Product } from '../types';
 import {
   buildWhatsAppOrderUrl,
@@ -49,162 +50,201 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   onRepeatToCart,
   onBackToShop,
 }) => {
-  const { lang, t } = useLanguage();
   const { loadRepeatOrder } = useCart();
   const isOnline = isOnlinePaymentMethod(order.paymentMethod);
   const [showPaymentCard, setShowPaymentCard] = useState(isOnline);
 
-  const businessName = lang === 'ur' ? settings.businessNameUr : settings.businessNameEn;
-  const waHref = buildWhatsAppOrderUrl(settings.whatsappNumber, order, businessName);
-  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, lang);
+  const waHref = buildWhatsAppOrderUrl(settings.whatsappNumber, order, settings.businessNameEn || 'Tokra');
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
   const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
-  const slotText = getDeliverySlotDisplayLabel(order.deliverySlot, lang);
+  const slotText = getDeliverySlotDisplayLabel(order.deliverySlot, 'en');
 
   return (
-    <div className="max-w-lg mx-auto py-8 px-4 pb-32 md:pb-24">
-      <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mx-auto">
-          <CheckCircle2 className="w-9 h-9" />
+    <div
+      data-testid="order-confirmation-view"
+      className="max-w-lg mx-auto bg-white pt-6 pb-20 px-4 sm:px-6 space-y-6"
+    >
+      {/* Top confirmation header */}
+      <div className="text-center space-y-2.5 pb-5 border-b border-gray-100">
+        <div className="w-14 h-14 rounded-full bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mx-auto">
+          <CheckCircle2 className="w-8 h-8" />
         </div>
+        <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">Order Confirmed</h1>
+        <p className="text-sm text-gray-500">
+          Thank you, <span className="font-semibold text-gray-800">{order.customerName}</span>. Your fresh produce order has been received.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <span className="font-mono text-sm font-extrabold text-gray-900 bg-gray-100 px-3 py-1 rounded-lg">
+            {formatDisplayOrderNumber(order.orderNumber)}
+          </span>
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800">
+            {getOrderStatusLabel(order.status, 'en')}
+          </span>
+          {order.isUrgent && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 px-2.5 py-1 text-xs font-bold">
+              <Zap className="w-3 h-3" />
+              <span>Urgent</span>
+            </span>
+          )}
+        </div>
+      </div>
 
-        <div className="space-y-2">
-          <h1 className="text-2xl font-extrabold text-[#1A201C]">{t.orderConfirmed}</h1>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-[#5C665F]">
-            <span>
-              {t.orderNumberLabel}:{' '}
-              <span className="font-mono font-extrabold text-[#1A201C]">
-                {formatDisplayOrderNumber(order.orderNumber)}
-              </span>
-            </span>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border bg-amber-50 text-amber-800 border-amber-200">
-              {getOrderStatusLabel(order.status, lang)}
-            </span>
+      {/* Delivery & slot metadata */}
+      <div className="space-y-2 text-xs sm:text-sm text-gray-600 pb-5 border-b border-gray-100">
+        <div className="flex items-start gap-2.5">
+          <Clock className="w-4 h-4 text-[#1B7F4B] shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-gray-900">
+              {order.deliveryDate || order.dateKey} · {slotText}
+            </p>
+            <p className="text-xs text-gray-500">Scheduled delivery window</p>
           </div>
         </div>
-
-        {/* Receipt Summary */}
-        <div className="bg-[#FAF9F6] rounded-2xl border border-stone-200 p-4 text-start space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C665F]">
-            <span>
-              {houseAddress || (order.lat != null && order.lng != null ? (lang === 'ur' ? 'GPS پن' : 'GPS Pin') : '')}
+        {(houseAddress || (order.lat != null && order.lng != null)) && (
+          <div className="flex items-start gap-2.5">
+            <MapPin className="w-4 h-4 text-[#1B7F4B] shrink-0 mt-0.5" />
+            <p className="text-gray-700">
+              {houseAddress || 'GPS Pin Location'}
               {landmark ? ` (${landmark})` : ''}
-              {` · ${order.deliveryDate || order.dateKey} · ${slotText}`}
-            </span>
-            {order.isUrgent && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-red-100 text-red-700 px-2 py-0.5 text-[11px] font-extrabold">
-                <Zap className="w-3 h-3" />
-                <span>{t.urgentBadge}</span>
-              </span>
-            )}
+            </p>
           </div>
-          <div className="divide-y divide-stone-200/70">
-            {order.items.map((item, idx) => (
-              <div key={`${item.productId}-${idx}`} className="py-2 flex justify-between text-sm">
-                <span>
-                  {lang === 'ur' ? item.nameUr : item.nameEn} ({formatQtyLabel(item.qty, item.unit, lang)})
-                </span>
-                <span className="font-semibold tabular-nums">{formatRs(item.lineTotal)}</span>
+        )}
+      </div>
+
+      {/* Flat Digital Receipt */}
+      <section aria-label="Digital receipt" className="rounded-2xl bg-gray-50/70 p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-400">
+          <span>Receipt Summary</span>
+          <span>{order.items.length} item{order.items.length === 1 ? '' : 's'}</span>
+        </div>
+
+        <div className="divide-y divide-gray-200/70">
+          {order.items.map((item, idx) => (
+            <div key={`${item.productId}-${idx}`} className="py-2.5 first:pt-0 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900 leading-snug">
+                  {item.nameEn}
+                  {item.nameUr ? (
+                    <span className="font-urdu text-gray-500 font-normal ms-1.5" dir="rtl">
+                      {item.nameUr}
+                    </span>
+                  ) : null}
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {formatQtyLabel(item.qty, item.unit, 'en')} · {formatRs(item.pricePerUnit)}/{item.unit}
+                </p>
               </div>
-            ))}
+              <span className="text-sm font-semibold text-gray-900 tabular-nums shrink-0">
+                {formatRs(item.lineTotal)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-3 border-t border-gray-200/80 space-y-1.5 text-xs sm:text-sm">
+          <div className="flex justify-between text-gray-600">
+            <span>Subtotal</span>
+            <span className="tabular-nums font-medium text-gray-900">{formatRs(order.subtotal)}</span>
           </div>
-          <div className="pt-2 border-t border-stone-200/70 flex justify-between text-xs text-[#5C665F]">
-            <span>{t.subtotal}</span>
-            <span className="tabular-nums font-medium">{formatRs(order.subtotal)}</span>
-          </div>
-          <div className="flex justify-between text-xs text-[#5C665F]">
-            <span>{t.deliveryFee}</span>
-            <span className="tabular-nums font-semibold">
-              {order.deliveryFee === 0 ? t.free : formatRs(order.deliveryFee)}
+          <div className="flex justify-between text-gray-600">
+            <span>Delivery Fee</span>
+            <span className="tabular-nums font-semibold text-gray-900">
+              {order.deliveryFee === 0 ? 'Free' : formatRs(order.deliveryFee)}
             </span>
           </div>
           {order.isUrgent && (order.urgentFee ?? 0) > 0 && (
-            <div className="flex justify-between text-xs font-semibold text-amber-700">
-              <span>{t.urgentFeeLabel}</span>
+            <div className="flex justify-between text-amber-700 font-semibold">
+              <span>Urgent Fee</span>
               <span className="tabular-nums">+{formatRs(order.urgentFee ?? 0)}</span>
             </div>
           )}
-          <div className="pt-2 border-t border-stone-200 flex justify-between font-extrabold text-[#1A201C] gap-2">
-            <span className="text-sm">{t.total}</span>
-            <span className="text-[#15803d] tabular-nums shrink-0">{formatRs(order.total)}</span>
+          <div className="pt-2.5 border-t border-gray-200 flex justify-between items-baseline">
+            <span className="text-sm font-bold text-gray-900">Total Payable</span>
+            <span className="text-lg font-extrabold text-[#1B7F4B] tabular-nums">{formatRs(order.total)}</span>
           </div>
         </div>
+      </section>
 
-        {/* Interactive Payment Details */}
-        {isOnline ? (
-          <div className="text-start space-y-2.5">
-            <button
-              type="button"
-              onClick={() => setShowPaymentCard((prev) => !prev)}
-              aria-expanded={showPaymentCard}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-50 flex items-center justify-between gap-2 transition-colors"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <CreditCard className="w-4 h-4 text-[#15803d] shrink-0" />
-                <span className="text-xs sm:text-sm font-bold text-[#14532D] truncate">{paymentLabel}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803d] shrink-0">
-                <span>{showPaymentCard ? t.hidePaymentDetails : t.viewPaymentDetails}</span>
-                {showPaymentCard ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </span>
-            </button>
-
-            {showPaymentCard && (
-              <div className="space-y-2.5">
-                <OnlinePaymentDetailsCard settings={settings} />
-                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 font-medium">
-                  {t.onlineOnDeliveryHint}
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center justify-center gap-2 rounded-xl bg-stone-50 border border-stone-200 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#1A201C]">
-            <Banknote className="w-4 h-4 text-[#15803d] shrink-0" />
-            <span>{paymentLabel}</span>
-          </div>
-        )}
-
-        {/* Primary Actions */}
+      {/* Payment Method Section */}
+      {isOnline ? (
         <div className="space-y-2.5">
           <button
             type="button"
-            onClick={onViewOrders}
-            className="w-full min-h-[48px] rounded-2xl bg-[#15803d] text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#166534] transition shadow-sm"
+            onClick={() => setShowPaymentCard((prev) => !prev)}
+            aria-expanded={showPaymentCard}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-50 flex items-center justify-between gap-2 transition-colors"
           >
-            <ClipboardList className="w-4 h-4" />
-            <span>{t.yourOrders}</span>
+            <span className="flex items-center gap-2 min-w-0">
+              <CreditCard className="w-4 h-4 text-[#1B7F4B] shrink-0" />
+              <span className="text-xs sm:text-sm font-bold text-emerald-900 truncate">{paymentLabel}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B7F4B] shrink-0">
+              <span>{showPaymentCard ? 'Hide details' : 'View details'}</span>
+              {showPaymentCard ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </span>
           </button>
 
+          {showPaymentCard && (
+            <div className="space-y-2.5">
+              <OnlinePaymentDetailsCard settings={settings} />
+              <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 font-medium">
+                You can transfer online when the rider arrives at your doorstep.
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between rounded-xl bg-gray-50/70 px-4 py-3 text-xs sm:text-sm">
+          <span className="inline-flex items-center gap-2 font-semibold text-gray-800">
+            <Banknote className="w-4 h-4 text-[#1B7F4B] shrink-0" />
+            <span>{paymentLabel}</span>
+          </span>
+          <span className="text-xs font-medium text-gray-500">Pay rider on arrival</span>
+        </div>
+      )}
+
+      {/* Clean Non-Overlapping Actions */}
+      <div className="space-y-2.5 pt-2">
+        <button
+          type="button"
+          onClick={onViewOrders}
+          className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+        >
+          <ClipboardList className="w-4 h-4" />
+          <span>Your Orders</span>
+        </button>
+
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
               loadRepeatOrder(order, products);
               onRepeatToCart();
             }}
-            className="w-full min-h-[46px] rounded-2xl bg-emerald-50 border border-emerald-200 text-[#15803d] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-emerald-100 transition"
+            className="min-h-[44px] rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors px-3"
           >
-            <RotateCcw className="w-4 h-4" />
-            <span>{t.repeatOrder}</span>
+            <RotateCcw className="w-4 h-4 shrink-0" />
+            <span>Repeat Order</span>
           </button>
 
           <a
             href={waHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[46px] rounded-2xl bg-white border border-stone-300 text-[#1A201C] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-stone-50 transition"
+            className="min-h-[44px] rounded-xl bg-gray-100 hover:bg-gray-200/70 text-gray-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors px-3"
           >
-            <MessageCircle className="w-4 h-4 text-[#15803d]" />
-            <span>{t.sendOnWhatsApp}</span>
+            <MessageCircle className="w-4 h-4 text-[#1B7F4B] shrink-0" />
+            <span>WhatsApp Copy</span>
           </a>
-
-          <button
-            type="button"
-            onClick={onBackToShop}
-            className="w-full min-h-[44px] rounded-xl text-sm font-semibold text-[#5C665F] hover:text-[#1A201C]"
-          >
-            {t.backToShop}
-          </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onBackToShop}
+          className="w-full min-h-[42px] rounded-xl text-sm font-semibold text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors"
+        >
+          Continue Shopping
+        </button>
       </div>
     </div>
   );

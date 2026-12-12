@@ -617,3 +617,83 @@ export function buildAnalyticsChartSeries(
   });
 }
 
+export interface TodayHisabKitabMetrics {
+  cashSalesToday: number;
+  customerUdhaarToday: number;
+  totalCustomerUdhaarDue: number;
+  mandiBoughtToday: number;
+  paidToSuppliersToday: number;
+  supplierRemainingUdhaar: number;
+  dailyExpensesToday: number;
+}
+
+export function calculateTodayHisabKitab(input: {
+  todayKey: string;
+  orders: Pick<Order, 'dateKey' | 'status' | 'paymentStatus' | 'total'>[];
+  purchases: Pick<Purchase, 'dateKey' | 'totalAmount' | 'amountPaidNow'>[];
+  supplierPayments: Pick<SupplierPayment, 'dateKey' | 'amount'>[];
+  suppliers: { balance: number }[];
+  expenses: Pick<Expense, 'dateKey' | 'amount'>[];
+  customerCredits: { dateKey: string; amountDue: number; amountPaid: number; balance: number }[];
+}): TodayHisabKitabMetrics {
+  const { todayKey, orders, purchases, supplierPayments, suppliers, expenses, customerCredits } = input;
+
+  const todayValidOrders = orders.filter((o) => o.dateKey === todayKey && o.status !== 'cancelled');
+  // Aaj Naqad Bika: paid orders today (or delivered cash orders if payment marked paid; fallback to all non-cancelled paid/delivered orders)
+  const cashSalesToday = Math.round(
+    todayValidOrders
+      .filter((o) => o.paymentStatus === 'paid' || o.status === 'delivered')
+      .reduce((sum, o) => sum + (Number(o.total) || 0), 0)
+  );
+
+  // Aaj Udhaar Diya: customer credit entries recorded today
+  const customerUdhaarToday = Math.round(
+    customerCredits
+      .filter((c) => c.dateKey === todayKey)
+      .reduce((sum, c) => sum + Math.max(0, Number(c.balance ?? (c.amountDue - c.amountPaid)) || 0), 0)
+  );
+
+  const totalCustomerUdhaarDue = Math.round(
+    customerCredits.reduce((sum, c) => sum + Math.max(0, Number(c.balance) || 0), 0)
+  );
+
+  // Aaj Maal Liya: today's mandi wholesale purchases
+  const todayPurchases = purchases.filter((p) => p.dateKey === todayKey);
+  const mandiBoughtToday = Math.round(
+    todayPurchases.reduce((sum, p) => sum + Math.max(0, Number(p.totalAmount) || 0), 0)
+  );
+
+  // Supplier Ko Diya: paid today on purchases + supplier udhaar payments today
+  const paidOnPurchasesToday = todayPurchases.reduce(
+    (sum, p) => sum + Math.max(0, Number(p.amountPaidNow) || 0),
+    0
+  );
+  const extraPaymentsToday = supplierPayments
+    .filter((sp) => sp.dateKey === todayKey)
+    .reduce((sum, sp) => sum + Math.max(0, Number(sp.amount) || 0), 0);
+  const paidToSuppliersToday = Math.round(paidOnPurchasesToday + extraPaymentsToday);
+
+  // Supplier Ka Baqi Udhaar: total remaining credit across all suppliers
+  const supplierRemainingUdhaar = Math.round(
+    suppliers.reduce((sum, s) => sum + Math.max(0, Number(s.balance) || 0), 0)
+  );
+
+  // Daily Operating Expenses: today's non-mandi operating expenses
+  const dailyExpensesToday = Math.round(
+    expenses
+      .filter((e) => e.dateKey === todayKey)
+      .reduce((sum, e) => sum + Math.max(0, Number(e.amount) || 0), 0)
+  );
+
+  return {
+    cashSalesToday,
+    customerUdhaarToday,
+    totalCustomerUdhaarDue,
+    mandiBoughtToday,
+    paidToSuppliersToday,
+    supplierRemainingUdhaar,
+    dailyExpensesToday,
+  };
+}
+
+

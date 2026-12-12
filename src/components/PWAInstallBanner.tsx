@@ -1,6 +1,6 @@
 // v3 - PWA install support with 1-tap install prompt, iOS guide, and non-intrusive first-visit helper banner
 import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, WifiOff, X } from 'lucide-react';
+import { Download, Smartphone, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -252,14 +252,6 @@ export const PWAInstallBanner: React.FC = () => {
   );
 };
 
-export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = ({ apiOffline = false }) => {
-  const { t } = useLanguage();
-  if (!apiOffline) return null;
-
-  return (
-    <div className="bg-amber-600 text-white text-xs font-medium px-4 py-2 flex items-center justify-center gap-2">
-      <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      <span>{t.offlineBanner}</span>
-    </div>
-  );
+export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = () => {
+  return null;
 };

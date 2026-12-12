@@ -210,6 +210,20 @@ function isSafeUrlOrEmpty(raw: string): boolean {
   return trimmed.startsWith('https://') || trimmed.startsWith('http://');
 }
 
+export function isValidGoogleAppsScriptWebhookUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'script.google.com' || host === 'script.googleusercontent.com';
+  } catch {
+    return false;
+  }
+}
+
 async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   try {
     await db.prepare(sql).run();
@@ -287,6 +301,7 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_business_name TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_qr_code TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE business_settings ADD COLUMN online_till_id TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN backup_webhook_url TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE business_settings ADD COLUMN admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]'");
 
   await safeRun(db, "ALTER TABLE riders ADD COLUMN username TEXT NOT NULL DEFAULT ''");
@@ -538,7 +553,130 @@ export async function archiveOldOrders(
   }
 
   await db.batch(batchStmts);
+
+  // Trigger automatic daily backup webhook (fail-safe so archival never fails)
+  try {
+    const webhookUrl = await getSavedBackupWebhookUrl(db);
+    if (webhookUrl && isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
+      await postBackupToWebhook(db, webhookUrl, 'auto_archive');
+    }
+  } catch (err) {
+    console.error('Auto-backup webhook delivery failed during archival:', err);
+  }
+
   return { archivedOrdersCount: oldOrders.length, archivedDays: byDate.size };
+}
+
+async function getSavedBackupWebhookUrl(db: D1DatabaseLike): Promise<string> {
+  const row = await db
+    .prepare('SELECT backup_webhook_url FROM business_settings WHERE id = ? LIMIT 1')
+    .bind('business')
+    .first<{ backup_webhook_url?: string }>();
+  return String(row?.backup_webhook_url ?? '').trim();
+}
+
+async function buildFullBackupPayload(
+  db: D1DatabaseLike,
+  trigger: 'manual' | 'auto_archive'
+): Promise<{
+  app: string;
+  trigger: string;
+  exportedAt: string;
+  dateKey: string;
+  summary: Record<string, number>;
+  data: Record<string, unknown[]>;
+}> {
+  const [
+    ordersRes,
+    archivedRes,
+    productsRes,
+    customersRes,
+    suppliersRes,
+    purchasesRes,
+    paymentsRes,
+    expensesRes,
+    creditsRes,
+    summariesRes,
+    settingsRes,
+  ] = await Promise.all([
+    db.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM archived_orders ORDER BY date_key DESC LIMIT 500').all(),
+    db.prepare('SELECT id, name_en, name_ur, category, price_per_unit, unit, in_stock, show_on_home, sort_order, updated_at FROM products ORDER BY sort_order ASC LIMIT 2000').all(),
+    db.prepare('SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT 5000').all(),
+    db.prepare('SELECT * FROM suppliers LIMIT 2000').all(),
+    db.prepare('SELECT * FROM purchases ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM supplier_payments ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, date_key, category, amount, note, created_at FROM expenses ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM customer_credit ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM daily_summary ORDER BY date_key DESC LIMIT 1000').all(),
+    db.prepare('SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_till_id, updated_at FROM business_settings LIMIT 5').all(),
+  ]);
+
+  const data = {
+    orders: ordersRes.results ?? [],
+    archivedOrders: archivedRes.results ?? [],
+    products: productsRes.results ?? [],
+    customers: customersRes.results ?? [],
+    suppliers: suppliersRes.results ?? [],
+    purchases: purchasesRes.results ?? [],
+    supplierPayments: paymentsRes.results ?? [],
+    expenses: expensesRes.results ?? [],
+    customerCredit: creditsRes.results ?? [],
+    dailySummaries: summariesRes.results ?? [],
+    settings: settingsRes.results ?? [],
+  };
+
+  return {
+    app: 'Tokra',
+    trigger,
+    exportedAt: new Date().toISOString(),
+    dateKey: getTodayDateKey(),
+    summary: {
+      orders: data.orders.length,
+      archivedDays: data.archivedOrders.length,
+      products: data.products.length,
+      customers: data.customers.length,
+      suppliers: data.suppliers.length,
+      purchases: data.purchases.length,
+      expenses: data.expenses.length,
+      customerCredit: data.customerCredit.length,
+    },
+    data,
+  };
+}
+
+async function postBackupToWebhook(
+  db: D1DatabaseLike,
+  webhookUrl: string,
+  trigger: 'manual' | 'auto_archive'
+): Promise<{ status: number; sentAt: string; summary: Record<string, number> }> {
+  if (!isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
+    throw new RequestValidationError(
+      'Webhook URL must be a valid HTTPS Google Apps Script URL (https://script.google.com/...).',
+      400
+    );
+  }
+
+  const payload = await buildFullBackupPayload(db, trigger);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new RequestValidationError(`Backup webhook responded with HTTP ${res.status}.`, 502);
+    }
+    return { status: res.status, sentAt: payload.exportedAt, summary: payload.summary };
+  } catch (err) {
+    if (err instanceof RequestValidationError) throw err;
+    throw new RequestValidationError('Could not deliver backup to the Google Apps Script URL. Check deployment permissions (Anyone).', 502);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 async function maybeArchiveOldOrders(db: D1DatabaseLike): Promise<void> {
@@ -2037,43 +2175,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!custRow) return errorResponse('Customer profile not found', 404);
 
       const cleanPhone = String(custRow.phone ?? '').replace(/\D/g, '');
-      const [activeRes, archivedRes] = await Promise.all([
-        env.DB.prepare(
-          'SELECT * FROM orders WHERE customer_id = ? OR customer_phone = ? ORDER BY created_at DESC LIMIT 100'
-        )
-          .bind(custRow.id, cleanPhone)
-          .all(),
-        env.DB.prepare(
-          'SELECT compressed_payload FROM archived_customer_orders WHERE customer_key = ? ORDER BY date_key DESC LIMIT 60'
-        )
-          .bind(custRow.id)
-          .all<{ compressed_payload: string }>(),
-      ]);
+      const cutoffDateKey = getYesterdayDateKey(); // Strictly show last 2 days (Today + Yesterday)
+      const activeRes = await env.DB.prepare(
+        'SELECT * FROM orders WHERE (customer_id = ? OR customer_phone = ?) AND date_key >= ? ORDER BY created_at DESC LIMIT 100'
+      )
+        .bind(custRow.id, cleanPhone, cutoffDateKey)
+        .all();
 
       const activeOrders = (activeRes.results ?? []).map(mapOrderRow);
-      const archivedOrders: Order[] = [];
-      for (const row of archivedRes.results ?? []) {
-        try {
-          const parsed = JSON.parse(String(row.compressed_payload ?? '[]')) as CompactArchivedOrder[];
-          if (Array.isArray(parsed)) {
-            for (const item of parsed) {
-              archivedOrders.push(expandArchivedOrder(item));
-            }
-          }
-        } catch {
-          // Ignore malformed archive row
-        }
-      }
-
-      const seenIds = new Set<string>();
-      const combined: Order[] = [];
-      for (const o of [...activeOrders, ...archivedOrders]) {
-        if (!seenIds.has(o.id)) {
-          seenIds.add(o.id);
-          combined.push(o);
-        }
-      }
-      return jsonResponse({ orders: combined });
+      return jsonResponse({ orders: activeOrders });
     }
 
     if (path === '/api/customer/profile' && method === 'PUT') {
@@ -2973,6 +3083,51 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           .run();
         await invalidateSettingsCache(env.DB, url.origin);
         return jsonResponse({ ok: true });
+      }
+
+      // Admin-only Auto-Backup Webhook configuration & manual trigger (never exposed on public /api/settings)
+      if (path === '/api/admin/backup/config' && method === 'GET') {
+        const webhookUrl = await getSavedBackupWebhookUrl(env.DB);
+        return jsonResponse({ webhookUrl });
+      }
+
+      if (path === '/api/admin/backup/config' && method === 'PUT') {
+        const body = await readJsonBody<{ webhookUrl?: string }>(request, AUTH_JSON_MAX_BYTES);
+        if (!body) return errorResponse('Invalid backup configuration payload', 400);
+        const webhookUrl = String(body.webhookUrl ?? '').trim();
+        if (webhookUrl && !isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
+          return errorResponse(
+            'Webhook URL must start with https://script.google.com/ or https://script.googleusercontent.com/',
+            400
+          );
+        }
+        await env.DB.prepare(
+          `INSERT INTO business_settings (id, backup_webhook_url, updated_at)
+           VALUES ('business', ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             backup_webhook_url = excluded.backup_webhook_url,
+             updated_at = datetime('now')`
+        )
+          .bind(webhookUrl)
+          .run();
+        return jsonResponse({ ok: true, webhookUrl });
+      }
+
+      if (path === '/api/admin/backup/send' && method === 'POST') {
+        const body = await readJsonBody<{ webhookUrl?: string }>(request, AUTH_JSON_MAX_BYTES);
+        const overrideUrl = typeof body?.webhookUrl === 'string' ? body.webhookUrl.trim() : '';
+        const targetUrl = overrideUrl || (await getSavedBackupWebhookUrl(env.DB));
+        if (!targetUrl) {
+          return errorResponse('Please enter and save a Google Apps Script Webhook URL first.', 400);
+        }
+        if (!isValidGoogleAppsScriptWebhookUrl(targetUrl)) {
+          return errorResponse(
+            'Webhook URL must start with https://script.google.com/ or https://script.googleusercontent.com/',
+            400
+          );
+        }
+        const result = await postBackupToWebhook(env.DB, targetUrl, 'manual');
+        return jsonResponse({ ok: true, ...result });
       }
 
       // Orders management with incremental ?since=<iso_timestamp> polling & auto-archival

@@ -7,6 +7,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
   archiveOldOrders,
   handleApiRequest,
+  isValidGoogleAppsScriptWebhookUrl,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
   type D1ResultLike,
@@ -1073,5 +1074,123 @@ test('Worker serves / and /og-tokra.jpg directly with 200 OK and no redirect loo
   assert.equal(noRedirect.status, 200);
   assert.match(noRedirect.headers.get('Content-Type') || '', /text\/html/);
 });
+
+test('Auto-backup webhook validates Google Apps Script HTTPS URLs, stays admin-only, and never leaks on public /api/settings', async () => {
+  assert.equal(
+    isValidGoogleAppsScriptWebhookUrl('https://script.google.com/macros/s/AKfycb12345/exec'),
+    true
+  );
+  assert.equal(
+    isValidGoogleAppsScriptWebhookUrl('https://script.googleusercontent.com/macros/echo?user_content_key=abc'),
+    true
+  );
+  assert.equal(isValidGoogleAppsScriptWebhookUrl('http://script.google.com/macros/s/abc/exec'), false);
+  assert.equal(isValidGoogleAppsScriptWebhookUrl('https://localhost:3000/backup'), false);
+  assert.equal(isValidGoogleAppsScriptWebhookUrl('https://169.254.169.254/latest/meta-data'), false);
+  assert.equal(isValidGoogleAppsScriptWebhookUrl('https://evil.example.com/hook'), false);
+  assert.equal(isValidGoogleAppsScriptWebhookUrl('https://user:pass@script.google.com/macros/s/abc/exec'), false);
+
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.95');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // Unauthenticated access rejected
+  const unauthGet = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/backup/config'),
+    env
+  );
+  assert.equal(unauthGet.status, 403);
+
+  // Invalid URL rejected with 400
+  const badUrlRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/backup/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ webhookUrl: 'https://evil.example.com/steal' }),
+    }),
+    env
+  );
+  assert.equal(badUrlRes.status, 400);
+
+  // Valid Google Apps Script URL saved
+  const validUrl = 'https://script.google.com/macros/s/AKfycbTestWebhook123/exec';
+  const saveRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/backup/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ webhookUrl: validUrl }),
+    }),
+    env
+  );
+  assert.equal(saveRes.status, 200);
+
+  const getCfgRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/backup/config', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(getCfgRes.status, 200);
+  const cfgBody = (await getCfgRes.json()) as { webhookUrl: string };
+  assert.equal(cfgBody.webhookUrl, validUrl);
+
+  // Public /api/settings MUST NOT expose backupWebhookUrl
+  const pubSettingsRes = await handleApiRequest(
+    new Request('https://tokra.test/api/settings'),
+    env
+  );
+  assert.equal(pubSettingsRes.status, 200);
+  const pubBody = (await pubSettingsRes.json()) as { settings: Record<string, unknown> };
+  assert.equal('backupWebhookUrl' in pubBody.settings, false);
+});
+
+test('GET /api/customer/orders strictly returns only last 2 days (Today and Yesterday)', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const today = getTodayDateKey();
+  const yesterday = getYesterdayDateKey();
+  const oldDate = '2026-11-01';
+
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.96' },
+      body: JSON.stringify({
+        name: 'Tariq Mahmood',
+        username: 'tariq_2day',
+        phone: '03005554433',
+        password: 'CustomerPassword123!',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regJson = (await regRes.json()) as { token: string; user: { uid: string } };
+
+  const insertOrder = sqliteDb.prepare(
+    `INSERT INTO orders (
+       id, order_number, customer_id, customer_name, customer_phone, house_no,
+       delivery_slot, delivery_date, items_json, subtotal, delivery_fee, total,
+       payment_method, payment_status, status, date_key
+     ) VALUES (?, ?, ?, 'Tariq Mahmood', '03005554433', 'House 5',
+       'morning', ?, '[]', 200, 50, 250, 'cod', 'pending', 'pending', ?)`
+  );
+  insertOrder.run('ord_OldCustomerOrder1234', 'TK-1101-0001', regJson.user.uid, oldDate, oldDate);
+  insertOrder.run('ord_YestCustomerOrder123', 'TK-1210-0002', regJson.user.uid, yesterday, yesterday);
+  insertOrder.run('ord_TodayCustomerOrder12', 'TK-1211-0003', regJson.user.uid, today, today);
+
+  const custOrdersRes = await handleApiRequest(
+    new Request('https://tokra.test/api/customer/orders', {
+      headers: { Authorization: `Bearer ${regJson.token}` },
+    }),
+    env
+  );
+  assert.equal(custOrdersRes.status, 200);
+  const custOrdersJson = (await custOrdersRes.json()) as { orders: Array<{ id: string; dateKey: string }> };
+  assert.equal(custOrdersJson.orders.length, 2);
+  assert.ok(custOrdersJson.orders.every((o) => o.dateKey >= yesterday));
+  assert.ok(!custOrdersJson.orders.some((o) => o.id === 'ord_OldCustomerOrder1234'));
+});
+
 
 

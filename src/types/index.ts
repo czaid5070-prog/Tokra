@@ -188,6 +188,7 @@ export interface BusinessSettings {
   onlineBusinessName: string;
   onlineQrCode: string;
   onlineTillId: string;
+  backupWebhookUrl?: string;
   updatedAt?: unknown;
 }
 

@@ -1,0 +1,241 @@
+// v1 - Flat, modern borderless ProductCard (Blinkit / Krave Mart grocery aesthetic)
+import React, { useState } from 'react';
+import { Check, Minus, Plus, Sprout } from 'lucide-react';
+import type { Product } from '../types';
+import { formatQtyLabel, formatRs } from '../utils/calculations';
+
+interface ProductCardProps {
+  product: Product;
+  cartQty: number;
+  onUpdateCart: (product: Product, qty: number) => void;
+}
+
+const KG_PRESETS = [
+  { label: '250g', qty: 0.25 },
+  { label: '500g', qty: 0.5 },
+  { label: '750g', qty: 0.75 },
+  { label: '1kg', qty: 1 },
+];
+
+const UNIT_PRESETS = [
+  { label: '1', qty: 1 },
+  { label: '2', qty: 2 },
+  { label: '3', qty: 3 },
+  { label: '4', qty: 4 },
+];
+
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  cartQty,
+  onUpdateCart,
+}) => {
+  const isKg = product.unit === 'kg';
+  const defaultQty = isKg ? 0.5 : 1;
+  const [selectedQty, setSelectedQty] = useState<number>(defaultQty);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customInput, setCustomInput] = useState('');
+
+  const activeQty = cartQty > 0 ? cartQty : selectedQty;
+  const presets = isKg ? KG_PRESETS : UNIT_PRESETS;
+  const unitSuffix =
+    product.unit === 'kg' ? 'per kg' : product.unit === 'dozen' ? 'per dozen' : 'per bunch';
+
+  const applyCustomWeight = () => {
+    const raw = Number(customInput);
+    if (!Number.isFinite(raw) || raw <= 0) return;
+    const qtyVal = isKg ? (raw >= 50 ? raw / 1000 : raw) : raw;
+    const normalized = Number(qtyVal.toFixed(3));
+    setSelectedQty(normalized);
+    onUpdateCart(product, normalized);
+    setCustomOpen(false);
+  };
+
+  return (
+    <article
+      className="bg-white flex flex-col justify-between min-w-0 overflow-hidden group"
+      data-testid={`product-card-${product.id}`}
+    >
+      {/* Top: Clean borderless image & crisp typography */}
+      <div className="min-w-0">
+        <div className="relative aspect-[4/3] rounded-2xl bg-gray-50/80 overflow-hidden">
+          {product.imageUrl ? (
+            <img
+              src={product.imageUrl}
+              alt={`${product.nameEn} ${product.nameUr}`}
+              loading="lazy"
+              decoding="async"
+              width={400}
+              height={300}
+              referrerPolicy="no-referrer"
+              className={`w-full h-full object-cover transition-transform duration-300 ${
+                product.inStock ? 'group-hover:scale-105' : 'opacity-50 grayscale'
+              }`}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-emerald-50/60 text-[#1B7F4B] p-3 text-center">
+              <Sprout className="w-7 h-7 mb-1" aria-hidden="true" />
+              <span className="text-xs font-semibold line-clamp-1">{product.nameEn}</span>
+            </div>
+          )}
+
+          {!product.inStock && (
+            <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+              <span className="px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-semibold">
+                Out of Stock
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="pt-2.5 pb-2 px-0.5 space-y-0.5 min-w-0">
+          <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1">
+            {product.nameEn}
+          </h3>
+          {product.nameUr && (
+            <p className="text-xs sm:text-[13px] text-gray-500 font-urdu leading-relaxed truncate" dir="rtl">
+              {product.nameUr}
+            </p>
+          )}
+          <div className="pt-0.5 flex items-baseline gap-1 flex-wrap">
+            <span className="text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums">
+              Rs. {Math.round(product.pricePerUnit).toLocaleString('en-PK')}
+            </span>
+            <span className="text-[11px] text-gray-500">/ {unitSuffix}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Controls: 4 weights in 1 row -> Custom button -> Full-width Add to Cart */}
+      <div className="pt-1 space-y-1.5 min-w-0">
+        {!product.inStock ? (
+          <button
+            type="button"
+            disabled
+            className="w-full min-h-[38px] rounded-xl bg-gray-100 text-gray-400 text-xs font-semibold cursor-not-allowed"
+          >
+            Out of Stock
+          </button>
+        ) : (
+          <>
+            {/* Row 1: All 4 preset weights in ONE single horizontal row with zero overflow */}
+            <div className="grid grid-cols-4 gap-1 min-w-0" data-testid="weight-presets-row">
+              {presets.map((preset) => {
+                const isSelected = Math.abs(activeQty - preset.qty) < 0.001;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    aria-label={`${product.nameEn} ${preset.label}`}
+                    onClick={() => {
+                      setSelectedQty(preset.qty);
+                      setCustomOpen(false);
+                      if (cartQty > 0) onUpdateCart(product, preset.qty);
+                    }}
+                    className={`min-w-0 h-7 px-0.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center ${
+                      isSelected
+                        ? 'bg-[#1B7F4B] text-white'
+                        : 'bg-gray-100/90 text-gray-700 hover:bg-emerald-50 hover:text-[#1B7F4B]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Row 2: Full-width Custom weight toggle button */}
+            <button
+              type="button"
+              onClick={() => setCustomOpen((v) => !v)}
+              aria-expanded={customOpen}
+              className={`w-full h-7 rounded-lg text-[11px] font-semibold transition-colors ${
+                customOpen
+                  ? 'bg-emerald-50 text-[#1B7F4B]'
+                  : 'bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-[#111827]'
+              }`}
+            >
+              Custom
+            </button>
+
+            {customOpen && (
+              <div className="flex items-center gap-1 min-w-0">
+                <input
+                  type="number"
+                  min={isKg ? 100 : 1}
+                  step={isKg ? 50 : 1}
+                  placeholder={isKg ? 'Grams (e.g. 600)' : 'Qty'}
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      applyCustomWeight();
+                    }
+                  }}
+                  className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:bg-white"
+                />
+                <button
+                  type="button"
+                  aria-label="Apply custom weight"
+                  onClick={applyCustomWeight}
+                  className="w-8 h-8 rounded-lg bg-[#1B7F4B] text-white flex items-center justify-center shrink-0 hover:bg-[#15663C]"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Row 3: Full-width Emerald Add to Cart CTA or Stepper */}
+            {cartQty > 0 ? (
+              <div className="flex items-center justify-between gap-1 bg-emerald-50/90 rounded-xl px-1 py-1 min-w-0">
+                <button
+                  type="button"
+                  aria-label={`Decrease ${product.nameEn}`}
+                  onClick={() => {
+                    const step = isKg ? 0.25 : 1;
+                    const next = Number((cartQty - step).toFixed(3));
+                    onUpdateCart(product, next > 0 ? next : 0);
+                  }}
+                  className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[#1B7F4B] hover:bg-emerald-100 shrink-0 shadow-2xs"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="text-center min-w-0 px-0.5">
+                  <div className="text-[11px] font-bold text-[#1B7F4B] tabular-nums truncate leading-tight">
+                    {formatQtyLabel(cartQty, product.unit, 'en')}
+                  </div>
+                  <div className="text-[10px] font-semibold text-emerald-900 tabular-nums truncate leading-tight">
+                    {formatRs(Math.round(cartQty * product.pricePerUnit))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label={`Increase ${product.nameEn}`}
+                  onClick={() => {
+                    const step = isKg ? 0.25 : 1;
+                    onUpdateCart(product, Number((cartQty + step).toFixed(3)));
+                  }}
+                  className="w-8 h-8 rounded-lg bg-[#1B7F4B] flex items-center justify-center text-white hover:bg-[#15663C] shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onUpdateCart(product, activeQty)}
+                className="w-full min-h-[38px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] active:scale-[0.98] text-white text-xs sm:text-[13px] font-semibold transition flex items-center justify-center px-2"
+              >
+                <span className="truncate">Add to cart</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+};
+
+export default ProductCard;

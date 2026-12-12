@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   online_business_name TEXT NOT NULL DEFAULT '',
   online_qr_code TEXT NOT NULL DEFAULT '',
   online_till_id TEXT NOT NULL DEFAULT '',
+  backup_webhook_url TEXT NOT NULL DEFAULT '',
   admin_recovery_codes_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

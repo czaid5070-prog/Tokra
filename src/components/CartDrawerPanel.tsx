@@ -85,7 +85,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                 const lineTotal = Math.round(item.qty * item.product.pricePerUnit);
                 return (
                   <li key={item.product.id} className="py-3.5 flex items-center gap-3">
-                    <div className="w-14 h-14 rounded-xl bg-stone-50 border border-stone-100 overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="w-14 h-14 rounded-xl bg-gray-50 overflow-hidden shrink-0 flex items-center justify-center">
                       {item.product.imageUrl ? (
                         <img
                           src={item.product.imageUrl}
@@ -101,9 +101,16 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
 
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-bold text-[#1A201C] leading-snug line-clamp-2">
-                          {lang === 'ur' ? item.product.nameUr : item.product.nameEn}
-                        </p>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-[#1A201C] leading-snug line-clamp-1">
+                            {item.product.nameEn}
+                          </p>
+                          {item.product.nameUr && (
+                            <p className="text-xs text-gray-500 font-urdu leading-relaxed truncate" dir="rtl">
+                              {item.product.nameUr}
+                            </p>
+                          )}
+                        </div>
                         <button
                           type="button"
                           aria-label={`Remove ${item.product.nameEn}`}
@@ -115,29 +122,29 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <div className="inline-flex items-center border border-stone-200 rounded-lg bg-[#FAF9F6]">
+                        <div className="inline-flex items-center rounded-lg bg-gray-100/80">
                           <button
                             type="button"
                             aria-label={`Decrease ${item.product.nameEn}`}
                             onClick={() => onUpdateQty(item.product, Number((item.qty - step).toFixed(3)))}
-                            className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-s-lg transition"
+                            className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-gray-200/70 rounded-s-lg transition"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="px-2.5 text-xs font-bold text-[#1A201C] tabular-nums min-w-[54px] text-center">
-                            {formatQtyLabel(item.qty, item.product.unit, lang)}
+                            {formatQtyLabel(item.qty, item.product.unit, 'en')}
                           </span>
                           <button
                             type="button"
                             aria-label={`Increase ${item.product.nameEn}`}
                             onClick={() => onUpdateQty(item.product, Number((item.qty + step).toFixed(3)))}
-                            className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-e-lg transition"
+                            className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-gray-200/70 rounded-e-lg transition"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        <span className="text-sm font-extrabold text-[#15803d] tabular-nums">
+                        <span className="text-sm font-extrabold text-[#1B7F4B] tabular-nums">
                           {formatRs(lineTotal)}
                         </span>
                       </div>

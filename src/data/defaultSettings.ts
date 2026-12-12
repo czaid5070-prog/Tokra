@@ -17,4 +17,5 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   onlineBusinessName: '',
   onlineQrCode: '',
   onlineTillId: '',
+  backupWebhookUrl: '',
 };

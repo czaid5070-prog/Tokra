@@ -15,6 +15,7 @@ import {
   calculateLineTotal,
   calculateMandiDailyResult,
   calculateRemainingUdhaar,
+  calculateTodayHisabKitab,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
@@ -413,4 +414,49 @@ test('Phase 6 helpers: calculateRemainingUdhaar, resolveAnalyticsDateRange, buil
   assert.equal(series[1].netProfit, 1200);
   assert.equal(series[1].shortLabel, '10 Dec');
 });
+
+test('calculateTodayHisabKitab computes all 6 daily accounting metrics accurately', () => {
+  const todayKey = '2026-12-11';
+  const metrics = calculateTodayHisabKitab({
+    todayKey,
+    orders: [
+      { dateKey: todayKey, status: 'delivered', paymentStatus: 'paid', total: 1200 },
+      { dateKey: todayKey, status: 'pending', paymentStatus: 'paid', total: 400 },
+      { dateKey: todayKey, status: 'pending', paymentStatus: 'pending', total: 500 },
+      { dateKey: todayKey, status: 'cancelled', paymentStatus: 'paid', total: 900 },
+      { dateKey: '2026-12-10', status: 'delivered', paymentStatus: 'paid', total: 2000 },
+    ],
+    customerCredits: [
+      { dateKey: todayKey, amountDue: 600, amountPaid: 100, balance: 500 },
+      { dateKey: '2026-12-10', amountDue: 800, amountPaid: 200, balance: 600 },
+    ],
+    purchases: [
+      { dateKey: todayKey, totalAmount: 3000, amountPaidNow: 2000 },
+      { dateKey: '2026-12-10', totalAmount: 4000, amountPaidNow: 4000 },
+    ],
+    suppliers: [
+      { balance: 1500 },
+      { balance: 0 },
+      { balance: -50 },
+    ],
+    supplierPayments: [
+      { dateKey: todayKey, amount: 500 },
+      { dateKey: '2026-12-10', amount: 1000 },
+    ],
+    expenses: [
+      { dateKey: todayKey, amount: 350 },
+      { dateKey: todayKey, amount: 150 },
+      { dateKey: '2026-12-10', amount: 700 },
+    ],
+  });
+
+  assert.equal(metrics.cashSalesToday, 1600);
+  assert.equal(metrics.customerUdhaarToday, 500);
+  assert.equal(metrics.totalCustomerUdhaarDue, 1100);
+  assert.equal(metrics.mandiBoughtToday, 3000);
+  assert.equal(metrics.paidToSuppliersToday, 2500);
+  assert.equal(metrics.supplierRemainingUdhaar, 1500);
+  assert.equal(metrics.dailyExpensesToday, 500);
+});
+
 

@@ -223,11 +223,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {activeTab === 'expenses' && (
-        <AdminExpensesReports mode="expenses" onDataChanged={loadInitialOrdersAndRiders} />
+        <AdminExpensesReports
+          mode="expenses"
+          orders={orders}
+          todayKey={todayKey}
+          onDataChanged={loadInitialOrdersAndRiders}
+        />
       )}
 
       {activeTab === 'reports' && (
-        <AdminExpensesReports mode="reports" onDataChanged={loadInitialOrdersAndRiders} />
+        <AdminExpensesReports
+          mode="reports"
+          orders={orders}
+          todayKey={todayKey}
+          onDataChanged={loadInitialOrdersAndRiders}
+        />
       )}
 
       {activeTab === 'riders' && (

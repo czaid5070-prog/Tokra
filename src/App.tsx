@@ -1,11 +1,10 @@
 // v5 - Tokra Phase 2: sticky header, clean drawer, floating bottom-right cart, no bottom nav bar
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Menu, Search, X } from 'lucide-react';
+import { Menu, Search, X } from 'lucide-react';
 import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
-import { OfflineIndicator } from './components/PWAInstallBanner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
@@ -70,7 +69,7 @@ function PanelSkeleton() {
 }
 
 function AppContent() {
-  const { lang, toggleLang, t } = useLanguage();
+  const { t } = useLanguage();
   const { user, role, loading: authLoading, signOut } = useAuth();
   const { items } = useCart();
 
@@ -81,7 +80,6 @@ function AppContent() {
   const [settings, setSettings] = useState<BusinessSettings>(() => getCachedSettings());
   const [loadingProducts, setLoadingProducts] = useState<boolean>(() => !hasCachedProducts());
   const [cartOpen, setCartOpen] = useState(false);
-  const [apiOffline, setApiOffline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -152,7 +150,6 @@ function AppContent() {
 
       setProducts(prodRes.products);
       setSettings(setRes);
-      setApiOffline(!prodRes.fromServer);
     } finally {
       setLoadingProducts(false);
     }
@@ -195,41 +192,38 @@ function AppContent() {
     [items, settings.standardDeliveryFee, settings.deliveryFee, settings.freeDeliveryAbove]
   );
 
-  const brandName =
-    lang === 'ur' ? settings.businessNameUr || 'ٹوکرہ' : settings.businessNameEn || 'Tokra';
+  const brandName = settings.businessNameEn || 'Tokra';
 
   const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
 
   const adminNavItems: { id: AdminTab; label: string }[] = useMemo(
     () => [
-      { id: 'orders', label: lang === 'ur' ? 'آرڈرز' : 'Orders' },
-      { id: 'items', label: lang === 'ur' ? 'اشیاء اور ریٹس' : 'Items' },
-      { id: 'expenses', label: lang === 'ur' ? 'اخراجات' : 'Expenses' },
-      { id: 'reports', label: lang === 'ur' ? 'فروخت اور منافع' : 'Sales & Profit' },
-      { id: 'riders', label: lang === 'ur' ? 'رائیڈرز' : 'Riders' },
-      { id: 'settings', label: lang === 'ur' ? 'سیٹنگز' : 'Settings' },
+      { id: 'orders', label: 'Orders' },
+      { id: 'items', label: 'Items' },
+      { id: 'expenses', label: 'Expenses' },
+      { id: 'reports', label: 'Sales & Profit' },
+      { id: 'riders', label: 'Riders' },
+      { id: 'settings', label: 'Settings' },
     ],
-    [lang]
+    []
   );
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#1A201C]">
-      <OfflineIndicator apiOffline={apiOffline} />
-
-      <header className="sticky top-0 z-50 bg-white border-b border-gray-200/90 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3.5 min-h-[82px] sm:min-h-[90px] grid grid-cols-[auto_1fr_auto] items-center gap-2">
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 min-h-[78px] sm:min-h-[84px] grid grid-cols-[44px_1fr_44px] items-center gap-2">
           {/* Left: Green square hamburger menu button */}
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            aria-label={lang === 'ur' ? 'مینو کھولیں' : 'Open menu'}
+            aria-label="Open menu"
             aria-expanded={menuOpen}
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] focus-visible:ring-offset-2"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] focus-visible:ring-offset-2"
           >
             <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
-          {/* Center: Prominent Tokra Logo + FRESH & CLEAN inside taller sticky top bar */}
+          {/* Center: Prominent Tokra Logo + FRESH & CLEAN dead-center */}
           <a
             href={isAdminScreen ? '/admin' : '/'}
             onClick={(e) => {
@@ -259,33 +253,23 @@ function AppContent() {
             </span>
           </a>
 
-          {/* Right: Search icon (storefront only) + Urdu / English switcher */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-end">
+          {/* Right: Search icon (storefront) or symmetric spacer (staff views) */}
+          <div className="flex items-center justify-end w-11 h-11 shrink-0">
             {!isAdminScreen && route.name !== 'rider' && (
               <button
                 type="button"
                 onClick={handleToggleSearch}
-                aria-label={lang === 'ur' ? 'تلاش کریں' : 'Toggle search'}
+                aria-label="Toggle search"
                 aria-expanded={searchOpen}
-                className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] ${
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] ${
                   searchOpen
-                    ? 'bg-emerald-50 text-[#1B7F4B] border border-emerald-200'
+                    ? 'bg-emerald-50 text-[#1B7F4B]'
                     : 'text-[#1A201C] hover:bg-gray-100'
                 }`}
               >
                 {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={toggleLang}
-              aria-label="Toggle Urdu or English"
-              className="min-h-[40px] px-2.5 sm:px-3 rounded-lg border border-gray-200 bg-white text-xs sm:text-sm font-semibold text-[#1A201C] hover:border-[#1B7F4B] hover:text-[#1B7F4B] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" aria-hidden="true" />
-              <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
-            </button>
           </div>
         </div>
 
@@ -311,7 +295,7 @@ function AppContent() {
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    aria-label={lang === 'ur' ? 'تلاش صاف کریں' : 'Clear search'}
+                    aria-label="Clear search"
                     className="absolute end-2 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-200/70"
                   >
                     <X className="w-4 h-4" />
@@ -323,26 +307,26 @@ function AppContent() {
         )}
       </header>
 
-      {/* Slide-out navigation drawer: Admin 7-item menu OR Customer/Guest clean storefront menu */}
+      {/* Slide-out navigation drawer: Admin menu OR Customer/Guest clean storefront menu */}
       {menuOpen && (
-        <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label={lang === 'ur' ? 'مینو' : 'Navigation Menu'}>
+        <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label="Navigation Menu">
           <button
             type="button"
-            aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
+            aria-label="Close menu"
             className="absolute inset-0 bg-black/40"
             onClick={() => setMenuOpen(false)}
           />
 
           <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white shadow-2xl flex flex-col">
-            <div className="flex items-center justify-between px-5 h-16 border-b border-gray-200">
+            <div className="flex items-center justify-between px-5 h-16 border-b border-gray-100">
               <span className="text-lg font-bold text-[#111827] tracking-tight">
-                {isAdminScreen ? (lang === 'ur' ? 'ایڈمن مینو' : 'Admin Menu') : brandName}
+                {isAdminScreen ? 'Admin Menu' : brandName}
               </span>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                aria-label={lang === 'ur' ? 'مینو بند کریں' : 'Close menu'}
-                className="w-10 h-10 rounded-lg border border-gray-200 flex items-center justify-center text-[#1A201C] hover:bg-gray-50"
+                aria-label="Close menu"
+                className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-[#1A201C] hover:bg-gray-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -552,7 +536,7 @@ function AppContent() {
 
       {!isStaffView && <Footer settings={settings} />}
 
-      {!isStaffView && !cartOpen && (
+      {!isStaffView && !cartOpen && route.name !== 'confirmation' && items.length > 0 && (
         <FloatingCartButton
           itemCount={items.length}
           cartTotal={cartTotals.subtotal}

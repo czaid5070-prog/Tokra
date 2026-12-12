@@ -569,17 +569,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // STEP 2: Full Smooth Checkout View
   return (
-    <div className="fixed inset-0 z-50 bg-[#F7F8F7] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-white flex flex-col overflow-hidden">
       {/* Top Checkout Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-stone-200 px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
+      <header className="sticky top-0 z-30 bg-white border-b border-gray-100 px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setStep('cart')}
-            aria-label={lang === 'ur' ? 'کارٹ پر واپس جائیں' : 'Back to cart'}
-            className="min-h-[36px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs sm:text-sm font-semibold text-[#1A201C] inline-flex items-center gap-1.5 transition"
+            aria-label="Back to cart"
+            className="min-h-[36px] px-2.5 rounded-xl bg-gray-100/80 hover:bg-gray-100 text-xs sm:text-sm font-semibold text-[#1A201C] inline-flex items-center gap-1.5 transition"
           >
-            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">{t.shoppingCartTitle}</span>
           </button>
           <h2 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.checkout}</h2>
@@ -587,9 +587,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
         <button
           type="button"
-          aria-label={lang === 'ur' ? 'چیک آؤٹ بند کریں' : 'Close checkout'}
+          aria-label="Close checkout"
           onClick={onClose}
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-500 hover:bg-stone-100 hover:text-[#1A201C] transition"
+          className="w-9 h-9 rounded-xl flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-[#1A201C] transition"
         >
           <X className="w-5 h-5" />
         </button>
@@ -597,10 +597,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
       {/* Scrollable Checkout Body */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-        <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-5 flex-1">
+        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 flex-1">
           {items.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3 max-w-md mx-auto mt-6">
-              <ShoppingBasket className="w-10 h-10 text-stone-300 mx-auto" />
+            <div className="bg-gray-50/70 rounded-2xl p-8 text-center space-y-3 max-w-md mx-auto mt-6">
+              <ShoppingBasket className="w-10 h-10 text-gray-300 mx-auto" />
               <p className="font-bold text-[#1A201C]">{t.noProductsInCart}</p>
               <button
                 type="button"
@@ -611,11 +611,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5 sm:space-y-4">
+            <div className="space-y-4">
               {/* Top Banner: Returning customer login (NO coupon banner anywhere) */}
               {!user ? (
-                <div className="bg-white rounded-xl border border-stone-200 border-t-[3px] border-t-[#1B7F4B] overflow-hidden shadow-xs">
-                  <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                <div className="bg-gray-50/80 rounded-2xl overflow-hidden">
+                  <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
                     <div className="flex items-center gap-1.5 text-[#1A201C]">
                       <LogIn className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
                       <span>{t.returningCustomerPrompt}</span>
@@ -741,10 +741,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 noValidate
                 className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-3 sm:gap-5 items-start"
               >
-                {/* LEFT COLUMN: Compact Billing Details, Satellite Map, Horizontal 3-Col Slots, Account/Shipping Card, Notes */}
-                <div className="space-y-2.5">
-                  <section className="bg-white rounded-xl border border-stone-200 p-3 sm:p-4 space-y-2.5">
-                    <div className="pb-2 border-b border-stone-100">
+                {/* LEFT COLUMN: Flat Billing Details, Horizontal 3-Col Slots, Satellite Map, Account/Shipping, Notes */}
+                <div className="space-y-5 divide-y divide-gray-100">
+                  <section className="space-y-3">
+                    <div className="pb-2 border-b border-gray-100">
                       <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.addressSectionTitle}</h3>
                     </div>
 
@@ -1068,8 +1068,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </section>
 
-                  {/* Single Compact Card: Create an account? + Ship to a different address? */}
-                  <section className="bg-white rounded-xl border border-stone-200 p-3 space-y-2.5">
+                  {/* Create an account? + Ship to a different address? */}
+                  <section className="pt-4 space-y-3">
                     {!user && (
                       <div className="space-y-2">
                         <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -1225,7 +1225,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </section>
 
                   {/* Compact Order Notes (2 rows) */}
-                  <section className="bg-white rounded-xl border border-stone-200 p-3 space-y-1.5">
+                  <section className="pt-4 space-y-1.5">
                     <label htmlFor="checkout-order-notes" className="block text-xs font-bold text-[#1A201C]">
                       {t.orderNote}
                     </label>
@@ -1233,31 +1233,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       id="checkout-order-notes"
                       rows={2}
                       maxLength={400}
-                      placeholder={
-                        lang === 'ur'
-                          ? 'آرڈر یا ڈیلیوری کی کوئی خاص ہدایت...'
-                          : 'Notes about your order, e.g. special delivery instructions.'
-                      }
+                      placeholder="Notes about your order, e.g. special delivery instructions."
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] resize-y"
+                      className="w-full rounded-xl border border-gray-200 bg-gray-50/60 focus:bg-white px-3 py-2 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] resize-y"
                     />
                   </section>
                 </div>
 
-                {/* RIGHT COLUMN: Your Order Summary (with +/- buttons) & Two Payment Options */}
-                <div className="space-y-2.5 lg:sticky lg:top-16">
-                  <section className="bg-white rounded-xl border border-stone-200 p-3 sm:p-4 space-y-3">
+                {/* RIGHT COLUMN: Flat Your Order Summary & Compact Payment Toggle */}
+                <div className="space-y-3 lg:sticky lg:top-16">
+                  <section className="bg-gray-50/70 rounded-2xl p-4 sm:p-5 space-y-3.5">
                     <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">{t.yourOrderTitle}</h3>
 
                     {/* Table Header */}
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#5C665F] pb-2 border-b border-stone-200">
-                      <span>{lang === 'ur' ? 'آئٹم' : 'Product'}</span>
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-gray-500 pb-2 border-b border-gray-200/80">
+                      <span>Product</span>
                       <span>{t.subtotal}</span>
                     </div>
 
                     {/* Items List with +/- quantity buttons right inside Checkout */}
-                    <div className="divide-y divide-stone-100">
+                    <div className="divide-y divide-gray-200/60">
                       {items.map((item) => {
                         const isKg = item.product.unit === 'kg';
                         const stepQty = isKg ? 0.25 : 1;
@@ -1265,11 +1261,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         return (
                           <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
                             <div className="min-w-0 space-y-1.5">
-                              <p className="text-sm font-semibold text-[#1A201C] leading-snug">
-                                {lang === 'ur' ? item.product.nameUr : item.product.nameEn}
-                              </p>
+                              <div>
+                                <p className="text-sm font-semibold text-[#1A201C] leading-snug">
+                                  {item.product.nameEn}
+                                </p>
+                                {item.product.nameUr && (
+                                  <p className="text-xs text-gray-500 font-urdu leading-relaxed" dir="rtl">
+                                    {item.product.nameUr}
+                                  </p>
+                                )}
+                              </div>
                               <div className="flex items-center gap-1.5">
-                                <div className="inline-flex items-center border border-stone-200 rounded-lg bg-[#FAF9F6]">
+                                <div className="inline-flex items-center rounded-lg bg-white">
                                   <button
                                     type="button"
                                     aria-label={`Decrease ${item.product.nameEn} in order`}
@@ -1354,70 +1357,51 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Payment Methods: ONLY 2 options */}
-                    <div className="pt-2 border-t border-stone-200 space-y-3">
-                      <span className="block text-xs font-bold uppercase tracking-wide text-[#5C665F]">
-                        {t.paymentMethod}
+                    {/* Payment Method: Cash on Delivery default + compact toggle for Online Payment on Delivery */}
+                    <div className="pt-3 border-t border-gray-200/80 space-y-2.5">
+                      <span className="block text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                        Payment Method
                       </span>
 
-                      <div className="space-y-2.5" role="radiogroup" aria-label={t.paymentMethod}>
-                        {/* Option 1: Cash on Delivery */}
-                        <label
-                          className={`flex items-center gap-3 rounded-xl px-3.5 py-3 border-2 cursor-pointer transition ${
-                            activeMethod === 'cod'
-                              ? 'border-[#15803d] bg-emerald-50/70'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="paymentMethod"
-                            value="cod"
-                            checked={activeMethod === 'cod'}
-                            onChange={() => setPaymentMethod('cod')}
-                            className="w-4 h-4 text-[#15803d] focus:ring-[#15803d]"
-                          />
-                          <Banknote className="w-4 h-4 text-[#15803d] shrink-0" />
-                          <span className="text-sm font-bold text-[#1A201C]">{t.codLabel}</span>
-                        </label>
-
-                        {/* Option 2: Online Payment on Delivery */}
-                        <label
-                          className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 border-2 transition ${
-                            !onlineConfig.enabled
-                              ? 'border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed'
-                              : activeMethod === 'online_on_delivery'
-                              ? 'border-[#15803d] bg-emerald-50/70 cursor-pointer'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300 cursor-pointer'
-                          }`}
-                        >
-                          <span className="flex items-center gap-3">
-                            <input
-                              type="radio"
-                              name="paymentMethod"
-                              value="online_on_delivery"
-                              disabled={!onlineConfig.enabled}
-                              checked={activeMethod === 'online_on_delivery'}
-                              onChange={() => setPaymentMethod('online_on_delivery')}
-                              className="w-4 h-4 text-[#15803d] focus:ring-[#15803d]"
-                            />
-                            <Truck className="w-4 h-4 text-[#15803d] shrink-0" />
-                            <span className="text-sm font-bold text-[#1A201C]">
-                              {t.onlineOnDeliveryLabel}
-                            </span>
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-3">
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Banknote className="w-4 h-4 text-[#1B7F4B] shrink-0" />
+                          <span className="text-[13px] sm:text-sm font-bold text-[#1A201C] leading-tight">
+                            {activeMethod === 'online_on_delivery'
+                              ? 'Online Payment on Delivery'
+                              : 'Cash on Delivery'}
                           </span>
-                          {!onlineConfig.enabled && (
-                            <span className="text-[10px] font-semibold text-stone-500 shrink-0">
-                              {lang === 'ur' ? 'جلد دستیاب' : 'Unavailable'}
-                            </span>
-                          )}
-                        </label>
+                        </span>
+                        <span className="text-[11px] font-bold text-[#1B7F4B] bg-emerald-50 px-2 py-0.5 rounded-md shrink-0">
+                          Selected
+                        </span>
                       </div>
 
+                      {onlineConfig.enabled && (
+                        <button
+                          type="button"
+                          data-testid="toggle-online-payment"
+                          aria-expanded={activeMethod === 'online_on_delivery'}
+                          onClick={() =>
+                            setPaymentMethod((prev) =>
+                              prev === 'online_on_delivery' ? 'cod' : 'online_on_delivery'
+                            )
+                          }
+                          className="w-full min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold text-[#1B7F4B] bg-emerald-50/70 hover:bg-emerald-100/70 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {activeMethod === 'online_on_delivery'
+                              ? 'Switch back to Cash on Delivery'
+                              : 'Pay Online on Delivery instead'}
+                          </span>
+                        </button>
+                      )}
+
                       {isOnlinePaymentMethod(activeMethod) && onlineConfig.enabled && (
-                        <div className="space-y-2.5 pt-1">
+                        <div className="space-y-2 pt-1">
                           <OnlinePaymentDetailsCard settings={settings} />
-                          <p className="text-xs font-medium text-[#1A201C] bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                          <p className="text-xs font-medium text-[#1A201C] bg-white rounded-xl px-3.5 py-2.5 leading-relaxed">
                             {t.onlineOnDeliveryHint}
                           </p>
                         </div>
@@ -1427,7 +1411,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {errorMsg && (
                       <div
                         role="alert"
-                        className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700"
+                        className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700"
                       >
                         {errorMsg}
                       </div>

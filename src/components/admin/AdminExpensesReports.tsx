@@ -1,4 +1,4 @@
-// v4 - Tokra Phase 6: Unified Expenses + Mandi & Supplier Udhaar Ledger, and Sales & Profit Visual Analytics
+// v5 - Flat modern Expenses & Complete Daily Hisab-Kitab (6 metrics + Customer Udhaar + Mandi & Supplier Udhaar) & Sales/Profit Analytics
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
@@ -13,26 +13,33 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
 import {
   addExpense,
   addPurchaseAndUpdateSupplier,
+  deleteCustomerCredit,
   deleteExpense,
   fetchAnalyticsRange,
+  fetchCustomerCredits,
   fetchExpenses,
+  fetchOrdersPage,
   fetchPurchases,
   fetchSupplierPayments,
   fetchSuppliers,
   recomputeAndSaveDailySummary,
   recordSupplierPayment,
+  saveCustomerCredit,
   saveSupplier,
 } from '../../lib/apiService';
 import type {
+  CustomerCredit,
   DailySummary,
   Expense,
   ExpenseCategory,
+  Order,
   Purchase,
   Supplier,
   SupplierPayment,
@@ -40,6 +47,7 @@ import type {
 import {
   buildAnalyticsChartSeries,
   calculateRemainingUdhaar,
+  calculateTodayHisabKitab,
   formatRs,
   getTodayDateKey,
   resolveAnalyticsDateRange,
@@ -50,11 +58,13 @@ import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminExpensesReportsProps {
   mode: 'expenses' | 'reports';
+  orders?: Order[];
+  todayKey?: string;
   onDataChanged?: () => Promise<void>;
 }
 
-type ExpenseFilter = 'all' | 'daily' | 'mandi';
-type AddFormMode = 'mandi' | 'daily';
+type ExpenseFilter = 'all' | 'daily' | 'mandi' | 'udhaar';
+type AddFormMode = 'mandi' | 'daily' | 'customer_udhaar';
 
 const CATEGORY_OPTIONS: { value: ExpenseCategory; label: string }[] = [
   { value: 'petrol', label: 'Petrol / Fuel' },
@@ -77,7 +87,7 @@ function formatCompactAxis(val: number): string {
 }
 
 // ============================================================================
-// Pure SVG Chart 1: Daily Sales vs Expenses Bar Chart (Zero External Libraries)
+// Pure SVG Chart 1: Daily Sales vs Expenses Bar Chart
 // ============================================================================
 const SalesVsExpensesChart: React.FC<{
   series: AnalyticsChartPoint[];
@@ -93,11 +103,7 @@ const SalesVsExpensesChart: React.FC<{
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const maxVal = Math.max(
-    100,
-    ...series.map((d) => Math.max(d.sales, d.totalExpenses))
-  );
-  // Round up nicely for clean gridlines
+  const maxVal = Math.max(100, ...series.map((d) => Math.max(d.sales, d.totalExpenses)));
   const niceMax = Math.ceil(maxVal / 100) * 100;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
@@ -115,7 +121,6 @@ const SalesVsExpensesChart: React.FC<{
         role="img"
         aria-label="Daily Sales versus Expenses bar chart"
       >
-        {/* Horizontal gridlines + Y labels */}
         {ticks.map((t) => {
           const y = padTop + plotH - t * plotH;
           const val = Math.round(niceMax * t);
@@ -126,38 +131,30 @@ const SalesVsExpensesChart: React.FC<{
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke={t === 0 ? '#CBD5E1' : '#F1F5F9'}
+                stroke={t === 0 ? '#CBD5E1' : '#F3F4F6'}
                 strokeWidth={t === 0 ? 1.2 : 1}
               />
-              <text
-                x={padLeft - 6}
-                y={y + 3.5}
-                textAnchor="end"
-                fontSize="10"
-                fill="#64748B"
-              >
+              <text x={padLeft - 6} y={y + 3.5} textAnchor="end" fontSize="10" fill="#6B7280">
                 {formatCompactAxis(val)}
               </text>
             </g>
           );
         })}
 
-        {/* Grouped Bars */}
         {series.map((pt, idx) => {
           const centerX = padLeft + idx * groupW + groupW / 2;
           const salesH = Math.max(pt.sales > 0 ? 3 : 0, (pt.sales / niceMax) * plotH);
-          const expH = Math.max(pt.totalExpenses > 0 ? 3 : 0, (pt.totalExpenses / niceMax) * plotH);
+          const expH = Math.max(
+            pt.totalExpenses > 0 ? 3 : 0,
+            (pt.totalExpenses / niceMax) * plotH
+          );
           const salesX = centerX - barW - barGap / 2;
           const expX = centerX + barGap / 2;
           const isSelected = selectedIndex === idx;
           const showLabel = idx % labelEvery === 0 || idx === series.length - 1;
 
           return (
-            <g
-              key={pt.dateKey}
-              onClick={() => onSelect(idx)}
-              className="cursor-pointer"
-            >
+            <g key={pt.dateKey} onClick={() => onSelect(idx)} className="cursor-pointer">
               {isSelected && (
                 <rect
                   x={padLeft + idx * groupW + 1}
@@ -168,7 +165,6 @@ const SalesVsExpensesChart: React.FC<{
                   fill="#ECFDF5"
                 />
               )}
-              {/* Invisible hit target */}
               <rect
                 x={padLeft + idx * groupW}
                 y={padTop}
@@ -176,7 +172,6 @@ const SalesVsExpensesChart: React.FC<{
                 height={plotH + padBottom}
                 fill="transparent"
               />
-              {/* Sales bar */}
               <rect
                 x={salesX}
                 y={padTop + plotH - salesH}
@@ -188,7 +183,6 @@ const SalesVsExpensesChart: React.FC<{
               >
                 <title>{`${pt.shortLabel} Sales: ${formatRs(pt.sales)}`}</title>
               </rect>
-              {/* Expenses bar */}
               <rect
                 x={expX}
                 y={padTop + plotH - expH}
@@ -206,7 +200,7 @@ const SalesVsExpensesChart: React.FC<{
                   y={height - 10}
                   textAnchor="middle"
                   fontSize="9.5"
-                  fill={isSelected ? '#0F172A' : '#64748B'}
+                  fill={isSelected ? '#111827' : '#6B7280'}
                   fontWeight={isSelected ? 700 : 500}
                 >
                   {pt.shortLabel}
@@ -221,7 +215,7 @@ const SalesVsExpensesChart: React.FC<{
 };
 
 // ============================================================================
-// Pure SVG Chart 2: Net Profit Trend Line / Area Chart (Handles +/- Profit)
+// Pure SVG Chart 2: Net Profit Trend Line / Area Chart
 // ============================================================================
 const NetProfitTrendChart: React.FC<{
   series: AnalyticsChartPoint[];
@@ -295,34 +289,26 @@ const NetProfitTrendChart: React.FC<{
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="#F1F5F9"
+                stroke="#F3F4F6"
                 strokeWidth="1"
               />
-              <text
-                x={padLeft - 6}
-                y={y + 3.5}
-                textAnchor="end"
-                fontSize="10"
-                fill="#64748B"
-              >
+              <text x={padLeft - 6} y={y + 3.5} textAnchor="end" fontSize="10" fill="#6B7280">
                 {formatCompactAxis(val)}
               </text>
             </g>
           );
         })}
 
-        {/* Zero baseline */}
         <line
           x1={padLeft}
           y1={zeroY}
           x2={width - padRight}
           y2={zeroY}
-          stroke="#94A3B8"
+          stroke="#9CA3AF"
           strokeWidth="1.2"
           strokeDasharray="4 3"
         />
 
-        {/* Area & Trend Line */}
         {areaPath && <path d={areaPath} fill="url(#tokraProfitArea)" />}
         {points.length > 1 && (
           <path
@@ -335,7 +321,6 @@ const NetProfitTrendChart: React.FC<{
           />
         )}
 
-        {/* Single-point vertical bar fallback when preset is Today / single date */}
         {points.length === 1 && (
           <line
             x1={points[0].x}
@@ -348,17 +333,12 @@ const NetProfitTrendChart: React.FC<{
           />
         )}
 
-        {/* Dots & Labels */}
         {points.map((p) => {
           const isSelected = selectedIndex === p.idx;
           const showLabel = p.idx % labelEvery === 0 || p.idx === points.length - 1;
           const dotColor = p.netProfit >= 0 ? '#1B7F4B' : '#DC2626';
           return (
-            <g
-              key={p.dateKey}
-              onClick={() => onSelect(p.idx)}
-              className="cursor-pointer"
-            >
+            <g key={p.dateKey} onClick={() => onSelect(p.idx)} className="cursor-pointer">
               <circle
                 cx={p.x}
                 cy={p.y}
@@ -375,7 +355,7 @@ const NetProfitTrendChart: React.FC<{
                   y={height - 10}
                   textAnchor="middle"
                   fontSize="9.5"
-                  fill={isSelected ? '#0F172A' : '#64748B'}
+                  fill={isSelected ? '#111827' : '#6B7280'}
                   fontWeight={isSelected ? 700 : 500}
                 >
                   {p.shortLabel}
@@ -390,22 +370,60 @@ const NetProfitTrendChart: React.FC<{
 };
 
 // ============================================================================
-// Main Component: Unified Expenses + Mandi Ledger & Sales/Profit Analytics
+// Visible Date/Month Picker Field (never shows a blank empty box on mobile)
+// ============================================================================
+const VisibleDateField: React.FC<{
+  id?: string;
+  ariaLabel: string;
+  type?: 'date' | 'month';
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  className?: string;
+}> = ({ id, ariaLabel, type = 'date', value, placeholder, onChange, className = '' }) => (
+  <div
+    className={`relative flex items-center min-h-[42px] px-3 rounded-xl bg-white border border-gray-200 hover:bg-gray-50/70 transition-colors ${className}`}
+  >
+    <Calendar className="w-4 h-4 text-[#1B7F4B] shrink-0 me-2 pointer-events-none" />
+    <span
+      className={`text-xs sm:text-sm font-semibold truncate pointer-events-none ${
+        value ? 'text-gray-900 tabular-nums' : 'text-gray-500'
+      }`}
+    >
+      {value || placeholder}
+    </span>
+    <input
+      id={id}
+      type={type}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+    />
+  </div>
+);
+
+// ============================================================================
+// Main Component: Flat Expenses + Complete Daily Hisab-Kitab & Sales/Profit
 // ============================================================================
 export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
   mode,
+  orders: propOrders,
+  todayKey: propTodayKey,
   onDataChanged,
 }) => {
-  const todayKey = useMemo(() => getTodayDateKey(), []);
+  const todayKey = useMemo(() => propTodayKey || getTodayDateKey(), [propTodayKey]);
   const currentMonthKey = useMemo(() => todayKey.slice(0, 7), [todayKey]);
 
-  // ---------- Unified Expenses & Mandi State ----------
+  // ---------- Unified Expenses, Mandi & Customer Udhaar State ----------
   const [filter, setFilter] = useState<ExpenseFilter>('all');
   const [addFormMode, setAddFormMode] = useState<AddFormMode>('mandi');
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierPayments, setSupplierPayments] = useState<SupplierPayment[]>([]);
+  const [customerCredits, setCustomerCredits] = useState<CustomerCredit[]>([]);
+  const [fallbackTodayOrders, setFallbackTodayOrders] = useState<Order[]>([]);
   const [ledgerLoading, setLedgerLoading] = useState<boolean>(true);
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -429,7 +447,19 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
   const [paidNowInput, setPaidNowInput] = useState<string>('');
   const [savingMandi, setSavingMandi] = useState<boolean>(false);
 
-  // Quick Pay Udhaar State (inline per supplier)
+  // Customer Udhaar Form State ("Aaj Udhaar Diya")
+  const [udhaarDate, setUdhaarDate] = useState<string>(todayKey);
+  const [udhaarCustomerName, setUdhaarCustomerName] = useState<string>('');
+  const [udhaarCustomerPhone, setUdhaarCustomerPhone] = useState<string>('');
+  const [udhaarAmount, setUdhaarAmount] = useState<string>('');
+  const [udhaarPaidNow, setUdhaarPaidNow] = useState<string>('');
+  const [udhaarNote, setUdhaarNote] = useState<string>('');
+  const [savingUdhaar, setSavingUdhaar] = useState<boolean>(false);
+  const [busyCreditId, setBusyCreditId] = useState<string | null>(null);
+  const [collectingCreditId, setCollectingCreditId] = useState<string | null>(null);
+  const [collectCreditAmount, setCollectCreditAmount] = useState<string>('');
+
+  // Quick Pay Supplier Udhaar State
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
   const [payAmountInput, setPayAmountInput] = useState<string>('');
   const [payNoteInput, setPayNoteInput] = useState<string>('');
@@ -449,22 +479,32 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     setLedgerLoading(true);
     setErrorMsg('');
     try {
-      const [expList, purList, supList, payList] = await Promise.all([
+      const [expList, purList, supList, payList, creditList, todayOrdersPage] = await Promise.all([
         fetchExpenses(),
         fetchPurchases(),
         fetchSuppliers(),
         fetchSupplierPayments(),
+        fetchCustomerCredits(),
+        propOrders && propOrders.length > 0
+          ? Promise.resolve({ orders: propOrders })
+          : fetchOrdersPage({ dateKey: todayKey, pageSize: 200, offset: 0 }).catch(() => ({
+              orders: [] as Order[],
+            })),
       ]);
       setExpenses(expList);
       setPurchases(purList);
       setSuppliers(supList);
       setSupplierPayments(payList);
+      setCustomerCredits(creditList);
+      setFallbackTodayOrders(todayOrdersPage.orders);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load expenses and mandi records.');
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load expenses and mandi records.'
+      );
     } finally {
       setLedgerLoading(false);
     }
-  }, []);
+  }, [propOrders, todayKey]);
 
   const activeRange = useMemo(() => {
     const preset: AnalyticsRangePreset =
@@ -499,14 +539,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     }
   }, [mode, loadUnifiedExpenses, loadAnalytics]);
 
-  // Keep form tab synced when filter switches specifically to daily or mandi
   const handleFilterChange = (next: ExpenseFilter) => {
     setFilter(next);
     if (next === 'daily') setAddFormMode('daily');
     if (next === 'mandi') setAddFormMode('mandi');
+    if (next === 'udhaar') setAddFormMode('customer_udhaar');
   };
 
-  // Matched existing supplier (case-insensitive)
   const matchedExistingSupplier = useMemo(() => {
     const clean = supplierNameInput.trim().toLowerCase();
     if (!clean) return null;
@@ -518,7 +557,22 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     [totalBillInput, paidNowInput]
   );
 
-  // Save Mandi Purchase (creates supplier automatically if new)
+  // ---------- Today's Complete 6-Metric Hisab-Kitab ----------
+  const effectiveOrders = propOrders && propOrders.length > 0 ? propOrders : fallbackTodayOrders;
+  const hisab = useMemo(
+    () =>
+      calculateTodayHisabKitab({
+        todayKey,
+        orders: effectiveOrders,
+        customerCredits,
+        purchases,
+        suppliers,
+        supplierPayments,
+        expenses,
+      }),
+    [todayKey, effectiveOrders, customerCredits, purchases, suppliers, supplierPayments, expenses]
+  );
+
   const handleAddMandiPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -534,7 +588,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
       return;
     }
     if (!cleanProduceNote) {
-      setErrorMsg('Please enter produce / items note (e.g. Tomatoes, Potatoes, Apples).');
+      setErrorMsg('Please enter produce / items note.');
       return;
     }
     if (!Number.isFinite(totalBill) || totalBill <= 0) {
@@ -549,7 +603,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     setSavingMandi(true);
     try {
       let supplierId = matchedExistingSupplier?.id;
-      let finalSupplierName = matchedExistingSupplier?.name || cleanSupplierName;
+      const finalSupplierName = matchedExistingSupplier?.name || cleanSupplierName;
 
       if (!supplierId) {
         supplierId = `sup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -599,7 +653,6 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     }
   };
 
-  // Open Quick Pay Udhaar inline form
   const openPayUdhaar = (supplier: Supplier) => {
     setErrorMsg('');
     setStatusMsg('');
@@ -646,7 +699,6 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     }
   };
 
-  // Save Daily Operating Expense
   const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -710,23 +762,117 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     }
   };
 
-  // Derived Totals for Expenses Tab
-  const totalDailyExpenses = useMemo(
-    () => expenses.reduce((s, e) => s + (e.amount || 0), 0),
-    [expenses]
-  );
-  const totalMandiBills = useMemo(
-    () => purchases.reduce((s, p) => s + (p.totalAmount || 0), 0),
-    [purchases]
-  );
-  const totalSupplierUdhaar = useMemo(
-    () => suppliers.reduce((s, sup) => s + Math.max(0, sup.balance || 0), 0),
-    [suppliers]
-  );
+  // ---------- Customer Udhaar Handlers ("Aaj Udhaar Diya") ----------
+  const handleAddCustomerUdhaar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+
+    const cleanName = udhaarCustomerName.trim();
+    const totalDue = Number(udhaarAmount);
+    const paidNow = udhaarPaidNow.trim() === '' ? 0 : Number(udhaarPaidNow);
+
+    if (!cleanName) {
+      setErrorMsg('Please enter customer name for udhaar entry.');
+      return;
+    }
+    if (!Number.isFinite(totalDue) || totalDue <= 0) {
+      setErrorMsg('Please enter a valid udhaar amount greater than 0.');
+      return;
+    }
+    if (!Number.isFinite(paidNow) || paidNow < 0) {
+      setErrorMsg('Paid amount must be 0 or greater.');
+      return;
+    }
+
+    const balance = Math.max(0, Math.round(totalDue - paidNow));
+    setSavingUdhaar(true);
+    try {
+      const id = `cc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      await saveCustomerCredit(id, {
+        customerName: cleanName,
+        customerPhone: udhaarCustomerPhone.trim(),
+        amountDue: totalDue,
+        amountPaid: paidNow,
+        balance,
+        note: udhaarNote.trim() || 'Produce on udhaar',
+        dateKey: udhaarDate || todayKey,
+      });
+
+      setUdhaarCustomerName('');
+      setUdhaarCustomerPhone('');
+      setUdhaarAmount('');
+      setUdhaarPaidNow('');
+      setUdhaarNote('');
+      setStatusMsg(`Customer udhaar recorded for ${cleanName} (${formatRs(balance)} remaining).`);
+      await loadUnifiedExpenses();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save customer udhaar.');
+    } finally {
+      setSavingUdhaar(false);
+    }
+  };
+
+  const handleCollectCustomerUdhaar = async (credit: CustomerCredit, amountToCollect: number) => {
+    if (!Number.isFinite(amountToCollect) || amountToCollect <= 0) {
+      setErrorMsg('Enter a valid recovery amount.');
+      return;
+    }
+    setBusyCreditId(credit.id);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const nextPaid = Math.round((credit.amountPaid || 0) + amountToCollect);
+      const nextBalance = Math.max(0, Math.round((credit.amountDue || 0) - nextPaid));
+      await saveCustomerCredit(credit.id, {
+        customerName: credit.customerName,
+        customerPhone: credit.customerPhone,
+        amountDue: credit.amountDue,
+        amountPaid: nextPaid,
+        balance: nextBalance,
+        note: credit.note,
+        dateKey: credit.dateKey,
+      });
+      setCollectingCreditId(null);
+      setCollectCreditAmount('');
+      setStatusMsg(
+        nextBalance === 0
+          ? `${credit.customerName}'s udhaar settled in full.`
+          : `Collected ${formatRs(amountToCollect)} from ${credit.customerName}. Balance: ${formatRs(nextBalance)}.`
+      );
+      await loadUnifiedExpenses();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update customer udhaar.');
+    } finally {
+      setBusyCreditId(null);
+    }
+  };
+
+  const handleDeleteCustomerUdhaar = async (credit: CustomerCredit) => {
+    setBusyCreditId(credit.id);
+    setErrorMsg('');
+    try {
+      await deleteCustomerCredit(credit.id);
+      setStatusMsg(`Removed udhaar entry for ${credit.customerName}.`);
+      await loadUnifiedExpenses();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to remove customer udhaar.');
+    } finally {
+      setBusyCreditId(null);
+    }
+  };
 
   const sortedSuppliers = useMemo(
     () => [...suppliers].sort((a, b) => (b.balance || 0) - (a.balance || 0)),
     [suppliers]
+  );
+
+  const sortedCustomerCredits = useMemo(
+    () =>
+      [...customerCredits].sort(
+        (a, b) => (b.balance || 0) - (a.balance || 0) || b.dateKey.localeCompare(a.dateKey)
+      ),
+    [customerCredits]
   );
 
   const supplierById = useMemo(() => {
@@ -735,7 +881,6 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     return map;
   }, [suppliers]);
 
-  // Unified chronological ledger rows
   type LedgerEntry =
     | { kind: 'daily'; id: string; dateKey: string; sortKey: string; data: Expense }
     | { kind: 'mandi'; id: string; dateKey: string; sortKey: string; data: Purchase }
@@ -777,32 +922,33 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
     return entries.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
   }, [expenses, purchases, supplierPayments, filter]);
 
-  // Derived Totals & Chart Series for Sales & Profit Tab
   const chartSeries = useMemo(
     () => buildAnalyticsChartSeries(activeRange.startDate, activeRange.endDate, analyticsDays),
     [activeRange.startDate, activeRange.endDate, analyticsDays]
   );
 
-  const reportTotals = useMemo(() => {
-    return chartSeries.reduce(
-      (acc, d) => ({
-        ordersCount: acc.ordersCount + d.ordersCount,
-        totalSales: acc.totalSales + d.sales,
-        mandiExpenses: acc.mandiExpenses + d.mandiExpenses,
-        operatingExpenses: acc.operatingExpenses + d.operatingExpenses,
-        totalExpenses: acc.totalExpenses + d.totalExpenses,
-        netProfit: acc.netProfit + d.netProfit,
-      }),
-      {
-        ordersCount: 0,
-        totalSales: 0,
-        mandiExpenses: 0,
-        operatingExpenses: 0,
-        totalExpenses: 0,
-        netProfit: 0,
-      }
-    );
-  }, [chartSeries]);
+  const reportTotals = useMemo(
+    () =>
+      chartSeries.reduce(
+        (acc, d) => ({
+          ordersCount: acc.ordersCount + d.ordersCount,
+          totalSales: acc.totalSales + d.sales,
+          mandiExpenses: acc.mandiExpenses + d.mandiExpenses,
+          operatingExpenses: acc.operatingExpenses + d.operatingExpenses,
+          totalExpenses: acc.totalExpenses + d.totalExpenses,
+          netProfit: acc.netProfit + d.netProfit,
+        }),
+        {
+          ordersCount: 0,
+          totalSales: 0,
+          mandiExpenses: 0,
+          operatingExpenses: 0,
+          totalExpenses: 0,
+          netProfit: 0,
+        }
+      ),
+    [chartSeries]
+  );
 
   const selectedPoint =
     selectedChartIdx !== null && chartSeries[selectedChartIdx]
@@ -817,95 +963,110 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
   }, [chartSeries]);
 
   // ============================================================================
-  // RENDER MODE 1: UNIFIED EXPENSES & MANDI LEDGER
+  // RENDER MODE 1: UNIFIED EXPENSES + COMPLETE DAILY HISAB-KITAB
   // ============================================================================
   if (mode === 'expenses') {
     return (
-      <div className="space-y-4">
-        {/* Header & Filter Pills */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">Expenses & Mandi</h2>
-              <p className="text-xs text-slate-500">
-                Daily expenses, wholesale mandi bills & supplier udhaar
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void loadUnifiedExpenses()}
-              aria-label="Refresh expenses"
-              className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0"
-            >
-              <RefreshCw className={`w-4 h-4 ${ledgerLoading ? 'animate-spin' : ''}`} />
-            </button>
+      <div className="bg-white px-4 sm:px-6 py-4 space-y-6">
+        {/* Header & Refresh */}
+        <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">
+              Hisab-Kitab & Expenses
+            </h2>
+            <p className="text-xs text-gray-500">
+              Today&apos;s cash, customer udhaar, mandi purchases & daily operating expenses ({todayKey})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadUnifiedExpenses()}
+            aria-label="Refresh expenses"
+            className="w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200/70 text-gray-600 flex items-center justify-center shrink-0 transition-colors"
+          >
+            <RefreshCw className={`w-4 h-4 ${ledgerLoading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        {/* Today's Complete Hisab-Kitab — 6 Clean Flat Metric Tiles */}
+        <section aria-label="Today's Complete Hisab-Kitab" data-testid="hisab-kitab-summary" className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Today&apos;s Complete Hisab-Kitab
+            </h3>
+            <span className="text-[11px] font-mono text-gray-400">{todayKey}</span>
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Expense filter">
-            {(
-              [
-                { id: 'all', label: 'All' },
-                { id: 'daily', label: 'Daily Expenses' },
-                { id: 'mandi', label: 'Mandi & Suppliers' },
-              ] as { id: ExpenseFilter; label: string }[]
-            ).map((pill) => {
-              const active = filter === pill.id;
-              return (
-                <button
-                  key={pill.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleFilterChange(pill.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                    active
-                      ? 'bg-[#1B7F4B] text-white shadow-sm'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              );
-            })}
-          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {/* 1. Aaj Naqad Bika */}
+            <div className="rounded-xl bg-emerald-50/60 p-3">
+              <p className="text-[11px] font-bold text-[#1B7F4B]">Aaj Naqad Bika</p>
+              <p className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums mt-0.5">
+                {formatRs(hisab.cashSalesToday)}
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">Today&apos;s Paid / Cash Sales</p>
+            </div>
 
-          {/* Compact Summary Strip */}
-          <div className="grid grid-cols-3 gap-2 mt-3.5">
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-              <p className="text-[11px] font-semibold text-slate-500 truncate">Daily Expenses</p>
-              <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">
-                {formatRs(totalDailyExpenses)}
+            {/* 2. Aaj Udhaar Diya */}
+            <div className="rounded-xl bg-amber-50/70 p-3">
+              <p className="text-[11px] font-bold text-amber-800">Aaj Udhaar Diya</p>
+              <p className="text-base sm:text-lg font-extrabold text-amber-900 tabular-nums mt-0.5">
+                {formatRs(hisab.customerUdhaarToday)}
+              </p>
+              <p className="text-[10px] text-amber-700/80 mt-0.5">
+                Total customer due: {formatRs(hisab.totalCustomerUdhaarDue)}
               </p>
             </div>
-            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5">
-              <p className="text-[11px] font-semibold text-emerald-800 truncate">Mandi Bills</p>
-              <p className="text-sm sm:text-base font-extrabold text-[#1B7F4B] mt-0.5">
-                {formatRs(totalMandiBills)}
+
+            {/* 3. Aaj Maal Liya */}
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-[11px] font-bold text-gray-700">Aaj Maal Liya</p>
+              <p className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums mt-0.5">
+                {formatRs(hisab.mandiBoughtToday)}
               </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">Today&apos;s Mandi Purchases</p>
             </div>
+
+            {/* 4. Supplier Ko Diya */}
+            <div className="rounded-xl bg-sky-50/70 p-3">
+              <p className="text-[11px] font-bold text-sky-800">Supplier Ko Diya</p>
+              <p className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums mt-0.5">
+                {formatRs(hisab.paidToSuppliersToday)}
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">Paid to Suppliers Today</p>
+            </div>
+
+            {/* 5. Supplier Ka Baqi Udhaar */}
             <div
-              className={`rounded-xl border p-2.5 ${
-                totalSupplierUdhaar > 0
-                  ? 'bg-amber-50 border-amber-200'
-                  : 'bg-slate-50 border-slate-200'
+              className={`rounded-xl p-3 ${
+                hisab.supplierRemainingUdhaar > 0 ? 'bg-rose-50/70' : 'bg-gray-50'
               }`}
             >
-              <p className="text-[11px] font-semibold text-amber-800 truncate">Pending Udhaar</p>
+              <p className="text-[11px] font-bold text-rose-800">Supplier Ka Baqi Udhaar</p>
               <p
-                className={`text-sm sm:text-base font-extrabold mt-0.5 ${
-                  totalSupplierUdhaar > 0 ? 'text-amber-700' : 'text-slate-700'
+                className={`text-base sm:text-lg font-extrabold tabular-nums mt-0.5 ${
+                  hisab.supplierRemainingUdhaar > 0 ? 'text-rose-700' : 'text-gray-900'
                 }`}
               >
-                {formatRs(totalSupplierUdhaar)}
+                {formatRs(hisab.supplierRemainingUdhaar)}
               </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">Remaining Supplier Credit</p>
+            </div>
+
+            {/* 6. Daily Operating Expenses */}
+            <div className="rounded-xl bg-gray-50 p-3">
+              <p className="text-[11px] font-bold text-gray-700">Daily Operating Expenses</p>
+              <p className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums mt-0.5">
+                {formatRs(hisab.dailyExpensesToday)}
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">Petrol, packing, load & more</p>
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Inline feedback messages */}
         {errorMsg && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="bg-red-50 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
             <span>{errorMsg}</span>
             <button
               type="button"
@@ -918,7 +1079,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
           </div>
         )}
         {statusMsg && (
-          <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="bg-emerald-50 text-[#1B7F4B] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {statusMsg}
@@ -934,43 +1095,82 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
           </div>
         )}
 
-        {/* Add Entry Card with Clean Mode Toggle */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="grid grid-cols-2 gap-2 mb-4">
+        {/* Filter Bar */}
+        <div className="flex flex-wrap gap-1.5 pb-4 border-b border-gray-100" role="tablist" aria-label="Expense filter">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'mandi', label: 'Mandi & Suppliers' },
+              { id: 'udhaar', label: 'Customer Udhaar' },
+              { id: 'daily', label: 'Daily Expenses' },
+            ] as { id: ExpenseFilter; label: string }[]
+          ).map((pill) => {
+            const active = filter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleFilterChange(pill.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-[#1B7F4B] text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200/70'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Flat Quick-Add Entry Panel (3 Modes) */}
+        <section className="rounded-2xl bg-gray-50/70 p-4 space-y-4">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={() => setAddFormMode('mandi')}
-              className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
                 addFormMode === 'mandi'
-                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#1B7F4B] text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-100'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              + Mandi Purchase
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">+ Mandi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddFormMode('customer_udhaar')}
+              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
+                addFormMode === 'customer_udhaar'
+                  ? 'bg-[#1B7F4B] text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">+ Udhaar</span>
             </button>
             <button
               type="button"
               onClick={() => setAddFormMode('daily')}
-              className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-colors ${
+              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-colors ${
                 addFormMode === 'daily'
-                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#1B7F4B] text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-100'
               }`}
             >
-              <Receipt className="w-3.5 h-3.5" />
-              + Daily Expense
+              <Receipt className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">+ Expense</span>
             </button>
           </div>
 
-          {addFormMode === 'mandi' ? (
+          {addFormMode === 'mandi' && (
             <form onSubmit={handleAddMandiPurchase} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="mandi-supplier-name"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="mandi-supplier-name" className="block text-xs font-semibold text-gray-700 mb-1">
                     Supplier Name *
                   </label>
                   <input
@@ -981,7 +1181,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     value={supplierNameInput}
                     onChange={(e) => setSupplierNameInput(e.target.value)}
                     placeholder="e.g. Haji Ashraf Mandi"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
                   />
                   <datalist id="tokra-suppliers-datalist">
                     {suppliers.map((s) => (
@@ -990,38 +1190,32 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                   </datalist>
                   {matchedExistingSupplier ? (
                     <p className="text-[11px] text-[#1B7F4B] font-semibold mt-1">
-                      Existing supplier • Current udhaar: {formatRs(Math.max(0, matchedExistingSupplier.balance))}
+                      Existing supplier · Current udhaar: {formatRs(Math.max(0, matchedExistingSupplier.balance))}
                     </p>
                   ) : supplierNameInput.trim() ? (
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-[11px] text-gray-500 mt-1">
                       New supplier will be added automatically
                     </p>
                   ) : null}
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="mandi-date"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="mandi-date" className="block text-xs font-semibold text-gray-700 mb-1">
                     Purchase Date
                   </label>
-                  <input
+                  <VisibleDateField
                     id="mandi-date"
-                    type="date"
+                    ariaLabel="Purchase Date"
                     value={mandiDate}
-                    onChange={(e) => setMandiDate(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white"
+                    placeholder="Select Date"
+                    onChange={(v) => setMandiDate(v || todayKey)}
                   />
                 </div>
               </div>
 
               {!matchedExistingSupplier && supplierNameInput.trim().length > 0 && (
                 <div>
-                  <label
-                    htmlFor="mandi-supplier-phone"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="mandi-supplier-phone" className="block text-xs font-semibold text-gray-700 mb-1">
                     Supplier Phone (optional)
                   </label>
                   <input
@@ -1030,16 +1224,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     value={supplierPhoneInput}
                     onChange={(e) => setSupplierPhoneInput(e.target.value)}
                     placeholder="0300-1234567"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
               )}
 
               <div>
-                <label
-                  htmlFor="mandi-produce-note"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
+                <label htmlFor="mandi-produce-note" className="block text-xs font-semibold text-gray-700 mb-1">
                   Produce / Items Note *
                 </label>
                 <input
@@ -1049,16 +1240,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                   value={produceNote}
                   onChange={(e) => setProduceNote(e.target.value)}
                   placeholder="e.g. Tomatoes 2 crates, Potatoes 50kg, Apples 15kg"
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                  className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="mandi-total-bill"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="mandi-total-bill" className="block text-xs font-semibold text-gray-700 mb-1">
                     Total Bill (Rs.) *
                   </label>
                   <input
@@ -1069,16 +1257,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     required
                     value={totalBillInput}
                     onChange={(e) => setTotalBillInput(e.target.value)}
-                    placeholder="e.g. 12000"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                    placeholder="12000"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="mandi-paid-now"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Paid Amount (Rs.)
+                  <label htmlFor="mandi-paid-now" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Paid Now (Rs.)
                   </label>
                   <input
                     id="mandi-paid-now"
@@ -1088,66 +1273,162 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     value={paidNowInput}
                     onChange={(e) => setPaidNowInput(e.target.value)}
                     placeholder="0"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
                   />
                 </div>
               </div>
 
-              {/* Automatically Calculated Remaining Udhaar */}
               <div
-                className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs font-bold ${
+                className={`rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-bold ${
                   liveRemainingUdhaar > 0
-                    ? 'bg-amber-50 border-amber-200 text-amber-800'
-                    : 'bg-emerald-50 border-emerald-200 text-[#1B7F4B]'
+                    ? 'bg-amber-100/70 text-amber-900'
+                    : 'bg-emerald-100/60 text-[#1B7F4B]'
                 }`}
               >
                 <span>Remaining Udhaar (Credit)</span>
-                <span className="text-sm font-extrabold">{formatRs(liveRemainingUdhaar)}</span>
+                <span className="text-sm font-extrabold tabular-nums">{formatRs(liveRemainingUdhaar)}</span>
               </div>
 
               <button
                 type="submit"
                 disabled={savingMandi}
-                className="w-full py-3 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                className="w-full min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
               >
-                {savingMandi ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
+                {savingMandi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 Save Mandi Purchase
               </button>
             </form>
-          ) : (
-            <form onSubmit={handleAddDailyExpense} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+          )}
+
+          {addFormMode === 'customer_udhaar' && (
+            <form onSubmit={handleAddCustomerUdhaar} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="daily-exp-date"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Date
+                  <label htmlFor="udhaar-customer-name" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Customer Name *
                   </label>
                   <input
-                    id="daily-exp-date"
-                    type="date"
-                    value={expDate}
-                    onChange={(e) => setExpDate(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white"
+                    id="udhaar-customer-name"
+                    type="text"
+                    required
+                    value={udhaarCustomerName}
+                    onChange={(e) => setUdhaarCustomerName(e.target.value)}
+                    placeholder="e.g. Bilal Ahmed"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="daily-exp-category"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="udhaar-date" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Date
+                  </label>
+                  <VisibleDateField
+                    id="udhaar-date"
+                    ariaLabel="Customer Udhaar Date"
+                    value={udhaarDate}
+                    placeholder="Select Date"
+                    onChange={(v) => setUdhaarDate(v || todayKey)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="udhaar-amount" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Udhaar Amount (Rs.) *
+                  </label>
+                  <input
+                    id="udhaar-amount"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={udhaarAmount}
+                    onChange={(e) => setUdhaarAmount(e.target.value)}
+                    placeholder="500"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="udhaar-paid-now" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Received Now (Rs.)
+                  </label>
+                  <input
+                    id="udhaar-paid-now"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={udhaarPaidNow}
+                    onChange={(e) => setUdhaarPaidNow(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="udhaar-phone" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Phone (optional)
+                  </label>
+                  <input
+                    id="udhaar-phone"
+                    type="tel"
+                    value={udhaarCustomerPhone}
+                    onChange={(e) => setUdhaarCustomerPhone(e.target.value)}
+                    placeholder="0300-1234567"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="udhaar-note" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Note (optional)
+                  </label>
+                  <input
+                    id="udhaar-note"
+                    type="text"
+                    value={udhaarNote}
+                    onChange={(e) => setUdhaarNote(e.target.value)}
+                    placeholder="e.g. Morning delivery credit"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingUdhaar}
+                className="w-full min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+              >
+                {savingUdhaar ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                Save Customer Udhaar
+              </button>
+            </form>
+          )}
+
+          {addFormMode === 'daily' && (
+            <form onSubmit={handleAddDailyExpense} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="daily-exp-date" className="block text-xs font-semibold text-gray-700 mb-1">
+                    Date
+                  </label>
+                  <VisibleDateField
+                    id="daily-exp-date"
+                    ariaLabel="Expense Date"
+                    value={expDate}
+                    placeholder="Select Date"
+                    onChange={(v) => setExpDate(v || todayKey)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="daily-exp-category" className="block text-xs font-semibold text-gray-700 mb-1">
                     Category
                   </label>
                   <select
                     id="daily-exp-category"
                     value={expCategory}
                     onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white"
+                    className="w-full min-h-[42px] px-3 bg-white border border-gray-200 rounded-xl text-sm"
                   >
                     {CATEGORY_OPTIONS.map((c) => (
                       <option key={c.value} value={c.value}>
@@ -1160,10 +1441,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="daily-exp-amount"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="daily-exp-amount" className="block text-xs font-semibold text-gray-700 mb-1">
                     Amount (Rs.) *
                   </label>
                   <input
@@ -1174,15 +1452,12 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     required
                     value={expAmount}
                     onChange={(e) => setExpAmount(e.target.value)}
-                    placeholder="e.g. 500"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                    placeholder="500"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold tabular-nums"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="daily-exp-note"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="daily-exp-note" className="block text-xs font-semibold text-gray-700 mb-1">
                     Note / Description
                   </label>
                   <input
@@ -1191,28 +1466,23 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     value={expNote}
                     onChange={(e) => setExpNote(e.target.value)}
                     placeholder="e.g. Rider bike petrol, shopping bags"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
-                  <Camera className="w-3.5 h-3.5" />
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5 text-[#1B7F4B]" />
                   Receipt Photo (optional)
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleReceiptUpload}
-                    className="hidden"
-                  />
+                  <input type="file" accept="image/*" onChange={handleReceiptUpload} className="hidden" />
                 </label>
                 {expReceipt && (
                   <div className="flex items-center gap-2">
                     <img
                       src={expReceipt}
                       alt="Receipt preview"
-                      className="w-9 h-9 rounded-lg object-cover border border-slate-200"
+                      className="w-9 h-9 rounded-lg object-cover"
                     />
                     <button
                       type="button"
@@ -1228,79 +1498,200 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
               <button
                 type="submit"
                 disabled={savingDaily}
-                className="w-full py-3 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                className="w-full min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
               >
-                {savingDaily ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
+                {savingDaily ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 Save Daily Expense
               </button>
             </form>
           )}
-        </div>
+        </section>
 
-        {/* Suppliers & Udhaar Balances (visible on All & Mandi filters) */}
-        {(filter === 'all' || filter === 'mandi') && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-            <div className="flex items-center justify-between gap-2 mb-3">
+        {/* Customer Udhaar Section ("Aaj Udhaar Diya") */}
+        {(filter === 'all' || filter === 'udhaar') && (
+          <section className="space-y-2.5 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  Mandi Suppliers & Udhaar ({sortedSuppliers.length})
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  Customer Udhaar ({sortedCustomerCredits.length})
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Track credit balances and pay partial or full udhaar
+                <p className="text-xs text-gray-500">
+                  Track credit given to customers and record recoveries
                 </p>
               </div>
-              {totalSupplierUdhaar > 0 && (
-                <span className="px-2.5 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">
-                  Due: {formatRs(totalSupplierUdhaar)}
+              {hisab.totalCustomerUdhaarDue > 0 && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 tabular-nums">
+                  Due: {formatRs(hisab.totalCustomerUdhaarDue)}
                 </span>
               )}
             </div>
 
             {ledgerLoading ? (
-              <div className="py-6 flex items-center justify-center text-slate-500 text-xs gap-2">
+              <div className="py-5 flex items-center justify-center text-gray-400 text-xs gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading customer udhaar...
+              </div>
+            ) : sortedCustomerCredits.length === 0 ? (
+              <p className="text-xs text-gray-400 py-4 text-center">
+                No customer udhaar entries yet. Use &quot;+ Udhaar&quot; above to record credit given.
+              </p>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {sortedCustomerCredits.map((credit) => {
+                  const balance = Math.max(0, Math.round(credit.balance || 0));
+                  const isCollecting = collectingCreditId === credit.id;
+                  const isBusy = busyCreditId === credit.id;
+
+                  return (
+                    <div key={credit.id} className="py-3 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-gray-900 truncate">
+                            {credit.customerName}
+                          </p>
+                          <p className="text-[11px] text-gray-500">
+                            {credit.dateKey} · Total {formatRs(credit.amountDue)} · Paid {formatRs(credit.amountPaid)}
+                            {credit.customerPhone ? ` · ${credit.customerPhone}` : ''}
+                          </p>
+                          {credit.note && (
+                            <p className="text-xs text-gray-600 mt-0.5">{credit.note}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {balance > 0 ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-xs font-bold tabular-nums">
+                              {formatRs(balance)}
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#1B7F4B] text-xs font-semibold">
+                              Paid
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteCustomerUdhaar(credit)}
+                            aria-label={`Delete udhaar for ${credit.customerName}`}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {balance > 0 && !isCollecting && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setCollectingCreditId(credit.id);
+                              setCollectCreditAmount(String(balance));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-semibold"
+                          >
+                            Collect Payment
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleCollectCustomerUdhaar(credit, balance)}
+                            className="px-3 py-1.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold"
+                          >
+                            Mark Paid
+                          </button>
+                        </div>
+                      )}
+
+                      {isCollecting && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={collectCreditAmount}
+                            onChange={(e) => setCollectCreditAmount(e.target.value)}
+                            aria-label={`Recovery amount for ${credit.customerName}`}
+                            className="w-28 px-2.5 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-xs font-bold tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleCollectCustomerUdhaar(credit, Number(collectCreditAmount))
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#1B7F4B] text-white text-xs font-semibold"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCollectingCreditId(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Mandi Suppliers & Udhaar Balances */}
+        {(filter === 'all' || filter === 'mandi') && (
+          <section className="space-y-2.5 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  Mandi Suppliers & Udhaar ({sortedSuppliers.length})
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Track credit balances and pay partial or full udhaar
+                </p>
+              </div>
+              {hisab.supplierRemainingUdhaar > 0 && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 tabular-nums">
+                  Due: {formatRs(hisab.supplierRemainingUdhaar)}
+                </span>
+              )}
+            </div>
+
+            {ledgerLoading ? (
+              <div className="py-5 flex items-center justify-center text-gray-400 text-xs gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" /> Loading suppliers...
               </div>
             ) : sortedSuppliers.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                No mandi suppliers yet. Add a Mandi Purchase above to start tracking supplier udhaar.
+              <p className="text-xs text-gray-400 py-4 text-center">
+                No mandi suppliers yet. Add a Mandi Purchase above to track supplier udhaar.
               </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-gray-100">
                 {sortedSuppliers.map((sup) => {
                   const remaining = Math.max(0, Math.round(sup.balance || 0));
                   const isPaying = payingSupplierId === sup.id;
 
                   return (
-                    <div
-                      key={sup.id}
-                      className={`rounded-xl border p-3 transition-colors ${
-                        remaining > 0
-                          ? 'border-amber-200 bg-amber-50/30'
-                          : 'border-slate-200 bg-slate-50/60'
-                      }`}
-                    >
+                    <div key={sup.id} className="py-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-extrabold text-slate-900 truncate">
-                            {sup.name}
-                          </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Bought: {formatRs(sup.totalBought)} • Paid: {formatRs(sup.totalPaid)}
-                            {sup.phone ? ` • ${sup.phone}` : ''}
+                          <p className="text-sm font-bold text-gray-900 truncate">{sup.name}</p>
+                          <p className="text-[11px] text-gray-500 mt-0.5">
+                            Bought: {formatRs(sup.totalBought)} · Paid: {formatRs(sup.totalPaid)}
+                            {sup.phone ? ` · ${sup.phone}` : ''}
                           </p>
                         </div>
 
                         <div className="text-right shrink-0">
                           {remaining > 0 ? (
-                            <span className="inline-block px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-xs font-bold tabular-nums">
                               Udhaar: {formatRs(remaining)}
                             </span>
                           ) : (
-                            <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-100 text-[#1B7F4B] text-xs font-bold">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#1B7F4B] text-xs font-semibold">
                               Settled
                             </span>
                           )}
@@ -1308,11 +1699,11 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                       </div>
 
                       {remaining > 0 && !isPaying && (
-                        <div className="mt-2.5 flex justify-end">
+                        <div className="flex justify-end">
                           <button
                             type="button"
                             onClick={() => openPayUdhaar(sup)}
-                            className="px-3.5 py-2 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                            className="px-3.5 py-1.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                             Pay Udhaar
@@ -1321,13 +1712,10 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                       )}
 
                       {isPaying && (
-                        <div className="mt-3 pt-3 border-t border-amber-200 space-y-2.5">
+                        <div className="rounded-xl bg-gray-50 p-3 space-y-2.5">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div>
-                              <label
-                                htmlFor={`pay-amount-${sup.id}`}
-                                className="block text-[11px] font-bold text-slate-700 mb-1"
-                              >
+                              <label htmlFor={`pay-amount-${sup.id}`} className="block text-[11px] font-semibold text-gray-700 mb-1">
                                 Payment Amount (Rs.)
                               </label>
                               <input
@@ -1337,14 +1725,11 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                                 step="1"
                                 value={payAmountInput}
                                 onChange={(e) => setPayAmountInput(e.target.value)}
-                                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold bg-white"
+                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold tabular-nums"
                               />
                             </div>
                             <div>
-                              <label
-                                htmlFor={`pay-note-${sup.id}`}
-                                className="block text-[11px] font-bold text-slate-700 mb-1"
-                              >
+                              <label htmlFor={`pay-note-${sup.id}`} className="block text-[11px] font-semibold text-gray-700 mb-1">
                                 Note (optional)
                               </label>
                               <input
@@ -1353,7 +1738,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                                 value={payNoteInput}
                                 onChange={(e) => setPayNoteInput(e.target.value)}
                                 placeholder="Cash / JazzCash"
-                                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                                className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm"
                               />
                             </div>
                           </div>
@@ -1362,7 +1747,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                               type="button"
                               disabled={submittingPayment}
                               onClick={() => void handleSubmitUdhaarPayment(sup)}
-                              className="px-4 py-2 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                              className="px-3.5 py-2 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
                             >
                               {submittingPayment && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                               Confirm Payment
@@ -1370,14 +1755,14 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                             <button
                               type="button"
                               onClick={() => setPayAmountInput(String(remaining))}
-                              className="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold"
+                              className="px-3 py-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold"
                             >
                               Full ({formatRs(remaining)})
                             </button>
                             <button
                               type="button"
                               onClick={() => setPayingSupplierId(null)}
-                              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                              className="px-3 py-2 rounded-lg bg-white text-gray-600 text-xs font-semibold"
                             >
                               Cancel
                             </button>
@@ -1389,13 +1774,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                 })}
               </div>
             )}
-          </div>
+          </section>
         )}
 
-        {/* Unified Ledger History */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-sm font-extrabold text-slate-900">
+        {/* Unified Chronological Ledger History */}
+        {filter !== 'udhaar' && (
+          <section className="space-y-2.5 pt-2 border-t border-gray-100">
+            <h3 className="text-sm font-extrabold text-gray-900">
               {filter === 'daily'
                 ? 'Daily Expenses Ledger'
                 : filter === 'mandi'
@@ -1403,187 +1788,166 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                 : 'All Expenses & Mandi Ledger'}{' '}
               ({filteredLedger.length})
             </h3>
-          </div>
 
-          {ledgerLoading ? (
-            <div className="py-8 flex items-center justify-center text-slate-500 text-xs gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading entries...
-            </div>
-          ) : filteredLedger.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-              No records found for this filter yet.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {filteredLedger.map((entry) => {
-                if (entry.kind === 'daily') {
-                  const exp = entry.data;
-                  const isConfirming = confirmDeleteExpId === exp.id;
-                  return (
-                    <div
-                      key={entry.id}
-                      className="rounded-xl border border-slate-200 p-3 bg-white flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wide">
-                            Daily Expense
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-bold">
-                            {getCategoryLabel(exp.category)}
-                          </span>
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            {exp.dateKey}
-                          </span>
-                        </div>
-                        <p className="text-sm font-bold text-slate-900 break-words">
-                          {exp.note || getCategoryLabel(exp.category)}
-                        </p>
-                        {exp.receiptImage && (
-                          <img
-                            src={exp.receiptImage}
-                            alt="Expense receipt"
-                            className="mt-2 w-16 h-16 rounded-lg object-cover border border-slate-200"
-                          />
-                        )}
-                      </div>
-
-                      <div className="text-right shrink-0 flex flex-col items-end gap-2">
-                        <p className="text-sm font-extrabold text-slate-900">
-                          {formatRs(exp.amount)}
-                        </p>
-                        {!isConfirming ? (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteExpId(exp.id)}
-                            aria-label={`Delete expense ${exp.note || exp.category}`}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={deletingExpId === exp.id}
-                              onClick={() => void handleDeleteExpense(exp)}
-                              className="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold"
-                            >
-                              {deletingExpId === exp.id ? '...' : 'Delete'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteExpId(null)}
-                              className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold"
-                            >
-                              No
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                }
-
-                if (entry.kind === 'mandi') {
-                  const p = entry.data;
-                  const entryUdhaar = calculateRemainingUdhaar(p.totalAmount, p.amountPaidNow);
-                  const linkedSupplier = supplierById.get(p.supplierId);
-                  return (
-                    <div
-                      key={entry.id}
-                      className="rounded-xl border border-emerald-200/80 bg-emerald-50/20 p-3 flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#1B7F4B] text-[10px] font-bold uppercase tracking-wide">
-                            Mandi Purchase
-                          </span>
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            {p.dateKey}
-                          </span>
-                        </div>
-                        <p className="text-sm font-extrabold text-slate-900">
-                          {p.supplierName || 'Mandi Supplier'}
-                        </p>
-                        <p className="text-xs text-slate-600 mt-0.5 break-words">
-                          {p.note || p.vegetableName}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px]">
-                          <span className="font-semibold text-slate-600">
-                            Paid: {formatRs(p.amountPaidNow)}
-                          </span>
-                          {entryUdhaar > 0 && (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
-                              Udhaar on Bill: {formatRs(entryUdhaar)}
+            {ledgerLoading ? (
+              <div className="py-6 flex items-center justify-center text-gray-400 text-xs gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading entries...
+              </div>
+            ) : filteredLedger.length === 0 ? (
+              <p className="text-xs text-gray-400 py-6 text-center">
+                No records found for this filter yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {filteredLedger.map((entry) => {
+                  if (entry.kind === 'daily') {
+                    const exp = entry.data;
+                    const isConfirming = confirmDeleteExpId === exp.id;
+                    return (
+                      <div key={entry.id} className="py-3 flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 text-[10px] font-semibold">
+                              {getCategoryLabel(exp.category)}
                             </span>
+                            <span className="text-[11px] text-gray-400">{exp.dateKey}</span>
+                          </div>
+                          <p className="text-sm font-semibold text-gray-900 break-words">
+                            {exp.note || getCategoryLabel(exp.category)}
+                          </p>
+                          {exp.receiptImage && (
+                            <img
+                              src={exp.receiptImage}
+                              alt="Expense receipt"
+                              className="mt-2 w-14 h-14 rounded-lg object-cover"
+                            />
+                          )}
+                        </div>
+
+                        <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
+                          <p className="text-sm font-bold text-gray-900 tabular-nums">
+                            {formatRs(exp.amount)}
+                          </p>
+                          {!isConfirming ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteExpId(exp.id)}
+                              aria-label={`Delete expense ${exp.note || exp.category}`}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingExpId === exp.id}
+                                onClick={() => void handleDeleteExpense(exp)}
+                                className="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold"
+                              >
+                                {deletingExpId === exp.id ? '...' : 'Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteExpId(null)}
+                                className="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-semibold"
+                              >
+                                No
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
+                    );
+                  }
 
-                      <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
-                        <p className="text-sm font-extrabold text-slate-900">
-                          {formatRs(p.totalAmount)}
-                        </p>
-                        {linkedSupplier && linkedSupplier.balance > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => openPayUdhaar(linkedSupplier)}
-                            className="px-2.5 py-1 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-[11px] font-bold"
-                          >
-                            Pay Udhaar
-                          </button>
-                        )}
+                  if (entry.kind === 'mandi') {
+                    const p = entry.data;
+                    const entryUdhaar = calculateRemainingUdhaar(p.totalAmount, p.amountPaidNow);
+                    const linkedSupplier = supplierById.get(p.supplierId);
+                    return (
+                      <div key={entry.id} className="py-3 flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#1B7F4B] text-[10px] font-semibold">
+                              Mandi Purchase
+                            </span>
+                            <span className="text-[11px] text-gray-400">{p.dateKey}</span>
+                          </div>
+                          <p className="text-sm font-bold text-gray-900">
+                            {p.supplierName || 'Mandi Supplier'}
+                          </p>
+                          <p className="text-xs text-gray-600 mt-0.5 break-words">
+                            {p.note || p.vegetableName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px]">
+                            <span className="text-gray-500">Paid: {formatRs(p.amountPaidNow)}</span>
+                            {entryUdhaar > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-semibold">
+                                Udhaar: {formatRs(entryUdhaar)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
+                          <p className="text-sm font-bold text-gray-900 tabular-nums">
+                            {formatRs(p.totalAmount)}
+                          </p>
+                          {linkedSupplier && linkedSupplier.balance > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openPayUdhaar(linkedSupplier)}
+                              className="px-2.5 py-1 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-[11px] font-semibold"
+                            >
+                              Pay Udhaar
+                            </button>
+                          )}
+                        </div>
                       </div>
+                    );
+                  }
+
+                  const pay = entry.data;
+                  return (
+                    <div key={entry.id} className="py-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 text-[10px] font-semibold">
+                            Supplier Paid
+                          </span>
+                          <span className="text-[11px] text-gray-400">{pay.dateKey}</span>
+                        </div>
+                        <p className="text-sm font-bold text-gray-900">{pay.supplierName}</p>
+                        {pay.note && <p className="text-xs text-gray-600 mt-0.5">{pay.note}</p>}
+                      </div>
+                      <p className="text-sm font-bold text-[#1B7F4B] tabular-nums shrink-0">
+                        -{formatRs(pay.amount)}
+                      </p>
                     </div>
                   );
-                }
-
-                // Supplier Udhaar Payment record
-                const pay = entry.data;
-                return (
-                  <div
-                    key={entry.id}
-                    className="rounded-xl border border-amber-200/80 bg-amber-50/30 p-3 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold uppercase tracking-wide">
-                          Udhaar Paid
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-medium">
-                          {pay.dateKey}
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-slate-900">{pay.supplierName}</p>
-                      {pay.note && <p className="text-xs text-slate-600 mt-0.5">{pay.note}</p>}
-                    </div>
-                    <p className="text-sm font-extrabold text-[#1B7F4B] shrink-0">
-                      -{formatRs(pay.amount)}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     );
   }
 
   // ============================================================================
-  // RENDER MODE 2: SALES & PROFIT ANALYTICS + VISUAL CHARTS
+  // RENDER MODE 2: FLAT SALES & PROFIT ANALYTICS + VISUAL CHARTS
   // ============================================================================
   const isCustomActive = rangePreset === 'custom_month' || rangePreset === 'custom_date';
 
   return (
-    <div className="space-y-4">
+    <div className="bg-white px-4 sm:px-6 py-4 space-y-6">
       {/* Header + Date Range Filter Pills */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2 mb-3">
+      <div className="space-y-3 pb-4 border-b border-gray-100">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Sales & Profit</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">Sales & Profit</h2>
+            <p className="text-xs text-gray-500">
               {activeRange.startDate === activeRange.endDate
                 ? activeRange.startDate
                 : `${activeRange.startDate} to ${activeRange.endDate}`}
@@ -1593,14 +1957,13 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             type="button"
             onClick={() => void loadAnalytics()}
             aria-label="Refresh analytics"
-            className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200/70 text-gray-600 flex items-center justify-center shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${analyticsLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
-        {/* Date Range Pills */}
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Date range">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Date range">
           {(
             [
               { id: 'today', label: 'Today' },
@@ -1624,10 +1987,10 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                     setRangePreset(pill.id);
                   }
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
                   active
-                    ? 'bg-[#1B7F4B] text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#1B7F4B] text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200/70'
                 }`}
               >
                 {pill.label}
@@ -1636,18 +1999,18 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
           })}
         </div>
 
-        {/* Custom Month / Single Date Picker */}
+        {/* Custom Month / Date Selector (Always visible label) */}
         {isCustomActive && (
-          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <div className="pt-2 flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-gray-100 p-1">
               <button
                 type="button"
                 onClick={() => {
                   setCustomMode('month');
                   setRangePreset('custom_month');
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                  customMode === 'month' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                  customMode === 'month' ? 'bg-white text-gray-900' : 'text-gray-600'
                 }`}
               >
                 Month
@@ -1658,8 +2021,8 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
                   setCustomMode('date');
                   setRangePreset('custom_date');
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                  customMode === 'date' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                  customMode === 'date' ? 'bg-white text-gray-900' : 'text-gray-600'
                 }`}
               >
                 Date
@@ -1667,69 +2030,65 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             </div>
 
             {customMode === 'month' ? (
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                <input
-                  type="month"
-                  aria-label="Select month"
-                  value={customMonth}
-                  onChange={(e) => setCustomMonth(e.target.value)}
-                  className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs bg-white"
-                />
-              </label>
+              <VisibleDateField
+                ariaLabel="Select month"
+                type="month"
+                value={customMonth}
+                placeholder="Select Month"
+                onChange={(v) => setCustomMonth(v || currentMonthKey)}
+                className="min-w-[160px]"
+              />
             ) : (
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                <input
-                  type="date"
-                  aria-label="Select date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs bg-white"
-                />
-              </label>
+              <VisibleDateField
+                ariaLabel="Select date"
+                type="date"
+                value={customDate}
+                placeholder="Filter by Date"
+                onChange={(v) => setCustomDate(v || todayKey)}
+                className="min-w-[160px]"
+              />
             )}
           </div>
         )}
       </div>
 
       {errorMsg && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold">
+        <div className="bg-red-50 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold">
           {errorMsg}
         </div>
       )}
 
-      {/* Top 4 Summary Cards */}
+      {/* Flat 4-Metric KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="bg-white rounded-2xl border border-emerald-200 p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-emerald-700 mb-1">
+        <div className="rounded-xl bg-emerald-50/60 p-3.5">
+          <div className="flex items-center justify-between text-[#1B7F4B] mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wide">Total Sales</span>
             <TrendingUp className="w-4 h-4" />
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900">
+          <p className="text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
             {formatRs(reportTotals.totalSales)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-[11px] text-gray-500 mt-0.5">
             {reportTotals.ordersCount} {reportTotals.ordersCount === 1 ? 'order' : 'orders'}
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm">
+        <div className="rounded-xl bg-amber-50/60 p-3.5">
           <div className="flex items-center justify-between text-amber-700 mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wide">Total Expenses</span>
             <Receipt className="w-4 h-4" />
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-slate-900">
+          <p className="text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
             {formatRs(reportTotals.totalExpenses)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+          <p className="text-[11px] text-gray-500 mt-0.5 truncate">
             Mandi {formatRs(reportTotals.mandiExpenses)} + Ops {formatRs(reportTotals.operatingExpenses)}
           </p>
         </div>
 
         <div
-          className={`bg-white rounded-2xl border p-3.5 shadow-sm ${
-            reportTotals.netProfit >= 0 ? 'border-emerald-200' : 'border-red-200'
+          className={`rounded-xl p-3.5 ${
+            reportTotals.netProfit >= 0 ? 'bg-gray-50' : 'bg-red-50/70'
           }`}
         >
           <div
@@ -1745,62 +2104,59 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             )}
           </div>
           <p
-            className={`text-lg sm:text-xl font-extrabold ${
+            className={`text-lg sm:text-xl font-extrabold tabular-nums ${
               reportTotals.netProfit >= 0 ? 'text-[#1B7F4B]' : 'text-red-600'
             }`}
           >
             {formatRs(reportTotals.netProfit)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-[11px] text-gray-500 mt-0.5">
             {reportTotals.totalSales > 0
               ? `${Math.round((reportTotals.netProfit / reportTotals.totalSales) * 100)}% margin`
               : 'Sales - Expenses'}
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-rose-200 p-3.5 shadow-sm">
+        <div className="rounded-xl bg-rose-50/60 p-3.5">
           <div className="flex items-center justify-between text-rose-700 mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wide">Supplier Udhaar</span>
             <Wallet className="w-4 h-4" />
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-rose-700">
+          <p className="text-lg sm:text-xl font-extrabold text-rose-700 tabular-nums">
             {formatRs(pendingSupplierUdhaar)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Pending balance due</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">Pending balance due</p>
         </div>
       </div>
 
-      {/* Selected Day Inspector Pill (when user taps a bar/point) */}
       {selectedPoint && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="font-bold text-slate-900">
+        <div className="bg-emerald-50 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="font-bold text-gray-900">
             {selectedPoint.dateKey} ({selectedPoint.ordersCount} orders)
           </div>
-          <div className="flex flex-wrap items-center gap-3 font-bold">
+          <div className="flex flex-wrap items-center gap-3 font-bold tabular-nums">
             <span className="text-[#1B7F4B]">Sales: {formatRs(selectedPoint.sales)}</span>
             <span className="text-amber-700">Expenses: {formatRs(selectedPoint.totalExpenses)}</span>
-            <span
-              className={selectedPoint.netProfit >= 0 ? 'text-[#1B7F4B]' : 'text-red-600'}
-            >
+            <span className={selectedPoint.netProfit >= 0 ? 'text-[#1B7F4B]' : 'text-red-600'}>
               Profit: {formatRs(selectedPoint.netProfit)}
             </span>
           </div>
         </div>
       )}
 
-      {/* Chart 1: Sales vs Expenses Bar Chart */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+      {/* Chart 1: Sales vs Expenses */}
+      <section className="pt-2 border-t border-gray-100 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Sales vs. Expenses</h3>
-            <p className="text-[11px] text-slate-500">Tap any day bar to inspect exact figures</p>
+            <h3 className="text-sm font-extrabold text-gray-900">Sales vs. Expenses</h3>
+            <p className="text-[11px] text-gray-500">Tap any day bar to inspect exact figures</p>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-bold">
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
+          <div className="flex items-center gap-3 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-gray-700">
               <span className="w-2.5 h-2.5 rounded-xs bg-[#1B7F4B]" />
               Sales
             </span>
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
+            <span className="inline-flex items-center gap-1.5 text-gray-700">
               <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
               Expenses
             </span>
@@ -1808,7 +2164,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
         </div>
 
         {analyticsLoading ? (
-          <div className="h-44 flex items-center justify-center text-slate-500 text-xs gap-2">
+          <div className="h-44 flex items-center justify-center text-gray-400 text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading chart...
           </div>
         ) : (
@@ -1818,23 +2174,23 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             onSelect={setSelectedChartIdx}
           />
         )}
-      </div>
+      </section>
 
-      {/* Chart 2: Net Profit Trend Line Chart */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+      {/* Chart 2: Net Profit Trend */}
+      <section className="pt-4 border-t border-gray-100 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Net Profit Trend</h3>
-            <p className="text-[11px] text-slate-500">
+            <h3 className="text-sm font-extrabold text-gray-900">Net Profit Trend</h3>
+            <p className="text-[11px] text-gray-500">
               Daily profit after mandi purchases and operating expenses
             </p>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-bold">
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
+          <div className="flex items-center gap-3 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-gray-700">
               <span className="w-2.5 h-2.5 rounded-full bg-[#1B7F4B]" />
               Profit
             </span>
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
+            <span className="inline-flex items-center gap-1.5 text-gray-700">
               <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
               Loss
             </span>
@@ -1842,7 +2198,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
         </div>
 
         {analyticsLoading ? (
-          <div className="h-40 flex items-center justify-center text-slate-500 text-xs gap-2">
+          <div className="h-40 flex items-center justify-center text-gray-400 text-xs gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading trend...
           </div>
         ) : (
@@ -1852,47 +2208,44 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             onSelect={setSelectedChartIdx}
           />
         )}
-      </div>
+      </section>
 
-      {/* Mobile-Friendly Daily Breakdown Cards */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <h3 className="text-sm font-extrabold text-slate-900 mb-3">Daily Breakdown</h3>
+      {/* Flat Hairline-Divided Daily Breakdown */}
+      <section className="pt-4 border-t border-gray-100 space-y-2">
+        <h3 className="text-sm font-extrabold text-gray-900">Daily Breakdown</h3>
         {activeDailyBreakdown.length === 0 ? (
-          <p className="text-xs text-slate-500 py-4 text-center">No activity in this date range.</p>
+          <p className="text-xs text-gray-400 py-4 text-center">No activity in this date range.</p>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-gray-100">
             {activeDailyBreakdown.map((day) => (
-              <div
-                key={day.dateKey}
-                className="rounded-xl border border-slate-200 p-3 bg-slate-50/50 flex flex-col gap-1.5"
-              >
+              <div key={day.dateKey} className="py-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-900">
+                  <span className="text-xs font-bold text-gray-900">
                     {day.dateKey}{' '}
-                    <span className="font-semibold text-slate-500">
+                    <span className="font-normal text-gray-500">
                       ({day.ordersCount} {day.ordersCount === 1 ? 'order' : 'orders'})
                     </span>
                   </span>
                   <span
-                    className={`text-xs font-extrabold ${
+                    className={`text-xs font-extrabold tabular-nums ${
                       day.netProfit >= 0 ? 'text-[#1B7F4B]' : 'text-red-600'
                     }`}
                   >
                     Net: {formatRs(day.netProfit)}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-[11px]">
-                  <div className="bg-white rounded-lg px-2 py-1 border border-slate-100">
-                    <span className="text-slate-400 block">Sales</span>
-                    <span className="font-bold text-slate-900">{formatRs(day.sales)}</span>
+                <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                  <div className="bg-gray-50/80 rounded-lg px-2.5 py-1.5">
+                    <span className="text-gray-400 block">Sales</span>
+                    <span className="font-bold text-gray-900">{formatRs(day.sales)}</span>
                   </div>
-                  <div className="bg-white rounded-lg px-2 py-1 border border-slate-100">
-                    <span className="text-slate-400 block">Mandi</span>
+                  <div className="bg-gray-50/80 rounded-lg px-2.5 py-1.5">
+                    <span className="text-gray-400 block">Mandi</span>
                     <span className="font-bold text-amber-800">{formatRs(day.mandiExpenses)}</span>
                   </div>
-                  <div className="bg-white rounded-lg px-2 py-1 border border-slate-100">
-                    <span className="text-slate-400 block">Operating</span>
-                    <span className="font-bold text-slate-700">
+                  <div className="bg-gray-50/80 rounded-lg px-2.5 py-1.5">
+                    <span className="text-gray-400 block">Operating</span>
+                    <span className="font-bold text-gray-700">
                       {formatRs(day.operatingExpenses)}
                     </span>
                   </div>
@@ -1901,7 +2254,7 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };

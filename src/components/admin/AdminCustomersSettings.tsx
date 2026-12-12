@@ -1,4 +1,4 @@
-// v5 - Tokra Phase 6: Settings (Delivery Fees, Online Payment + Clear/Disable, Social Links), 2-Day + Archive Customers, CSV Exports, Admin Security, and Danger Zone + Full JSON Backup
+// v6 - Flat modern Settings, 2-Day + Archive Customers (visible "Filter by Date"), Exports, Admin Security, Auto-Backup to Gmail/Drive, and Danger Zone
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  CloudUpload,
   Copy,
   CreditCard,
   Download,
@@ -21,6 +22,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Send,
   Share2,
   ShieldCheck,
   Trash2,
@@ -34,12 +36,15 @@ import {
   batchDeleteCollection,
   exportCollectionDocs,
   fetchArchivedOrders,
+  fetchBackupWebhookConfig,
   fetchCustomers,
   fetchMainAdminAccount,
   fetchOrdersByDate,
   fetchOrdersPage,
   resetSupplierBalancesInBatches,
+  saveBackupWebhookConfig,
   saveBusinessSettings,
+  sendBackupNow,
   setApiAuthSession,
   updateMainAdminAccount,
 } from '../../lib/apiService';
@@ -228,7 +233,6 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       }
     }
 
-    // Also include customers whose lastOrderAt falls in today or yesterday if not already in orders list
     for (const c of allCustomers) {
       const lastIso = typeof c.lastOrderAt === 'string' ? c.lastOrderAt.slice(0, 10) : '';
       if (lastIso === todayKey || lastIso === yesterdayKey) {
@@ -299,16 +303,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           );
         }
       } else {
-        // Fallback to active orders table in case user picked today/yesterday or unarchived date
         const directOrders = await fetchOrdersByDate(dateKey);
         for (const o of directOrders) {
           addRecord(o.customerName, o.customerPhone, o.houseNo || '', Number(o.total || 0), o.status);
         }
       }
 
-      setArchiveCustomers(
-        Array.from(map.values()).sort((a, b) => b.totalOrders - a.totalOrders)
-      );
+      setArchiveCustomers(Array.from(map.values()).sort((a, b) => b.totalOrders - a.totalOrders));
     } catch (err) {
       setCustomersError(err instanceof Error ? err.message : 'Failed to load archived customers.');
       setArchiveCustomers([]);
@@ -505,7 +506,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         setRecoveryCodesRemaining(info.recoveryCodesRemaining);
       }
     } catch {
-      // ignore initial read error
+      // silent
     }
   }, []);
 
@@ -600,6 +601,67 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       window.setTimeout(() => setCopiedCodes(false), 2500);
     } catch {
       setSecurityError('Clipboard copy blocked — please copy or screenshot the codes manually.');
+    }
+  };
+
+  // ---------- Auto-Backup to Gmail / Drive (Google Apps Script Webhook) ----------
+  const [backupWebhookUrl, setBackupWebhookUrl] = useState<string>('');
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [sendingWebhookBackup, setSendingWebhookBackup] = useState(false);
+  const [webhookSuccess, setWebhookSuccess] = useState('');
+  const [webhookError, setWebhookError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBackupWebhookConfig()
+      .then((res) => {
+        if (!cancelled) setBackupWebhookUrl(res.webhookUrl || '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSaveBackupWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWebhookError('');
+    setWebhookSuccess('');
+    setSavingWebhook(true);
+    try {
+      const res = await saveBackupWebhookConfig(backupWebhookUrl.trim());
+      setBackupWebhookUrl(res.webhookUrl || '');
+      setWebhookSuccess(
+        res.webhookUrl
+          ? 'Auto-backup webhook URL saved. Backups will run automatically when old orders archive.'
+          : 'Auto-backup webhook cleared and disabled.'
+      );
+    } catch (err) {
+      setWebhookError(err instanceof Error ? err.message : 'Failed to save backup webhook URL.');
+    } finally {
+      setSavingWebhook(false);
+    }
+  };
+
+  const handleSendBackupNow = async () => {
+    setWebhookError('');
+    setWebhookSuccess('');
+    if (!backupWebhookUrl.trim()) {
+      setWebhookError('Enter your Google Apps Script Web App URL first.');
+      return;
+    }
+    setSendingWebhookBackup(true);
+    try {
+      const res = await sendBackupNow(backupWebhookUrl.trim());
+      const orderCount = res.summary?.orders ?? 0;
+      const custCount = res.summary?.customers ?? 0;
+      setWebhookSuccess(
+        `Backup sent to Google Apps Script (${orderCount} active orders, ${custCount} customers).`
+      );
+    } catch (err) {
+      setWebhookError(err instanceof Error ? err.message : 'Failed to send backup to webhook.');
+    } finally {
+      setSendingWebhookBackup(false);
     }
   };
 
@@ -835,7 +897,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       setForm(clearedPayload);
       onSettingsSaved(clearedPayload);
       setSettingsSuccess(
-        'Online payment details cleared and disabled. Customers will see no online account details.'
+        'Online payment details cleared and disabled. Customers will see Cash on Delivery only.'
       );
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'Failed to clear online payment details.');
@@ -847,60 +909,54 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   const displayedCustomers = archiveDatePicker ? archiveCustomers ?? [] : twoDayCustomerRows;
 
   return (
-    <div className="space-y-4">
+    <div className="bg-white px-4 sm:px-6 py-4 divide-y divide-gray-100">
       {/* Page Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <h2 className="text-lg font-extrabold text-slate-900">Settings & Store Controls</h2>
-        <p className="text-xs text-slate-500">
-          Delivery fees, online payment accounts, social links, customers, exports, and admin security
+      <div className="pb-4">
+        <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">Settings & Store Controls</h2>
+        <p className="text-xs text-gray-500 mt-0.5">
+          Delivery fees, online payment accounts, social links, customers, backups & security
         </p>
-      </div>
 
-      {/* Inline Settings Feedback */}
-      {settingsError && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
-          <span>{settingsError}</span>
-          <button type="button" onClick={() => setSettingsError('')} aria-label="Dismiss error">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-      {settingsSuccess && (
-        <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            {settingsSuccess}
-          </span>
-          <button type="button" onClick={() => setSettingsSuccess('')} aria-label="Dismiss message">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+        {settingsError && (
+          <div className="mt-3 bg-red-50 text-red-700 rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+            <span>{settingsError}</span>
+            <button type="button" onClick={() => setSettingsError('')} aria-label="Dismiss error">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {settingsSuccess && (
+          <div className="mt-3 bg-emerald-50 text-[#1B7F4B] rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {settingsSuccess}
+            </span>
+            <button type="button" onClick={() => setSettingsSuccess('')} aria-label="Dismiss message">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* ================================================================== */}
       {/* FORM: DELIVERY FEES + ONLINE PAYMENT + SOCIAL & WHATSAPP LINKS     */}
       {/* ================================================================== */}
-      <form onSubmit={handleSaveSettings} className="space-y-4">
+      <form onSubmit={handleSaveSettings} className="divide-y divide-gray-100">
         {/* 1. Delivery Fees */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+        <section className="py-5 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
               <Truck className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Delivery Fees</h3>
-              <p className="text-[11px] text-slate-500">
-                Applies immediately to customer checkout
-              </p>
+              <h3 className="text-sm font-extrabold text-gray-900">Delivery Fees</h3>
+              <p className="text-[11px] text-gray-500">Applies immediately to customer checkout</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label
-                htmlFor="settings-standard-fee"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-standard-fee" className="block text-xs font-semibold text-gray-700 mb-1">
                 Standard Delivery Fee (Rs.)
               </label>
               <input
@@ -913,16 +969,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   const val = Number(e.target.value) || 0;
                   setForm((prev) => ({ ...prev, standardDeliveryFee: val, deliveryFee: val }));
                 }}
-                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
-              <p className="text-[10px] text-slate-400 mt-0.5">Morning & Evening slots</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">Morning & Evening slots</p>
             </div>
 
             <div>
-              <label
-                htmlFor="settings-urgent-fee"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-urgent-fee" className="block text-xs font-semibold text-gray-700 mb-1">
                 Urgent Delivery Fee (Rs.)
               </label>
               <input
@@ -934,16 +987,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, urgentDeliveryFee: Number(e.target.value) || 0 }))
                 }
-                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
-              <p className="text-[10px] text-slate-400 mt-0.5">45–60 min Urgent slot</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">45–60 min Urgent slot</p>
             </div>
 
             <div>
-              <label
-                htmlFor="settings-free-above"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-free-above" className="block text-xs font-semibold text-gray-700 mb-1">
                 Free Delivery Above (Rs.)
               </label>
               <input
@@ -955,24 +1005,24 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, freeDeliveryAbove: Number(e.target.value) || 0 }))
                 }
-                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30 focus:border-[#1B7F4B]"
+                className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
-              <p className="text-[10px] text-slate-400 mt-0.5">Set 0 to disable free delivery</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">Set 0 to disable free delivery</p>
             </div>
           </div>
         </section>
 
         {/* 2. Online Payment Details */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+        <section className="py-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
                 <CreditCard className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">Online Payment Details</h3>
-                <p className="text-[11px] text-slate-500">
-                  Shown to customers who choose Online Payment on Delivery
+                <h3 className="text-sm font-extrabold text-gray-900">Online Payment Details</h3>
+                <p className="text-[11px] text-gray-500">
+                  Shown when customer expands Online Payment on Delivery
                 </p>
               </div>
             </div>
@@ -986,13 +1036,12 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 }
                 className="w-4 h-4 accent-[#1B7F4B] rounded"
               />
-              <span className="text-xs font-bold text-slate-800">
+              <span className="text-xs font-semibold text-gray-800">
                 {form.onlinePaymentEnabled ? 'Enabled' : 'Disabled'}
               </span>
             </label>
           </div>
 
-          {/* Business vs Personal Mode Switcher */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1003,10 +1052,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   onlinePaymentEnabled: true,
                 }))
               }
-              className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 form.onlinePaymentMode === 'business'
-                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#1B7F4B] text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200/70'
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -1021,10 +1070,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   onlinePaymentEnabled: true,
                 }))
               }
-              className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 form.onlinePaymentMode === 'personal'
-                  ? 'bg-[#1B7F4B] text-white border-[#1B7F4B]'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#1B7F4B] text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200/70'
               }`}
             >
               <User className="w-3.5 h-3.5" />
@@ -1036,10 +1085,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <div className="space-y-3 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="online-business-name"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="online-business-name" className="block text-xs font-semibold text-gray-700 mb-1">
                     Business Name
                   </label>
                   <input
@@ -1054,14 +1100,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                       }))
                     }
                     placeholder="e.g. Tokra Fresh Mart"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                    className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="online-till-id"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
+                  <label htmlFor="online-till-id" className="block text-xs font-semibold text-gray-700 mb-1">
                     Till ID / Merchant Number
                   </label>
                   <input
@@ -1076,33 +1119,28 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                       }))
                     }
                     placeholder="e.g. 009812345"
-                    className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-mono"
+                    className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono focus:bg-white"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200/70 text-xs font-semibold text-gray-700 cursor-pointer">
                   <QrCode className="w-4 h-4 text-[#1B7F4B]" />
                   {form.onlineQrCode ? 'Replace QR Code' : 'Upload QR Code Image'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleQrUpload}
-                    className="hidden"
-                  />
+                  <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
                 </label>
                 {form.onlineQrCode && (
                   <div className="flex items-center gap-2.5">
                     <img
                       src={form.onlineQrCode}
                       alt="Business payment QR"
-                      className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1"
+                      className="w-12 h-12 rounded-xl object-contain bg-gray-50 p-1"
                     />
                     <button
                       type="button"
                       onClick={() => setForm((prev) => ({ ...prev, onlineQrCode: '' }))}
-                      className="text-xs font-bold text-red-600 hover:underline"
+                      className="text-xs font-semibold text-red-600 hover:underline"
                     >
                       Remove QR
                     </button>
@@ -1113,10 +1151,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label
-                  htmlFor="online-account-title"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
+                <label htmlFor="online-account-title" className="block text-xs font-semibold text-gray-700 mb-1">
                   Account Title
                 </label>
                 <input
@@ -1131,14 +1166,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     }))
                   }
                   placeholder="e.g. Muhammad Usman (JazzCash / EasyPaisa)"
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
               </div>
               <div>
-                <label
-                  htmlFor="online-account-number"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
+                <label htmlFor="online-account-number" className="block text-xs font-semibold text-gray-700 mb-1">
                   Account Number / IBAN
                 </label>
                 <input
@@ -1153,53 +1185,49 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     }))
                   }
                   placeholder="e.g. 0300-1234567"
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-mono"
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono focus:bg-white"
                 />
               </div>
             </div>
           )}
 
-          {/* Clear / Disable Online Payment Details */}
-          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-slate-500">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-gray-500">
               Leave blank or click clear to hide online account details from checkout.
             </p>
             <button
               type="button"
               disabled={clearingOnlinePayment}
               onClick={() => void handleClearDisableOnlinePayment()}
-              className="px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
             >
               {clearingOnlinePayment ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Trash2 className="w-3.5 h-3.5" />
               )}
-              Clear / Disable Online Payment Details
+              Clear / Disable Online Payment
             </button>
           </div>
         </section>
 
         {/* 3. Social & WhatsApp Links */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+        <section className="py-5 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
               <Share2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Social & WhatsApp Links</h3>
-              <p className="text-[11px] text-slate-500">
-                Shown in the floating WhatsApp button and storefront footer (clear any field to hide)
+              <h3 className="text-sm font-extrabold text-gray-900">Social & WhatsApp Links</h3>
+              <p className="text-[11px] text-gray-500">
+                Shown in the floating WhatsApp button and storefront footer
               </p>
             </div>
           </div>
 
           <div className="space-y-2.5">
             <div>
-              <label
-                htmlFor="settings-whatsapp"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-whatsapp" className="block text-xs font-semibold text-gray-700 mb-1">
                 WhatsApp Number
               </label>
               <div className="flex items-center gap-2">
@@ -1207,18 +1235,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   id="settings-whatsapp"
                   type="text"
                   value={form.whatsappNumber}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, whatsappNumber: e.target.value }))
-                  }
+                  onChange={(e) => setForm((prev) => ({ ...prev, whatsappNumber: e.target.value }))}
                   placeholder="923001234567"
-                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                  className="flex-1 px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
                 {form.whatsappNumber && (
                   <button
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, whatsappNumber: '' }))}
                     aria-label="Clear WhatsApp number"
-                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                    className="p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:text-red-600 hover:bg-red-50"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1227,10 +1253,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="settings-facebook"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-facebook" className="block text-xs font-semibold text-gray-700 mb-1">
                 Facebook Page URL
               </label>
               <div className="flex items-center gap-2">
@@ -1238,18 +1261,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   id="settings-facebook"
                   type="url"
                   value={form.facebookUrl}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, facebookUrl: e.target.value }))
-                  }
+                  onChange={(e) => setForm((prev) => ({ ...prev, facebookUrl: e.target.value }))}
                   placeholder="https://facebook.com/tokraarifwala"
-                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                  className="flex-1 px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
                 {form.facebookUrl && (
                   <button
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, facebookUrl: '' }))}
                     aria-label="Clear Facebook URL"
-                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                    className="p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:text-red-600 hover:bg-red-50"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1258,10 +1279,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="settings-tiktok"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="settings-tiktok" className="block text-xs font-semibold text-gray-700 mb-1">
                 TikTok Account URL
               </label>
               <div className="flex items-center gap-2">
@@ -1269,18 +1287,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   id="settings-tiktok"
                   type="url"
                   value={form.tiktokUrl}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, tiktokUrl: e.target.value }))
-                  }
+                  onChange={(e) => setForm((prev) => ({ ...prev, tiktokUrl: e.target.value }))}
                   placeholder="https://tiktok.com/@tokraarifwala"
-                  className="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+                  className="flex-1 px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
                 {form.tiktokUrl && (
                   <button
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, tiktokUrl: '' }))}
                     aria-label="Clear TikTok URL"
-                    className="px-2.5 py-2.5 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 hover:bg-red-50"
+                    className="p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:text-red-600 hover:bg-red-50"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1292,34 +1308,30 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="w-full py-3 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+            className="w-full min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
           >
-            {savingSettings ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Save className="w-4 h-4" />
-            )}
+            {savingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             Save Delivery, Payment & Social Settings
           </button>
         </section>
       </form>
 
       {/* ================================================================== */}
-      {/* 4. CUSTOMERS LIST (2-DAY ACTIVE + COMPRESSED ARCHIVE DATE PICKER)  */}
+      {/* 4. CUSTOMERS LIST (2-DAY ACTIVE + VISIBLE "FILTER BY DATE" ARCHIVE) */}
       {/* ================================================================== */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+      <section className="py-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
               <Users className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
+              <h3 className="text-sm font-extrabold text-gray-900">
                 {archiveDatePicker
                   ? `Customers on ${archiveDatePicker}`
-                  : `Active Customers (Last 2 Days)`}
+                  : 'Active Customers (Last 2 Days)'}
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-gray-500">
                 {archiveDatePicker
                   ? 'Loaded from compressed historical archive'
                   : `Today (${todayKey}) & Yesterday (${yesterdayKey})`}
@@ -1331,28 +1343,36 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             type="button"
             onClick={() => void loadTwoDayCustomers()}
             aria-label="Refresh customers"
-            className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center"
+            className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200/70 text-gray-600 flex items-center justify-center"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${customersLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
-        {/* Historical Archive Date Picker */}
-        <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-          <label
-            htmlFor="customers-archive-date"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700"
+        {/* Visible Date Picker Pill (Never Blank Box) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            data-testid="customers-archive-date-filter"
+            className="relative inline-flex items-center min-h-[38px] px-3 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors"
           >
-            <Calendar className="w-3.5 h-3.5 text-[#1B7F4B]" />
-            Older Date Archive:
-          </label>
-          <input
-            id="customers-archive-date"
-            type="date"
-            value={archiveDatePicker}
-            onChange={(e) => void handleLookupArchivedCustomers(e.target.value)}
-            className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-          />
+            <Calendar className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0 me-2 pointer-events-none" />
+            <span
+              className={`text-xs font-semibold pointer-events-none ${
+                archiveDatePicker ? 'text-gray-900 tabular-nums' : 'text-gray-600'
+              }`}
+            >
+              {archiveDatePicker ? `Date: ${archiveDatePicker}` : 'Filter by Date (Archive)'}
+            </span>
+            <input
+              id="customers-archive-date"
+              type="date"
+              aria-label="Filter archive customers by date"
+              value={archiveDatePicker}
+              onChange={(e) => void handleLookupArchivedCustomers(e.target.value)}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </div>
+
           {archiveDatePicker && (
             <button
               type="button"
@@ -1360,45 +1380,38 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 setArchiveDatePicker('');
                 setArchiveCustomers(null);
               }}
-              className="px-2.5 py-1.5 rounded-lg bg-[#1B7F4B] text-white text-xs font-bold"
+              className="px-3 py-2 rounded-xl bg-[#1B7F4B] text-white text-xs font-semibold"
             >
               Back to Last 2 Days
             </button>
           )}
         </div>
 
-        {customersError && (
-          <p className="text-xs font-semibold text-red-600">{customersError}</p>
-        )}
+        {customersError && <p className="text-xs font-semibold text-red-600">{customersError}</p>}
 
         {customersLoading || archiveLoading ? (
-          <div className="py-6 flex items-center justify-center text-xs text-slate-500 gap-2">
+          <div className="py-5 flex items-center justify-center text-xs text-gray-400 gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading customer records...
           </div>
         ) : displayedCustomers.length === 0 ? (
-          <p className="text-xs text-slate-500 py-5 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+          <p className="text-xs text-gray-400 py-5 text-center">
             {archiveDatePicker
               ? `No customer orders found for ${archiveDatePicker}.`
               : 'No customer orders recorded in the last 2 days yet.'}
           </p>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-gray-100">
             {displayedCustomers.map((c) => {
               const isRepeated = c.totalOrders > 1;
               return (
-                <div
-                  key={c.key}
-                  className="rounded-xl border border-slate-200 p-3 bg-slate-50/40 flex flex-col gap-1.5"
-                >
+                <div key={c.key} className="py-3 space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-sm font-extrabold text-slate-900 truncate">
-                          {c.name}
-                        </p>
+                        <p className="text-sm font-bold text-gray-900 truncate">{c.name}</p>
                         {isRepeated && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-[#1B7F4B] border border-emerald-200">
-                            Repeated Customer
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-[#1B7F4B]">
+                            Repeated
                           </span>
                         )}
                       </div>
@@ -1414,17 +1427,15 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     </div>
 
                     <div className="text-right shrink-0">
-                      <p className="text-xs font-extrabold text-slate-900">
+                      <p className="text-xs font-bold text-gray-900">
                         {c.totalOrders} {c.totalOrders === 1 ? 'Order' : 'Orders'}
                       </p>
-                      <p className="text-[11px] font-semibold text-slate-500">
+                      <p className="text-[11px] font-semibold text-gray-500 tabular-nums">
                         {formatRs(c.totalSpent)}
                       </p>
                     </div>
                   </div>
-                  {c.address && (
-                    <p className="text-xs text-slate-600 break-words">{c.address}</p>
-                  )}
+                  {c.address && <p className="text-xs text-gray-500 break-words">{c.address}</p>}
                 </div>
               );
             })}
@@ -1433,34 +1444,30 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </section>
 
       {/* ================================================================== */}
-      {/* 5. EXPORT CSV SECTION (ORDERS, EXPENSES, CUSTOMERS)                */}
+      {/* 5. EXPORT CSV SECTION                                              */}
       {/* ================================================================== */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+      <section className="py-5 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Export CSV</h3>
-            <p className="text-[11px] text-slate-500">
+            <h3 className="text-sm font-extrabold text-gray-900">Export CSV</h3>
+            <p className="text-[11px] text-gray-500">
               Download spreadsheets for Excel or accounting records
             </p>
           </div>
         </div>
 
-        {exportError && (
-          <p className="text-xs font-semibold text-red-600">{exportError}</p>
-        )}
-        {exportNotice && (
-          <p className="text-xs font-semibold text-[#1B7F4B]">{exportNotice}</p>
-        )}
+        {exportError && <p className="text-xs font-semibold text-red-600">{exportError}</p>}
+        {exportNotice && <p className="text-xs font-semibold text-[#1B7F4B]">{exportNotice}</p>}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button
             type="button"
             disabled={exportingCsvType !== null}
             onClick={() => void handleExportOrdersCsv()}
-            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+            className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-emerald-50 hover:text-[#1B7F4B] text-gray-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
           >
             {exportingCsvType === 'orders' ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1474,7 +1481,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             type="button"
             disabled={exportingCsvType !== null}
             onClick={() => void handleExportExpensesCsv()}
-            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+            className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-emerald-50 hover:text-[#1B7F4B] text-gray-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
           >
             {exportingCsvType === 'expenses' ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1488,7 +1495,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             type="button"
             disabled={exportingCsvType !== null}
             onClick={() => void handleExportCustomersCsv()}
-            className="py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 hover:text-[#1B7F4B] text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+            className="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-emerald-50 hover:text-[#1B7F4B] text-gray-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
           >
             {exportingCsvType === 'customers' ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1501,39 +1508,36 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </section>
 
       {/* ================================================================== */}
-      {/* 6. ADMIN SECURITY (PLACED DIRECTLY ABOVE DANGER ZONE)              */}
+      {/* 6. ADMIN SECURITY                                                  */}
       {/* ================================================================== */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Admin Security</h3>
-              <p className="text-[11px] text-slate-500">
-                Account: <span className="font-bold text-slate-700">{adminUsername}</span> •{' '}
-                {recoveryCodesRemaining} / 8 recovery codes remaining
-              </p>
-            </div>
+      <section className="py-5 space-y-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-gray-900">Admin Security</h3>
+            <p className="text-[11px] text-gray-500">
+              Account: <span className="font-bold text-gray-700">{adminUsername}</span> ·{' '}
+              {recoveryCodesRemaining} / 8 recovery codes remaining
+            </p>
           </div>
         </div>
 
         {securityError && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
+          <div className="bg-red-50 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
             {securityError}
           </div>
         )}
         {securitySuccess && (
-          <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
+          <div className="bg-emerald-50 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {securitySuccess}
           </div>
         )}
 
-        {/* Freshly Generated 8 Recovery Codes Card */}
         {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-          <div className="rounded-2xl border-2 border-[#1B7F4B] bg-emerald-50/70 p-3.5 space-y-3">
+          <div className="rounded-2xl bg-emerald-50/70 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[#1B7F4B]">
                 <KeyRound className="w-4 h-4" />
@@ -1544,7 +1548,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyRecoveryCodes()}
-                className="px-3 py-1.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold flex items-center gap-1.5"
               >
                 {copiedCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedCodes ? 'Copied!' : 'Copy All 8 Codes'}
@@ -1555,26 +1559,19 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               {freshRecoveryCodes.map((code, idx) => (
                 <div
                   key={code}
-                  className="bg-white border border-emerald-200 rounded-lg px-2.5 py-2 font-mono text-xs font-bold text-slate-900 flex items-center justify-between"
+                  className="bg-white rounded-lg px-2.5 py-2 font-mono text-xs font-bold text-gray-900 flex items-center justify-between"
                 >
-                  <span className="text-slate-400 text-[10px]">{idx + 1}.</span>
+                  <span className="text-gray-400 text-[10px]">{idx + 1}.</span>
                   <span>{code}</span>
                 </div>
               ))}
             </div>
-
-            <p className="text-[11px] font-semibold text-emerald-900">
-              Store these codes in a safe place (screenshot or write them down). Each code works once to reset your admin password if you forget it, and they will not be shown again after leaving this page.
-            </p>
           </div>
         )}
 
         <form onSubmit={handleChangeAdminPassword} className="space-y-3">
           <div>
-            <label
-              htmlFor="admin-sec-current-pw"
-              className="block text-xs font-bold text-slate-700 mb-1"
-            >
+            <label htmlFor="admin-sec-current-pw" className="block text-xs font-semibold text-gray-700 mb-1">
               Current Admin Password *
             </label>
             <div className="relative">
@@ -1585,13 +1582,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Enter current password"
                 autoComplete="current-password"
-                className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+                className="w-full px-3 py-2.5 pr-10 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
               />
               <button
                 type="button"
                 onClick={() => setShowCurrentPw((v) => !v)}
                 aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1"
               >
                 {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -1600,10 +1597,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label
-                htmlFor="admin-sec-new-pw"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="admin-sec-new-pw" className="block text-xs font-semibold text-gray-700 mb-1">
                 New Password (min 6 chars)
               </label>
               <div className="relative">
@@ -1614,13 +1608,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Enter new password"
                   autoComplete="new-password"
-                  className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+                  className="w-full px-3 py-2.5 pr-10 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewPw((v) => !v)}
                   aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1"
                 >
                   {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1628,10 +1622,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="admin-sec-confirm-pw"
-                className="block text-xs font-bold text-slate-700 mb-1"
-              >
+              <label htmlFor="admin-sec-confirm-pw" className="block text-xs font-semibold text-gray-700 mb-1">
                 Confirm New Password
               </label>
               <div className="relative">
@@ -1642,13 +1633,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   placeholder="Re-enter new password"
                   autoComplete="new-password"
-                  className="w-full px-3 py-2.5 pr-10 border border-slate-300 rounded-xl text-sm"
+                  className="w-full px-3 py-2.5 pr-10 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPw((v) => !v)}
                   aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1"
                 >
                   {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1662,11 +1653,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               disabled={updatingSecurity || regeneratingCodes}
               className="py-2.5 px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
             >
-              {updatingSecurity ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Lock className="w-4 h-4" />
-              )}
+              {updatingSecurity ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
               Change Admin Password
             </button>
 
@@ -1674,7 +1661,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               type="button"
               disabled={updatingSecurity || regeneratingCodes}
               onClick={() => void handleRegenerateRecoveryCodes()}
-              className="py-2.5 px-4 rounded-xl border border-[#1B7F4B] bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+              className="py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
             >
               {regeneratingCodes ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1688,11 +1675,84 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </section>
 
       {/* ================================================================== */}
-      {/* 7. DANGER ZONE (FULL JSON BACKUP + SELECTIVE / FULL RESET)         */}
+      {/* 7. AUTO-BACKUP TO GMAIL / GOOGLE DRIVE (DIRECTLY ABOVE DANGER ZONE) */}
       {/* ================================================================== */}
-      <section className="bg-white rounded-2xl border-2 border-red-200 p-4 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 text-red-700">
-          <div className="w-8 h-8 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
+      <section className="py-5 space-y-3" data-testid="auto-backup-settings">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+            <CloudUpload className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-gray-900">Auto-Backup to Gmail / Drive</h3>
+            <p className="text-[11px] text-gray-500">
+              Automatically sends a full JSON backup to your Google Apps Script webhook whenever older orders archive
+            </p>
+          </div>
+        </div>
+
+        {webhookError && (
+          <div className="bg-red-50 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
+            {webhookError}
+          </div>
+        )}
+        {webhookSuccess && (
+          <div className="bg-emerald-50 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{webhookSuccess}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSaveBackupWebhook} className="space-y-3">
+          <div>
+            <label htmlFor="backup-webhook-url" className="block text-xs font-semibold text-gray-700 mb-1">
+              Google Apps Script Webhook URL
+            </label>
+            <input
+              id="backup-webhook-url"
+              type="url"
+              value={backupWebhookUrl}
+              onChange={(e) => setBackupWebhookUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
+            />
+            <p className="text-[11px] text-gray-400 mt-1">
+              Only secure HTTPS Google Apps Script URLs (script.google.com) are accepted. Leave empty and save to disable.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="submit"
+              disabled={savingWebhook || sendingWebhookBackup}
+              className="py-2.5 px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              {savingWebhook ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Save Webhook URL
+            </button>
+
+            <button
+              type="button"
+              disabled={savingWebhook || sendingWebhookBackup || !backupWebhookUrl.trim()}
+              onClick={() => void handleSendBackupNow()}
+              className="py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1B7F4B] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              {sendingWebhookBackup ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              Send Backup Now
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 8. DANGER ZONE (FULL JSON BACKUP + SELECTIVE / FULL RESET)         */}
+      {/* ================================================================== */}
+      <section className="py-5 space-y-4">
+        <div className="flex items-center gap-2.5 text-red-700">
+          <div className="w-8 h-8 rounded-lg bg-red-50 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div>
@@ -1703,12 +1763,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           </div>
         </div>
 
-        {/* Full JSON Backup Card */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="rounded-xl bg-gray-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
-            <p className="text-xs font-extrabold text-slate-900">Full Store Backup (JSON)</p>
-            <p className="text-[11px] text-slate-500">
-              Includes active + compressed archived orders, items, expenses, mandi ledger, customers & settings
+            <p className="text-xs font-extrabold text-gray-900">Full Store Backup (JSON)</p>
+            <p className="text-[11px] text-gray-500">
+              Includes active + archived orders, items, expenses, mandi ledger, customers & settings
             </p>
           </div>
           <button
@@ -1717,35 +1776,26 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             onClick={() => void handleDownloadFullBackup()}
             className="px-4 py-2.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
           >
-            {downloadingBackup ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <FileJson className="w-4 h-4" />
-            )}
+            {downloadingBackup ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileJson className="w-4 h-4" />}
             Download Full Backup (JSON)
           </button>
         </div>
 
-        {backupNotice && (
-          <p className="text-xs font-semibold text-[#1B7F4B]">{backupNotice}</p>
-        )}
+        {backupNotice && <p className="text-xs font-semibold text-[#1B7F4B]">{backupNotice}</p>}
         {dangerError && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
+          <div className="bg-red-50 text-red-700 rounded-xl px-3 py-2 text-xs font-semibold">
             {dangerError}
           </div>
         )}
         {resetStatus && (
-          <div className="bg-emerald-50 border border-emerald-200 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold">
+          <div className="bg-emerald-50 text-[#1B7F4B] rounded-xl px-3 py-2 text-xs font-semibold">
             {resetStatus}
           </div>
         )}
 
-        {/* Selective / Full Reset Options */}
-        <div className="space-y-2.5 pt-2 border-t border-red-100">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-extrabold text-slate-900">
-              Selective / Full Data Reset
-            </p>
+            <p className="text-xs font-extrabold text-gray-900">Selective / Full Data Reset</p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -1754,11 +1804,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               >
                 Select All
               </button>
-              <span className="text-slate-300">•</span>
+              <span className="text-gray-300">·</span>
               <button
                 type="button"
                 onClick={() => setSelectedDangerKeys([])}
-                className="text-[11px] font-bold text-slate-600 hover:underline"
+                className="text-[11px] font-bold text-gray-600 hover:underline"
               >
                 Clear
               </button>
@@ -1771,10 +1821,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               return (
                 <label
                   key={opt.key}
-                  className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                    checked
-                      ? 'border-red-300 bg-red-50/70'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  className={`flex items-start gap-2.5 p-2.5 rounded-xl cursor-pointer transition-colors ${
+                    checked ? 'bg-red-50' : 'bg-gray-50/70 hover:bg-gray-100/70'
                   }`}
                 >
                   <input
@@ -1784,8 +1832,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     className="mt-0.5 w-4 h-4 accent-red-600 rounded shrink-0"
                   />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900">{opt.label}</p>
-                    <p className="text-[11px] text-slate-500">{opt.description}</p>
+                    <p className="text-xs font-bold text-gray-900">{opt.label}</p>
+                    <p className="text-[11px] text-gray-500">{opt.description}</p>
                   </div>
                 </label>
               );
@@ -1794,10 +1842,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5 pt-2">
             <div className="flex-1">
-              <label
-                htmlFor="danger-reset-confirm"
-                className="block text-xs font-bold text-red-800 mb-1"
-              >
+              <label htmlFor="danger-reset-confirm" className="block text-xs font-bold text-red-800 mb-1">
                 Type <span className="font-mono bg-red-100 px-1.5 py-0.5 rounded">RESET</span> to confirm permanent deletion
               </label>
               <input
@@ -1806,7 +1851,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 value={resetConfirmText}
                 onChange={(e) => setResetConfirmText(e.target.value)}
                 placeholder="Type RESET"
-                className="w-full px-3 py-2.5 border border-red-300 rounded-xl text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-red-200"
+                className="w-full px-3 py-2.5 bg-gray-50 border border-red-200 rounded-xl text-sm font-mono uppercase focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-200"
               />
             </div>
 
@@ -1816,11 +1861,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               onClick={() => void handleRunDangerReset()}
               className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
             >
-              {runningReset ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Trash2 className="w-4 h-4" />
-              )}
+              {runningReset ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
               Delete Selected ({selectedDangerKeys.length})
             </button>
           </div>
