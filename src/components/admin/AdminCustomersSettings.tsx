@@ -1417,7 +1417,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                       </div>
                       {c.phone && (
                         <a
-                          href={`tel:${c.phone}`}
+                          href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B7F4B] mt-0.5"
                         >
                           <Phone className="w-3 h-3" />

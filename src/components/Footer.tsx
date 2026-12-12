@@ -25,8 +25,10 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
       : settings.businessNameEn || 'Tokra';
 
   const whatsappUrl = buildWhatsAppContactUrl(settings.whatsappNumber);
-  const facebookUrl = social.facebookUrl?.trim();
-  const tiktokUrl = social.tiktokUrl?.trim();
+  const rawFacebookUrl = social.facebookUrl?.trim() || '';
+  const rawTiktokUrl = social.tiktokUrl?.trim() || '';
+  const facebookUrl = /^https?:\/\//i.test(rawFacebookUrl) ? rawFacebookUrl : '';
+  const tiktokUrl = /^https?:\/\//i.test(rawTiktokUrl) ? rawTiktokUrl : '';
   const hasSocialOrWhatsApp = Boolean(whatsappUrl || facebookUrl || tiktokUrl);
 
   const about =

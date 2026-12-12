@@ -52,7 +52,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     [fruits]
   );
 
-  const q = searchQuery.trim().toLowerCase();
+  const q = searchQuery
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 80)
+    .toLowerCase();
 
   const filteredProducts = useMemo(() => {
     let base = sortedProducts;

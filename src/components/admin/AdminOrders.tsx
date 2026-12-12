@@ -346,7 +346,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {order.customerPhone && (
             <a
-              href={`tel:${order.customerPhone}`}
+              href={`tel:${order.customerPhone.replace(/[^\d+]/g, '')}`}
               className="min-h-[36px] px-3 rounded-lg bg-gray-100 hover:bg-gray-200/70 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors"
             >
               <Phone className="w-3.5 h-3.5 text-[#1B7F4B]" />

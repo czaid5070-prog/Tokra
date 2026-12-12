@@ -1232,7 +1232,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <textarea
                       id="checkout-order-notes"
                       rows={2}
-                      maxLength={400}
+                      maxLength={300}
                       placeholder="Notes about your order, e.g. special delivery instructions."
                       value={note}
                       onChange={(e) => setNote(e.target.value)}

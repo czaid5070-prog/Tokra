@@ -295,6 +295,7 @@ function AppContent() {
                 <input
                   ref={searchInputRef}
                   type="search"
+                  maxLength={80}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t.searchPlaceholder}

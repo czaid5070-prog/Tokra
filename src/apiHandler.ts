@@ -262,11 +262,45 @@ function normalizeSinceTimestamp(raw: string): string | null {
   return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 }
 
+// Strip ASCII control characters (optionally preserving newlines) and Unicode bidi override chars
+const CONTROL_CHARS_NO_NEWLINE_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
+const CONTROL_CHARS_KEEP_NEWLINE_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
+
+function sanitizePlainText(
+  raw: unknown,
+  maxLen: number,
+  options?: { preserveNewlines?: boolean }
+): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(
+      options?.preserveNewlines ? CONTROL_CHARS_KEEP_NEWLINE_RE : CONTROL_CHARS_NO_NEWLINE_RE,
+      options?.preserveNewlines ? '' : ' '
+    )
+    .replace(options?.preserveNewlines ? /[ \t]{2,}/g : /\s+/g, ' ')
+    .trim();
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen).trim() : cleaned;
+}
+
+function safeDecodePathParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    throw new RequestValidationError('Invalid URL parameter encoding.', 400);
+  }
+}
+
 function isSafeUrlOrEmpty(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true;
-  if (trimmed.length > 300) return false;
-  return trimmed.startsWith('https://') || trimmed.startsWith('http://');
+  if (trimmed.length > 300 || CONTROL_CHARS_NO_NEWLINE_RE.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export function isValidGoogleAppsScriptWebhookUrl(raw: string): boolean {
@@ -1103,6 +1137,7 @@ class SlidingWindowLimiter {
 const orderIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 10);
 const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
 const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
+const authLoginIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 30);
 const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
 const reviewSubmitLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
@@ -1179,6 +1214,15 @@ function isReasonableOrderDateKey(dateKey: string): boolean {
   return Math.abs(submittedMs - nowMs) <= 36 * 60 * 60 * 1000;
 }
 
+function isReasonableDeliveryDateKey(dateKey: string): boolean {
+  if (!isValidDateKey(dateKey)) return false;
+  const submittedMs = Date.parse(`${dateKey}T12:00:00Z`);
+  const nowMs = Date.now();
+  const minMs = nowMs - 36 * 60 * 60 * 1000;
+  const maxMs = nowMs + 14 * 24 * 60 * 60 * 1000;
+  return submittedMs >= minMs && submittedMs <= maxMs;
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -1239,6 +1283,18 @@ function jsonResponse(data: unknown, status = 200): Response {
 
 function errorResponse(message: string, status = 400): Response {
   return jsonResponse({ error: message }, status);
+}
+
+function unauthorizedResponse(message = 'Unauthorized'): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status: 401,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'WWW-Authenticate': 'Bearer realm="Tokra API"',
+      ...SECURITY_RESPONSE_HEADERS,
+    },
+  });
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -1476,6 +1532,9 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
 
   await ensureSchemaMigrations(env.DB);
 
+  if (payload.role === 'admin') {
+    if (payload.uid !== 'admin') return null;
+  }
   if (payload.role === 'rider') {
     const rider = await env.DB.prepare('SELECT uid, active FROM riders WHERE uid = ?')
       .bind(payload.uid)
@@ -2407,8 +2466,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Username and password are required.', 400);
       }
 
+      const ipFailKey = `login_ip:${clientIp}`;
       const accountKey = `login:${clientIp}::${username}`;
-      if (!authAccountLimiter.isAllowed(accountKey)) {
+      if (!authLoginIpLimiter.isAllowed(ipFailKey) || !authAccountLimiter.isAllowed(accountKey)) {
         return errorResponse('Too many failed login attempts for this account. Please wait 15 minutes.', 429);
       }
 
@@ -2423,6 +2483,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const valid = await verifyPassword(password, adminRow.password_hash);
           if (!valid) {
             authAccountLimiter.record(accountKey);
+            authLoginIpLimiter.record(ipFailKey);
             return errorResponse('Invalid username or password.', 401);
           }
           authAccountLimiter.reset(accountKey);
@@ -2441,6 +2502,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const valid = await timingSafeCompareStrings(password, env.ADMIN_PASSWORD);
           if (!valid) {
             authAccountLimiter.record(accountKey);
+            authLoginIpLimiter.record(ipFailKey);
             return errorResponse('Invalid username or password.', 401);
           }
           authAccountLimiter.reset(accountKey);
@@ -2476,6 +2538,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const valid = await verifyPassword(password, riderRow.password_hash);
         if (!valid) {
           authAccountLimiter.record(accountKey);
+          authLoginIpLimiter.record(ipFailKey);
           return errorResponse('Invalid username or password.', 401);
         }
         if (!riderRow.active) {
@@ -2505,6 +2568,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const valid = await verifyPassword(password, String(customerRow.password_hash ?? ''));
         if (!valid) {
           authAccountLimiter.record(accountKey);
+          authLoginIpLimiter.record(ipFailKey);
           return errorResponse('Invalid username or password.', 401);
         }
         authAccountLimiter.reset(accountKey);
@@ -2523,6 +2587,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       authAccountLimiter.record(accountKey);
+      authLoginIpLimiter.record(ipFailKey);
       return errorResponse('Invalid username or password.', 401);
     }
 
@@ -2544,13 +2609,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         lng?: number | null;
       }>(request, AUTH_JSON_MAX_BYTES);
 
-      const name = typeof body?.name === 'string' ? body.name.trim() : '';
+      const name = sanitizePlainText(body?.name, 100);
       const username = normalizeUsername(body?.username);
       const email = normalizeEmail(body?.email);
       const phoneRaw = typeof body?.phone === 'string' ? body.phone.trim() : '';
       const phoneClean = phoneRaw.replace(/\D/g, '');
       const password = typeof body?.password === 'string' ? body.password : '';
-      const houseNo = typeof body?.houseNo === 'string' ? body.houseNo.trim().slice(0, 200) : '';
+      const houseNo = sanitizePlainText(body?.houseNo, 200);
       const latVal =
         typeof body?.lat === 'number' && Number.isFinite(body.lat) && body.lat >= -90 && body.lat <= 90
           ? Number(body.lat.toFixed(6))
@@ -2938,8 +3003,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (path === '/api/customer/orders' && method === 'GET') {
       const authUser = await authenticateRequest(request, env);
-      if (!authUser || authUser.role !== 'customer') {
-        return errorResponse('Customer authentication required', 403);
+      if (!authUser) {
+        return unauthorizedResponse('Customer authentication required');
+      }
+      if (authUser.role !== 'customer') {
+        return errorResponse('Customer access required', 403);
       }
 
       const custRow = await env.DB.prepare('SELECT id, phone FROM customers WHERE id = ? LIMIT 1')
@@ -2961,8 +3029,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (path === '/api/customer/profile' && method === 'PUT') {
       const authUser = await authenticateRequest(request, env);
-      if (!authUser || authUser.role !== 'customer') {
-        return errorResponse('Customer authentication required', 403);
+      if (!authUser) {
+        return unauthorizedResponse('Customer authentication required');
+      }
+      if (authUser.role !== 'customer') {
+        return errorResponse('Customer access required', 403);
       }
 
       const body = await readJsonBody<{
@@ -2979,7 +3050,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         .first<Record<string, unknown>>();
       if (!existing) return errorResponse('Customer profile not found', 404);
 
-      const name = typeof body?.name === 'string' ? body.name.trim() : String(existing.name ?? '');
+      const name =
+        typeof body?.name === 'string'
+          ? sanitizePlainText(body.name, 100)
+          : sanitizePlainText(existing.name ?? '', 100);
       const phoneClean =
         typeof body?.phone === 'string'
           ? body.phone.replace(/\D/g, '')
@@ -2988,8 +3062,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         body?.email !== undefined ? normalizeEmail(body.email) : normalizeEmail(existing.email);
       const houseNo =
         typeof body?.houseNo === 'string'
-          ? body.houseNo.trim().slice(0, 200)
-          : String(existing.last_house_no ?? '');
+          ? sanitizePlainText(body.houseNo, 200)
+          : sanitizePlainText(existing.last_house_no ?? '', 200);
       const latVal =
         body?.lat === null
           ? null
@@ -3278,8 +3352,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (path === '/api/reviews' && method === 'POST') {
       const authUser = await authenticateRequest(request, env);
-      if (!authUser || authUser.role !== 'customer') {
-        return errorResponse('Please sign in with your customer account to write a review.', 401);
+      if (!authUser) {
+        return unauthorizedResponse('Please sign in with your customer account to write a review.');
+      }
+      if (authUser.role !== 'customer') {
+        return errorResponse('Only customer accounts can submit store reviews.', 403);
       }
 
       const clientIp = getClientIp(request);
@@ -3292,7 +3369,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         AUTH_JSON_MAX_BYTES
       );
       const ratingNum = Number(body?.rating);
-      const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
+      const rawComment = typeof body?.comment === 'string' ? body.comment : '';
+      const comment = sanitizePlainText(rawComment, 1001, { preserveNewlines: true });
 
       if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
         return errorResponse('Please select a star rating between 1 and 5.', 400);
@@ -3382,10 +3460,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!ORDER_NUMBER_REGEX.test(orderNumber)) {
         return errorResponse('Valid order number is required.');
       }
-      const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
+      const customerName = sanitizePlainText(body.customerName, 101);
       const customerPhoneRaw = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
-      const houseNo = typeof body.houseNo === 'string' ? body.houseNo.trim() : '';
-      const note = typeof body.note === 'string' ? body.note.trim() : '';
+      const houseNo = sanitizePlainText(body.houseNo, 201);
+      const note = sanitizePlainText(body.note, 301, { preserveNewlines: true });
       const dateKey = typeof body.dateKey === 'string' && body.dateKey.trim() ? body.dateKey.trim() : getTodayDateKey();
       const deliveryDateRaw = typeof body.deliveryDate === 'string' ? body.deliveryDate.trim() : '';
       const deliveryDate = deliveryDateRaw || dateKey;
@@ -3409,8 +3487,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!isReasonableOrderDateKey(dateKey)) {
         return errorResponse('Invalid order date.');
       }
-      if (!isValidDateKey(deliveryDate)) {
-        return errorResponse('Invalid delivery date (expected YYYY-MM-DD).');
+      if (!isReasonableDeliveryDateKey(deliveryDate)) {
+        return errorResponse('Invalid delivery date (must be within the next 14 days).');
       }
 
       const phoneClean = customerPhoneRaw.replace(/\D/g, '');
@@ -3579,8 +3657,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         maybeAuth?.role === 'customer' ? maybeAuth.uid : sanitizePhone(customerPhoneRaw) || phoneClean;
 
       const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
-      const safeTxId = paymentMethod === 'cod' ? '' : String(body.transactionId ?? '').trim().slice(0, 64);
-      const safeSender = paymentMethod === 'cod' ? '' : String(body.senderNumber ?? '').trim().slice(0, 32);
+      const safeTxId = paymentMethod === 'cod' ? '' : sanitizePlainText(body.transactionId ?? '', 64);
+      const safeSender = paymentMethod === 'cod' ? '' : sanitizePlainText(body.senderNumber ?? '', 32);
 
       const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
         ? env.DB.prepare(
@@ -3722,7 +3800,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!orderLookupIpLimiter.allow(`lookup:${clientIp}`)) {
         return errorResponse('Too many lookup requests. Please wait a moment.', 429);
       }
-      const orderId = decodeURIComponent(path.slice('/api/orders/'.length));
+      const orderId = safeDecodePathParam(path.slice('/api/orders/'.length));
       if (!orderId || !ORDER_ID_REGEX.test(orderId)) {
         return errorResponse('Invalid order ID', 400);
       }
@@ -3753,8 +3831,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (path.startsWith('/api/rider/')) {
       const user = await authenticateRequest(request, env);
-      if (!user || user.role !== 'rider') {
-        return errorResponse('Rider authentication required', 403);
+      if (!user) {
+        return unauthorizedResponse('Rider authentication required');
+      }
+      if (user.role !== 'rider') {
+        return errorResponse('Rider access required', 403);
       }
 
       if (path === '/api/rider/orders' && method === 'GET') {
@@ -3866,8 +3947,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     if (path.startsWith('/api/admin/')) {
       const user = await authenticateRequest(request, env);
-      if (!user || user.role !== 'admin') {
-        return errorResponse('Admin authentication required', 403);
+      if (!user) {
+        return unauthorizedResponse('Admin authentication required');
+      }
+      if (user.role !== 'admin') {
+        return errorResponse('Admin access required', 403);
       }
 
       // Products CRUD
@@ -6377,7 +6461,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           AUTH_JSON_MAX_BYTES
         );
         const rawReply = typeof body?.reply === 'string' ? body.reply : typeof body?.adminReply === 'string' ? body.adminReply : '';
-        const reply = rawReply.trim();
+        const reply = sanitizePlainText(rawReply, 1001, { preserveNewlines: true });
         if (reply.length < 1 || reply.length > 1000) {
           return errorResponse('Please write a reply between 1 and 1000 characters.', 400);
         }
@@ -6414,59 +6498,80 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Data Export & Danger Zone Reset (strictly allowlisted tables; never exposes password hashes or recovery codes)
-      const TABLE_ALLOWLIST: Record<string, string> = {
-        orders: 'orders',
-        archivedOrders: 'archived_orders',
-        customers: 'customers',
-        suppliers: 'suppliers',
-        purchases: 'purchases',
-        supplierPayments: 'supplier_payments',
-        expenses: 'expenses',
-        customerCredit: 'customer_credit',
-        customerCreditPayments: 'customer_credit_payments',
-        channelSales: 'channel_sales',
-        capitalLoans: 'capital_loans',
-        capitalRepayments: 'capital_repayments',
-        staffPartners: 'staff_partners',
-        equityPayouts: 'equity_payouts',
-        bankTransfers: 'bank_transfers',
-        investmentFundEntries: 'investment_fund_entries',
-        allahFundEntries: 'allah_fund_entries',
-        peshgiAdvances: 'peshgi_advances',
-        fridaySettlements: 'friday_settlements',
-        dailySummaries: 'daily_summary',
-        products: 'products',
-        settings: 'business_settings',
-        riders: 'riders',
-        reviews: 'reviews',
+      // Data Export & Danger Zone Reset (100% static SQL literals; zero table-name interpolation; never exposes password hashes or recovery codes)
+      const EXPORT_SQL_BY_KEY: Record<string, string> = {
+        orders: 'SELECT * FROM orders LIMIT ?',
+        archivedOrders: 'SELECT * FROM archived_orders LIMIT ?',
+        customers:
+          'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT ?',
+        suppliers: 'SELECT * FROM suppliers LIMIT ?',
+        purchases: 'SELECT * FROM purchases LIMIT ?',
+        supplierPayments: 'SELECT * FROM supplier_payments LIMIT ?',
+        expenses: 'SELECT * FROM expenses LIMIT ?',
+        customerCredit: 'SELECT * FROM customer_credit LIMIT ?',
+        customerCreditPayments: 'SELECT * FROM customer_credit_payments LIMIT ?',
+        channelSales: 'SELECT * FROM channel_sales LIMIT ?',
+        capitalLoans: 'SELECT * FROM capital_loans LIMIT ?',
+        capitalRepayments: 'SELECT * FROM capital_repayments LIMIT ?',
+        staffPartners: 'SELECT * FROM staff_partners LIMIT ?',
+        equityPayouts: 'SELECT * FROM equity_payouts LIMIT ?',
+        bankTransfers: 'SELECT * FROM bank_transfers LIMIT ?',
+        investmentFundEntries: 'SELECT * FROM investment_fund_entries LIMIT ?',
+        allahFundEntries: 'SELECT * FROM allah_fund_entries LIMIT ?',
+        peshgiAdvances: 'SELECT * FROM peshgi_advances LIMIT ?',
+        fridaySettlements: 'SELECT * FROM friday_settlements LIMIT ?',
+        dailySummaries: 'SELECT * FROM daily_summary LIMIT ?',
+        products: 'SELECT * FROM products LIMIT ?',
+        settings:
+          'SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_qr_code, online_till_id, updated_at FROM business_settings LIMIT ?',
+        riders: 'SELECT id, uid, name, username, phone, active, created_at FROM riders LIMIT ?',
+        reviews: 'SELECT * FROM reviews LIMIT ?',
+      };
+
+      const RESET_SQL_BY_KEY: Record<string, string> = {
+        orders: 'DELETE FROM orders',
+        archivedOrders: 'DELETE FROM archived_orders',
+        customers: 'DELETE FROM customers',
+        suppliers: 'DELETE FROM suppliers',
+        purchases: 'DELETE FROM purchases',
+        supplierPayments: 'DELETE FROM supplier_payments',
+        expenses: 'DELETE FROM expenses',
+        customerCredit: 'DELETE FROM customer_credit',
+        customerCreditPayments: 'DELETE FROM customer_credit_payments',
+        channelSales: 'DELETE FROM channel_sales',
+        capitalLoans: 'DELETE FROM capital_loans',
+        capitalRepayments: 'DELETE FROM capital_repayments',
+        staffPartners: 'DELETE FROM staff_partners',
+        equityPayouts: 'DELETE FROM equity_payouts',
+        bankTransfers: 'DELETE FROM bank_transfers',
+        investmentFundEntries: 'DELETE FROM investment_fund_entries',
+        allahFundEntries: 'DELETE FROM allah_fund_entries',
+        peshgiAdvances: 'DELETE FROM peshgi_advances',
+        fridaySettlements: 'DELETE FROM friday_settlements',
+        dailySummaries: 'DELETE FROM daily_summary',
+        products: 'DELETE FROM products',
+        settings: 'DELETE FROM business_settings',
+        riders: 'DELETE FROM riders',
+        reviews: 'DELETE FROM reviews',
       };
 
       if (path.startsWith('/api/admin/export/') && method === 'GET') {
-        const key = decodeURIComponent(path.slice('/api/admin/export/'.length));
-        const tableName = Object.hasOwn(TABLE_ALLOWLIST, key) ? TABLE_ALLOWLIST[key] : undefined;
-        if (!tableName) return errorResponse('Invalid table name', 400);
+        const key = safeDecodePathParam(path.slice('/api/admin/export/'.length));
+        const selectSql = Object.hasOwn(EXPORT_SQL_BY_KEY, key) ? EXPORT_SQL_BY_KEY[key] : undefined;
+        if (!selectSql) return errorResponse('Invalid table name', 400);
         const maxDocs = parseBoundedInt(url.searchParams.get('limit'), 2000, 1, 5000);
-        const selectSql =
-          tableName === 'riders'
-            ? 'SELECT id, uid, name, username, phone, active, created_at FROM riders LIMIT ?'
-            : tableName === 'customers'
-            ? 'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT ?'
-            : tableName === 'business_settings'
-            ? 'SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_qr_code, online_till_id, updated_at FROM business_settings LIMIT ?'
-            : `SELECT * FROM ${tableName} LIMIT ?`;
         const res = await env.DB.prepare(selectSql).bind(maxDocs).all();
         return jsonResponse({ rows: res.results ?? [] });
       }
 
       if (path.startsWith('/api/admin/reset/') && method === 'DELETE') {
-        const key = decodeURIComponent(path.slice('/api/admin/reset/'.length));
-        const tableName = Object.hasOwn(TABLE_ALLOWLIST, key) ? TABLE_ALLOWLIST[key] : undefined;
-        if (!tableName) return errorResponse('Invalid table name', 400);
-        const res = await env.DB.prepare(`DELETE FROM ${tableName}`).run();
-        if (tableName === 'products') {
+        const key = safeDecodePathParam(path.slice('/api/admin/reset/'.length));
+        const deleteSql = Object.hasOwn(RESET_SQL_BY_KEY, key) ? RESET_SQL_BY_KEY[key] : undefined;
+        if (!deleteSql) return errorResponse('Invalid table name', 400);
+        const res = await env.DB.prepare(deleteSql).run();
+        if (key === 'products') {
           await invalidateProductsCache(env.DB, url.origin);
-        } else if (tableName === 'business_settings') {
+        } else if (key === 'settings') {
           await invalidateSettingsCache(env.DB, url.origin);
         }
         return jsonResponse({ ok: true, deleted: res.meta?.changes ?? 0 });
@@ -6479,6 +6584,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
   } catch (err) {
     if (err instanceof RequestValidationError) {
       return errorResponse(err.message, err.status);
+    }
+    if (err instanceof URIError) {
+      return errorResponse('Invalid URL encoding.', 400);
     }
     console.error('API Handler Error:', err);
     return errorResponse('Internal server error', 500);

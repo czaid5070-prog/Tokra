@@ -852,7 +852,7 @@ test('Customer can register with username + password without email and update sa
   assert.equal(updBody.customerProfile.lastHouseNo, 'House 22, Canal Road, Arifwala');
   assert.equal(updBody.customerProfile.lastLat, 30.2955);
 
-  // Unauthenticated profile update is rejected
+  // Unauthenticated profile update is rejected with 401 Unauthorized
   const unauthRes = await handleApiRequest(
     new Request('https://tokra.test/api/customer/profile', {
       method: 'PUT',
@@ -861,7 +861,7 @@ test('Customer can register with username + password without email and update sa
     }),
     env
   );
-  assert.equal(unauthRes.status, 403);
+  assert.equal(unauthRes.status, 401);
 });
 
 test('Phase 6: recovery code regeneration without password change, Mandi purchase + Pay Udhaar, live /api/admin/analytics, and suppliers export', async () => {
@@ -1095,12 +1095,12 @@ test('Auto-backup webhook validates Google Apps Script HTTPS URLs, stays admin-o
   assert.equal(adminLogin.status, 200);
   const adminToken = adminLogin.data.token!;
 
-  // Unauthenticated access rejected
+  // Unauthenticated access rejected with 401 Unauthorized
   const unauthGet = await handleApiRequest(
     new Request('https://tokra.test/api/admin/backup/config'),
     env
   );
-  assert.equal(unauthGet.status, 403);
+  assert.equal(unauthGet.status, 401);
 
   // Invalid URL rejected with 400
   const badUrlRes = await handleApiRequest(
@@ -2171,6 +2171,323 @@ test('5-Tab Khata APIs: Bank Transfer, Owner Tijori & Allah Fund, Peshgi + Staff
   assert.equal(analyticsJson.overview.investmentFundBalance, 56200);
   assert.equal(analyticsJson.overview.allahFundBalance, 1600);
 });
+
+test('Security Audit: SQL injection payloads are neutralized across login, orders, reviews, analytics, and export/reset', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const today = getTodayDateKey();
+
+  // 1. SQLi in login username cannot bypass authentication
+  const sqliLogin = await loginAs(env, "admintokra' OR '1'='1", 'wrongpass', '198.51.100.201');
+  assert.equal(sqliLogin.status, 401);
+
+  // 2. SQLi in public order lookup is rejected cleanly with 400
+  const sqliLookup = await handleApiRequest(
+    new Request("https://tokra.test/api/orders/'%20OR%201=1;--", {
+      headers: { 'cf-connecting-ip': '198.51.100.202' },
+    }),
+    env
+  );
+  assert.equal(sqliLookup.status, 400);
+
+  // 3. Malformed URL percent-encoding returns 400 (never 500)
+  const badUri = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/%E0%A4%A', {
+      headers: { 'cf-connecting-ip': '198.51.100.203' },
+    }),
+    env
+  );
+  assert.equal(badUri.status, 400);
+
+  // 4. SQLi strings inside checkout fields are stored safely as literal text without executing SQL
+  const sqliOrderId = 'ord_SqliTestOrder1234567890';
+  const sqliOrder = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.204' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: sqliOrderId,
+          customerName: "Robert'); DROP TABLE orders;--",
+          houseNo: "House 1'; DELETE FROM products;--",
+          note: "Bring fresh\u0000\u202E tomatoes'; UPDATE orders SET total=0;--",
+          customerPhone: '03005556677',
+          dateKey: today,
+          deliveryDate: today,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(sqliOrder.status, 201);
+
+  // Verify orders & products tables are completely intact and control/bidi chars were stripped
+  const savedOrder = sqliteDb
+    .prepare('SELECT customer_name, house_no, note, total FROM orders WHERE id = ?')
+    .get(sqliOrderId) as { customer_name: string; house_no: string; note: string; total: number };
+  assert.equal(savedOrder.customer_name, "Robert'); DROP TABLE orders;--");
+  assert.equal(savedOrder.total, 430);
+  assert.equal(savedOrder.note.includes('\u0000'), false);
+  assert.equal(savedOrder.note.includes('\u202E'), false);
+  const productsCount = sqliteDb.prepare('SELECT COUNT(*) AS cnt FROM products').get() as { cnt: number };
+  assert.equal(productsCount.cnt, 2);
+
+  // 5. SQLi & prototype property keys on admin export/reset/analytics are rejected with 400
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.205');
+  assert.equal(adminLogin.status, 200);
+  const adminHeaders = { Authorization: `Bearer ${adminLogin.data.token!}` };
+
+  for (const badKey of ['orders; DROP TABLE orders;--', 'toString', 'constructor', '__proto__', 'admin_credentials']) {
+    const expRes = await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/export/${encodeURIComponent(badKey)}`, { headers: adminHeaders }),
+      env
+    );
+    assert.equal(expRes.status, 400, `export/${badKey} must return 400`);
+
+    const resetRes = await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/reset/${encodeURIComponent(badKey)}`, {
+        method: 'DELETE',
+        headers: adminHeaders,
+      }),
+      env
+    );
+    assert.equal(resetRes.status, 400, `reset/${badKey} must return 400`);
+  }
+
+  const sqliAnalytics = await handleApiRequest(
+    new Request(
+      `https://tokra.test/api/admin/analytics?start=${encodeURIComponent("2026-01-01' OR '1'='1")}&end=${today}`,
+      { headers: adminHeaders }
+    ),
+    env
+  );
+  assert.equal(sqliAnalytics.status, 400);
+});
+
+test('Security Audit: Protected admin, rider, and customer routes enforce 401 Unauthorized (unauth) and 403 Forbidden (wrong role)', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+
+  // 1. All protected admin & rider endpoints reject missing/invalid tokens with 401 Unauthorized + WWW-Authenticate
+  const protectedChecks: Array<{ path: string; method?: string }> = [
+    { path: '/api/admin/orders' },
+    { path: '/api/admin/settings', method: 'PUT' },
+    { path: `/api/admin/analytics?start=${today}&end=${today}` },
+    { path: '/api/admin/reviews' },
+    { path: '/api/admin/bank-transfers' },
+    { path: '/api/admin/tijori' },
+    { path: '/api/admin/investment-fund', method: 'POST' },
+    { path: '/api/admin/allah-fund/give', method: 'POST' },
+    { path: '/api/admin/peshgi' },
+    { path: '/api/admin/staff-salary-pay', method: 'POST' },
+    { path: '/api/admin/friday-hisab' },
+    { path: '/api/admin/friday-hisab/settle', method: 'POST' },
+    { path: '/api/admin/export/orders' },
+    { path: '/api/rider/orders' },
+    { path: '/api/customer/orders' },
+  ];
+
+  for (const check of protectedChecks) {
+    const unauthRes = await handleApiRequest(
+      new Request(`https://tokra.test${check.path}`, { method: check.method || 'GET' }),
+      env
+    );
+    assert.equal(unauthRes.status, 401, `Unauthenticated ${check.method || 'GET'} ${check.path} must return 401`);
+    assert.match(unauthRes.headers.get('WWW-Authenticate') || '', /^Bearer/);
+
+    const forgedRes = await handleApiRequest(
+      new Request(`https://tokra.test${check.path}`, {
+        method: check.method || 'GET',
+        headers: { Authorization: 'Bearer forged.invalid.signature' },
+      }),
+      env
+    );
+    assert.equal(forgedRes.status, 401, `Forged token on ${check.path} must return 401`);
+  }
+
+  // 2. Authenticated customer and rider tokens receive 403 Forbidden on admin routes (and vice versa)
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.210');
+  const adminToken = adminLogin.data.token!;
+
+  const riderCreate = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Audit Rider',
+        username: 'auditrider',
+        password: 'RiderAuditPassword1!',
+        phone: '03112223344',
+      }),
+    }),
+    env
+  );
+  assert.equal(riderCreate.status, 201);
+  const riderLogin = await loginAs(env, 'auditrider', 'RiderAuditPassword1!', '198.51.100.211');
+  const riderToken = riderLogin.data.token!;
+
+  const custReg = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.212' },
+      body: JSON.stringify({
+        name: 'Audit Customer',
+        username: 'auditcust',
+        email: 'auditcust@example.com',
+        phone: '03007778899',
+        password: 'CustomerAuditPassword1!',
+      }),
+    }),
+    env
+  );
+  assert.equal(custReg.status, 201);
+  const custToken = ((await custReg.json()) as { token: string }).token;
+
+  const riderHitsAdmin = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/tijori', {
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(riderHitsAdmin.status, 403);
+
+  const custHitsAdmin = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders', {
+      headers: { Authorization: `Bearer ${custToken}` },
+    }),
+    env
+  );
+  assert.equal(custHitsAdmin.status, 403);
+
+  const custHitsRider = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders', {
+      headers: { Authorization: `Bearer ${custToken}` },
+    }),
+    env
+  );
+  assert.equal(custHitsRider.status, 403);
+
+  const adminHitsReviewPost = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ rating: 5, comment: 'Self review attempt' }),
+    }),
+    env
+  );
+  assert.equal(adminHitsReviewPost.status, 403);
+});
+
+test('Security Audit: Public checkout and review inputs enforce bounds, date validation, and control-character sanitization', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+
+  // 1. Absurd future delivery date is rejected with 400
+  const badDeliveryDate = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.220' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_BadDelivDate1234567890',
+          customerPhone: '03008889900',
+          dateKey: today,
+          deliveryDate: '2099-12-31',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(badDeliveryDate.status, 400);
+
+  // 2. Register verified buyer, place 1 order, verify review rejects invalid ratings/lengths and strips control chars
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.221' },
+      body: JSON.stringify({
+        name: 'Sana\u0000\u202E Tariq',
+        username: 'sanatariq',
+        email: 'sana@example.com',
+        phone: '03012223344',
+        password: 'ValidPassword123!',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regData = (await regRes.json()) as { token: string; customerProfile: { name: string } };
+  assert.equal(regData.customerProfile.name, 'Sana Tariq');
+
+  const validOrderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+        'cf-connecting-ip': '198.51.100.222',
+      },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_SanaReviewOrd123456789',
+          customerName: 'Sana Tariq',
+          customerPhone: '03012223344',
+          dateKey: today,
+          deliveryDate: today,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(validOrderRes.status, 201);
+
+  // Oversized review comment rejected with 400
+  const longReview = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+        'cf-connecting-ip': '198.51.100.223',
+      },
+      body: JSON.stringify({ rating: 5, comment: 'A'.repeat(1005) }),
+    }),
+    env
+  );
+  assert.equal(longReview.status, 400);
+
+  // Non-integer rating rejected with 400
+  const floatRating = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+        'cf-connecting-ip': '198.51.100.224',
+      },
+      body: JSON.stringify({ rating: 4.5, comment: 'Great produce!' }),
+    }),
+    env
+  );
+  assert.equal(floatRating.status, 400);
+
+  // Valid review with control & bidi chars is sanitized cleanly
+  const cleanReview = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.token}`,
+        'cf-connecting-ip': '198.51.100.225',
+      },
+      body: JSON.stringify({ rating: 5, comment: 'Fresh\u0000\u0007\u202E vegetables!' }),
+    }),
+    env
+  );
+  assert.equal(cleanReview.status, 201);
+  const reviewBody = (await cleanReview.json()) as { review: { comment: string } };
+  assert.equal(reviewBody.review.comment, 'Fresh vegetables!');
+});
+
 
 
 
