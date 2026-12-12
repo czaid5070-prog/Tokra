@@ -33,9 +33,11 @@ const LazyCheckoutModal = React.lazy(() => import('./components/CheckoutModal'))
 const LazyOrderConfirmationView = React.lazy(() => import('./components/OrderConfirmationView'));
 const LazyOrderHistoryPage = React.lazy(() => import('./components/OrderHistoryPage'));
 const LazyOrderStatusPage = React.lazy(() => import('./components/OrderStatusPage'));
+const LazyCustomerReviews = React.lazy(() => import('./components/CustomerReviews'));
 
 type RouteView =
   | { name: 'shop' }
+  | { name: 'reviews' }
   | { name: 'history' }
   | { name: 'order_status'; orderId: string }
   | { name: 'confirmation'; order: LocalOrderRecord }
@@ -51,6 +53,7 @@ function parseLocationRoute(): RouteView {
     if (orderId) return { name: 'order_status', orderId };
   }
 
+  if (path === '/reviews') return { name: 'reviews' };
   if (path === '/history') return { name: 'history' };
   if (path === '/login') return { name: 'login' };
   if (path === '/admin') return { name: 'admin' };
@@ -83,6 +86,7 @@ function AppContent() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [returnToReviewsAfterLogin, setReturnToReviewsAfterLogin] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -173,14 +177,19 @@ function AppContent() {
       } else if (effectiveRole === 'rider') {
         navigateTo('/rider', { name: 'rider' });
       } else if (effectiveRole === 'customer') {
-        navigateTo('/', { name: 'shop' });
+        if (returnToReviewsAfterLogin) {
+          setReturnToReviewsAfterLogin(false);
+          navigateTo('/reviews', { name: 'reviews' });
+        } else {
+          navigateTo('/', { name: 'shop' });
+        }
       }
     } else if (route.name === 'admin' && effectiveRole !== 'admin') {
       if (effectiveRole === 'rider') navigateTo('/rider', { name: 'rider' });
     } else if (route.name === 'rider' && effectiveRole !== 'rider') {
       if (effectiveRole === 'admin') navigateTo('/admin', { name: 'admin' });
     }
-  }, [authLoading, effectiveRole, route.name, navigateTo]);
+  }, [authLoading, effectiveRole, route.name, navigateTo, returnToReviewsAfterLogin]);
 
   const cartTotals = useMemo(
     () =>
@@ -203,6 +212,7 @@ function AppContent() {
       { id: 'expenses', label: 'Expenses' },
       { id: 'reports', label: 'Sales & Profit' },
       { id: 'riders', label: 'Riders' },
+      { id: 'reviews', label: 'Reviews' },
       { id: 'settings', label: 'Settings' },
     ],
     []
@@ -400,6 +410,21 @@ function AppContent() {
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateTo('/reviews', { name: 'reviews' });
+                  }}
+                  className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
+                    route.name === 'reviews'
+                      ? 'bg-emerald-50 text-[#1B7F4B] border-s-4 border-s-[#1B7F4B]'
+                      : 'text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B]'
+                  }`}
+                >
+                  Customer Reviews
+                </button>
+
                 {user ? (
                   <button
                     type="button"
@@ -416,6 +441,7 @@ function AppContent() {
                   <button
                     type="button"
                     onClick={() => {
+                      setReturnToReviewsAfterLogin(false);
                       setMenuOpen(false);
                       navigateTo('/login', { name: 'login' });
                     }}
@@ -447,6 +473,22 @@ function AppContent() {
             searchQuery={searchQuery}
             onClearSearch={() => setSearchQuery('')}
           />
+        )}
+
+        {route.name === 'reviews' && (
+          <Suspense fallback={<PanelSkeleton />}>
+            <LazyCustomerReviews
+              onBackToShop={() => openStorefrontCategory('home')}
+              onGoToLogin={() => {
+                setReturnToReviewsAfterLogin(true);
+                navigateTo('/login', { name: 'login' });
+              }}
+              onGoToAdminReviews={() => {
+                setAdminTab('reviews');
+                navigateTo('/admin', { name: 'admin' });
+              }}
+            />
+          </Suspense>
         )}
 
         {route.name === 'confirmation' && (

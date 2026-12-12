@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Banknote,
+  BookOpen,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -194,8 +195,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const renderOrderRow = (order: Order, readOnly = false) => {
     const isBusy = busyId === order.id;
+    const isCredit = order.paymentStatus === 'credit' || order.paymentMethod === 'Credit / Udhaar';
     const isOnline = isOnlinePaymentMethod(order.paymentMethod);
-    const isPaid = order.paymentStatus === 'paid';
+    const isPaid = order.paymentStatus === 'paid' && !isCredit;
     const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
     const mapsUrl =
       order.lat != null && order.lng != null ? buildGoogleMapsUrl(order.lat, order.lng) : null;
@@ -271,20 +273,31 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             </p>
           )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 text-gray-800 text-[11px] font-medium">
-              {isOnline ? (
-                <CreditCard className="w-3 h-3 text-[#1B7F4B]" />
-              ) : (
-                <Banknote className="w-3 h-3 text-[#1B7F4B]" />
-              )}
-              <span>{isOnline ? 'Online on Delivery' : 'Cash on Delivery'}</span>
-            </span>
+            {isCredit ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100/90 text-amber-950 text-[11px] font-bold">
+                <BookOpen className="w-3 h-3 text-amber-700" />
+                <span>Credit / Udhaar</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 text-gray-800 text-[11px] font-medium">
+                {isOnline ? (
+                  <CreditCard className="w-3 h-3 text-[#1B7F4B]" />
+                ) : (
+                  <Banknote className="w-3 h-3 text-[#1B7F4B]" />
+                )}
+                <span>{isOnline ? 'Online on Delivery' : 'Cash on Delivery'}</span>
+              </span>
+            )}
             <span
               className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                isPaid ? 'bg-emerald-50 text-[#1B7F4B]' : 'bg-amber-50 text-amber-800'
+                isCredit
+                  ? 'bg-amber-50 text-amber-800'
+                  : isPaid
+                  ? 'bg-emerald-50 text-[#1B7F4B]'
+                  : 'bg-amber-50 text-amber-800'
               }`}
             >
-              {isPaid ? 'Paid' : 'Unpaid'}
+              {isCredit ? 'Udhaar (In Customer Khata)' : isPaid ? 'Paid' : 'Unpaid'}
             </span>
             {order.riderName && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 text-[11px] font-semibold">
@@ -397,7 +410,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               </button>
             )}
 
-            {!isPaid && (
+            {!isPaid && !isCredit && (
               <button
                 type="button"
                 disabled={isBusy}

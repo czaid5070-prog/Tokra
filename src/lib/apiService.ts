@@ -1,19 +1,34 @@
 // v4 - Tokra Cloudflare D1 / Worker API client (Phase 1 optimized)
 import { DEFAULT_SETTINGS } from '../data/seedData';
 import type {
+  AdminReview,
   ArchivedOrdersDay,
   BusinessSettings,
+  CapitalEntryType,
+  CapitalLoan,
+  CapitalRepayment,
+  ChannelSale,
   Customer,
   CustomerCredit,
+  CustomerCreditPayment,
+  CustomerReview,
   DailySummary,
+  EquityPayout,
+  EquityPayoutType,
   Expense,
   Order,
   OrderStatus,
   Product,
   Purchase,
+  ReviewsResponse,
   Rider,
+  SalesChannel,
+  SalesProfitOverview,
+  StaffPartner,
   Supplier,
   SupplierPayment,
+  TeamPayType,
+  TeamRole,
 } from '../types';
 
 const CACHE_KEYS = {
@@ -689,6 +704,12 @@ export async function riderMarkPaymentReceived(orderId: string): Promise<void> {
   });
 }
 
+export async function riderMarkCreditDelivered(orderId: string): Promise<{ ok: boolean; creditId: string }> {
+  return apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/credit-delivered`, {
+    method: 'PATCH',
+  });
+}
+
 // ---------- ADMIN RIDERS ----------
 
 export async function fetchRiders(): Promise<Rider[]> {
@@ -859,10 +880,153 @@ export async function deleteCustomerCredit(creditId: string): Promise<void> {
   });
 }
 
+export async function fetchCustomerCreditPayments(): Promise<CustomerCreditPayment[]> {
+  const res = await apiRequest<{ payments: CustomerCreditPayment[] }>('/api/admin/credit-payments');
+  return res.payments;
+}
+
+export async function recordCustomerVasooli(data: {
+  customerName: string;
+  customerPhone: string;
+  creditId?: string;
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; payment: CustomerCreditPayment }> {
+  return apiRequest('/api/admin/credits/vasooli', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+// ---------- 3-CHANNEL NAQAD SALES (OFFLINE DUKAAN & MANDI PHADI) ----------
+
+export async function fetchChannelSales(dateKey?: string): Promise<ChannelSale[]> {
+  const queryStr = dateKey ? `?dateKey=${encodeURIComponent(dateKey)}` : '';
+  const res = await apiRequest<{ sales: ChannelSale[] }>(`/api/admin/channel-sales${queryStr}`);
+  return res.sales;
+}
+
+export async function addChannelSale(data: {
+  channel: SalesChannel;
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; sale: ChannelSale }> {
+  return apiRequest('/api/admin/channel-sales', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteChannelSale(id: string): Promise<void> {
+  await apiRequest(`/api/admin/channel-sales/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------- CAPITAL, LOANS, STAFF, PARTNERS & OWNER KHATA ----------
+
+export async function fetchCapitalAndRepayments(): Promise<{
+  loans: CapitalLoan[];
+  repayments: CapitalRepayment[];
+}> {
+  return apiRequest('/api/admin/capital');
+}
+
+export async function addCapitalLoan(data: {
+  personName: string;
+  phone?: string;
+  entryType: CapitalEntryType;
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; loan: CapitalLoan }> {
+  return apiRequest('/api/admin/capital', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function repayCapitalLoan(
+  capitalId: string,
+  data: { amount: number; dateKey: string; note?: string }
+): Promise<{ ok: boolean; repayment: CapitalRepayment; loan: CapitalLoan }> {
+  return apiRequest(`/api/admin/capital/${encodeURIComponent(capitalId)}/repay`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCapitalLoan(capitalId: string): Promise<void> {
+  await apiRequest(`/api/admin/capital/${encodeURIComponent(capitalId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchStaffPartners(): Promise<StaffPartner[]> {
+  const res = await apiRequest<{ members: StaffPartner[] }>('/api/admin/staff-partners');
+  return res.members;
+}
+
+export async function saveStaffPartner(
+  data: {
+    id?: string;
+    personName: string;
+    role: TeamRole;
+    payType: TeamPayType;
+    sharePercentOrSalary: number;
+    phone?: string;
+  }
+): Promise<{ ok: boolean; member: StaffPartner }> {
+  if (data.id) {
+    return apiRequest(`/api/admin/staff-partners/${encodeURIComponent(data.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+  return apiRequest('/api/admin/staff-partners', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteStaffPartner(id: string): Promise<void> {
+  await apiRequest(`/api/admin/staff-partners/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchEquityPayouts(): Promise<EquityPayout[]> {
+  const res = await apiRequest<{ payouts: EquityPayout[] }>('/api/admin/equity-payouts');
+  return res.payouts;
+}
+
+export async function addEquityPayout(data: {
+  personId?: string;
+  personName: string;
+  role: TeamRole;
+  payoutType: EquityPayoutType;
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; payout: EquityPayout }> {
+  return apiRequest('/api/admin/equity-payouts', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteEquityPayout(id: string): Promise<void> {
+  await apiRequest(`/api/admin/equity-payouts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchAnalyticsRange(
   startDate: string,
   endDate: string
-): Promise<{ days: DailySummary[]; pendingSupplierUdhaar: number }> {
+): Promise<{ days: DailySummary[]; pendingSupplierUdhaar: number; overview?: SalesProfitOverview }> {
   return apiRequest(
     `/api/admin/analytics?start=${encodeURIComponent(startDate)}&end=${encodeURIComponent(endDate)}`
   );
@@ -967,4 +1131,44 @@ export async function sendBackupNow(
     body: JSON.stringify(webhookUrl !== undefined ? { webhookUrl } : {}),
   });
 }
+
+// ---------- CUSTOMER REVIEWS & ADMIN REPLIES ----------
+
+export async function fetchPublicReviews(): Promise<ReviewsResponse<CustomerReview>> {
+  return apiRequest<ReviewsResponse<CustomerReview>>('/api/reviews');
+}
+
+export async function submitCustomerReview(data: {
+  rating: number;
+  comment: string;
+}): Promise<{ review: CustomerReview }> {
+  return apiRequest<{ review: CustomerReview }>('/api/reviews', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function fetchAdminReviews(): Promise<ReviewsResponse<AdminReview>> {
+  return apiRequest<ReviewsResponse<AdminReview>>('/api/admin/reviews');
+}
+
+export async function replyToAdminReview(
+  reviewId: string,
+  reply: string
+): Promise<{ review: AdminReview }> {
+  return apiRequest<{ review: AdminReview }>(
+    `/api/admin/reviews/${encodeURIComponent(reviewId)}/reply`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reply }),
+    }
+  );
+}
+
+export async function deleteAdminReview(reviewId: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/admin/reviews/${encodeURIComponent(reviewId)}`, {
+    method: 'DELETE',
+  });
+}
+
 

@@ -313,11 +313,14 @@ export function getOrderStatusLabel(status: OrderStatus, lang: Language): string
 
 export function getExpenseCategoryLabel(cat: ExpenseCategory, lang: Language): string {
   const map: Record<ExpenseCategory, { en: string; ur: string }> = {
+    phadi_kiraya: { en: 'Phadi Kiraya', ur: 'پھڑی کرایہ' },
+    mazdoori: { en: 'Mazdoori / Load', ur: 'مزدوری / لوڈنگ' },
     petrol: { en: 'Petrol / Fuel', ur: 'پیٹرول' },
-    rider_salary: { en: 'Rider Salary', ur: 'رائیڈر تنخواہ' },
     packing: { en: 'Packing & Bags', ur: 'پیکنگ / شاپر' },
+    dukaan_bill: { en: 'Dukaan Bill', ur: 'دکان بل' },
+    rider_salary: { en: 'Rider Salary', ur: 'رائیڈر تنخواہ' },
     mobile_load: { en: 'Mobile Load', ur: 'موبائل لوڈ' },
     other: { en: 'Other', ur: 'دیگر اخراجات' },
   };
-  return map[cat][lang];
+  return map[cat]?.[lang] ?? cat;
 }

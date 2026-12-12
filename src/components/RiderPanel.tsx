@@ -4,6 +4,7 @@ import {
   Banknote,
   Bell,
   BellRing,
+  BookOpen,
   CheckCircle2,
   LogOut,
   MapPin,
@@ -18,7 +19,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { fetchRiderAssignedOrders, riderMarkDelivered, riderMarkPaymentReceived } from '../lib/apiService';
+import {
+  fetchRiderAssignedOrders,
+  riderMarkCreditDelivered,
+  riderMarkDelivered,
+  riderMarkPaymentReceived,
+} from '../lib/apiService';
 import type { Order } from '../types';
 import {
   buildGoogleMapsUrl,
@@ -47,6 +53,8 @@ export const RiderPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [confirmCreditId, setConfirmCreditId] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
@@ -235,17 +243,53 @@ export const RiderPanel: React.FC = () => {
 
   const handleMarkPaymentReceived = async (orderId: string) => {
     setUpdatingId(orderId);
+    setConfirmCreditId(null);
+    setErrorMsg(null);
     try {
       await riderMarkPaymentReceived(orderId);
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o)));
     } catch {
-      setErrorMsg(lang === 'ur' ? 'ادائیگی اپڈیٹ نہیں ہو سکی۔' : 'Failed to mark payment received.');
+      setErrorMsg('Failed to mark payment received.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleMarkCreditDelivered = async (orderId: string) => {
+    setUpdatingId(orderId);
+    setConfirmCreditId(null);
+    setErrorMsg(null);
+    try {
+      await riderMarkCreditDelivered(orderId);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                status: 'delivered',
+                paymentStatus: 'credit',
+                paymentMethod: 'Credit / Udhaar',
+              }
+            : o
+        )
+      );
+      setStatusNotice('Order delivered on Credit / Udhaar and automatically added to Customer Udhaar Khata.');
+      window.setTimeout(() => setStatusNotice(null), 5000);
+    } catch {
+      setErrorMsg('Failed to mark order as Credit / Udhaar.');
     } finally {
       setUpdatingId(null);
     }
   };
 
   const getRiderPaymentBanner = (order: Order): { label: string; className: string; isOnlineVerified: boolean } => {
+    if (order.paymentStatus === 'credit' || order.paymentMethod === 'Credit / Udhaar') {
+      return {
+        label: `Credit / Udhaar (${formatRs(order.total)})`,
+        className: 'bg-amber-50 text-amber-900 border-amber-300',
+        isOnlineVerified: false,
+      };
+    }
     const isOnline = isOnlinePaymentMethod(order.paymentMethod);
     if (isOnline && order.paymentStatus === 'paid') {
       return {
@@ -269,10 +313,7 @@ export const RiderPanel: React.FC = () => {
       };
     }
     return {
-      label:
-        lang === 'ur'
-          ? `نقد رقم وصول کریں: ${formatRs(order.total)}`
-          : `Collect Cash: ${formatRs(order.total)}`,
+      label: `Collect Cash: ${formatRs(order.total)}`,
       className: 'bg-stone-900 text-white border-stone-900',
       isOnlineVerified: false,
     };
@@ -418,6 +459,15 @@ export const RiderPanel: React.FC = () => {
         </div>
       )}
 
+      {statusNotice && (
+        <div
+          role="status"
+          className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900"
+        >
+          {statusNotice}
+        </div>
+      )}
+
       {errorMsg && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-700">
           {errorMsg}
@@ -547,66 +597,115 @@ export const RiderPanel: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {hasPin ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {hasPin ? (
+                            <a
+                              href={buildGoogleMapsUrl(order.lat as number, order.lng as number)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[42px] rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-900 flex items-center justify-center gap-1.5 hover:bg-gray-200/70"
+                            >
+                              <MapPin className="w-4 h-4 text-[#1B7F4B]" />
+                              <span>Google Maps</span>
+                            </a>
+                          ) : (
+                            <div className="min-h-[42px] rounded-xl bg-gray-50 px-3 text-[11px] text-gray-500 flex items-center justify-center text-center">
+                              No GPS pin
+                            </div>
+                          )}
                           <a
-                            href={buildGoogleMapsUrl(order.lat as number, order.lng as number)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
+                            href={`tel:${order.customerPhone.replace(/[^\d+]/g, '')}`}
+                            className="min-h-[42px] rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-900 flex items-center justify-center gap-1.5 hover:bg-gray-200/70"
                           >
-                            <MapPin className="w-4 h-4 text-[#15803d]" />
-                            <span>{lang === 'ur' ? 'گوگل میپس' : 'Google Maps'}</span>
+                            <Phone className="w-4 h-4 text-[#1B7F4B]" />
+                            <span>Call</span>
                           </a>
-                        ) : (
-                          <div className="min-h-[44px] rounded-xl border border-stone-200 bg-stone-50 px-3 text-[11px] text-stone-500 flex items-center justify-center text-center">
-                            {lang === 'ur' ? 'GPS پن دستیاب نہیں' : 'No GPS pin'}
-                          </div>
-                        )}
-                        <a
-                          href={`tel:${order.customerPhone.replace(/[^\d+]/g, '')}`}
-                          className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#1A201C] flex items-center justify-center gap-1.5 hover:bg-stone-50"
-                        >
-                          <Phone className="w-4 h-4 text-[#15803d]" />
-                          <span>{lang === 'ur' ? 'کال کریں' : 'Call'}</span>
-                        </a>
-                        {order.paymentStatus !== 'paid' ? (
+
+                          {order.paymentStatus === 'credit' || order.paymentMethod === 'Credit / Udhaar' ? (
+                            <div className="min-h-[42px] rounded-xl bg-amber-50 text-amber-900 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
+                              <BookOpen className="w-4 h-4 shrink-0" />
+                              <span>Credit / Udhaar</span>
+                            </div>
+                          ) : order.paymentStatus !== 'paid' ? (
+                            <button
+                              type="button"
+                              disabled={updatingId === order.id}
+                              onClick={() => handleMarkPaymentReceived(order.id)}
+                              className="min-h-[42px] rounded-xl bg-emerald-50 text-[#1B7F4B] px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                            >
+                              <Banknote className="w-4 h-4 shrink-0" />
+                              <span>Payment Received (Paid)</span>
+                            </button>
+                          ) : (
+                            <div className="min-h-[42px] rounded-xl bg-emerald-50/70 text-[#1B7F4B] px-3 text-xs font-bold flex items-center justify-center gap-1.5">
+                              <ShieldCheck className="w-4 h-4 shrink-0" />
+                              <span>Paid</span>
+                            </div>
+                          )}
+
                           <button
                             type="button"
-                            disabled={updatingId === order.id}
-                            onClick={() => handleMarkPaymentReceived(order.id)}
-                            className="min-h-[44px] rounded-xl border border-emerald-300 bg-emerald-50 text-[#15803d] px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
+                            disabled={isDelivered || updatingId === order.id}
+                            onClick={() => handleMarkDelivered(order.id)}
+                            className={`min-h-[42px] rounded-xl px-4 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                              isDelivered
+                                ? 'bg-gray-100 text-gray-500 cursor-default'
+                                : 'bg-[#1B7F4B] text-white hover:bg-[#15663C]'
+                            }`}
                           >
-                            <Banknote className="w-4 h-4 shrink-0" />
-                            <span>{t.paymentReceivedBtn}</span>
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {isDelivered
+                                ? 'Delivered'
+                                : updatingId === order.id
+                                ? '...'
+                                : t.markDeliveredBtn}
+                            </span>
                           </button>
-                        ) : (
-                          <div className="min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/70 text-[#15803d] px-3 text-xs font-bold flex items-center justify-center gap-1.5">
-                            <ShieldCheck className="w-4 h-4 shrink-0" />
-                            <span>{lang === 'ur' ? 'ادائیگی مکمل' : 'Paid'}</span>
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          disabled={isDelivered || updatingId === order.id}
-                          onClick={() => handleMarkDelivered(order.id)}
-                          className={`min-h-[44px] rounded-xl px-4 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                            isDelivered
-                              ? 'bg-stone-100 text-stone-500 cursor-default'
-                              : 'bg-[#15803d] text-white hover:bg-[#166534]'
-                          }`}
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>
-                            {isDelivered
-                              ? lang === 'ur'
-                                ? 'پہنچا دیا'
-                                : 'Delivered'
-                              : updatingId === order.id
-                              ? '...'
-                              : t.markDeliveredBtn}
-                          </span>
-                        </button>
+                        </div>
+
+                        {/* Rider-Only Credit / Udhaar Delivery Action */}
+                        {order.paymentStatus !== 'paid' &&
+                          order.paymentStatus !== 'credit' &&
+                          order.paymentMethod !== 'Credit / Udhaar' && (
+                            <div className="pt-1">
+                              {confirmCreditId === order.id ? (
+                                <div className="rounded-xl bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-xs font-semibold text-amber-950">
+                                    Deliver {formatRs(order.total)} on Credit / Udhaar to {order.customerName}?
+                                  </p>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={updatingId === order.id}
+                                      onClick={() => void handleMarkCreditDelivered(order.id)}
+                                      className="min-h-[36px] px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold disabled:opacity-60"
+                                    >
+                                      Confirm Udhaar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmCreditId(null)}
+                                      className="min-h-[36px] px-3 rounded-lg bg-white text-gray-700 text-xs font-semibold hover:bg-gray-100"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={updatingId === order.id}
+                                  onClick={() => setConfirmCreditId(order.id)}
+                                  className="w-full min-h-[40px] rounded-xl bg-amber-50 hover:bg-amber-100/90 text-amber-900 px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                >
+                                  <BookOpen className="w-4 h-4 shrink-0" />
+                                  <span>Credit / Udhaar Delivery</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                       </div>
                     </div>
                   );

@@ -15,14 +15,18 @@ import {
   calculateLineTotal,
   calculateMandiDailyResult,
   calculateRemainingUdhaar,
+  calculateSalesProfitOverview,
   calculateTodayHisabKitab,
+  computeReviewSummary,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
   getPaymentMethodDisplayLabel,
   getYesterdayDateKey,
+  groupCustomerUdhaarKhatas,
   isOnlinePaymentMethod,
   joinHouseAndLandmark,
+  normalizeCustomerKhataKey,
   resolveAnalyticsDateRange,
   resolveDeliverySlotSchedule,
   sanitizePhone,
@@ -458,5 +462,162 @@ test('calculateTodayHisabKitab computes all 6 daily accounting metrics accuratel
   assert.equal(metrics.supplierRemainingUdhaar, 1500);
   assert.equal(metrics.dailyExpensesToday, 500);
 });
+
+test('computeReviewSummary computes rounded average rating and ignores invalid ratings', () => {
+  assert.deepEqual(computeReviewSummary([]), { averageRating: 0, totalReviews: 0 });
+  assert.deepEqual(
+    computeReviewSummary([{ rating: 5 }, { rating: 5 }, { rating: 4 }]),
+    { averageRating: 4.7, totalReviews: 3 }
+  );
+  assert.deepEqual(
+    computeReviewSummary([{ rating: 5 }, { rating: 0 }, { rating: 6 }, { rating: 4 }]),
+    { averageRating: 4.5, totalReviews: 2 }
+  );
+});
+
+test('calculateSalesProfitOverview enforces strict zero-double-counting profit & physical galla math', () => {
+  const overview = calculateSalesProfitOverview({
+    onlineOrdersTotal: 15000, // Rs 10,000 paid + Rs 5,000 credit delivery
+    onlineOrdersCount: 12,
+    onlinePaidCash: 10000,
+    onlineCreditTotal: 5000,
+    dukaanNaqad: 8000,
+    phadiNaqad: 6000,
+    manualUdhaarSales: 2000, // excludes onlineCreditTotal (5000)
+    customerUdhaarVasooli: 3000, // recovery from udhaar
+    customerUdhaarRemaining: 4000,
+    mandiPurchasesTotal: 18000,
+    mandiCashPaid: 14000,
+    supplierPaymentsPaid: 2000,
+    supplierRemainingUdhaar: 4500,
+    dailyExpensesTotal: 1500,
+    fixedStaffSalariesPaid: 2500,
+    ownerDrawingsPaid: 4000, // MUST NOT affect Net Business Profit, MUST deduct from Galla
+    profitSharePayoutsPaid: 1200, // MUST NOT affect Net Business Profit, MUST deduct from Galla
+    capitalReceivedInPeriod: 50000,
+    loanRepaymentsInPeriod: 5000, // MUST NOT affect Net Business Profit, MUST deduct from Galla
+    totalOwnCapitalAllTime: 30000,
+    totalBorrowedLoansAllTime: 20000,
+    totalLoansRepaidAllTime: 5000,
+    remainingLoansPayableAllTime: 15000,
+    profitShareMembers: [
+      { id: 'p1', personName: 'Bilal Partner', role: 'partner', sharePercent: 40, paidInPeriod: 1200 },
+      { id: 'p2', personName: 'Tariq Owner', role: 'owner', sharePercent: 60, paidInPeriod: 0 },
+    ],
+  });
+
+  // Combined Sales = 15000 + 8000 + 6000 + 2000 = 31000 (online credit 5000 is NOT double counted)
+  assert.equal(overview.totalCombinedSales, 31000);
+  // Operating Expenses = 1500 (daily) + 2500 (fixed staff salary) = 4000 (owner drawings, profit share, loan repayments excluded)
+  assert.equal(overview.totalOperatingExpenses, 4000);
+  // Gross Profit = 31000 - 18000 = 13000
+  assert.equal(overview.grossProfit, 13000);
+  // Net Business Profit = 31000 - 18000 - 4000 = 9000
+  assert.equal(overview.netBusinessProfit, 9000);
+
+  // Physical Galla Check:
+  // Cash In = 50000 (capital/loans) + 10000 (online paid) + 8000 (dukaan) + 6000 (phadi) + 3000 (vasooli) = 77000
+  // Cash Out = 14000 (mandi paid) + 2000 (supplier pay) + 1500 (daily exp) + 2500 (staff salary) + 4000 (owner) + 1200 (profit share) + 5000 (loan repay) = 30200
+  // Galla = 77000 - 30200 = 46800
+  assert.equal(overview.gallaCashInHand, 46800);
+
+  assert.equal(overview.totalCapitalAndLoansAllTime, 50000);
+  assert.equal(overview.remainingLoansPayableAllTime, 15000);
+
+  // Partner share splits on Net Profit = 9000
+  assert.equal(overview.partnerShareSplits.length, 2);
+  assert.deepEqual(overview.partnerShareSplits[0], {
+    personId: 'p1',
+    personName: 'Bilal Partner',
+    role: 'partner',
+    sharePercent: 40,
+    entitledShare: 3600,
+    paidInPeriod: 1200,
+    remainingPayable: 2400,
+  });
+  assert.deepEqual(overview.partnerShareSplits[1], {
+    personId: 'p2',
+    personName: 'Tariq Owner',
+    role: 'owner',
+    sharePercent: 60,
+    entitledShare: 5400,
+    paidInPeriod: 0,
+    remainingPayable: 5400,
+  });
+});
+
+test('groupCustomerUdhaarKhatas groups entries by normalized phone/name and sorts open balances first', () => {
+  assert.equal(normalizeCustomerKhataKey('0300-1234567', 'Ali'), 'phone:03001234567');
+  assert.equal(normalizeCustomerKhataKey('', '  Usman Bhai  '), 'name:usman bhai');
+
+  const groups = groupCustomerUdhaarKhatas(
+    [
+      {
+        id: 'cc_ord_1',
+        customerName: 'Haji Imran',
+        customerPhone: '0300-5551122',
+        channel: 'online',
+        orderId: 'ord_1',
+        amountDue: 1200,
+        amountPaid: 500,
+        balance: 700,
+        note: 'Online Credit Order #TK-01',
+        dateKey: '2026-12-10',
+      },
+      {
+        id: 'cc_man_2',
+        customerName: 'Haji Imran',
+        customerPhone: '03005551122',
+        channel: 'offline_dukaan',
+        orderId: '',
+        amountDue: 800,
+        amountPaid: 0,
+        balance: 800,
+        note: 'Dukaan sabzi',
+        dateKey: '2026-12-11',
+      },
+      {
+        id: 'cc_settled',
+        customerName: 'Settled Buyer',
+        customerPhone: '03019998877',
+        channel: 'mandi_phadi',
+        orderId: '',
+        amountDue: 1000,
+        amountPaid: 1000,
+        balance: 0,
+        note: 'Crate',
+        dateKey: '2026-12-12',
+      },
+    ],
+    [
+      {
+        id: 'pay_1',
+        creditId: 'cc_ord_1',
+        customerKey: 'phone:03005551122',
+        customerName: 'Haji Imran',
+        customerPhone: '03005551122',
+        amount: 500,
+        dateKey: '2026-12-12',
+        note: 'Cash vasooli',
+      },
+    ]
+  );
+
+  assert.equal(groups.length, 2);
+  // Open balance customer appears before settled customer
+  assert.equal(groups[0].customerName, 'Haji Imran');
+  assert.equal(groups[0].totalUdhaar, 2000);
+  assert.equal(groups[0].totalVasooli, 500);
+  assert.equal(groups[0].remainingBalance, 1500);
+  assert.equal(groups[0].history.length, 3);
+  assert.equal(groups[0].history[0].kind, 'vasooli');
+  assert.equal(groups[0].history[0].dateKey, '2026-12-12');
+  assert.equal(groups[0].history.find((h) => h.id === 'cc_ord_1')?.orderId, 'ord_1');
+
+  assert.equal(groups[1].customerName, 'Settled Buyer');
+  assert.equal(groups[1].remainingBalance, 0);
+});
+
+
 
 

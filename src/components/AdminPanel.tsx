@@ -19,9 +19,10 @@ import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
 import { AdminExpensesReports } from './admin/AdminExpensesReports';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProducts } from './admin/AdminProducts';
+import { AdminReviews } from './admin/AdminReviews';
 import { AdminRiders } from './admin/AdminRiders';
 
-export type AdminTab = 'orders' | 'items' | 'expenses' | 'reports' | 'riders' | 'settings';
+export type AdminTab = 'orders' | 'items' | 'expenses' | 'reports' | 'riders' | 'reviews' | 'settings';
 
 interface AdminPanelProps {
   activeTab: AdminTab;
@@ -243,6 +244,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {activeTab === 'riders' && (
         <AdminRiders riders={riders} onRefresh={reloadRiders} />
       )}
+
+      {activeTab === 'reviews' && <AdminReviews />}
 
       {activeTab === 'settings' && (
         <AdminCustomersSettings

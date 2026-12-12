@@ -1,11 +1,20 @@
 import { DEFAULT_SETTINGS } from './data/defaultSettings';
 import type {
+  AdminReview,
   ArchivedOrdersDay,
   BusinessSettings,
+  CapitalEntryType,
+  CapitalLoan,
+  CapitalRepayment,
+  ChannelSale,
   Customer,
   CustomerCredit,
+  CustomerCreditPayment,
+  CustomerReview,
   DailySummary,
   DeliverySlot,
+  EquityPayout,
+  EquityPayoutType,
   Expense,
   ExpenseCategory,
   OnlinePaymentMode,
@@ -19,10 +28,22 @@ import type {
   ProductUnit,
   Purchase,
   Rider,
+  SalesChannel,
+  StaffPartner,
   Supplier,
   SupplierPayment,
+  TeamPayType,
+  TeamRole,
+  UdhaarChannel,
 } from './types';
-import { getTodayDateKey, getYesterdayDateKey, sanitizePhone } from './utils/calculations';
+import {
+  calculateSalesProfitOverview,
+  computeReviewSummary,
+  getTodayDateKey,
+  getYesterdayDateKey,
+  normalizeCustomerKhataKey,
+  sanitizePhone,
+} from './utils/calculations';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -124,16 +145,25 @@ const VALID_PRODUCT_CATEGORIES = new Set<ProductCategory>([
 ]);
 const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch']);
 const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
+  'phadi_kiraya',
+  'mazdoori',
   'petrol',
-  'rider_salary',
   'packing',
+  'dukaan_bill',
+  'rider_salary',
   'mobile_load',
   'other',
 ]);
 const VALID_ORDER_STATUSES = new Set<OrderStatus>(['pending', 'confirmed', 'delivered', 'cancelled']);
 const VALID_PAYMENT_METHODS = new Set<PaymentMethod>(['cod', 'online_on_delivery']);
-const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid']);
+const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid', 'credit']);
 const VALID_DELIVERY_SLOTS = new Set<DeliverySlot>(['morning', 'evening', 'urgent']);
+const VALID_SALES_CHANNELS = new Set<SalesChannel>(['offline_dukaan', 'mandi_phadi']);
+const VALID_UDHAAR_CHANNELS = new Set<UdhaarChannel>(['offline_dukaan', 'mandi_phadi', 'online']);
+const VALID_CAPITAL_ENTRY_TYPES = new Set<CapitalEntryType>(['own_capital', 'borrowed_loan']);
+const VALID_TEAM_ROLES = new Set<TeamRole>(['staff', 'partner', 'owner']);
+const VALID_TEAM_PAY_TYPES = new Set<TeamPayType>(['fixed_salary', 'profit_share', 'owner_drawing']);
+const VALID_EQUITY_PAYOUT_TYPES = new Set<EquityPayoutType>(['salary', 'profit_share', 'owner_drawing']);
 
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
 const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
@@ -177,6 +207,9 @@ function normalizeLegacyOrderStatus(raw: unknown): OrderStatus {
 
 function normalizeLegacyPaymentMethod(raw: unknown): PaymentMethod {
   const m = String(raw ?? '').trim().toLowerCase();
+  if (m === 'credit / udhaar' || m === 'credit') {
+    return 'Credit / Udhaar';
+  }
   if (m === 'online_on_delivery' || m === 'online_now' || m === 'jazzcash' || m === 'easypaisa') {
     return 'online_on_delivery';
   }
@@ -263,9 +296,133 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     db,
     'CREATE INDEX IF NOT EXISTS idx_archived_cust_orders_key ON archived_customer_orders(customer_key, date_key DESC)'
   );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL DEFAULT '',
+      order_id TEXT NOT NULL DEFAULT '',
+      customer_name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+      comment TEXT NOT NULL,
+      admin_reply TEXT NOT NULL DEFAULT '',
+      replied_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at DESC)'
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_reviews_customer_id ON reviews(customer_id)'
+  );
+
+  // 1b. Smart 3-Channel Khata, Customer Udhaar Vasooli, Capital/Loans, Staff/Partners & Payouts
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS channel_sales (
+      id TEXT PRIMARY KEY,
+      channel TEXT NOT NULL CHECK (channel IN ('offline_dukaan', 'mandi_phadi')),
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_channel_sales_date_key ON channel_sales(date_key DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS customer_credit_payments (
+      id TEXT PRIMARY KEY,
+      credit_id TEXT NOT NULL DEFAULT '',
+      customer_key TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_credit_payments_date_key ON customer_credit_payments(date_key DESC)'
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_credit_payments_customer_key ON customer_credit_payments(customer_key)'
+  );
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS capital_loans (
+      id TEXT PRIMARY KEY,
+      person_name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      entry_type TEXT NOT NULL CHECK (entry_type IN ('own_capital', 'borrowed_loan')),
+      amount REAL NOT NULL,
+      repaid_amount REAL NOT NULL DEFAULT 0,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_capital_loans_date_key ON capital_loans(date_key DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS capital_repayments (
+      id TEXT PRIMARY KEY,
+      capital_id TEXT NOT NULL,
+      person_name TEXT NOT NULL,
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_capital_repayments_date_key ON capital_repayments(date_key DESC)'
+  );
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS staff_partners (
+      id TEXT PRIMARY KEY,
+      person_name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('staff', 'partner', 'owner')),
+      pay_type TEXT NOT NULL CHECK (pay_type IN ('fixed_salary', 'profit_share', 'owner_drawing')),
+      share_percent_or_salary REAL NOT NULL DEFAULT 0,
+      phone TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS equity_payouts (
+      id TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL DEFAULT '',
+      person_name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('staff', 'partner', 'owner')),
+      payout_type TEXT NOT NULL CHECK (payout_type IN ('salary', 'profit_share', 'owner_drawing')),
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_equity_payouts_date_key ON equity_payouts(date_key DESC)');
 
   // 2. Idempotent column additions for existing D1 tables (never drops tables or data)
   await safeRun(db, 'ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN channel TEXT NOT NULL DEFAULT 'offline_dukaan'");
+  await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN order_id TEXT NOT NULL DEFAULT ''");
 
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0');
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0');
@@ -826,7 +983,30 @@ const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
 const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
 const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
+const reviewSubmitLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
 const orderFingerprintCache = new Map<string, number>();
+
+function mapPublicReviewRow(row: Record<string, unknown>): CustomerReview {
+  return {
+    id: String(row.id ?? ''),
+    customerName: String(row.customer_name ?? 'Tokra Customer'),
+    rating: Math.max(1, Math.min(5, Math.round(Number(row.rating ?? 5)))),
+    comment: String(row.comment ?? ''),
+    adminReply: String(row.admin_reply ?? ''),
+    repliedAt: String(row.replied_at ?? ''),
+    createdAt: String(row.created_at ?? ''),
+    verifiedBuyer: true,
+  };
+}
+
+function mapAdminReviewRow(row: Record<string, unknown>): AdminReview {
+  return {
+    ...mapPublicReviewRow(row),
+    customerId: String(row.customer_id ?? ''),
+    orderId: String(row.order_id ?? ''),
+    phone: String(row.phone ?? ''),
+  };
+}
 
 function checkDuplicateOrderFingerprint(fingerprint: string): boolean {
   const now = Date.now();
@@ -1463,16 +1643,121 @@ function mapExpenseRow(row: Record<string, unknown>): Expense {
 }
 
 function mapCreditRow(row: Record<string, unknown>): CustomerCredit {
+  const rawChannel = String(row.channel ?? '').trim();
+  const orderId = String(row.order_id ?? '').trim();
+  const channel: UdhaarChannel = VALID_UDHAAR_CHANNELS.has(rawChannel as UdhaarChannel)
+    ? (rawChannel as UdhaarChannel)
+    : orderId
+    ? 'online'
+    : 'offline_dukaan';
   return {
     id: String(row.id),
     customerName: String(row.customer_name),
     customerPhone: String(row.customer_phone),
+    channel,
+    orderId,
     amountDue: Number(row.amount_due ?? 0),
     amountPaid: Number(row.amount_paid ?? 0),
     balance: Number(row.balance ?? 0),
     note: String(row.note ?? ''),
     dateKey: String(row.date_key),
     updatedAt: row.updated_at,
+  };
+}
+
+function mapChannelSaleRow(row: Record<string, unknown>): ChannelSale {
+  const rawChannel = String(row.channel ?? 'offline_dukaan');
+  const channel: SalesChannel = rawChannel === 'mandi_phadi' ? 'mandi_phadi' : 'offline_dukaan';
+  return {
+    id: String(row.id),
+    channel,
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapCustomerCreditPaymentRow(row: Record<string, unknown>): CustomerCreditPayment {
+  return {
+    id: String(row.id),
+    creditId: String(row.credit_id ?? ''),
+    customerKey: String(row.customer_key ?? ''),
+    customerName: String(row.customer_name ?? ''),
+    customerPhone: String(row.customer_phone ?? ''),
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapCapitalLoanRow(row: Record<string, unknown>): CapitalLoan {
+  const rawType = String(row.entry_type ?? 'own_capital');
+  const entryType: CapitalEntryType = rawType === 'borrowed_loan' ? 'borrowed_loan' : 'own_capital';
+  const amount = Number(row.amount ?? 0);
+  const repaidAmount = Number(row.repaid_amount ?? 0);
+  return {
+    id: String(row.id),
+    personName: String(row.person_name ?? ''),
+    phone: String(row.phone ?? ''),
+    entryType,
+    amount,
+    repaidAmount,
+    remainingBalance: Math.max(0, Math.round(amount - repaidAmount)),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapCapitalRepaymentRow(row: Record<string, unknown>): CapitalRepayment {
+  return {
+    id: String(row.id),
+    capitalId: String(row.capital_id ?? ''),
+    personName: String(row.person_name ?? ''),
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapStaffPartnerRow(row: Record<string, unknown>): StaffPartner {
+  const rawRole = String(row.role ?? 'staff');
+  const role: TeamRole = VALID_TEAM_ROLES.has(rawRole as TeamRole) ? (rawRole as TeamRole) : 'staff';
+  const rawPay = String(row.pay_type ?? 'fixed_salary');
+  const payType: TeamPayType = VALID_TEAM_PAY_TYPES.has(rawPay as TeamPayType)
+    ? (rawPay as TeamPayType)
+    : 'fixed_salary';
+  return {
+    id: String(row.id),
+    personName: String(row.person_name ?? ''),
+    role,
+    payType,
+    sharePercentOrSalary: Number(row.share_percent_or_salary ?? 0),
+    phone: String(row.phone ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapEquityPayoutRow(row: Record<string, unknown>): EquityPayout {
+  const rawRole = String(row.role ?? 'owner');
+  const role: TeamRole = VALID_TEAM_ROLES.has(rawRole as TeamRole) ? (rawRole as TeamRole) : 'owner';
+  const rawType = String(row.payout_type ?? 'owner_drawing');
+  const payoutType: EquityPayoutType = VALID_EQUITY_PAYOUT_TYPES.has(rawType as EquityPayoutType)
+    ? (rawType as EquityPayoutType)
+    : 'owner_drawing';
+  return {
+    id: String(row.id),
+    personId: String(row.person_id ?? ''),
+    personName: String(row.person_name ?? ''),
+    role,
+    payoutType,
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
   };
 }
 
@@ -2485,6 +2770,117 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       return response;
     }
 
+    // ---------- PUBLIC & CUSTOMER REVIEWS ----------
+
+    if (path === '/api/reviews' && method === 'GET') {
+      const res = await env.DB.prepare(
+        `SELECT id, customer_name, rating, comment, admin_reply, replied_at, created_at
+         FROM reviews
+         ORDER BY created_at DESC, id DESC
+         LIMIT 200`
+      ).all();
+      const reviews = (res.results ?? []).map(mapPublicReviewRow);
+      const summary = computeReviewSummary(reviews);
+      return jsonResponse({
+        reviews,
+        averageRating: summary.averageRating,
+        totalReviews: summary.totalReviews,
+      });
+    }
+
+    if (path === '/api/reviews' && method === 'POST') {
+      const authUser = await authenticateRequest(request, env);
+      if (!authUser || authUser.role !== 'customer') {
+        return errorResponse('Please sign in with your customer account to write a review.', 401);
+      }
+
+      const clientIp = getClientIp(request);
+      if (!reviewSubmitLimiter.allow(`rev:${authUser.uid}`) || !reviewSubmitLimiter.allow(`rev_ip:${clientIp}`)) {
+        return errorResponse('You have submitted several reviews recently. Please try again later.', 429);
+      }
+
+      const body = await readJsonBody<{ rating?: unknown; comment?: unknown }>(
+        request,
+        AUTH_JSON_MAX_BYTES
+      );
+      const ratingNum = Number(body?.rating);
+      const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
+
+      if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+        return errorResponse('Please select a star rating between 1 and 5.', 400);
+      }
+      if (comment.length < 3 || comment.length > 1000) {
+        return errorResponse('Please write a review between 3 and 1000 characters.', 400);
+      }
+
+      const custRow = await env.DB.prepare(
+        'SELECT id, name, phone, total_orders FROM customers WHERE id = ? LIMIT 1'
+      )
+        .bind(authUser.uid)
+        .first<{ id: string; name?: string; phone?: string; total_orders?: number }>();
+
+      if (!custRow) {
+        return errorResponse('Customer profile not found.', 404);
+      }
+
+      const cleanPhone = String(custRow.phone ?? '').replace(/\D/g, '');
+      const intlPhone = cleanPhone ? sanitizePhone(cleanPhone) : '';
+
+      // Verify this logged-in customer has placed at least 1 non-cancelled order
+      const matchedOrder = await env.DB.prepare(
+        `SELECT id FROM orders
+         WHERE (customer_id = ? OR (customer_phone != '' AND (customer_phone = ? OR customer_phone = ?)))
+           AND status != 'cancelled'
+         ORDER BY created_at DESC
+         LIMIT 1`
+      )
+        .bind(custRow.id, cleanPhone, intlPhone)
+        .first<{ id: string }>();
+
+      let hasVerifiedOrder = Boolean(matchedOrder?.id);
+
+      if (!hasVerifiedOrder) {
+        const archivedMatch = await env.DB.prepare(
+          `SELECT id FROM archived_customer_orders
+           WHERE (customer_key = ? OR (customer_key != '' AND (customer_key = ? OR customer_key = ?)))
+             AND order_count > 0
+           LIMIT 1`
+        )
+          .bind(custRow.id, cleanPhone, intlPhone)
+          .first<{ id: string }>();
+        hasVerifiedOrder = Boolean(archivedMatch?.id) || Number(custRow.total_orders ?? 0) > 0;
+      }
+
+      if (!hasVerifiedOrder) {
+        return errorResponse('Please place at least one order first to share a review.', 403);
+      }
+
+      const reviewId = `rev_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+      const customerName = String(custRow.name || authUser.username || 'Tokra Customer').trim().slice(0, 100);
+      const orderId = matchedOrder?.id ? String(matchedOrder.id) : '';
+      const createdAtIso = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO reviews (id, customer_id, order_id, customer_name, phone, rating, comment, admin_reply, replied_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?)`
+      )
+        .bind(reviewId, custRow.id, orderId, customerName, cleanPhone, ratingNum, comment, createdAtIso)
+        .run();
+
+      const createdReview: CustomerReview = {
+        id: reviewId,
+        customerName,
+        rating: ratingNum,
+        comment,
+        adminReply: '',
+        repliedAt: '',
+        createdAt: createdAtIso,
+        verifiedBuyer: true,
+      };
+
+      return jsonResponse({ review: createdReview }, 201);
+    }
+
     if (path === '/api/orders' && method === 'POST') {
       const clientIp = getClientIp(request);
       const body = await readJsonBody<{ id?: string } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>>(
@@ -2923,6 +3319,56 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
         return jsonResponse({ ok: true });
+      }
+
+      // Rider Credit / Udhaar Delivery (Hidden from customers; auto-creates idempotent Customer Udhaar entry)
+      const creditDeliveredMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/credit-delivered$/);
+      if (creditDeliveredMatch && method === 'PATCH') {
+        const orderId = decodeURIComponent(creditDeliveredMatch[1]);
+        const orderRow = await env.DB.prepare(
+          "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status != 'cancelled' LIMIT 1"
+        )
+          .bind(orderId, user.uid)
+          .first<Record<string, unknown>>();
+        if (!orderRow) {
+          return errorResponse('Order not found, cancelled, or not assigned to you', 404);
+        }
+        const order = mapOrderRow(orderRow);
+        const creditId = `cc_ord_${order.id}`;
+        const creditNote = `Online Order #${order.orderNumber}`;
+        const creditDateKey = isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey();
+
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE orders SET status = 'delivered', payment_status = 'credit', payment_method = 'Credit / Udhaar', updated_at = datetime('now') WHERE id = ? AND rider_id = ?"
+          ).bind(order.id, user.uid),
+          env.DB.prepare(
+            `INSERT INTO customer_credit (
+               id, customer_name, customer_phone, channel, order_id,
+               amount_due, amount_paid, balance, note, date_key, updated_at
+             ) VALUES (?, ?, ?, 'online', ?, ?, 0, ?, ?, ?, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET
+               customer_name = excluded.customer_name,
+               customer_phone = excluded.customer_phone,
+               channel = 'online',
+               order_id = excluded.order_id,
+               amount_due = excluded.amount_due,
+               balance = MAX(0, excluded.amount_due - customer_credit.amount_paid),
+               note = excluded.note,
+               updated_at = datetime('now')`
+          ).bind(
+            creditId,
+            order.customerName.trim().slice(0, 100),
+            order.customerPhone.trim().slice(0, 32),
+            order.id,
+            order.total,
+            order.total,
+            creditNote.slice(0, 300),
+            creditDateKey
+          ),
+        ]);
+
+        return jsonResponse({ ok: true, creditId });
       }
 
       return errorResponse('Not found', 404);
@@ -3961,12 +4407,183 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Customer Credit / Udhaar
+      // Channel Sales (Offline Dukaan Naqad & Mandi Phadi Naqad)
+      if (path === '/api/admin/channel-sales' && method === 'GET') {
+        const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
+        const res = dateKey
+          ? await env.DB.prepare(
+              'SELECT * FROM channel_sales WHERE date_key = ? ORDER BY created_at DESC LIMIT 300'
+            )
+              .bind(dateKey)
+              .all()
+          : await env.DB.prepare(
+              'SELECT * FROM channel_sales ORDER BY date_key DESC, created_at DESC LIMIT 300'
+            ).all();
+        return jsonResponse({ sales: (res.results ?? []).map(mapChannelSaleRow) });
+      }
+
+      if (path === '/api/admin/channel-sales' && method === 'POST') {
+        const body = await readJsonBody<{
+          id?: string;
+          channel?: SalesChannel;
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const id = (body?.id?.trim() || `cs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 100);
+        const channel = body?.channel;
+        const amt = Number(body?.amount);
+        const dateKey = String(body?.dateKey || '').trim();
+        if (
+          !channel ||
+          !VALID_SALES_CHANNELS.has(channel) ||
+          !isValidDateKey(dateKey) ||
+          !Number.isFinite(amt) ||
+          amt <= 0 ||
+          amt > 50_000_000
+        ) {
+          return errorResponse('Valid sales channel, date, and positive cash amount are required');
+        }
+        const note = String(body?.note || '').trim().slice(0, 300);
+        await env.DB.prepare(
+          `INSERT INTO channel_sales (id, channel, amount, date_key, note, created_at)
+           VALUES (?, ?, ?, ?, ?, datetime('now'))`
+        )
+          .bind(id, channel, Math.round(amt), dateKey, note)
+          .run();
+        return jsonResponse(
+          {
+            ok: true,
+            sale: { id, channel, amount: Math.round(amt), dateKey, note },
+          },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/channel-sales/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/channel-sales/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid channel sale ID');
+        await env.DB.prepare('DELETE FROM channel_sales WHERE id = ?').bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+
+      // Customer Credit / Udhaar + Vasooli (Customer-wise ledger)
       if (path === '/api/admin/credits' && method === 'GET') {
         const res = await env.DB.prepare(
-          'SELECT * FROM customer_credit ORDER BY updated_at DESC LIMIT 100'
+          'SELECT * FROM customer_credit ORDER BY date_key DESC, updated_at DESC LIMIT 400'
         ).all();
         return jsonResponse({ credits: (res.results ?? []).map(mapCreditRow) });
+      }
+
+      if (path === '/api/admin/credit-payments' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM customer_credit_payments ORDER BY date_key DESC, created_at DESC LIMIT 500'
+        ).all();
+        return jsonResponse({ payments: (res.results ?? []).map(mapCustomerCreditPaymentRow) });
+      }
+
+      if (path === '/api/admin/credits/vasooli' && method === 'POST') {
+        const body = await readJsonBody<{
+          customerName?: string;
+          customerPhone?: string;
+          creditId?: string;
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const customerName = String(body?.customerName || '').trim().slice(0, 100);
+        const customerPhone = String(body?.customerPhone || '').trim().slice(0, 32);
+        const targetCreditId = String(body?.creditId || '').trim();
+        const note = String(body?.note || '').trim().slice(0, 300);
+
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 50_000_000) {
+          return errorResponse('Valid positive Vasooli amount is required');
+        }
+        if (!isValidDateKey(dateKey)) {
+          return errorResponse('Valid date is required');
+        }
+        if (!targetCreditId && !customerName && !customerPhone) {
+          return errorResponse('Customer details or credit entry ID are required');
+        }
+
+        const openRes = await env.DB.prepare(
+          'SELECT * FROM customer_credit WHERE balance > 0 ORDER BY date_key ASC, updated_at ASC LIMIT 500'
+        ).all();
+        const allOpen = (openRes.results ?? []).map(mapCreditRow);
+        const customerKey = normalizeCustomerKhataKey(customerPhone, customerName);
+
+        const matched = targetCreditId
+          ? allOpen.filter((c) => c.id === targetCreditId)
+          : allOpen.filter(
+              (c) => normalizeCustomerKhataKey(c.customerPhone, c.customerName) === customerKey
+            );
+
+        const totalOpen = matched.reduce((sum, c) => sum + Math.max(0, Math.round(c.balance)), 0);
+        if (matched.length === 0 || totalOpen <= 0) {
+          return errorResponse('No pending udhaar balance found for this customer', 400);
+        }
+        if (amount > totalOpen) {
+          return errorResponse(`Vasooli exceeds remaining udhaar balance (Rs ${totalOpen})`, 400);
+        }
+
+        const resolvedName = customerName || matched[0].customerName;
+        const resolvedPhone = customerPhone || matched[0].customerPhone;
+        const resolvedKey = normalizeCustomerKhataKey(resolvedPhone, resolvedName);
+        const paymentId = `ccp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        let leftToApply = amount;
+        const stmts: D1PreparedStatementLike[] = [];
+        for (const row of matched) {
+          if (leftToApply <= 0) break;
+          const rowBal = Math.max(0, Math.round(row.balance));
+          const apply = Math.min(rowBal, leftToApply);
+          const nextPaid = Math.round(row.amountPaid + apply);
+          const nextBal = Math.max(0, Math.round(row.amountDue - nextPaid));
+          stmts.push(
+            env.DB.prepare(
+              "UPDATE customer_credit SET amount_paid = ?, balance = ?, updated_at = datetime('now') WHERE id = ?"
+            ).bind(nextPaid, nextBal, row.id)
+          );
+          leftToApply -= apply;
+        }
+
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO customer_credit_payments (
+               id, credit_id, customer_key, customer_name, customer_phone, amount, date_key, note, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(
+            paymentId,
+            targetCreditId || matched[0].id,
+            resolvedKey,
+            resolvedName,
+            resolvedPhone,
+            amount,
+            dateKey,
+            note || 'Vasooli received'
+          )
+        );
+
+        await env.DB.batch(stmts);
+        return jsonResponse(
+          {
+            ok: true,
+            payment: {
+              id: paymentId,
+              creditId: targetCreditId || matched[0].id,
+              customerKey: resolvedKey,
+              customerName: resolvedName,
+              customerPhone: resolvedPhone,
+              amount,
+              dateKey,
+              note: note || 'Vasooli received',
+            },
+          },
+          201
+        );
       }
 
       if (path.startsWith('/api/admin/credits/') && method === 'PUT') {
@@ -3976,15 +4593,20 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!body || !body.customerName?.trim() || !body.customerPhone?.trim() || !isValidDateKey(String(body.dateKey || ''))) {
           return errorResponse('Customer name, phone, and valid date are required');
         }
-        const due = Number.isFinite(Number(body.amountDue)) ? Number(body.amountDue) : 0;
-        const paid = Number.isFinite(Number(body.amountPaid)) ? Number(body.amountPaid) : 0;
-        const balance = Number.isFinite(Number(body.balance)) ? Number(body.balance) : due - paid;
+        const due = Number.isFinite(Number(body.amountDue)) ? Math.max(0, Number(body.amountDue)) : 0;
+        const paid = Number.isFinite(Number(body.amountPaid)) ? Math.max(0, Number(body.amountPaid)) : 0;
+        const balance = Number.isFinite(Number(body.balance)) ? Math.max(0, Number(body.balance)) : Math.max(0, due - paid);
+        const channel: UdhaarChannel =
+          body.channel && VALID_UDHAAR_CHANNELS.has(body.channel) ? body.channel : 'offline_dukaan';
+        const orderId = String(body.orderId || '').trim().slice(0, 100);
         await env.DB.prepare(
-          `INSERT INTO customer_credit (id, customer_name, customer_phone, amount_due, amount_paid, balance, note, date_key, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          `INSERT INTO customer_credit (id, customer_name, customer_phone, channel, order_id, amount_due, amount_paid, balance, note, date_key, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              customer_name = excluded.customer_name,
              customer_phone = excluded.customer_phone,
+             channel = excluded.channel,
+             order_id = excluded.order_id,
              amount_due = excluded.amount_due,
              amount_paid = excluded.amount_paid,
              balance = excluded.balance,
@@ -3996,6 +4618,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             id,
             body.customerName.trim().slice(0, 100),
             body.customerPhone.trim().slice(0, 32),
+            channel,
+            orderId,
             due,
             paid,
             balance,
@@ -4013,7 +4637,279 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
-      // Live Sales & Profit Analytics across active orders, archived_orders, purchases, expenses, and supplier udhaar
+      // Capital & Borrowed Loans + Repayments
+      if (path === '/api/admin/capital' && method === 'GET') {
+        const [loansRes, repRes] = await Promise.all([
+          env.DB.prepare('SELECT * FROM capital_loans ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
+          env.DB.prepare('SELECT * FROM capital_repayments ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
+        ]);
+        return jsonResponse({
+          loans: (loansRes.results ?? []).map(mapCapitalLoanRow),
+          repayments: (repRes.results ?? []).map(mapCapitalRepaymentRow),
+        });
+      }
+
+      if (path === '/api/admin/capital' && method === 'POST') {
+        const body = await readJsonBody<{
+          id?: string;
+          personName?: string;
+          phone?: string;
+          entryType?: CapitalEntryType;
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const phone = String(body?.phone || '').trim().slice(0, 32);
+        const entryType = body?.entryType;
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+        if (
+          !personName ||
+          !entryType ||
+          !VALID_CAPITAL_ENTRY_TYPES.has(entryType) ||
+          !isValidDateKey(dateKey) ||
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          amount > 100_000_000
+        ) {
+          return errorResponse('Valid person name, entry type, date, and positive amount are required');
+        }
+        const id = (body?.id?.trim() || `cap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 100);
+        await env.DB.prepare(
+          `INSERT INTO capital_loans (id, person_name, phone, entry_type, amount, repaid_amount, date_key, note, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?, datetime('now'))`
+        )
+          .bind(id, personName, phone, entryType, amount, dateKey, note)
+          .run();
+        return jsonResponse(
+          {
+            ok: true,
+            loan: {
+              id,
+              personName,
+              phone,
+              entryType,
+              amount,
+              repaidAmount: 0,
+              remainingBalance: amount,
+              dateKey,
+              note,
+            },
+          },
+          201
+        );
+      }
+
+      const repayCapitalMatch = path.match(/^\/api\/admin\/capital\/([^/]+)\/repay$/);
+      if (repayCapitalMatch && method === 'POST') {
+        const capitalId = decodeURIComponent(repayCapitalMatch[1]).trim();
+        if (!capitalId || capitalId.length > 100) return errorResponse('Invalid capital ID');
+        const body = await readJsonBody<{ amount?: number; dateKey?: string; note?: string }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000 || !isValidDateKey(dateKey)) {
+          return errorResponse('Valid positive repayment amount and date are required');
+        }
+        const existingRow = await env.DB.prepare('SELECT * FROM capital_loans WHERE id = ? LIMIT 1')
+          .bind(capitalId)
+          .first<Record<string, unknown>>();
+        if (!existingRow) {
+          return errorResponse('Capital / loan entry not found', 404);
+        }
+        const loan = mapCapitalLoanRow(existingRow);
+        if (amount > loan.remainingBalance) {
+          return errorResponse(`Repayment exceeds remaining balance (Rs ${loan.remainingBalance})`, 400);
+        }
+        const repaymentId = `caprep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const nextRepaid = Math.round(loan.repaidAmount + amount);
+        await env.DB.batch([
+          env.DB.prepare('UPDATE capital_loans SET repaid_amount = ? WHERE id = ?').bind(nextRepaid, capitalId),
+          env.DB.prepare(
+            `INSERT INTO capital_repayments (id, capital_id, person_name, amount, date_key, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(repaymentId, capitalId, loan.personName, amount, dateKey, note || 'Repayment'),
+        ]);
+        return jsonResponse(
+          {
+            ok: true,
+            repayment: {
+              id: repaymentId,
+              capitalId,
+              personName: loan.personName,
+              amount,
+              dateKey,
+              note: note || 'Repayment',
+            },
+            loan: {
+              ...loan,
+              repaidAmount: nextRepaid,
+              remainingBalance: Math.max(0, Math.round(loan.amount - nextRepaid)),
+            },
+          },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/capital/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/capital/'.length)).trim();
+        if (!id || id.length > 100 || id.includes('/')) return errorResponse('Invalid capital ID');
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM capital_repayments WHERE capital_id = ?').bind(id),
+          env.DB.prepare('DELETE FROM capital_loans WHERE id = ?').bind(id),
+        ]);
+        return jsonResponse({ ok: true });
+      }
+
+      // Staff, Partners & Owner (Mera Khata) Directory
+      if (path === '/api/admin/staff-partners' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200'
+        ).all();
+        return jsonResponse({ members: (res.results ?? []).map(mapStaffPartnerRow) });
+      }
+
+      if (
+        (path === '/api/admin/staff-partners' && method === 'POST') ||
+        (path.startsWith('/api/admin/staff-partners/') && method === 'PUT')
+      ) {
+        const idFromPath =
+          method === 'PUT' ? decodeURIComponent(path.slice('/api/admin/staff-partners/'.length)).trim() : '';
+        const body = await readJsonBody<{
+          id?: string;
+          personName?: string;
+          role?: TeamRole;
+          payType?: TeamPayType;
+          sharePercentOrSalary?: number;
+          phone?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const role = body?.role;
+        const payType = body?.payType;
+        const val = Number(body?.sharePercentOrSalary ?? 0);
+        const phone = String(body?.phone || '').trim().slice(0, 32);
+
+        if (
+          !personName ||
+          !role ||
+          !VALID_TEAM_ROLES.has(role) ||
+          !payType ||
+          !VALID_TEAM_PAY_TYPES.has(payType) ||
+          !Number.isFinite(val) ||
+          val < 0 ||
+          (payType === 'profit_share' && val > 100) ||
+          val > 50_000_000
+        ) {
+          return errorResponse('Valid person name, role, pay type, and amount/percent are required');
+        }
+
+        const id = (
+          idFromPath ||
+          body?.id?.trim() ||
+          `sp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+        ).slice(0, 100);
+        const cleanVal = payType === 'profit_share' ? Math.round(val * 100) / 100 : Math.round(val);
+
+        await env.DB.prepare(
+          `INSERT INTO staff_partners (id, person_name, role, pay_type, share_percent_or_salary, phone, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             person_name = excluded.person_name,
+             role = excluded.role,
+             pay_type = excluded.pay_type,
+             share_percent_or_salary = excluded.share_percent_or_salary,
+             phone = excluded.phone`
+        )
+          .bind(id, personName, role, payType, cleanVal, phone)
+          .run();
+
+        return jsonResponse(
+          {
+            ok: true,
+            member: { id, personName, role, payType, sharePercentOrSalary: cleanVal, phone },
+          },
+          method === 'POST' ? 201 : 200
+        );
+      }
+
+      if (path.startsWith('/api/admin/staff-partners/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/staff-partners/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid member ID');
+        await env.DB.prepare('DELETE FROM staff_partners WHERE id = ?').bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+
+      // Equity, Salary & Owner Drawing Payouts
+      if (path === '/api/admin/equity-payouts' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM equity_payouts ORDER BY date_key DESC, created_at DESC LIMIT 400'
+        ).all();
+        return jsonResponse({ payouts: (res.results ?? []).map(mapEquityPayoutRow) });
+      }
+
+      if (path === '/api/admin/equity-payouts' && method === 'POST') {
+        const body = await readJsonBody<{
+          id?: string;
+          personId?: string;
+          personName?: string;
+          role?: TeamRole;
+          payoutType?: EquityPayoutType;
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personId = String(body?.personId || '').trim().slice(0, 100);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const role = body?.role;
+        const payoutType = body?.payoutType;
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+
+        if (
+          !personName ||
+          !role ||
+          !VALID_TEAM_ROLES.has(role) ||
+          !payoutType ||
+          !VALID_EQUITY_PAYOUT_TYPES.has(payoutType) ||
+          !isValidDateKey(dateKey) ||
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          amount > 50_000_000
+        ) {
+          return errorResponse('Valid person, role, payout type, date, and positive amount are required');
+        }
+
+        const id = (body?.id?.trim() || `ep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 100);
+        await env.DB.prepare(
+          `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+        )
+          .bind(id, personId, personName, role, payoutType, amount, dateKey, note)
+          .run();
+
+        return jsonResponse(
+          {
+            ok: true,
+            payout: { id, personId, personName, role, payoutType, amount, dateKey, note },
+          },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/equity-payouts/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/equity-payouts/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid payout ID');
+        await env.DB.prepare('DELETE FROM equity_payouts WHERE id = ?').bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+
+      // Live Unified Sales, Profit, Galla Check, Capital & Partner Share Analytics
       if (path === '/api/admin/analytics' && method === 'GET') {
         const startDate = url.searchParams.get('start')?.trim() || '';
         const endDate = url.searchParams.get('end')?.trim() || '';
@@ -4021,15 +4917,42 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Valid start and end dateKey parameters (YYYY-MM-DD) are required.', 400);
         }
 
-        const [ordRows, archRows, purRows, expRows, payRows, udhaarRow] = await Promise.all([
+        const [
+          ordRows,
+          archRows,
+          channelRows,
+          manualCreditRows,
+          creditRemainingRow,
+          vasooliRow,
+          purRows,
+          expRows,
+          payRows,
+          udhaarRow,
+          capitalInRangeRow,
+          capitalAllTimeRows,
+          repayInRangeRow,
+          staffMembersRes,
+          payoutsInRangeRes,
+        ] = await Promise.all([
           env.DB.prepare(
-            `SELECT date_key, COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales
+            `SELECT
+               date_key,
+               COUNT(*) AS orders_count,
+               COALESCE(SUM(total), 0) AS total_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN total ELSE 0 END), 0) AS paid_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
              FROM orders
              WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'
              GROUP BY date_key`
           )
             .bind(startDate, endDate)
-            .all<{ date_key: string; orders_count: number; total_sales: number }>(),
+            .all<{
+              date_key: string;
+              orders_count: number;
+              total_sales: number;
+              paid_sales: number;
+              credit_sales: number;
+            }>(),
           env.DB.prepare(
             `SELECT date_key, order_count, total_sales, compressed_payload
              FROM archived_orders
@@ -4037,6 +4960,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; order_count: number; total_sales: number; compressed_payload: string }>(),
+          env.DB.prepare(
+            `SELECT date_key, channel, COALESCE(SUM(amount), 0) AS total_amount
+             FROM channel_sales
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY date_key, channel`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; channel: string; total_amount: number }>(),
+          env.DB.prepare(
+            `SELECT date_key, COALESCE(SUM(amount_due), 0) AS manual_udhaar
+             FROM customer_credit
+             WHERE date_key >= ? AND date_key <= ? AND COALESCE(order_id, '') = ''
+             GROUP BY date_key`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; manual_udhaar: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS total_remaining
+             FROM customer_credit`
+          ).first<{ total_remaining: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total_vasooli
+             FROM customer_credit_payments
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .first<{ total_vasooli: number }>(),
           env.DB.prepare(
             `SELECT date_key, COALESCE(SUM(total_amount), 0) AS total_mandi_purchases, COALESCE(SUM(amount_paid_now), 0) AS purchases_paid
              FROM purchases
@@ -4064,6 +5014,32 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           env.DB.prepare(
             `SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS pending_udhaar FROM suppliers`
           ).first<{ pending_udhaar: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total_received
+             FROM capital_loans
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .first<{ total_received: number }>(),
+          env.DB.prepare(
+            `SELECT entry_type, COALESCE(SUM(amount), 0) AS total_amount, COALESCE(SUM(repaid_amount), 0) AS total_repaid
+             FROM capital_loans
+             GROUP BY entry_type`
+          ).all<{ entry_type: string; total_amount: number; total_repaid: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total_repaid
+             FROM capital_repayments
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .first<{ total_repaid: number }>(),
+          env.DB.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
+          env.DB.prepare(
+            `SELECT * FROM equity_payouts
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .all(),
         ]);
 
         const byDate = new Map<string, DailySummary>();
@@ -4086,24 +5062,40 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return row;
         };
 
+        let onlineOrdersCount = 0;
+        let onlineOrdersTotal = 0;
+        let onlinePaidCash = 0;
+        let onlineCreditTotal = 0;
+
         for (const r of ordRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
-          day.ordersCount += Number(r.orders_count || 0);
-          day.totalSales += Number(r.total_sales || 0);
+          const cnt = Number(r.orders_count || 0);
+          const tot = Number(r.total_sales || 0);
+          day.ordersCount += cnt;
+          day.totalSales += tot;
+          onlineOrdersCount += cnt;
+          onlineOrdersTotal += tot;
+          onlinePaidCash += Number(r.paid_sales || 0);
+          onlineCreditTotal += Number(r.credit_sales || 0);
         }
 
         for (const r of archRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
           let activeCount = 0;
           let activeSales = 0;
+          let activePaid = 0;
+          let activeCredit = 0;
           if (r.compressed_payload) {
             try {
               const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
               if (Array.isArray(parsed)) {
                 for (const item of parsed) {
                   if (item.st !== 'cancelled') {
+                    const amt = Number(item.t || 0);
                     activeCount += 1;
-                    activeSales += Number(item.t || 0);
+                    activeSales += amt;
+                    if (item.ps === 'paid') activePaid += amt;
+                    if (item.ps === 'credit') activeCredit += amt;
                   }
                 }
               }
@@ -4117,23 +5109,145 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           }
           day.ordersCount += activeCount;
           day.totalSales += activeSales;
+          onlineOrdersCount += activeCount;
+          onlineOrdersTotal += activeSales;
+          onlinePaidCash += activePaid;
+          onlineCreditTotal += activeCredit;
         }
 
+        let dukaanNaqad = 0;
+        let phadiNaqad = 0;
+        for (const r of channelRows.results ?? []) {
+          const amt = Number(r.total_amount || 0);
+          const day = ensureDay(String(r.date_key));
+          day.totalSales += amt;
+          if (String(r.channel) === 'mandi_phadi') phadiNaqad += amt;
+          else dukaanNaqad += amt;
+        }
+
+        let manualUdhaarSales = 0;
+        for (const r of manualCreditRows.results ?? []) {
+          const amt = Number(r.manual_udhaar || 0);
+          const day = ensureDay(String(r.date_key));
+          day.totalSales += amt;
+          manualUdhaarSales += amt;
+        }
+
+        let mandiPurchasesTotal = 0;
+        let mandiCashPaid = 0;
         for (const r of purRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
-          day.totalMandiPurchases += Number(r.total_mandi_purchases || 0);
-          day.totalMandiPaid += Number(r.purchases_paid || 0);
+          const pur = Number(r.total_mandi_purchases || 0);
+          const paidNow = Number(r.purchases_paid || 0);
+          day.totalMandiPurchases += pur;
+          day.totalMandiPaid += paidNow;
+          mandiPurchasesTotal += pur;
+          mandiCashPaid += paidNow;
         }
 
+        let supplierPaymentsPaid = 0;
         for (const r of payRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
-          day.totalMandiPaid += Number(r.extra_paid || 0);
+          const extra = Number(r.extra_paid || 0);
+          day.totalMandiPaid += extra;
+          supplierPaymentsPaid += extra;
         }
 
+        let dailyExpensesTotal = 0;
         for (const r of expRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
-          day.totalOtherExpenses += Number(r.total_other_expenses || 0);
+          const exp = Number(r.total_other_expenses || 0);
+          day.totalOtherExpenses += exp;
+          dailyExpensesTotal += exp;
         }
+
+        const payoutsInRange = (payoutsInRangeRes.results ?? []).map(mapEquityPayoutRow);
+        let fixedStaffSalariesPaid = 0;
+        let ownerDrawingsPaid = 0;
+        let profitSharePayoutsPaid = 0;
+        const profitSharePaidByPersonId = new Map<string, number>();
+        const profitSharePaidByName = new Map<string, number>();
+
+        for (const p of payoutsInRange) {
+          if (p.payoutType === 'salary') {
+            fixedStaffSalariesPaid += p.amount;
+            const day = ensureDay(p.dateKey);
+            day.totalOtherExpenses += p.amount;
+          } else if (p.payoutType === 'owner_drawing') {
+            ownerDrawingsPaid += p.amount;
+          } else if (p.payoutType === 'profit_share') {
+            profitSharePayoutsPaid += p.amount;
+            if (p.personId) {
+              profitSharePaidByPersonId.set(
+                p.personId,
+                (profitSharePaidByPersonId.get(p.personId) ?? 0) + p.amount
+              );
+            }
+            const nameKey = p.personName.trim().toLowerCase();
+            if (nameKey) {
+              profitSharePaidByName.set(nameKey, (profitSharePaidByName.get(nameKey) ?? 0) + p.amount);
+            }
+          }
+        }
+
+        let totalOwnCapitalAllTime = 0;
+        let totalBorrowedLoansAllTime = 0;
+        let totalLoansRepaidAllTime = 0;
+        let remainingLoansPayableAllTime = 0;
+        for (const r of capitalAllTimeRows.results ?? []) {
+          const amt = Number(r.total_amount || 0);
+          const rep = Number(r.total_repaid || 0);
+          if (String(r.entry_type) === 'borrowed_loan') {
+            totalBorrowedLoansAllTime += amt;
+            totalLoansRepaidAllTime += rep;
+            remainingLoansPayableAllTime += Math.max(0, amt - rep);
+          } else {
+            totalOwnCapitalAllTime += amt;
+            totalLoansRepaidAllTime += rep;
+          }
+        }
+
+        const staffMembers = (staffMembersRes.results ?? []).map(mapStaffPartnerRow);
+        const profitShareMembers = staffMembers
+          .filter((m) => m.payType === 'profit_share' && m.sharePercentOrSalary > 0)
+          .map((m) => ({
+            id: m.id,
+            personName: m.personName,
+            role: m.role,
+            sharePercent: m.sharePercentOrSalary,
+            paidInPeriod:
+              profitSharePaidByPersonId.get(m.id) ??
+              profitSharePaidByName.get(m.personName.trim().toLowerCase()) ??
+              0,
+          }));
+
+        const pendingSupplierUdhaar = Math.round(Number(udhaarRow?.pending_udhaar ?? 0));
+        const overview = calculateSalesProfitOverview({
+          onlineOrdersTotal,
+          onlineOrdersCount,
+          onlinePaidCash,
+          onlineCreditTotal,
+          dukaanNaqad,
+          phadiNaqad,
+          manualUdhaarSales,
+          customerUdhaarVasooli: Number(vasooliRow?.total_vasooli ?? 0),
+          customerUdhaarRemaining: Number(creditRemainingRow?.total_remaining ?? 0),
+          mandiPurchasesTotal,
+          mandiCashPaid,
+          supplierPaymentsPaid,
+          supplierRemainingUdhaar: pendingSupplierUdhaar,
+          dailyExpensesTotal,
+          fixedStaffSalariesPaid,
+          ownerDrawingsPaid,
+          profitSharePayoutsPaid,
+          capitalReceivedInPeriod: Number(capitalInRangeRow?.total_received ?? 0),
+          loanRepaymentsInPeriod: Number(repayInRangeRow?.total_repaid ?? 0),
+          totalOwnCapitalAllTime,
+          totalBorrowedLoansAllTime,
+          totalLoansRepaidAllTime,
+          remainingLoansPayableAllTime,
+          profitShareMembers,
+        });
 
         const days = Array.from(byDate.values())
           .map((d) => {
@@ -4145,7 +5259,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         return jsonResponse({
           days,
-          pendingSupplierUdhaar: Math.round(Number(udhaarRow?.pending_udhaar ?? 0)),
+          pendingSupplierUdhaar,
+          overview,
         });
       }
 
@@ -4260,6 +5375,69 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ summary: { id: dateKey, ...payload } });
       }
 
+      // Admin Customer Reviews Moderation & Replies
+      if (path === '/api/admin/reviews' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM reviews ORDER BY created_at DESC, id DESC LIMIT 300'
+        ).all();
+        const reviews = (res.results ?? []).map(mapAdminReviewRow);
+        const summary = computeReviewSummary(reviews);
+        return jsonResponse({
+          reviews,
+          averageRating: summary.averageRating,
+          totalReviews: summary.totalReviews,
+        });
+      }
+
+      if (path.startsWith('/api/admin/reviews/') && path.endsWith('/reply') && method === 'POST') {
+        const idSegment = path.slice('/api/admin/reviews/'.length, -'/reply'.length);
+        const reviewId = decodeURIComponent(idSegment).trim();
+        if (!reviewId || reviewId.length > 100 || reviewId.includes('/')) {
+          return errorResponse('Invalid review ID', 400);
+        }
+
+        const body = await readJsonBody<{ reply?: unknown; adminReply?: unknown }>(
+          request,
+          AUTH_JSON_MAX_BYTES
+        );
+        const rawReply = typeof body?.reply === 'string' ? body.reply : typeof body?.adminReply === 'string' ? body.adminReply : '';
+        const reply = rawReply.trim();
+        if (reply.length < 1 || reply.length > 1000) {
+          return errorResponse('Please write a reply between 1 and 1000 characters.', 400);
+        }
+
+        const existing = await env.DB.prepare('SELECT * FROM reviews WHERE id = ? LIMIT 1')
+          .bind(reviewId)
+          .first<Record<string, unknown>>();
+        if (!existing) {
+          return errorResponse('Review not found', 404);
+        }
+
+        const repliedAtIso = new Date().toISOString();
+        await env.DB.prepare('UPDATE reviews SET admin_reply = ?, replied_at = ? WHERE id = ?')
+          .bind(reply, repliedAtIso, reviewId)
+          .run();
+
+        const updated = mapAdminReviewRow({
+          ...existing,
+          admin_reply: reply,
+          replied_at: repliedAtIso,
+        });
+        return jsonResponse({ review: updated });
+      }
+
+      if (path.startsWith('/api/admin/reviews/') && method === 'DELETE') {
+        const reviewId = decodeURIComponent(path.slice('/api/admin/reviews/'.length)).trim();
+        if (!reviewId || reviewId.length > 100 || reviewId.includes('/')) {
+          return errorResponse('Invalid review ID', 400);
+        }
+        const res = await env.DB.prepare('DELETE FROM reviews WHERE id = ?').bind(reviewId).run();
+        if ((res.meta?.changes ?? 0) === 0) {
+          return errorResponse('Review not found', 404);
+        }
+        return jsonResponse({ ok: true });
+      }
+
       // Data Export & Danger Zone Reset (strictly allowlisted tables; never exposes password hashes or recovery codes)
       const TABLE_ALLOWLIST: Record<string, string> = {
         orders: 'orders',
@@ -4270,10 +5448,17 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         supplierPayments: 'supplier_payments',
         expenses: 'expenses',
         customerCredit: 'customer_credit',
+        customerCreditPayments: 'customer_credit_payments',
+        channelSales: 'channel_sales',
+        capitalLoans: 'capital_loans',
+        capitalRepayments: 'capital_repayments',
+        staffPartners: 'staff_partners',
+        equityPayouts: 'equity_payouts',
         dailySummaries: 'daily_summary',
         products: 'products',
         settings: 'business_settings',
         riders: 'riders',
+        reviews: 'reviews',
       };
 
       if (path.startsWith('/api/admin/export/') && method === 'GET') {

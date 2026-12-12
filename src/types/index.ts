@@ -5,10 +5,24 @@ export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasona
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
 export type DeliverySlot = 'morning' | 'evening' | 'urgent';
 export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
-export type PaymentMethod = 'cod' | 'online_on_delivery';
-export type PaymentStatus = 'pending' | 'pending_verification' | 'paid';
+export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
+export type PaymentStatus = 'pending' | 'pending_verification' | 'paid' | 'credit';
 export type OnlinePaymentMode = 'personal' | 'business';
-export type ExpenseCategory = 'petrol' | 'rider_salary' | 'packing' | 'mobile_load' | 'other';
+export type ExpenseCategory =
+  | 'phadi_kiraya'
+  | 'mazdoori'
+  | 'petrol'
+  | 'packing'
+  | 'dukaan_bill'
+  | 'rider_salary'
+  | 'mobile_load'
+  | 'other';
+export type SalesChannel = 'offline_dukaan' | 'mandi_phadi';
+export type UdhaarChannel = 'offline_dukaan' | 'mandi_phadi' | 'online';
+export type CapitalEntryType = 'own_capital' | 'borrowed_loan';
+export type TeamRole = 'staff' | 'partner' | 'owner';
+export type TeamPayType = 'fixed_salary' | 'profit_share' | 'owner_drawing';
+export type EquityPayoutType = 'salary' | 'profit_share' | 'owner_drawing';
 export type UserRole = 'admin' | 'rider' | 'customer' | null;
 export type StaffRole = UserRole;
 
@@ -150,12 +164,123 @@ export interface CustomerCredit {
   id: string;
   customerName: string;
   customerPhone: string;
+  channel?: UdhaarChannel;
+  orderId?: string;
   amountDue: number;
   amountPaid: number;
   balance: number;
   note: string;
   dateKey: string;
   updatedAt?: unknown;
+}
+
+export interface CustomerCreditPayment {
+  id: string;
+  creditId: string;
+  customerKey: string;
+  customerName: string;
+  customerPhone: string;
+  amount: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface ChannelSale {
+  id: string;
+  channel: SalesChannel;
+  amount: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface CapitalLoan {
+  id: string;
+  personName: string;
+  phone: string;
+  entryType: CapitalEntryType;
+  amount: number;
+  repaidAmount: number;
+  remainingBalance: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface CapitalRepayment {
+  id: string;
+  capitalId: string;
+  personName: string;
+  amount: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface StaffPartner {
+  id: string;
+  personName: string;
+  role: TeamRole;
+  payType: TeamPayType;
+  sharePercentOrSalary: number;
+  phone: string;
+  createdAt?: unknown;
+}
+
+export interface EquityPayout {
+  id: string;
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  payoutType: EquityPayoutType;
+  amount: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface PartnerShareSplit {
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  sharePercent: number;
+  entitledShare: number;
+  paidInPeriod: number;
+  remainingPayable: number;
+}
+
+export interface SalesProfitOverview {
+  onlineOrdersCount: number;
+  onlineOrdersTotal: number;
+  onlinePaidCash: number;
+  onlineCreditTotal: number;
+  dukaanNaqad: number;
+  phadiNaqad: number;
+  manualUdhaarSales: number;
+  totalCombinedSales: number;
+  customerUdhaarVasooli: number;
+  customerUdhaarRemaining: number;
+  mandiPurchasesTotal: number;
+  mandiCashPaid: number;
+  supplierPaymentsPaid: number;
+  supplierRemainingUdhaar: number;
+  dailyExpensesTotal: number;
+  fixedStaffSalariesPaid: number;
+  totalOperatingExpenses: number;
+  grossProfit: number;
+  netBusinessProfit: number;
+  ownerDrawingsPaid: number;
+  profitSharePayoutsPaid: number;
+  capitalReceivedInPeriod: number;
+  loanRepaymentsInPeriod: number;
+  gallaCashInHand: number;
+  totalOwnCapitalAllTime: number;
+  totalBorrowedLoansAllTime: number;
+  totalCapitalAndLoansAllTime: number;
+  totalLoansRepaidAllTime: number;
+  remainingLoansPayableAllTime: number;
+  partnerShareSplits: PartnerShareSplit[];
 }
 
 export interface DailySummary {
@@ -233,3 +358,27 @@ export interface LocalOrderRecord {
   dateKey: string;
   createdAtIso: string;
 }
+
+export interface CustomerReview {
+  id: string;
+  customerName: string;
+  rating: number;
+  comment: string;
+  adminReply: string;
+  repliedAt: string;
+  createdAt: string;
+  verifiedBuyer: boolean;
+}
+
+export interface AdminReview extends CustomerReview {
+  customerId: string;
+  orderId: string;
+  phone: string;
+}
+
+export interface ReviewsResponse<T extends CustomerReview = CustomerReview> {
+  reviews: T[];
+  averageRating: number;
+  totalReviews: number;
+}
+

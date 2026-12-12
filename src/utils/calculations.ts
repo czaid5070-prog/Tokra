@@ -696,4 +696,298 @@ export function calculateTodayHisabKitab(input: {
   };
 }
 
+export interface ReviewSummaryStats {
+  averageRating: number;
+  totalReviews: number;
+}
+
+export function computeReviewSummary(reviews: ReadonlyArray<{ rating: number }>): ReviewSummaryStats {
+  const valid = reviews.filter((r) => Number.isFinite(r.rating) && r.rating >= 1 && r.rating <= 5);
+  const totalReviews = valid.length;
+  if (totalReviews === 0) {
+    return { averageRating: 0, totalReviews: 0 };
+  }
+  const sum = valid.reduce((acc, r) => acc + r.rating, 0);
+  const averageRating = Math.round((sum / totalReviews) * 10) / 10;
+  return { averageRating, totalReviews };
+}
+
+export interface AccountingOverviewInput {
+  onlineOrdersTotal: number;
+  onlineOrdersCount: number;
+  onlinePaidCash: number;
+  onlineCreditTotal: number;
+  dukaanNaqad: number;
+  phadiNaqad: number;
+  manualUdhaarSales: number;
+  customerUdhaarVasooli: number;
+  customerUdhaarRemaining: number;
+  mandiPurchasesTotal: number;
+  mandiCashPaid: number;
+  supplierPaymentsPaid: number;
+  supplierRemainingUdhaar: number;
+  dailyExpensesTotal: number;
+  fixedStaffSalariesPaid: number;
+  ownerDrawingsPaid: number;
+  profitSharePayoutsPaid: number;
+  capitalReceivedInPeriod: number;
+  loanRepaymentsInPeriod: number;
+  totalOwnCapitalAllTime: number;
+  totalBorrowedLoansAllTime: number;
+  totalLoansRepaidAllTime: number;
+  remainingLoansPayableAllTime: number;
+  profitShareMembers: ReadonlyArray<{
+    id: string;
+    personName: string;
+    role: 'staff' | 'partner' | 'owner';
+    sharePercent: number;
+    paidInPeriod: number;
+  }>;
+}
+
+export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
+  const n = (v: number) => (Number.isFinite(v) ? v : 0);
+
+  const onlineOrdersTotal = Math.round(n(input.onlineOrdersTotal));
+  const onlineOrdersCount = Math.max(0, Math.round(n(input.onlineOrdersCount)));
+  const onlinePaidCash = Math.round(n(input.onlinePaidCash));
+  const onlineCreditTotal = Math.round(n(input.onlineCreditTotal));
+  const dukaanNaqad = Math.round(n(input.dukaanNaqad));
+  const phadiNaqad = Math.round(n(input.phadiNaqad));
+  const manualUdhaarSales = Math.round(n(input.manualUdhaarSales));
+
+  // Total Combined Sales = Online Orders + Dukaan Naqad + Phadi Naqad + Manual New Customer Udhaar (excludes auto-linked online credit orders so never double-counted)
+  const totalCombinedSales = onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales;
+
+  const customerUdhaarVasooli = Math.round(n(input.customerUdhaarVasooli));
+  const customerUdhaarRemaining = Math.max(0, Math.round(n(input.customerUdhaarRemaining)));
+  const mandiPurchasesTotal = Math.round(n(input.mandiPurchasesTotal));
+  const mandiCashPaid = Math.round(n(input.mandiCashPaid));
+  const supplierPaymentsPaid = Math.round(n(input.supplierPaymentsPaid));
+  const supplierRemainingUdhaar = Math.max(0, Math.round(n(input.supplierRemainingUdhaar)));
+
+  const dailyExpensesTotal = Math.round(n(input.dailyExpensesTotal));
+  const fixedStaffSalariesPaid = Math.round(n(input.fixedStaffSalariesPaid));
+
+  // Strictly Operating Expenses = Daily Expenses + Fixed Staff Salaries
+  // (Excludes Owner Drawings, Partner Profit Shares, and Loan Repayments)
+  const totalOperatingExpenses = dailyExpensesTotal + fixedStaffSalariesPaid;
+
+  const grossProfit = totalCombinedSales - mandiPurchasesTotal;
+  const netBusinessProfit = totalCombinedSales - mandiPurchasesTotal - totalOperatingExpenses;
+
+  const ownerDrawingsPaid = Math.round(n(input.ownerDrawingsPaid));
+  const profitSharePayoutsPaid = Math.round(n(input.profitSharePayoutsPaid));
+  const capitalReceivedInPeriod = Math.round(n(input.capitalReceivedInPeriod));
+  const loanRepaymentsInPeriod = Math.round(n(input.loanRepaymentsInPeriod));
+
+  // Exact Physical Galla Check (Cash in Hand)
+  const cashIn =
+    capitalReceivedInPeriod +
+    onlinePaidCash +
+    dukaanNaqad +
+    phadiNaqad +
+    customerUdhaarVasooli;
+  const cashOut =
+    mandiCashPaid +
+    supplierPaymentsPaid +
+    dailyExpensesTotal +
+    fixedStaffSalariesPaid +
+    ownerDrawingsPaid +
+    profitSharePayoutsPaid +
+    loanRepaymentsInPeriod;
+  const gallaCashInHand = cashIn - cashOut;
+
+  const totalOwnCapitalAllTime = Math.round(n(input.totalOwnCapitalAllTime));
+  const totalBorrowedLoansAllTime = Math.round(n(input.totalBorrowedLoansAllTime));
+  const totalCapitalAndLoansAllTime = totalOwnCapitalAllTime + totalBorrowedLoansAllTime;
+  const totalLoansRepaidAllTime = Math.round(n(input.totalLoansRepaidAllTime));
+  const remainingLoansPayableAllTime = Math.max(0, Math.round(n(input.remainingLoansPayableAllTime)));
+
+  const distributableProfit = Math.max(0, netBusinessProfit);
+  const partnerShareSplits = input.profitShareMembers
+    .filter((m) => Number.isFinite(m.sharePercent) && m.sharePercent > 0)
+    .map((m) => {
+      const sharePercent = Math.min(100, Math.max(0, m.sharePercent));
+      const entitledShare = Math.round((distributableProfit * sharePercent) / 100);
+      const paidInPeriod = Math.round(Math.max(0, n(m.paidInPeriod)));
+      const remainingPayable = Math.max(0, entitledShare - paidInPeriod);
+      return {
+        personId: m.id,
+        personName: m.personName,
+        role: m.role,
+        sharePercent,
+        entitledShare,
+        paidInPeriod,
+        remainingPayable,
+      };
+    });
+
+  return {
+    onlineOrdersCount,
+    onlineOrdersTotal,
+    onlinePaidCash,
+    onlineCreditTotal,
+    dukaanNaqad,
+    phadiNaqad,
+    manualUdhaarSales,
+    totalCombinedSales,
+    customerUdhaarVasooli,
+    customerUdhaarRemaining,
+    mandiPurchasesTotal,
+    mandiCashPaid,
+    supplierPaymentsPaid,
+    supplierRemainingUdhaar,
+    dailyExpensesTotal,
+    fixedStaffSalariesPaid,
+    totalOperatingExpenses,
+    grossProfit,
+    netBusinessProfit,
+    ownerDrawingsPaid,
+    profitSharePayoutsPaid,
+    capitalReceivedInPeriod,
+    loanRepaymentsInPeriod,
+    gallaCashInHand,
+    totalOwnCapitalAllTime,
+    totalBorrowedLoansAllTime,
+    totalCapitalAndLoansAllTime,
+    totalLoansRepaidAllTime,
+    remainingLoansPayableAllTime,
+    partnerShareSplits,
+  };
+}
+
+export interface CustomerKhataTimelineItem {
+  id: string;
+  kind: 'udhaar' | 'vasooli';
+  dateKey: string;
+  amount: number;
+  channel?: string;
+  orderId?: string;
+  note: string;
+}
+
+export interface CustomerKhataGroup {
+  customerKey: string;
+  customerName: string;
+  customerPhone: string;
+  totalUdhaar: number;
+  totalVasooli: number;
+  remainingBalance: number;
+  latestDateKey: string;
+  creditIds: string[];
+  history: CustomerKhataTimelineItem[];
+}
+
+export function normalizeCustomerKhataKey(phone: string, name: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length >= 7) return `phone:${digits}`;
+  return `name:${String(name || '').trim().toLowerCase()}`;
+}
+
+export function groupCustomerUdhaarKhatas(
+  credits: ReadonlyArray<{
+    id: string;
+    customerName: string;
+    customerPhone: string;
+    channel?: string;
+    orderId?: string;
+    amountDue: number;
+    amountPaid: number;
+    balance: number;
+    note: string;
+    dateKey: string;
+  }>,
+  payments: ReadonlyArray<{
+    id: string;
+    creditId: string;
+    customerKey: string;
+    customerName: string;
+    customerPhone: string;
+    amount: number;
+    dateKey: string;
+    note: string;
+  }> = []
+): CustomerKhataGroup[] {
+  const groups = new Map<string, CustomerKhataGroup>();
+
+  const ensureGroup = (phone: string, name: string): CustomerKhataGroup => {
+    const key = normalizeCustomerKhataKey(phone, name);
+    let g = groups.get(key);
+    if (!g) {
+      g = {
+        customerKey: key,
+        customerName: name.trim() || 'Customer',
+        customerPhone: phone.trim(),
+        totalUdhaar: 0,
+        totalVasooli: 0,
+        remainingBalance: 0,
+        latestDateKey: '',
+        creditIds: [],
+        history: [],
+      };
+      groups.set(key, g);
+    } else {
+      if (!g.customerPhone && phone.trim()) g.customerPhone = phone.trim();
+      if (name.trim() && g.customerName === 'Customer') g.customerName = name.trim();
+    }
+    return g;
+  };
+
+  for (const c of credits) {
+    const g = ensureGroup(c.customerPhone, c.customerName);
+    const due = Math.max(0, Math.round(Number(c.amountDue) || 0));
+    const paid = Math.max(0, Math.round(Number(c.amountPaid) || 0));
+    g.totalUdhaar += due;
+    g.totalVasooli += paid;
+    g.creditIds.push(c.id);
+    if (!g.latestDateKey || c.dateKey > g.latestDateKey) {
+      g.latestDateKey = c.dateKey;
+    }
+    g.history.push({
+      id: c.id,
+      kind: 'udhaar',
+      dateKey: c.dateKey,
+      amount: due,
+      channel: c.channel || (c.orderId ? 'online' : 'offline_dukaan'),
+      orderId: c.orderId || '',
+      note: c.note || (c.orderId ? 'Online Credit Order' : 'Udhaar'),
+    });
+  }
+
+  for (const p of payments) {
+    const g = ensureGroup(p.customerPhone, p.customerName);
+    const amt = Math.max(0, Math.round(Number(p.amount) || 0));
+    if (amt <= 0) continue;
+    if (!g.latestDateKey || p.dateKey > g.latestDateKey) {
+      g.latestDateKey = p.dateKey;
+    }
+    g.history.push({
+      id: p.id,
+      kind: 'vasooli',
+      dateKey: p.dateKey,
+      amount: amt,
+      note: p.note || 'Vasooli received',
+    });
+  }
+
+  return Array.from(groups.values())
+    .map((g) => {
+      const remainingBalance = Math.max(0, g.totalUdhaar - g.totalVasooli);
+      const history = [...g.history].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      return { ...g, remainingBalance, history };
+    })
+    .sort((a, b) => {
+      if ((a.remainingBalance > 0) !== (b.remainingBalance > 0)) {
+        return a.remainingBalance > 0 ? -1 : 1;
+      }
+      if (b.remainingBalance !== a.remainingBalance) {
+        return b.remainingBalance - a.remainingBalance;
+      }
+      return b.latestDateKey.localeCompare(a.latestDateKey);
+    });
+}
+
+
+
 

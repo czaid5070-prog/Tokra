@@ -232,3 +232,103 @@ CREATE TABLE IF NOT EXISTS admin_credentials (
 );
 
 CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL DEFAULT '',
+  order_id TEXT NOT NULL DEFAULT '',
+  customer_name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  comment TEXT NOT NULL,
+  admin_reply TEXT NOT NULL DEFAULT '',
+  replied_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_customer_id ON reviews(customer_id);
+
+-- 3-Channel Cash Sales (Offline Dukaan Naqad & Mandi Phadi Naqad)
+CREATE TABLE IF NOT EXISTS channel_sales (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL, -- 'offline_dukaan' | 'mandi_phadi'
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_channel_sales_date ON channel_sales(date_key DESC);
+
+-- Customer Udhaar Vasooli (Dated repayment receipts linked to customer_credit)
+CREATE TABLE IF NOT EXISTS customer_credit_payments (
+  id TEXT PRIMARY KEY,
+  credit_id TEXT NOT NULL DEFAULT '',
+  customer_key TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '',
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_credit_payments_date ON customer_credit_payments(date_key DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_payments_key ON customer_credit_payments(customer_key);
+
+-- Capital & Borrowed Loans Ledger
+CREATE TABLE IF NOT EXISTS capital_loans (
+  id TEXT PRIMARY KEY,
+  person_name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  entry_type TEXT NOT NULL DEFAULT 'own_capital', -- 'own_capital' | 'borrowed_loan'
+  amount REAL NOT NULL,
+  repaid_amount REAL NOT NULL DEFAULT 0,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_capital_loans_date_key ON capital_loans(date_key DESC);
+
+CREATE TABLE IF NOT EXISTS capital_repayments (
+  id TEXT PRIMARY KEY,
+  capital_id TEXT NOT NULL,
+  person_name TEXT NOT NULL,
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_capital_repayments_date_key ON capital_repayments(date_key DESC);
+
+-- Staff, Partners & Owner Profiles
+CREATE TABLE IF NOT EXISTS staff_partners (
+  id TEXT PRIMARY KEY,
+  person_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'staff', -- 'staff' | 'partner' | 'owner'
+  pay_type TEXT NOT NULL DEFAULT 'fixed_salary', -- 'fixed_salary' | 'profit_share' | 'owner_drawing'
+  share_percent_or_salary REAL NOT NULL DEFAULT 0,
+  phone TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Staff Salaries, Partner Profit Shares & Owner Drawings
+CREATE TABLE IF NOT EXISTS equity_payouts (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL DEFAULT '',
+  person_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'staff', -- 'staff' | 'partner' | 'owner'
+  payout_type TEXT NOT NULL DEFAULT 'salary', -- 'salary' | 'profit_share' | 'owner_drawing'
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_equity_payouts_date_key ON equity_payouts(date_key DESC);
+CREATE INDEX IF NOT EXISTS idx_equity_payouts_person ON equity_payouts(person_id);
+
+

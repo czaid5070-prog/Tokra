@@ -1192,5 +1192,713 @@ test('GET /api/customer/orders strictly returns only last 2 days (Today and Yest
   assert.ok(!custOrdersJson.orders.some((o) => o.id === 'ord_OldCustomerOrder1234'));
 });
 
+test('Customer Reviews: public GET without PII, verified-order customer POST, and admin reply/delete moderation', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const today = getTodayDateKey();
+
+  // 1. Public GET /api/reviews works without authentication when empty
+  const emptyRes = await handleApiRequest(new Request('https://tokra.test/api/reviews'), env);
+  assert.equal(emptyRes.status, 200);
+  const emptyJson = (await emptyRes.json()) as {
+    reviews: unknown[];
+    averageRating: number;
+    totalReviews: number;
+  };
+  assert.equal(emptyJson.totalReviews, 0);
+  assert.equal(emptyJson.averageRating, 0);
+  assert.deepEqual(emptyJson.reviews, []);
+
+  // 2. Unauthenticated POST /api/reviews is rejected
+  const guestPost = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.101' },
+      body: JSON.stringify({ rating: 5, comment: 'Great produce!' }),
+    }),
+    env
+  );
+  assert.equal(guestPost.status, 401);
+
+  // 3. Register a customer who has NOT placed any order yet
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.102' },
+      body: JSON.stringify({
+        name: 'Sanaullah Khan',
+        username: 'sana_reviewer',
+        phone: '03007778899',
+        password: 'CustomerPassword123!',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regJson = (await regRes.json()) as { token: string; user: { uid: string } };
+
+  // Customer with 0 orders gets friendly 403 error
+  const noOrderPost = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regJson.token}`,
+        'cf-connecting-ip': '198.51.100.102',
+      },
+      body: JSON.stringify({ rating: 5, comment: 'Trying before ordering' }),
+    }),
+    env
+  );
+  assert.equal(noOrderPost.status, 403);
+  const noOrderErr = (await noOrderPost.json()) as { error: string };
+  assert.equal(noOrderErr.error, 'Please place at least one order first to share a review.');
+
+  // 4. Insert a real non-cancelled order for this customer
+  sqliteDb
+    .prepare(
+      `INSERT INTO orders (
+         id, order_number, customer_id, customer_name, customer_phone, house_no,
+         delivery_slot, delivery_date, items_json, subtotal, delivery_fee, total,
+         payment_method, payment_status, status, date_key
+       ) VALUES (?, ?, ?, 'Sanaullah Khan', '03007778899', 'House 22',
+         'morning', ?, '[]', 450, 50, 500, 'cod', 'paid', 'delivered', ?)`
+    )
+    .run('ord_VerifiedBuyerOrder01', 'TK-1212-0099', regJson.user.uid, today, today);
+
+  // Invalid rating rejected
+  const badRating = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regJson.token}`,
+        'cf-connecting-ip': '198.51.100.102',
+      },
+      body: JSON.stringify({ rating: 6, comment: 'Too many stars' }),
+    }),
+    env
+  );
+  assert.equal(badRating.status, 400);
+
+  // Valid verified review succeeds (201)
+  const createRes = await handleApiRequest(
+    new Request('https://tokra.test/api/reviews', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regJson.token}`,
+        'cf-connecting-ip': '198.51.100.102',
+      },
+      body: JSON.stringify({
+        rating: 5,
+        comment: 'Fresh tomatoes and potatoes delivered right on time in Arifwala!',
+      }),
+    }),
+    env
+  );
+  assert.equal(createRes.status, 201);
+  const createJson = (await createRes.json()) as {
+    review: { id: string; customerName: string; rating: number; comment: string; phone?: string };
+  };
+  assert.equal(createJson.review.customerName, 'Sanaullah Khan');
+  assert.equal(createJson.review.rating, 5);
+  assert.equal('phone' in createJson.review, false);
+  const reviewId = createJson.review.id;
+
+  // 5. Customer cannot call admin reply or delete endpoints (403)
+  const customerAdminReply = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/reviews/${encodeURIComponent(reviewId)}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${regJson.token}` },
+      body: JSON.stringify({ reply: 'Unauthorized reply' }),
+    }),
+    env
+  );
+  assert.equal(customerAdminReply.status, 403);
+
+  const customerAdminDel = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/reviews/${encodeURIComponent(reviewId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${regJson.token}` },
+    }),
+    env
+  );
+  assert.equal(customerAdminDel.status, 403);
+
+  // 6. Admin posts official reply
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.103');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  const replyRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/reviews/${encodeURIComponent(reviewId)}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ reply: 'Shukriya Sanaullah! Always happy to bring fresh sabzi.' }),
+    }),
+    env
+  );
+  assert.equal(replyRes.status, 200);
+  const replyJson = (await replyRes.json()) as {
+    review: { adminReply: string; repliedAt: string; phone: string };
+  };
+  assert.equal(replyJson.review.adminReply, 'Shukriya Sanaullah! Always happy to bring fresh sabzi.');
+  assert.ok(replyJson.review.repliedAt.length > 0);
+  assert.equal(replyJson.review.phone, '03007778899');
+
+  // 7. Public GET /api/reviews shows reply + summary, and NEVER leaks customer phone or customerId
+  const pubRes = await handleApiRequest(new Request('https://tokra.test/api/reviews'), env);
+  assert.equal(pubRes.status, 200);
+  const pubJson = (await pubRes.json()) as {
+    reviews: Array<Record<string, unknown>>;
+    averageRating: number;
+    totalReviews: number;
+  };
+  assert.equal(pubJson.totalReviews, 1);
+  assert.equal(pubJson.averageRating, 5);
+  assert.equal(pubJson.reviews[0].adminReply, 'Shukriya Sanaullah! Always happy to bring fresh sabzi.');
+  assert.equal('phone' in pubJson.reviews[0], false);
+  assert.equal('customerId' in pubJson.reviews[0], false);
+
+  // 8. Admin deletes the review
+  const delRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/reviews/${encodeURIComponent(reviewId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+
+  const afterDel = await handleApiRequest(new Request('https://tokra.test/api/reviews'), env);
+  const afterDelJson = (await afterDel.json()) as { totalReviews: number };
+  assert.equal(afterDelJson.totalReviews, 0);
+});
+
+test('3-Channel Khata, Rider Credit Delivery, Customer Vasooli, Capital/Loans, Staff/Partners & Zero-Double-Counting Analytics', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.120');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Public customer checkout MUST reject 'Credit / Udhaar' payment method with HTTP 400
+  const rejectedCreditOrder = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.121' },
+      body: JSON.stringify({
+        id: 'ord_PublicCreditReject01',
+        orderNumber: 'TK-CREJ-01',
+        customerName: 'Public Customer',
+        customerPhone: '03001112233',
+        houseNo: 'Street 1',
+        deliverySlot: 'morning',
+        items: [{ productId: 'potato', nameEn: 'Potato', nameUr: 'آلو', qty: 1, unit: 'kg', pricePerUnit: 100, lineTotal: 100 }],
+        subtotal: 100,
+        deliveryFee: 50,
+        total: 150,
+        paymentMethod: 'Credit / Udhaar',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(rejectedCreditOrder.status, 400);
+
+  // 2. Create a rider and two online orders (one paid COD = Rs 1000, one delivered on Credit/Udhaar = Rs 1500)
+  const createRiderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Akram Rider',
+        username: 'akram_credit_rider',
+        password: 'RiderPassword123!',
+        phone: '03004445566',
+      }),
+    }),
+    env
+  );
+  assert.equal(createRiderRes.status, 201);
+  const riderJson = (await createRiderRes.json()) as { uid: string };
+  const riderLogin = await loginAs(env, 'akram_credit_rider', 'RiderPassword123!', '198.51.100.122');
+  assert.equal(riderLogin.status, 200);
+  const riderToken = riderLogin.data.token!;
+
+  // Seed product price matching order items
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/tomato', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        nameEn: 'Tomato',
+        nameUr: 'ٹماٹر',
+        category: 'everyday',
+        pricePerUnit: 500,
+        unit: 'kg',
+        inStock: true,
+        showOnHome: true,
+        imageUrl: '/tomato.jpg',
+        sortOrder: 1,
+      }),
+    }),
+    env
+  );
+
+  // Order 1: Paid COD order (Rs 1000 subtotal + Rs 50 delivery = Rs 1050)
+  const ord1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.123' },
+      body: JSON.stringify({
+        id: 'ord_CashDeliveryOrder01',
+        orderNumber: 'TK-CASH-01',
+        customerName: 'Cash Customer',
+        customerPhone: '03002223344',
+        houseNo: 'House 5',
+        deliverySlot: 'morning',
+        items: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', qty: 2, unit: 'kg', pricePerUnit: 500, lineTotal: 1000 }],
+        subtotal: 1000,
+        deliveryFee: 50,
+        total: 1050,
+        paymentMethod: 'cod',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(ord1Res.status, 201);
+
+  // Order 2: Order that Rider will deliver on Credit / Udhaar (Rs 1500 subtotal + Rs 50 delivery = Rs 1550)
+  const ord2Res = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.124' },
+      body: JSON.stringify({
+        id: 'ord_CreditDeliveryOrder02',
+        orderNumber: 'TK-UDHR-02',
+        customerName: 'Chaudhary Nawaz',
+        customerPhone: '03009998877',
+        houseNo: 'Block C, House 12',
+        deliverySlot: 'morning',
+        items: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'ٹماٹر', qty: 3, unit: 'kg', pricePerUnit: 500, lineTotal: 1500 }],
+        subtotal: 1500,
+        deliveryFee: 50,
+        total: 1550,
+        paymentMethod: 'cod',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(ord2Res.status, 201);
+
+  // Assign both orders to rider
+  for (const oid of ['ord_CashDeliveryOrder01', 'ord_CreditDeliveryOrder02']) {
+    const assignRes = await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/orders/${oid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: 'confirmed', riderId: riderJson.uid, riderName: 'Akram Rider' }),
+      }),
+      env
+    );
+    assert.equal(assignRes.status, 200);
+  }
+
+  // Rider marks Order 1 paid + delivered
+  const pay1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_CashDeliveryOrder01/payment-received', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(pay1Res.status, 200);
+
+  // Rider marks Order 2 as Credit / Udhaar Delivery
+  const creditDelivRes1 = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_CreditDeliveryOrder02/credit-delivered', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(creditDelivRes1.status, 200);
+  const creditDelivJson = (await creditDelivRes1.json()) as { ok: boolean; creditId: string };
+  assert.equal(creditDelivJson.creditId, 'cc_ord_ord_CreditDeliveryOrder02');
+
+  // Re-calling credit-delivered MUST be idempotent (does not duplicate customer_credit)
+  const creditDelivRes2 = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_CreditDeliveryOrder02/credit-delivered', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(creditDelivRes2.status, 200);
+
+  // Verify order status & payment method + customer_credit entry
+  const ord2Check = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/ord_CreditDeliveryOrder02'),
+    env
+  );
+  const ord2Data = (await ord2Check.json()) as { order: { status: string; paymentStatus: string; paymentMethod: string } };
+  assert.equal(ord2Data.order.status, 'delivered');
+  assert.equal(ord2Data.order.paymentStatus, 'credit');
+  assert.equal(ord2Data.order.paymentMethod, 'Credit / Udhaar');
+
+  const creditsRes1 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credits', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  const creditsJson1 = (await creditsRes1.json()) as {
+    credits: Array<{ id: string; customerName: string; channel: string; orderId: string; amountDue: number; balance: number }>;
+  };
+  assert.equal(creditsJson1.credits.length, 1);
+  assert.equal(creditsJson1.credits[0].id, 'cc_ord_ord_CreditDeliveryOrder02');
+  assert.equal(creditsJson1.credits[0].channel, 'online');
+  assert.equal(creditsJson1.credits[0].orderId, 'ord_CreditDeliveryOrder02');
+  assert.equal(creditsJson1.credits[0].amountDue, 1500);
+
+  // 3. Add 3-channel Naqad sales: Offline Dukaan Rs 4000, Mandi Phadi Rs 3000
+  const dukaanRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ channel: 'offline_dukaan', amount: 4000, dateKey: today, note: 'Evening counter' }),
+    }),
+    env
+  );
+  assert.equal(dukaanRes.status, 201);
+
+  const phadiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ channel: 'mandi_phadi', amount: 3000, dateKey: today, note: 'Morning phadi' }),
+    }),
+    env
+  );
+  assert.equal(phadiRes.status, 201);
+
+  // 4. Add manual Dukaan Customer Udhaar for Chaudhary Nawaz (Rs 450) + receive Vasooli Rs 1000 (FIFO across credit entries)
+  const manualCreditRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credits/cc_manual_nawaz_1', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        customerName: 'Chaudhary Nawaz',
+        customerPhone: '03009998877',
+        channel: 'offline_dukaan',
+        amountDue: 450,
+        amountPaid: 0,
+        balance: 450,
+        note: 'Counter fruit basket',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(manualCreditRes.status, 200);
+
+  const vasooliRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credits/vasooli', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        customerName: 'Chaudhary Nawaz',
+        customerPhone: '03009998877',
+        amount: 1000,
+        dateKey: today,
+        note: 'Partial cash received',
+      }),
+    }),
+    env
+  );
+  assert.equal(vasooliRes.status, 201);
+
+  const creditPaymentsRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credit-payments', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  const creditPaymentsJson = (await creditPaymentsRes.json()) as { payments: Array<{ amount: number }> };
+  assert.equal(creditPaymentsJson.payments.length, 1);
+  assert.equal(creditPaymentsJson.payments[0].amount, 1000);
+
+  // 5. Add Mandi Purchase (Total Rs 5000, Paid Now Rs 3500 -> Supplier Udhaar Rs 1500) + Supplier Payment Rs 500
+  const supRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/suppliers/sup_haji_1', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Haji Sabzi Aarhti', phone: '03001231231', balance: 0 }),
+    }),
+    env
+  );
+  assert.equal(supRes.status, 200);
+
+  const purchRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/purchases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'pur_mandi_01',
+        purchase: {
+          supplierId: 'sup_haji_1',
+          supplierName: 'Haji Sabzi Aarhti',
+          dateKey: today,
+          vegetableName: 'Tomato & Potato sacks',
+          productId: '',
+          kgBought: 1,
+          ratePerKg: 5000,
+          totalAmount: 5000,
+          amountPaidNow: 3500,
+          remainingAddedToUdhaar: 1500,
+          note: 'Tomato & Potato sacks',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(purchRes.status, 201);
+
+  const supPayRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/supplier-payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'spay_01',
+        payment: {
+          supplierId: 'sup_haji_1',
+          supplierName: 'Haji Sabzi Aarhti',
+          amount: 500,
+          dateKey: today,
+          note: 'Evening cash paid',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(supPayRes.status, 201);
+
+  // 6. Add Daily Operating Expense (Phadi Kiraya Rs 600)
+  const expRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_phadi_01',
+        expense: { category: 'phadi_kiraya', amount: 600, dateKey: today, note: 'Morning phadi rent' },
+      }),
+    }),
+    env
+  );
+  assert.equal(expRes.status, 201);
+
+  // 7. Add Capital & Borrowed Loan + Repay Loan
+  const ownCapRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Owner Own Cash',
+        entryType: 'own_capital',
+        amount: 20000,
+        dateKey: today,
+        note: 'Opening galla',
+      }),
+    }),
+    env
+  );
+  assert.equal(ownCapRes.status, 201);
+
+  const loanRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Chacha Rafiq',
+        phone: '03006667788',
+        entryType: 'borrowed_loan',
+        amount: 10000,
+        dateKey: today,
+        note: 'Short-term mandi loan',
+      }),
+    }),
+    env
+  );
+  assert.equal(loanRes.status, 201);
+  const loanJson = (await loanRes.json()) as { loan: { id: string } };
+
+  const repayRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/capital/${encodeURIComponent(loanJson.loan.id)}/repay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ amount: 2000, dateKey: today, note: 'First installment' }),
+    }),
+    env
+  );
+  assert.equal(repayRes.status, 201);
+
+  // 8. Add Staff, Partner (50% profit share), and Owner payouts
+  const partnerRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Hamza Partner',
+        role: 'partner',
+        payType: 'profit_share',
+        sharePercentOrSalary: 50,
+        phone: '03008889900',
+      }),
+    }),
+    env
+  );
+  assert.equal(partnerRes.status, 201);
+  const partnerJson = (await partnerRes.json()) as { member: { id: string } };
+
+  // Fixed staff salary = Rs 1000 (Operating Expense + Galla Cash Out)
+  const salaryPayoutRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/equity-payouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Bilal Helper',
+        role: 'staff',
+        payoutType: 'salary',
+        amount: 1000,
+        dateKey: today,
+        note: 'Weekly wage',
+      }),
+    }),
+    env
+  );
+  assert.equal(salaryPayoutRes.status, 201);
+
+  // Profit share payout = Rs 800 (NOT Operating Expense, YES Galla Cash Out)
+  const sharePayoutRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/equity-payouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: partnerJson.member.id,
+        personName: 'Hamza Partner',
+        role: 'partner',
+        payoutType: 'profit_share',
+        amount: 800,
+        dateKey: today,
+        note: 'Profit advance',
+      }),
+    }),
+    env
+  );
+  assert.equal(sharePayoutRes.status, 201);
+
+  // Owner drawing = Rs 1200 (NOT Operating Expense, YES Galla Cash Out)
+  const ownerPayoutRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/equity-payouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Owner',
+        role: 'owner',
+        payoutType: 'owner_drawing',
+        amount: 1200,
+        dateKey: today,
+        note: 'Home groceries',
+      }),
+    }),
+    env
+  );
+  assert.equal(ownerPayoutRes.status, 201);
+
+  // 9. Verify GET /api/admin/analytics exact zero-double-counting numbers!
+  const analyticsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(analyticsRes.status, 200);
+  const analyticsJson = (await analyticsRes.json()) as {
+    overview: {
+      onlineOrdersCount: number;
+      onlineOrdersTotal: number;
+      onlinePaidCash: number;
+      onlineCreditTotal: number;
+      dukaanNaqad: number;
+      phadiNaqad: number;
+      manualUdhaarSales: number;
+      totalCombinedSales: number;
+      customerUdhaarVasooli: number;
+      customerUdhaarRemaining: number;
+      mandiPurchasesTotal: number;
+      mandiCashPaid: number;
+      supplierPaymentsPaid: number;
+      supplierRemainingUdhaar: number;
+      dailyExpensesTotal: number;
+      fixedStaffSalariesPaid: number;
+      totalOperatingExpenses: number;
+      netBusinessProfit: number;
+      ownerDrawingsPaid: number;
+      profitSharePayoutsPaid: number;
+      capitalReceivedInPeriod: number;
+      loanRepaymentsInPeriod: number;
+      gallaCashInHand: number;
+      remainingLoansPayableAllTime: number;
+      partnerShareSplits: Array<{ personName: string; sharePercent: number; entitledShare: number; paidInPeriod: number; remainingPayable: number }>;
+    };
+  };
+
+  const ov = analyticsJson.overview;
+  assert.equal(ov.onlineOrdersCount, 2);
+  assert.equal(ov.onlineOrdersTotal, 2550); // Order 1 = 1000 + 50 delivery = 1050; Order 2 = 1500 (free delivery at >=1500)
+  assert.equal(ov.onlinePaidCash, 1050);
+  assert.equal(ov.onlineCreditTotal, 1500);
+  assert.equal(ov.dukaanNaqad, 4000);
+  assert.equal(ov.phadiNaqad, 3000);
+  assert.equal(ov.manualUdhaarSales, 450); // ONLY manual udhaar (online credit 1500 is NOT double-counted!)
+  assert.equal(ov.totalCombinedSales, 10000); // 2550 + 4000 + 3000 + 450
+
+  assert.equal(ov.customerUdhaarVasooli, 1000);
+  assert.equal(ov.customerUdhaarRemaining, 950); // (1500 + 450) - 1000
+
+  assert.equal(ov.mandiPurchasesTotal, 5000);
+  assert.equal(ov.mandiCashPaid, 3500);
+  assert.equal(ov.supplierPaymentsPaid, 500);
+  assert.equal(ov.supplierRemainingUdhaar, 1000); // 1500 - 500
+
+  // Operating Expenses = 600 (daily) + 1000 (fixed staff salary) = 1600
+  assert.equal(ov.dailyExpensesTotal, 600);
+  assert.equal(ov.fixedStaffSalariesPaid, 1000);
+  assert.equal(ov.totalOperatingExpenses, 1600);
+
+  // Net Business Profit = 10000 - 5000 - 1600 = 3400
+  assert.equal(ov.netBusinessProfit, 3400);
+
+  // Physical Galla Check:
+  // Cash In = 30000 (capital+loan) + 1050 (online paid) + 4000 (dukaan) + 3000 (phadi) + 1000 (vasooli) = 39050
+  // Cash Out = 3500 (mandi paid) + 500 (supplier pay) + 600 (daily) + 1000 (salary) + 1200 (owner) + 800 (profit share) + 2000 (loan repay) = 9600
+  // Galla = 39050 - 9600 = 29450
+  assert.equal(ov.gallaCashInHand, 29450);
+  assert.equal(ov.remainingLoansPayableAllTime, 8000); // 10000 - 2000
+
+  // Partner 50% share of Net Business Profit (3400 -> 1700 entitled, 800 paid, 900 remaining)
+  assert.equal(ov.partnerShareSplits.length, 1);
+  assert.equal(ov.partnerShareSplits[0].personName, 'Hamza Partner');
+  assert.equal(ov.partnerShareSplits[0].entitledShare, 1700);
+  assert.equal(ov.partnerShareSplits[0].paidInPeriod, 800);
+  assert.equal(ov.partnerShareSplits[0].remainingPayable, 900);
+});
+
+
+
 
 
