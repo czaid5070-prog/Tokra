@@ -153,7 +153,7 @@ export function triggerOrderBrowserNotification(order: Order, lang: Language = '
   const options: NotificationOptions = {
     body,
     tag: `tokra-order-${order.id}`,
-    icon: '/pwa-192x192.png',
+    icon: '/tokra-icon.png',
     requireInteraction: Boolean(order.isUrgent),
   };
 

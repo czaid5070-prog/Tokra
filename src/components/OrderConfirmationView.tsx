@@ -113,9 +113,27 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
 
       {/* Flat Digital Receipt */}
       <section aria-label="Digital receipt" className="rounded-2xl bg-gray-50/70 p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-400">
-          <span>Receipt Summary</span>
-          <span>{order.items.length} item{order.items.length === 1 ? '' : 's'}</span>
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200/70">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src="/tokra-icon.png"
+              alt={settings.businessNameEn || 'Tokra'}
+              width={28}
+              height={28}
+              className="w-7 h-7 object-contain shrink-0 select-none"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-gray-900 leading-none truncate">
+                {settings.businessNameEn || 'Tokra'}
+              </p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mt-0.5 leading-none">
+                Receipt Summary
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-400 shrink-0">
+            {order.items.length} item{order.items.length === 1 ? '' : 's'}
+          </span>
         </div>
 
         <div className="divide-y divide-gray-200/70">

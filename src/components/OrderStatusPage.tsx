@@ -179,7 +179,18 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
         <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 space-y-5 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4">
             <div className="space-y-1">
-              <p className="text-xs text-[#5C665F]">{t.orderStatusTitle}</p>
+              <div className="flex items-center gap-2 mb-1">
+                <img
+                  src="/tokra-icon.png"
+                  alt={settings.businessNameEn || 'Tokra'}
+                  width={26}
+                  height={26}
+                  className="w-6 h-6 object-contain shrink-0 select-none"
+                />
+                <p className="text-xs font-semibold text-[#5C665F]">
+                  {settings.businessNameEn || 'Tokra'} · {t.orderStatusTitle}
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-extrabold text-[#1A201C] font-mono">
                   {formatDisplayOrderNumber(order.orderNumber)}

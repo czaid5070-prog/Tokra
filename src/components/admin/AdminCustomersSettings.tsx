@@ -939,9 +939,32 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </div>
 
       {/* ================================================================== */}
-      {/* FORM: DELIVERY FEES + ONLINE PAYMENT + SOCIAL & WHATSAPP LINKS     */}
+      {/* FORM: BRAND LOGO + DELIVERY FEES + ONLINE PAYMENT + SOCIAL LINKS   */}
       {/* ================================================================== */}
       <form onSubmit={handleSaveSettings} className="divide-y divide-gray-100">
+        {/* 0. Official Brand Logo (Default) */}
+        <section className="py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-14 h-14 rounded-2xl bg-gray-50 border border-gray-100 flex items-center justify-center p-2 shrink-0">
+              <img
+                src="/tokra-icon.png"
+                alt={form.businessNameEn || 'Tokra'}
+                width={44}
+                height={44}
+                className="w-full h-full object-contain select-none"
+              />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-gray-900 truncate">
+                {form.businessNameEn || 'Tokra'} — Official Brand Logo
+              </h3>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Default symbol displayed across Storefront, Receipts, App Icon, Rider & Admin portals
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* 1. Delivery Fees */}
         <section className="py-5 space-y-3">
           <div className="flex items-center gap-2.5">

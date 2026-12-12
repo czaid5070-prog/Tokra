@@ -233,7 +233,7 @@ function AppContent() {
             <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
-          {/* Center: Prominent Tokra Logo + FRESH & CLEAN dead-center */}
+          {/* Center: Official Tokra Symbol + Brand Title & FRESH & CLEAN */}
           <a
             href={isAdminScreen ? '/admin' : '/'}
             onClick={(e) => {
@@ -248,19 +248,23 @@ function AppContent() {
               openStorefrontCategory('home');
             }}
             aria-label={brandName}
-            className="flex flex-col items-center justify-center min-w-0 mx-auto group focus-visible:outline-none"
+            className="inline-flex items-center justify-center gap-2.5 min-w-0 mx-auto group focus-visible:outline-none"
           >
             <img
-              src="/tokra-logo.png"
-              alt={brandName}
-              width={220}
-              height={100}
-              referrerPolicy="no-referrer"
-              className="h-11 sm:h-12 w-auto max-w-[175px] sm:max-w-[210px] object-contain mix-blend-multiply select-none"
+              src="/tokra-icon.png"
+              alt=""
+              width={40}
+              height={40}
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0 select-none"
             />
-            <span className="mt-1 text-[9.5px] sm:text-[10.5px] font-semibold tracking-[0.26em] text-[#374151] whitespace-nowrap leading-none">
-              {t.freshAndClean}
-            </span>
+            <div className="flex flex-col items-start min-w-0">
+              <span className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#111827] leading-none truncate">
+                {brandName}
+              </span>
+              <span className="mt-1 text-[9px] sm:text-[10px] font-semibold tracking-[0.22em] text-[#1B7F4B] whitespace-nowrap leading-none">
+                {t.freshAndClean}
+              </span>
+            </div>
           </a>
 
           {/* Right: Search icon (storefront) or symmetric spacer (staff views) */}
@@ -330,14 +334,28 @@ function AppContent() {
 
           <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white shadow-2xl flex flex-col">
             <div className="flex items-center justify-between px-5 h-16 border-b border-gray-100">
-              <span className="text-lg font-bold text-[#111827] tracking-tight">
-                {isAdminScreen ? 'Admin Menu' : brandName}
-              </span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/tokra-icon.png"
+                  alt=""
+                  width={34}
+                  height={34}
+                  className="w-8 h-8 object-contain shrink-0 select-none"
+                />
+                <div className="min-w-0">
+                  <p className="text-base font-extrabold text-[#111827] tracking-tight leading-none truncate">
+                    {isAdminScreen ? `${brandName} Admin` : brandName}
+                  </p>
+                  <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#1B7F4B] leading-none">
+                    {isAdminScreen ? 'ADMIN MENU' : t.freshAndClean}
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
                 aria-label="Close menu"
-                className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-[#1A201C] hover:bg-gray-100"
+                className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-[#1A201C] hover:bg-gray-100 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

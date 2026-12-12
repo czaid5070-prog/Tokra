@@ -39,7 +39,14 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
   return (
     <footer className="mt-14 bg-[#061C2E] text-white no-print">
       <div className="max-w-5xl mx-auto px-5 sm:px-6 pt-12 pb-10 text-center space-y-5">
-        <div>
+        <div className="flex flex-col items-center">
+          <img
+            src="/tokra-icon.png"
+            alt={brand}
+            width={56}
+            height={56}
+            className="w-12 h-12 sm:w-14 sm:h-14 object-contain mb-2.5 select-none"
+          />
           <p className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
             {brand}
           </p>

@@ -6,10 +6,8 @@ import {
   Copy,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   ShieldAlert,
-  ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -457,8 +455,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         {!adminConfigured ? (
           <>
             <div className="space-y-1.5">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
-                <ShieldCheck className="w-5 h-5" />
+              <div className="flex items-center gap-3 mb-3">
+                <img
+                  src="/tokra-icon.png"
+                  alt="Tokra"
+                  width={44}
+                  height={44}
+                  className="w-11 h-11 object-contain shrink-0 select-none"
+                />
+                <div className="flex flex-col leading-none">
+                  <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>
+                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#1B7F4B] mt-0.5">
+                    FRESH &amp; CLEAN
+                  </span>
+                </div>
               </div>
               <h1 className="text-2xl font-extrabold text-[#1A201C]">
                 {lang === 'ur' ? 'مین ایڈمن اکاؤنٹ سیٹ اپ' : 'First-Time Main Admin Setup'}
@@ -537,8 +547,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {mode === 'login' && (
               <>
                 <div className="space-y-1.5">
-                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
-                    <KeyRound className="w-5 h-5" />
+                  <div className="flex items-center gap-3 mb-3">
+                    <img
+                      src="/tokra-icon.png"
+                      alt="Tokra"
+                      width={44}
+                      height={44}
+                      className="w-11 h-11 object-contain shrink-0 select-none"
+                    />
+                    <div className="flex flex-col leading-none">
+                      <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>
+                      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#1B7F4B] mt-0.5">
+                        FRESH &amp; CLEAN
+                      </span>
+                    </div>
                   </div>
                   <h1 className="text-2xl font-extrabold text-[#1A201C]">{t.loginTitle}</h1>
                 </div>

@@ -206,8 +206,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   }, []);
 
+  const ADMIN_TAB_TITLES: Record<AdminTab, string> = {
+    orders: 'Orders',
+    items: 'Items',
+    expenses: 'Khata',
+    reports: 'Sales & Profit',
+    riders: 'Riders',
+    reviews: 'Customer Reviews',
+    settings: 'Settings',
+  };
+
   return (
     <div className="w-full max-w-5xl mx-auto">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pb-3 mb-2 border-b border-gray-100">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/tokra-icon.png"
+            alt={settings.businessNameEn || 'Tokra'}
+            width={34}
+            height={34}
+            className="w-8 h-8 object-contain shrink-0 select-none"
+          />
+          <div className="min-w-0">
+            <p className="text-sm sm:text-base font-extrabold text-gray-900 tracking-tight leading-none truncate">
+              {settings.businessNameEn || 'Tokra'} Admin
+            </p>
+            <p className="text-[11px] font-medium text-gray-500 mt-0.5 leading-none">
+              {ADMIN_TAB_TITLES[activeTab]}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {activeTab === 'orders' && (
         <AdminOrders
           orders={orders}
