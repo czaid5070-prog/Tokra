@@ -1,16 +1,22 @@
 // v3 - Tokra calculations without colonies, with 2 payment methods & 3 delivery slots
 import type {
+  AllahFundEntry,
   BusinessSettings,
+  CapitalLoan,
+  CapitalRepayment,
   CartItem,
   DailySummary,
   DeliverySlot,
   Expense,
+  FridaySplitBreakdown,
+  InvestmentFundEntry,
   OnlinePaymentMode,
   Order,
   OrderItem,
   PaymentMethod,
   Purchase,
   SupplierPayment,
+  TijoriSummary,
 } from '../types';
 
 export function getTodayDateKey(date: Date = new Date()): string {
@@ -732,10 +738,18 @@ export interface AccountingOverviewInput {
   profitSharePayoutsPaid: number;
   capitalReceivedInPeriod: number;
   loanRepaymentsInPeriod: number;
+  bankTransfersInPeriod?: number;
+  peshgiAdvancesInPeriod?: number;
+  investmentFundBalance?: number;
+  allahFundBalance?: number;
+  ownerPersonalProfitBalance?: number;
   totalOwnCapitalAllTime: number;
   totalBorrowedLoansAllTime: number;
   totalLoansRepaidAllTime: number;
   remainingLoansPayableAllTime: number;
+  partner1Config?: { name: string; active: boolean; sharePercent: number; peshgi?: number };
+  partner2Config?: { name: string; active: boolean; sharePercent: number; peshgi?: number };
+  ownerPeshgi?: number;
   profitShareMembers: ReadonlyArray<{
     id: string;
     personName: string;
@@ -745,8 +759,177 @@ export interface AccountingOverviewInput {
   }>;
 }
 
+export function getNextDateKey(dateKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return getTodayDateKey();
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  const ny = next.getUTCFullYear();
+  const nm = String(next.getUTCMonth() + 1).padStart(2, '0');
+  const nd = String(next.getUTCDate()).padStart(2, '0');
+  return `${ny}-${nm}-${nd}`;
+}
+
+/**
+ * Computes the exact 100% 5-way Friday Hisab Profit Split:
+ * - Partner 1 (default 20%, or 0% if inactive)
+ * - Partner 2 (default 20%, or 0% if inactive)
+ * - Business Investment Fund (10% — 100% owner-controlled)
+ * - Allah Fund / Sadqah Amanat (10%)
+ * - Me / Bhai Personal Share (40% + any inactive partner's unallocated %)
+ * Always sums cleanly to 100% of distributable net profit with zero rounding drift.
+ */
+export function calculateFridaySplit(input: {
+  netProfit: number;
+  partner1?: { name?: string; active?: boolean; sharePercent?: number; peshgi?: number };
+  partner2?: { name?: string; active?: boolean; sharePercent?: number; peshgi?: number };
+  ownerPeshgi?: number;
+}): FridaySplitBreakdown {
+  const netProfit = Math.round(Number.isFinite(input.netProfit) ? input.netProfit : 0);
+  const distributableProfit = Math.max(0, netProfit);
+
+  const p1Active = input.partner1 ? input.partner1.active !== false : true;
+  const p2Active = input.partner2 ? input.partner2.active !== false : true;
+
+  const rawP1Pct = p1Active
+    ? Math.min(80, Math.max(0, Number.isFinite(input.partner1?.sharePercent) ? Number(input.partner1!.sharePercent) : 20))
+    : 0;
+  const rawP2Pct = p2Active
+    ? Math.min(
+        Math.max(0, 80 - rawP1Pct),
+        Math.max(0, Number.isFinite(input.partner2?.sharePercent) ? Number(input.partner2!.sharePercent) : 20)
+      )
+    : 0;
+
+  const investmentFundPercent = 10;
+  const allahFundPercent = 10;
+  const ownerPercent = Math.max(0, Math.round((100 - rawP1Pct - rawP2Pct - investmentFundPercent - allahFundPercent) * 100) / 100);
+
+  const partner1Gross = Math.round((distributableProfit * rawP1Pct) / 100);
+  const partner2Gross = Math.round((distributableProfit * rawP2Pct) / 100);
+  const investmentFundShare = Math.round((distributableProfit * investmentFundPercent) / 100);
+  const allahFundShare = Math.round((distributableProfit * allahFundPercent) / 100);
+  const ownerGross = Math.max(
+    0,
+    distributableProfit - partner1Gross - partner2Gross - investmentFundShare - allahFundShare
+  );
+
+  const partner1Peshgi = Math.max(0, Math.round(Number(input.partner1?.peshgi) || 0));
+  const partner2Peshgi = Math.max(0, Math.round(Number(input.partner2?.peshgi) || 0));
+  const ownerPeshgi = Math.max(0, Math.round(Number(input.ownerPeshgi) || 0));
+
+  return {
+    netProfit,
+    distributableProfit,
+    partner1Name: input.partner1?.name?.trim() || 'Partner 1',
+    partner1Active: p1Active,
+    partner1Percent: rawP1Pct,
+    partner1Gross,
+    partner1Peshgi,
+    partner1NetPayable: partner1Gross - partner1Peshgi,
+    partner2Name: input.partner2?.name?.trim() || 'Partner 2',
+    partner2Active: p2Active,
+    partner2Percent: rawP2Pct,
+    partner2Gross,
+    partner2Peshgi,
+    partner2NetPayable: partner2Gross - partner2Peshgi,
+    investmentFundPercent,
+    investmentFundShare,
+    allahFundPercent,
+    allahFundShare,
+    ownerPercent,
+    ownerGross,
+    ownerPeshgi,
+    ownerNetAvailable: ownerGross - ownerPeshgi,
+  };
+}
+
+export function calculateTijoriSummary(input: {
+  investmentEntries: ReadonlyArray<Pick<InvestmentFundEntry, 'entryType' | 'amount'>>;
+  allahEntries: ReadonlyArray<Pick<AllahFundEntry, 'entryType' | 'amount'>>;
+  capitalLoans: ReadonlyArray<Pick<CapitalLoan, 'entryType' | 'amount' | 'repaidAmount'>>;
+  capitalRepayments: ReadonlyArray<Pick<CapitalRepayment, 'amount' | 'fundingSource'>>;
+  settlements: ReadonlyArray<{ ownerNetAvailable: number; ownerDepositedToFund: number }>;
+}): TijoriSummary {
+  let totalOwnInvestment = 0;
+  let totalProfitDeposits = 0;
+  let totalFridayInvestmentAllocations = 0;
+  let totalInvestmentWithdrawals = 0;
+
+  for (const e of input.investmentEntries) {
+    const amt = Math.max(0, Math.round(Number(e.amount) || 0));
+    if (e.entryType === 'own_investment') totalOwnInvestment += amt;
+    else if (e.entryType === 'profit_deposit') totalProfitDeposits += amt;
+    else if (e.entryType === 'friday_allocation') totalFridayInvestmentAllocations += amt;
+    else if (e.entryType === 'withdrawal') totalInvestmentWithdrawals += amt;
+  }
+
+  // Seamlessly carry over any legacy own_capital entries from capital_loans
+  let totalLoansBorrowed = 0;
+  let totalLoansRepaid = 0;
+  let remainingLoansPayable = 0;
+  for (const l of input.capitalLoans) {
+    const amt = Math.max(0, Math.round(Number(l.amount) || 0));
+    const rep = Math.max(0, Math.round(Number(l.repaidAmount) || 0));
+    if (l.entryType === 'borrowed_loan') {
+      totalLoansBorrowed += amt;
+      totalLoansRepaid += rep;
+      remainingLoansPayable += Math.max(0, amt - rep);
+    } else {
+      totalOwnInvestment += Math.max(0, amt - rep);
+    }
+  }
+
+  let repaidFromOwnerProfit = 0;
+  let repaidFromInvestmentFund = 0;
+  for (const r of input.capitalRepayments) {
+    const amt = Math.max(0, Math.round(Number(r.amount) || 0));
+    if (r.fundingSource === 'owner_profit') repaidFromOwnerProfit += amt;
+    else if (r.fundingSource === 'investment_fund') repaidFromInvestmentFund += amt;
+  }
+
+  const investmentFundBalance =
+    totalOwnInvestment +
+    totalProfitDeposits +
+    totalFridayInvestmentAllocations -
+    totalInvestmentWithdrawals -
+    repaidFromInvestmentFund;
+
+  let totalAllahAllocated = 0;
+  let totalSadqahGiven = 0;
+  for (const a of input.allahEntries) {
+    const amt = Math.max(0, Math.round(Number(a.amount) || 0));
+    if (a.entryType === 'friday_allocation') totalAllahAllocated += amt;
+    else if (a.entryType === 'sadqah_given') totalSadqahGiven += amt;
+  }
+  const allahFundBalance = totalAllahAllocated - totalSadqahGiven;
+
+  let ownerSettledPersonalProfit = 0;
+  for (const s of input.settlements) {
+    const netAvail = Math.round(Number(s.ownerNetAvailable) || 0);
+    const deposited = Math.max(0, Math.round(Number(s.ownerDepositedToFund) || 0));
+    ownerSettledPersonalProfit += Math.max(0, netAvail - deposited);
+  }
+  const ownerPersonalProfitBalance =
+    ownerSettledPersonalProfit - totalProfitDeposits - repaidFromOwnerProfit;
+
+  return {
+    investmentFundBalance,
+    totalOwnInvestment,
+    totalProfitDeposits,
+    totalFridayInvestmentAllocations,
+    totalInvestmentWithdrawals,
+    ownerPersonalProfitBalance,
+    allahFundBalance,
+    totalAllahAllocated,
+    totalSadqahGiven,
+    totalLoansBorrowed,
+    totalLoansRepaid,
+    remainingLoansPayable,
+  };
+}
+
 export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
-  const n = (v: number) => (Number.isFinite(v) ? v : 0);
+  const n = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
   const onlineOrdersTotal = Math.round(n(input.onlineOrdersTotal));
   const onlineOrdersCount = Math.max(0, Math.round(n(input.onlineOrdersCount)));
@@ -770,7 +953,7 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
   const fixedStaffSalariesPaid = Math.round(n(input.fixedStaffSalariesPaid));
 
   // Strictly Operating Expenses = Daily Expenses + Fixed Staff Salaries
-  // (Excludes Owner Drawings, Partner Profit Shares, and Loan Repayments)
+  // (Excludes Owner Drawings, Partner Profit Shares, Bank Transfers, Peshgi, and Loan Repayments)
   const totalOperatingExpenses = dailyExpensesTotal + fixedStaffSalariesPaid;
 
   const grossProfit = totalCombinedSales - mandiPurchasesTotal;
@@ -780,8 +963,10 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
   const profitSharePayoutsPaid = Math.round(n(input.profitSharePayoutsPaid));
   const capitalReceivedInPeriod = Math.round(n(input.capitalReceivedInPeriod));
   const loanRepaymentsInPeriod = Math.round(n(input.loanRepaymentsInPeriod));
+  const bankTransfersInPeriod = Math.round(n(input.bankTransfersInPeriod));
+  const peshgiAdvancesInPeriod = Math.round(n(input.peshgiAdvancesInPeriod));
 
-  // Exact Physical Galla Check (Cash in Hand)
+  // Exact Physical Galla Check (Cash in Hand after bank transfers, daily expenses, and mid-week advances)
   const cashIn =
     capitalReceivedInPeriod +
     onlinePaidCash +
@@ -793,10 +978,16 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
     supplierPaymentsPaid +
     dailyExpensesTotal +
     fixedStaffSalariesPaid +
+    bankTransfersInPeriod +
+    peshgiAdvancesInPeriod +
     ownerDrawingsPaid +
     profitSharePayoutsPaid +
     loanRepaymentsInPeriod;
   const gallaCashInHand = cashIn - cashOut;
+
+  const investmentFundBalance = Math.round(n(input.investmentFundBalance));
+  const allahFundBalance = Math.round(n(input.allahFundBalance));
+  const ownerPersonalProfitBalance = Math.round(n(input.ownerPersonalProfitBalance));
 
   const totalOwnCapitalAllTime = Math.round(n(input.totalOwnCapitalAllTime));
   const totalBorrowedLoansAllTime = Math.round(n(input.totalBorrowedLoansAllTime));
@@ -823,6 +1014,13 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
       };
     });
 
+  const fridaySplitPreview = calculateFridaySplit({
+    netProfit: netBusinessProfit,
+    partner1: input.partner1Config,
+    partner2: input.partner2Config,
+    ownerPeshgi: input.ownerPeshgi,
+  });
+
   return {
     onlineOrdersCount,
     onlineOrdersTotal,
@@ -847,13 +1045,19 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
     profitSharePayoutsPaid,
     capitalReceivedInPeriod,
     loanRepaymentsInPeriod,
+    bankTransfersInPeriod,
+    peshgiAdvancesInPeriod,
     gallaCashInHand,
+    investmentFundBalance,
+    allahFundBalance,
+    ownerPersonalProfitBalance,
     totalOwnCapitalAllTime,
     totalBorrowedLoansAllTime,
     totalCapitalAndLoansAllTime,
     totalLoansRepaidAllTime,
     remainingLoansPayableAllTime,
     partnerShareSplits,
+    fridaySplitPreview,
   };
 }
 

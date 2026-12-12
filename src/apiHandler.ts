@@ -1,7 +1,10 @@
 import { DEFAULT_SETTINGS } from './data/defaultSettings';
 import type {
   AdminReview,
+  AllahFundEntry,
+  AllahFundEntryType,
   ArchivedOrdersDay,
+  BankTransfer,
   BusinessSettings,
   CapitalEntryType,
   CapitalLoan,
@@ -17,19 +20,29 @@ import type {
   EquityPayoutType,
   Expense,
   ExpenseCategory,
+  FridayHisabSummary,
+  FridaySettlement,
+  InvestmentFundEntry,
+  InvestmentFundEntryType,
   OnlinePaymentMode,
   Order,
   OrderItem,
   OrderStatus,
+  OwnerSettlementDisposition,
+  PartnerSlot,
+  PartnerStatus,
   PaymentMethod,
   PaymentStatus,
+  PeshgiAdvance,
   Product,
   ProductCategory,
   ProductUnit,
   Purchase,
+  QarzFundingSource,
   Rider,
   SalesChannel,
   StaffPartner,
+  StaffPayCycle,
   Supplier,
   SupplierPayment,
   TeamPayType,
@@ -37,8 +50,11 @@ import type {
   UdhaarChannel,
 } from './types';
 import {
+  calculateFridaySplit,
   calculateSalesProfitOverview,
+  calculateTijoriSummary,
   computeReviewSummary,
+  getNextDateKey,
   getTodayDateKey,
   getYesterdayDateKey,
   normalizeCustomerKhataKey,
@@ -164,6 +180,16 @@ const VALID_CAPITAL_ENTRY_TYPES = new Set<CapitalEntryType>(['own_capital', 'bor
 const VALID_TEAM_ROLES = new Set<TeamRole>(['staff', 'partner', 'owner']);
 const VALID_TEAM_PAY_TYPES = new Set<TeamPayType>(['fixed_salary', 'profit_share', 'owner_drawing']);
 const VALID_EQUITY_PAYOUT_TYPES = new Set<EquityPayoutType>(['salary', 'profit_share', 'owner_drawing']);
+const VALID_STAFF_PAY_CYCLES = new Set<StaffPayCycle>(['daily', 'weekly', 'monthly']);
+const VALID_PARTNER_STATUSES = new Set<PartnerStatus>(['active', 'inactive']);
+const VALID_PARTNER_SLOTS = new Set<PartnerSlot>(['partner_1', 'partner_2', '']);
+const VALID_INVESTMENT_ENTRY_TYPES = new Set<InvestmentFundEntryType>([
+  'own_investment',
+  'profit_deposit',
+  'friday_allocation',
+  'withdrawal',
+]);
+const VALID_QARZ_FUNDING_SOURCES = new Set<QarzFundingSource>(['galla', 'owner_profit', 'investment_fund']);
 
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
 const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
@@ -419,10 +445,106 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   );
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_equity_payouts_date_key ON equity_payouts(date_key DESC)');
 
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS bank_transfers (
+      id TEXT PRIMARY KEY,
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_bank_transfers_date_key ON bank_transfers(date_key DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS investment_fund_entries (
+      id TEXT PRIMARY KEY,
+      entry_type TEXT NOT NULL,
+      amount REAL NOT NULL,
+      purpose TEXT NOT NULL DEFAULT '',
+      settlement_id TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_investment_fund_date_key ON investment_fund_entries(date_key DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS allah_fund_entries (
+      id TEXT PRIMARY KEY,
+      entry_type TEXT NOT NULL,
+      amount REAL NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      settlement_id TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_allah_fund_date_key ON allah_fund_entries(date_key DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS peshgi_advances (
+      id TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL DEFAULT '',
+      person_name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'staff',
+      amount REAL NOT NULL,
+      date_key TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      settled_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_peshgi_date_key ON peshgi_advances(date_key DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_peshgi_settled ON peshgi_advances(settled_id)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS friday_settlements (
+      id TEXT PRIMARY KEY,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      combined_sales REAL NOT NULL DEFAULT 0,
+      mandi_purchases REAL NOT NULL DEFAULT 0,
+      daily_expenses REAL NOT NULL DEFAULT 0,
+      staff_salaries REAL NOT NULL DEFAULT 0,
+      net_profit REAL NOT NULL DEFAULT 0,
+      partner1_name TEXT NOT NULL DEFAULT 'Partner 1',
+      partner1_percent REAL NOT NULL DEFAULT 20,
+      partner1_gross REAL NOT NULL DEFAULT 0,
+      partner1_peshgi REAL NOT NULL DEFAULT 0,
+      partner1_net_payable REAL NOT NULL DEFAULT 0,
+      partner2_name TEXT NOT NULL DEFAULT 'Partner 2',
+      partner2_percent REAL NOT NULL DEFAULT 20,
+      partner2_gross REAL NOT NULL DEFAULT 0,
+      partner2_peshgi REAL NOT NULL DEFAULT 0,
+      partner2_net_payable REAL NOT NULL DEFAULT 0,
+      investment_fund_share REAL NOT NULL DEFAULT 0,
+      allah_fund_share REAL NOT NULL DEFAULT 0,
+      owner_percent REAL NOT NULL DEFAULT 40,
+      owner_gross REAL NOT NULL DEFAULT 0,
+      owner_peshgi REAL NOT NULL DEFAULT 0,
+      owner_net_available REAL NOT NULL DEFAULT 0,
+      owner_disposition TEXT NOT NULL DEFAULT 'personal',
+      owner_deposited_to_fund REAL NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      settled_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_friday_settlements_end ON friday_settlements(period_end DESC)');
+
   // 2. Idempotent column additions for existing D1 tables (never drops tables or data)
   await safeRun(db, 'ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1');
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN channel TEXT NOT NULL DEFAULT 'offline_dukaan'");
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN order_id TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE capital_repayments ADD COLUMN funding_source TEXT NOT NULL DEFAULT 'galla'");
+  await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN pay_cycle TEXT NOT NULL DEFAULT 'monthly'");
+  await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN partner_slot TEXT NOT NULL DEFAULT ''");
 
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0');
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0');
@@ -1712,11 +1834,16 @@ function mapCapitalLoanRow(row: Record<string, unknown>): CapitalLoan {
 }
 
 function mapCapitalRepaymentRow(row: Record<string, unknown>): CapitalRepayment {
+  const rawSource = String(row.funding_source ?? 'galla');
+  const fundingSource: QarzFundingSource = VALID_QARZ_FUNDING_SOURCES.has(rawSource as QarzFundingSource)
+    ? (rawSource as QarzFundingSource)
+    : 'galla';
   return {
     id: String(row.id),
     capitalId: String(row.capital_id ?? ''),
     personName: String(row.person_name ?? ''),
     amount: Number(row.amount ?? 0),
+    fundingSource,
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
@@ -1730,11 +1857,24 @@ function mapStaffPartnerRow(row: Record<string, unknown>): StaffPartner {
   const payType: TeamPayType = VALID_TEAM_PAY_TYPES.has(rawPay as TeamPayType)
     ? (rawPay as TeamPayType)
     : 'fixed_salary';
+  const rawCycle = String(row.pay_cycle ?? 'monthly');
+  const payCycle: StaffPayCycle = VALID_STAFF_PAY_CYCLES.has(rawCycle as StaffPayCycle)
+    ? (rawCycle as StaffPayCycle)
+    : 'monthly';
+  const rawStatus = String(row.status ?? 'active');
+  const status: PartnerStatus = rawStatus === 'inactive' ? 'inactive' : 'active';
+  const rawSlot = String(row.partner_slot ?? '');
+  const partnerSlot: PartnerSlot = VALID_PARTNER_SLOTS.has(rawSlot as PartnerSlot)
+    ? (rawSlot as PartnerSlot)
+    : '';
   return {
     id: String(row.id),
     personName: String(row.person_name ?? ''),
     role,
     payType,
+    payCycle,
+    status,
+    partnerSlot,
     sharePercentOrSalary: Number(row.share_percent_or_salary ?? 0),
     phone: String(row.phone ?? ''),
     createdAt: row.created_at,
@@ -1758,6 +1898,354 @@ function mapEquityPayoutRow(row: Record<string, unknown>): EquityPayout {
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
+  };
+}
+
+function mapBankTransferRow(row: Record<string, unknown>): BankTransfer {
+  return {
+    id: String(row.id),
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapInvestmentFundRow(row: Record<string, unknown>): InvestmentFundEntry {
+  const rawType = String(row.entry_type ?? 'own_investment');
+  const entryType: InvestmentFundEntryType = VALID_INVESTMENT_ENTRY_TYPES.has(rawType as InvestmentFundEntryType)
+    ? (rawType as InvestmentFundEntryType)
+    : 'own_investment';
+  return {
+    id: String(row.id),
+    entryType,
+    amount: Number(row.amount ?? 0),
+    purpose: String(row.purpose ?? ''),
+    settlementId: String(row.settlement_id ?? ''),
+    dateKey: String(row.date_key ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapAllahFundRow(row: Record<string, unknown>): AllahFundEntry {
+  const rawType = String(row.entry_type ?? 'friday_allocation');
+  const entryType: AllahFundEntryType = rawType === 'sadqah_given' ? 'sadqah_given' : 'friday_allocation';
+  return {
+    id: String(row.id),
+    entryType,
+    amount: Number(row.amount ?? 0),
+    note: String(row.note ?? ''),
+    settlementId: String(row.settlement_id ?? ''),
+    dateKey: String(row.date_key ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapPeshgiRow(row: Record<string, unknown>): PeshgiAdvance {
+  const rawRole = String(row.role ?? 'staff');
+  const role: TeamRole = VALID_TEAM_ROLES.has(rawRole as TeamRole) ? (rawRole as TeamRole) : 'staff';
+  return {
+    id: String(row.id),
+    personId: String(row.person_id ?? ''),
+    personName: String(row.person_name ?? ''),
+    role,
+    amount: Number(row.amount ?? 0),
+    dateKey: String(row.date_key ?? ''),
+    note: String(row.note ?? ''),
+    settledId: String(row.settled_id ?? ''),
+    createdAt: row.created_at,
+  };
+}
+
+function mapFridaySettlementRow(row: Record<string, unknown>): FridaySettlement {
+  const rawDisp = String(row.owner_disposition ?? 'personal');
+  const ownerDisposition: OwnerSettlementDisposition =
+    rawDisp === 'investment_fund' ? 'investment_fund' : 'personal';
+  return {
+    id: String(row.id),
+    periodStart: String(row.period_start ?? ''),
+    periodEnd: String(row.period_end ?? ''),
+    combinedSales: Number(row.combined_sales ?? 0),
+    mandiPurchases: Number(row.mandi_purchases ?? 0),
+    dailyExpenses: Number(row.daily_expenses ?? 0),
+    staffSalaries: Number(row.staff_salaries ?? 0),
+    netProfit: Number(row.net_profit ?? 0),
+    partner1Name: String(row.partner1_name ?? 'Partner 1'),
+    partner1Percent: Number(row.partner1_percent ?? 20),
+    partner1Gross: Number(row.partner1_gross ?? 0),
+    partner1Peshgi: Number(row.partner1_peshgi ?? 0),
+    partner1NetPayable: Number(row.partner1_net_payable ?? 0),
+    partner2Name: String(row.partner2_name ?? 'Partner 2'),
+    partner2Percent: Number(row.partner2_percent ?? 20),
+    partner2Gross: Number(row.partner2_gross ?? 0),
+    partner2Peshgi: Number(row.partner2_peshgi ?? 0),
+    partner2NetPayable: Number(row.partner2_net_payable ?? 0),
+    investmentFundShare: Number(row.investment_fund_share ?? 0),
+    allahFundShare: Number(row.allah_fund_share ?? 0),
+    ownerPercent: Number(row.owner_percent ?? 40),
+    ownerGross: Number(row.owner_gross ?? 0),
+    ownerPeshgi: Number(row.owner_peshgi ?? 0),
+    ownerNetAvailable: Number(row.owner_net_available ?? 0),
+    ownerDisposition,
+    ownerDepositedToFund: Number(row.owner_deposited_to_fund ?? 0),
+    note: String(row.note ?? ''),
+    settledAt: row.settled_at ? String(row.settled_at) : undefined,
+  };
+}
+
+function resolvePartnerSlotConfigs(members: ReadonlyArray<StaffPartner>) {
+  const explicit1 = members.find((m) => m.partnerSlot === 'partner_1' || m.id === 'partner_1');
+  const explicit2 = members.find((m) => m.partnerSlot === 'partner_2' || m.id === 'partner_2');
+  const fallbackPartners = members.filter(
+    (m) => m.role === 'partner' && m.id !== explicit1?.id && m.id !== explicit2?.id
+  );
+  const p1 = explicit1 ?? fallbackPartners[0];
+  const p2 = explicit2 ?? fallbackPartners[1];
+
+  return {
+    partner1: {
+      id: p1?.id || 'partner_1',
+      name: p1?.personName || 'Partner 1',
+      active: p1 ? p1.status !== 'inactive' : true,
+      sharePercent: p1 ? p1.sharePercentOrSalary : 20,
+    },
+    partner2: {
+      id: p2?.id || 'partner_2',
+      name: p2?.personName || 'Partner 2',
+      active: p2 ? p2.status !== 'inactive' : true,
+      sharePercent: p2 ? p2.sharePercentOrSalary : 20,
+    },
+  };
+}
+
+async function computeTijoriSnapshot(db: D1DatabaseLike) {
+  const [invRes, allahRes, loansRes, repRes, settRes] = await Promise.all([
+    db.prepare('SELECT * FROM investment_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
+    db.prepare('SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
+    db.prepare('SELECT * FROM capital_loans ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
+    db.prepare('SELECT * FROM capital_repayments ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
+    db.prepare('SELECT * FROM friday_settlements ORDER BY period_end DESC, settled_at DESC LIMIT 120').all(),
+  ]);
+  const investmentEntries = (invRes.results ?? []).map(mapInvestmentFundRow);
+  const allahEntries = (allahRes.results ?? []).map(mapAllahFundRow);
+  const loans = (loansRes.results ?? []).map(mapCapitalLoanRow);
+  const repayments = (repRes.results ?? []).map(mapCapitalRepaymentRow);
+  const settlements = (settRes.results ?? []).map(mapFridaySettlementRow);
+  const summary = calculateTijoriSummary({
+    investmentEntries,
+    allahEntries,
+    capitalLoans: loans,
+    capitalRepayments: repayments,
+    settlements,
+  });
+  return { summary, investmentEntries, allahEntries, loans, repayments, settlements };
+}
+
+async function computeFridayHisabSnapshot(
+  db: D1DatabaseLike,
+  requestedEnd?: string
+): Promise<FridayHisabSummary> {
+  const today = getTodayDateKey();
+  const periodEnd = requestedEnd && isValidDateKey(requestedEnd) ? requestedEnd : today;
+
+  const [settRes, membersRes, openPeshgiRes] = await Promise.all([
+    db.prepare('SELECT * FROM friday_settlements ORDER BY period_end DESC, settled_at DESC LIMIT 100').all(),
+    db.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
+    db.prepare("SELECT * FROM peshgi_advances WHERE COALESCE(settled_id, '') = '' ORDER BY date_key DESC, created_at DESC LIMIT 300").all(),
+  ]);
+
+  const settlements = (settRes.results ?? []).map(mapFridaySettlementRow);
+  const latestSettlement = settlements[0] ?? null;
+  const alreadySettledUpTo = latestSettlement ? latestSettlement.periodEnd : null;
+
+  let periodStart: string;
+  if (alreadySettledUpTo) {
+    periodStart = getNextDateKey(alreadySettledUpTo);
+  } else {
+    const earliestDatesRes = await Promise.all([
+      db.prepare("SELECT MIN(date_key) AS min_d FROM orders WHERE status != 'cancelled'").first<{ min_d: string | null }>(),
+      db.prepare('SELECT MIN(date_key) AS min_d FROM channel_sales').first<{ min_d: string | null }>(),
+      db.prepare('SELECT MIN(date_key) AS min_d FROM purchases').first<{ min_d: string | null }>(),
+      db.prepare('SELECT MIN(date_key) AS min_d FROM expenses').first<{ min_d: string | null }>(),
+      db.prepare("SELECT MIN(date_key) AS min_d FROM customer_credit WHERE COALESCE(order_id, '') = ''").first<{ min_d: string | null }>(),
+      db.prepare("SELECT MIN(date_key) AS min_d FROM equity_payouts WHERE payout_type = 'salary'").first<{ min_d: string | null }>(),
+    ]);
+    const candidates = earliestDatesRes
+      .map((r) => r?.min_d)
+      .filter((d): d is string => typeof d === 'string' && isValidDateKey(d));
+    if (candidates.length > 0) {
+      candidates.sort();
+      periodStart = candidates[0];
+    } else {
+      const startObj = new Date();
+      startObj.setDate(startObj.getDate() - 6);
+      periodStart = getTodayDateKey(startObj);
+    }
+  }
+
+  const hasUnsettledPeriod = periodStart <= periodEnd;
+  const members = (membersRes.results ?? []).map(mapStaffPartnerRow);
+  const { partner1, partner2 } = resolvePartnerSlotConfigs(members);
+  const unsettledPeshgi = (openPeshgiRes.results ?? []).map(mapPeshgiRow);
+
+  let partner1Peshgi = 0;
+  let partner2Peshgi = 0;
+  let ownerPeshgi = 0;
+  for (const p of unsettledPeshgi) {
+    if (p.dateKey > periodEnd) continue;
+    const pNameLower = p.personName.trim().toLowerCase();
+    if (p.role === 'owner' || p.personId === 'owner') {
+      ownerPeshgi += p.amount;
+    } else if (
+      p.personId === partner1.id ||
+      p.personId === 'partner_1' ||
+      pNameLower === partner1.name.trim().toLowerCase()
+    ) {
+      partner1Peshgi += p.amount;
+    } else if (
+      p.personId === partner2.id ||
+      p.personId === 'partner_2' ||
+      pNameLower === partner2.name.trim().toLowerCase()
+    ) {
+      partner2Peshgi += p.amount;
+    }
+  }
+
+  let onlineOrdersTotal = 0;
+  let dukaanNaqad = 0;
+  let phadiNaqad = 0;
+  let manualUdhaarSales = 0;
+  let mandiPurchases = 0;
+  let dailyExpenses = 0;
+  let staffSalaries = 0;
+
+  if (hasUnsettledPeriod) {
+    const [ordRow, archRows, chRows, manualCreditRow, purRow, expRow, salRow] = await Promise.all([
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(total), 0) AS total_sales
+           FROM orders
+           WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_sales: number }>(),
+      db
+        .prepare(
+          `SELECT compressed_payload, total_sales
+           FROM archived_orders
+           WHERE date_key >= ? AND date_key <= ?`
+        )
+        .bind(periodStart, periodEnd)
+        .all<{ compressed_payload: string; total_sales: number }>(),
+      db
+        .prepare(
+          `SELECT channel, COALESCE(SUM(amount), 0) AS total_amount
+           FROM channel_sales
+           WHERE date_key >= ? AND date_key <= ?
+           GROUP BY channel`
+        )
+        .bind(periodStart, periodEnd)
+        .all<{ channel: string; total_amount: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount_due), 0) AS total_manual
+           FROM customer_credit
+           WHERE date_key >= ? AND date_key <= ? AND COALESCE(order_id, '') = ''`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_manual: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(total_amount), 0) AS total_pur
+           FROM purchases
+           WHERE date_key >= ? AND date_key <= ?`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_pur: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount), 0) AS total_exp
+           FROM expenses
+           WHERE date_key >= ? AND date_key <= ?`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_exp: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount), 0) AS total_sal
+           FROM equity_payouts
+           WHERE date_key >= ? AND date_key <= ? AND payout_type = 'salary'`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_sal: number }>(),
+    ]);
+
+    onlineOrdersTotal = Math.round(Number(ordRow?.total_sales ?? 0));
+    for (const r of archRows.results ?? []) {
+      if (r.compressed_payload) {
+        try {
+          const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              if (item.st !== 'cancelled') onlineOrdersTotal += Math.round(Number(item.t || 0));
+            }
+            continue;
+          }
+        } catch {
+          // fallback below
+        }
+      }
+      onlineOrdersTotal += Math.round(Number(r.total_sales || 0));
+    }
+
+    for (const r of chRows.results ?? []) {
+      const amt = Math.round(Number(r.total_amount || 0));
+      if (String(r.channel) === 'mandi_phadi') phadiNaqad += amt;
+      else dukaanNaqad += amt;
+    }
+
+    manualUdhaarSales = Math.round(Number(manualCreditRow?.total_manual ?? 0));
+    mandiPurchases = Math.round(Number(purRow?.total_pur ?? 0));
+    dailyExpenses = Math.round(Number(expRow?.total_exp ?? 0));
+    staffSalaries = Math.round(Number(salRow?.total_sal ?? 0));
+  }
+
+  const combinedSales = onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales;
+  const netProfit = combinedSales - mandiPurchases - dailyExpenses - staffSalaries;
+
+  const split = calculateFridaySplit({
+    netProfit,
+    partner1: {
+      name: partner1.name,
+      active: partner1.active,
+      sharePercent: partner1.sharePercent,
+      peshgi: partner1Peshgi,
+    },
+    partner2: {
+      name: partner2.name,
+      active: partner2.active,
+      sharePercent: partner2.sharePercent,
+      peshgi: partner2Peshgi,
+    },
+    ownerPeshgi,
+  });
+
+  return {
+    periodStart,
+    periodEnd,
+    alreadySettledUpTo,
+    hasUnsettledPeriod,
+    combinedSales,
+    onlineOrdersTotal,
+    dukaanNaqad,
+    phadiNaqad,
+    manualUdhaarSales,
+    mandiPurchases,
+    dailyExpenses,
+    staffSalaries,
+    split,
+    unsettledPeshgi,
+    settlements,
   };
 }
 
@@ -4706,13 +5194,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (repayCapitalMatch && method === 'POST') {
         const capitalId = decodeURIComponent(repayCapitalMatch[1]).trim();
         if (!capitalId || capitalId.length > 100) return errorResponse('Invalid capital ID');
-        const body = await readJsonBody<{ amount?: number; dateKey?: string; note?: string }>(
-          request,
-          ADMIN_JSON_MAX_BYTES
-        );
+        const body = await readJsonBody<{
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+          fundingSource?: QarzFundingSource;
+        }>(request, ADMIN_JSON_MAX_BYTES);
         const amount = Math.round(Number(body?.amount));
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         const note = String(body?.note || '').trim().slice(0, 300);
+        const fundingSource: QarzFundingSource =
+          body?.fundingSource && VALID_QARZ_FUNDING_SOURCES.has(body.fundingSource)
+            ? body.fundingSource
+            : 'galla';
         if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000 || !isValidDateKey(dateKey)) {
           return errorResponse('Valid positive repayment amount and date are required');
         }
@@ -4731,9 +5225,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         await env.DB.batch([
           env.DB.prepare('UPDATE capital_loans SET repaid_amount = ? WHERE id = ?').bind(nextRepaid, capitalId),
           env.DB.prepare(
-            `INSERT INTO capital_repayments (id, capital_id, person_name, amount, date_key, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
-          ).bind(repaymentId, capitalId, loan.personName, amount, dateKey, note || 'Repayment'),
+            `INSERT INTO capital_repayments (id, capital_id, person_name, amount, funding_source, date_key, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(repaymentId, capitalId, loan.personName, amount, fundingSource, dateKey, note || 'Qarz Wapsi'),
         ]);
         return jsonResponse(
           {
@@ -4743,8 +5237,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               capitalId,
               personName: loan.personName,
               amount,
+              fundingSource,
               dateKey,
-              note: note || 'Repayment',
+              note: note || 'Qarz Wapsi',
             },
             loan: {
               ...loan,
@@ -4785,12 +5280,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           personName?: string;
           role?: TeamRole;
           payType?: TeamPayType;
+          payCycle?: StaffPayCycle;
+          status?: PartnerStatus;
+          partnerSlot?: PartnerSlot;
           sharePercentOrSalary?: number;
           phone?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const personName = String(body?.personName || '').trim().slice(0, 100);
         const role = body?.role;
         const payType = body?.payType;
+        const payCycle: StaffPayCycle =
+          body?.payCycle && VALID_STAFF_PAY_CYCLES.has(body.payCycle) ? body.payCycle : 'monthly';
+        const status: PartnerStatus =
+          body?.status && VALID_PARTNER_STATUSES.has(body.status) ? body.status : 'active';
+        const partnerSlot: PartnerSlot =
+          body?.partnerSlot && VALID_PARTNER_SLOTS.has(body.partnerSlot) ? body.partnerSlot : '';
         const val = Number(body?.sharePercentOrSalary ?? 0);
         const phone = String(body?.phone || '').trim().slice(0, 32);
 
@@ -4811,27 +5315,40 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const id = (
           idFromPath ||
           body?.id?.trim() ||
-          `sp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+          (partnerSlot ? partnerSlot : `sp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`)
         ).slice(0, 100);
         const cleanVal = payType === 'profit_share' ? Math.round(val * 100) / 100 : Math.round(val);
 
         await env.DB.prepare(
-          `INSERT INTO staff_partners (id, person_name, role, pay_type, share_percent_or_salary, phone, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+          `INSERT INTO staff_partners (id, person_name, role, pay_type, pay_cycle, status, partner_slot, share_percent_or_salary, phone, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              person_name = excluded.person_name,
              role = excluded.role,
              pay_type = excluded.pay_type,
+             pay_cycle = excluded.pay_cycle,
+             status = excluded.status,
+             partner_slot = excluded.partner_slot,
              share_percent_or_salary = excluded.share_percent_or_salary,
              phone = excluded.phone`
         )
-          .bind(id, personName, role, payType, cleanVal, phone)
+          .bind(id, personName, role, payType, payCycle, status, partnerSlot, cleanVal, phone)
           .run();
 
         return jsonResponse(
           {
             ok: true,
-            member: { id, personName, role, payType, sharePercentOrSalary: cleanVal, phone },
+            member: {
+              id,
+              personName,
+              role,
+              payType,
+              payCycle,
+              status,
+              partnerSlot,
+              sharePercentOrSalary: cleanVal,
+              phone,
+            },
           },
           method === 'POST' ? 201 : 200
         );
@@ -4909,6 +5426,454 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
+      // Business Bank Transfer Log (Daily cash deposited from Galla to Business Bank Account)
+      if (path === '/api/admin/bank-transfers' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM bank_transfers ORDER BY date_key DESC, created_at DESC LIMIT 300'
+        ).all();
+        return jsonResponse({ transfers: (res.results ?? []).map(mapBankTransferRow) });
+      }
+
+      if (path === '/api/admin/bank-transfers' && method === 'POST') {
+        const body = await readJsonBody<{ amount?: number; dateKey?: string; note?: string }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000 || !isValidDateKey(dateKey)) {
+          return errorResponse('Valid positive transfer amount and date are required');
+        }
+        const id = `bt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await env.DB.prepare(
+          `INSERT INTO bank_transfers (id, amount, date_key, note, created_at)
+           VALUES (?, ?, ?, ?, datetime('now'))`
+        )
+          .bind(id, amount, dateKey, note || 'Galla to Business Bank Account')
+          .run();
+        return jsonResponse(
+          { ok: true, transfer: { id, amount, dateKey, note: note || 'Galla to Business Bank Account' } },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/bank-transfers/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/bank-transfers/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid bank transfer ID');
+        await env.DB.prepare('DELETE FROM bank_transfers WHERE id = ?').bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+
+      // Tijori & Qarz (Owner Investment Fund + Allah Fund + Owner Qarz Snapshot)
+      if (path === '/api/admin/tijori' && method === 'GET') {
+        const snap = await computeTijoriSnapshot(env.DB);
+        return jsonResponse({
+          summary: snap.summary,
+          investmentEntries: snap.investmentEntries,
+          allahEntries: snap.allahEntries,
+          loans: snap.loans,
+          repayments: snap.repayments,
+        });
+      }
+
+      if (path === '/api/admin/investment-fund' && method === 'POST') {
+        const body = await readJsonBody<{
+          entryType?: InvestmentFundEntryType;
+          amount?: number;
+          purpose?: string;
+          dateKey?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const entryType = body?.entryType;
+        const amount = Math.round(Number(body?.amount));
+        const purpose = String(body?.purpose || '').trim().slice(0, 300);
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        if (
+          !entryType ||
+          !['own_investment', 'profit_deposit', 'withdrawal'].includes(entryType) ||
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          amount > 100_000_000 ||
+          !isValidDateKey(dateKey)
+        ) {
+          return errorResponse('Valid entry type, positive amount, and date are required');
+        }
+        if (entryType === 'withdrawal' && !purpose) {
+          return errorResponse('Please enter a purpose/reason for withdrawing from Investment Fund');
+        }
+        const id = `inv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const finalPurpose =
+          purpose ||
+          (entryType === 'own_investment'
+            ? 'Owner Own Investment Deposit'
+            : 'Owner Personal Profit Deposited to Business Account');
+        await env.DB.prepare(
+          `INSERT INTO investment_fund_entries (id, entry_type, amount, purpose, settlement_id, date_key, created_at)
+           VALUES (?, ?, ?, ?, '', ?, datetime('now'))`
+        )
+          .bind(id, entryType, amount, finalPurpose, dateKey)
+          .run();
+        return jsonResponse(
+          { ok: true, entry: { id, entryType, amount, purpose: finalPurpose, settlementId: '', dateKey } },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/investment-fund/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/investment-fund/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid entry ID');
+        await env.DB.prepare("DELETE FROM investment_fund_entries WHERE id = ? AND COALESCE(settlement_id, '') = ''")
+          .bind(id)
+          .run();
+        return jsonResponse({ ok: true });
+      }
+
+      if (path === '/api/admin/allah-fund/give' && method === 'POST') {
+        const body = await readJsonBody<{ amount?: number; dateKey?: string; note?: string }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000 || !isValidDateKey(dateKey)) {
+          return errorResponse('Valid positive Sadqah amount and date are required');
+        }
+        const id = `sadqah_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await env.DB.prepare(
+          `INSERT INTO allah_fund_entries (id, entry_type, amount, note, settlement_id, date_key, created_at)
+           VALUES (?, 'sadqah_given', ?, ?, '', ?, datetime('now'))`
+        )
+          .bind(id, amount, note || 'Sadqah distributed', dateKey)
+          .run();
+        return jsonResponse(
+          { ok: true, entry: { id, entryType: 'sadqah_given', amount, note: note || 'Sadqah distributed', dateKey } },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/allah-fund/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/allah-fund/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid Allah Fund entry ID');
+        await env.DB.prepare("DELETE FROM allah_fund_entries WHERE id = ? AND COALESCE(settlement_id, '') = ''")
+          .bind(id)
+          .run();
+        return jsonResponse({ ok: true });
+      }
+
+      // Mid-Week Peshgi / Cash Advances & Staff Salary Payment (with auto Peshgi deduction)
+      if (path === '/api/admin/peshgi' && method === 'GET') {
+        const res = await env.DB.prepare(
+          'SELECT * FROM peshgi_advances ORDER BY date_key DESC, created_at DESC LIMIT 400'
+        ).all();
+        return jsonResponse({ advances: (res.results ?? []).map(mapPeshgiRow) });
+      }
+
+      if (path === '/api/admin/peshgi' && method === 'POST') {
+        const body = await readJsonBody<{
+          personId?: string;
+          personName?: string;
+          role?: TeamRole;
+          amount?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personId = String(body?.personId || '').trim().slice(0, 100);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const role = body?.role;
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 300);
+        if (
+          !personName ||
+          !role ||
+          !VALID_TEAM_ROLES.has(role) ||
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          amount > 50_000_000 ||
+          !isValidDateKey(dateKey)
+        ) {
+          return errorResponse('Valid person, role, positive amount, and date are required');
+        }
+        const id = `psh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        await env.DB.prepare(
+          `INSERT INTO peshgi_advances (id, person_id, person_name, role, amount, date_key, note, settled_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, '', datetime('now'))`
+        )
+          .bind(id, personId, personName, role, amount, dateKey, note || 'Mid-week Peshgi')
+          .run();
+        return jsonResponse(
+          {
+            ok: true,
+            advance: {
+              id,
+              personId,
+              personName,
+              role,
+              amount,
+              dateKey,
+              note: note || 'Mid-week Peshgi',
+              settledId: '',
+            },
+          },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/peshgi/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/peshgi/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid Peshgi ID');
+        await env.DB.prepare("DELETE FROM peshgi_advances WHERE id = ? AND COALESCE(settled_id, '') = ''")
+          .bind(id)
+          .run();
+        return jsonResponse({ ok: true });
+      }
+
+      if (path === '/api/admin/staff-salary-pay' && method === 'POST') {
+        const body = await readJsonBody<{
+          personId?: string;
+          personName?: string;
+          grossSalary?: number;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personId = String(body?.personId || '').trim().slice(0, 100);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const grossSalary = Math.round(Number(body?.grossSalary));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const note = String(body?.note || '').trim().slice(0, 260);
+        if (
+          !personName ||
+          !Number.isFinite(grossSalary) ||
+          grossSalary <= 0 ||
+          grossSalary > 50_000_000 ||
+          !isValidDateKey(dateKey)
+        ) {
+          return errorResponse('Valid worker name, positive salary amount, and date are required');
+        }
+
+        // Find open Peshgi advances for this staff member and automatically deduct them
+        const openRes = await env.DB.prepare(
+          `SELECT * FROM peshgi_advances
+           WHERE role = 'staff' AND COALESCE(settled_id, '') = ''
+             AND (person_id = ? OR LOWER(TRIM(person_name)) = LOWER(TRIM(?)))`
+        )
+          .bind(personId || '__none__', personName)
+          .all();
+        const openAdvances = (openRes.results ?? []).map(mapPeshgiRow);
+        const peshgiDeducted = openAdvances.reduce((s, a) => s + Math.round(a.amount), 0);
+        const netPaidNow = Math.max(0, grossSalary - peshgiDeducted);
+        const payoutId = `sal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const fullNote =
+          peshgiDeducted > 0
+            ? `${note ? `${note} · ` : ''}Gross Rs ${grossSalary} − Peshgi Rs ${peshgiDeducted} = Net Cash Rs ${netPaidNow}`
+            : note || 'Staff Salary';
+
+        const statements = [
+          env.DB.prepare(
+            `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
+             VALUES (?, ?, ?, 'staff', 'salary', ?, ?, ?, datetime('now'))`
+          ).bind(payoutId, personId, personName, grossSalary, dateKey, fullNote),
+          ...openAdvances.map((a) =>
+            env.DB.prepare('UPDATE peshgi_advances SET settled_id = ? WHERE id = ?').bind(payoutId, a.id)
+          ),
+        ];
+        await env.DB.batch(statements);
+
+        return jsonResponse(
+          {
+            ok: true,
+            payout: {
+              id: payoutId,
+              personId,
+              personName,
+              role: 'staff',
+              payoutType: 'salary',
+              amount: grossSalary,
+              dateKey,
+              note: fullNote,
+            },
+            peshgiDeducted,
+            netPaidNow,
+            netCashPaid: netPaidNow,
+          },
+          201
+        );
+      }
+
+      // Friday Hisab (Weekly Unsettled Period & 100% 5-Way Settlement Lock)
+      if (path === '/api/admin/friday-hisab' && method === 'GET') {
+        const requestedEnd =
+          url.searchParams.get('end')?.trim() ||
+          url.searchParams.get('endDate')?.trim() ||
+          undefined;
+        const summary = await computeFridayHisabSnapshot(env.DB, requestedEnd);
+        return jsonResponse(summary);
+      }
+
+      if (path === '/api/admin/friday-hisab/settle' && method === 'POST') {
+        const body = await readJsonBody<{
+          periodEnd?: string;
+          ownerDisposition?: OwnerSettlementDisposition;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const requestedEnd = body?.periodEnd?.trim() || getTodayDateKey();
+        if (!isValidDateKey(requestedEnd)) {
+          return errorResponse('Valid settlement end date (YYYY-MM-DD) is required');
+        }
+        const ownerDisposition: OwnerSettlementDisposition =
+          body?.ownerDisposition === 'investment_fund' ? 'investment_fund' : 'personal';
+        const note = String(body?.note || '').trim().slice(0, 300);
+
+        const snap = await computeFridayHisabSnapshot(env.DB, requestedEnd);
+        if (!snap.hasUnsettledPeriod) {
+          return errorResponse(
+            `All dates up to ${snap.alreadySettledUpTo || requestedEnd} are already settled.`,
+            409
+          );
+        }
+
+        const settlementId = `fri_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const { split } = snap;
+        const ownerDepositedToFund =
+          ownerDisposition === 'investment_fund' && split.ownerNetAvailable > 0
+            ? split.ownerNetAvailable
+            : 0;
+
+        const statements = [
+          env.DB.prepare(
+            `INSERT INTO friday_settlements (
+               id, period_start, period_end, combined_sales, mandi_purchases, daily_expenses, staff_salaries, net_profit,
+               partner1_name, partner1_percent, partner1_gross, partner1_peshgi, partner1_net_payable,
+               partner2_name, partner2_percent, partner2_gross, partner2_peshgi, partner2_net_payable,
+               investment_fund_share, allah_fund_share,
+               owner_percent, owner_gross, owner_peshgi, owner_net_available,
+               owner_disposition, owner_deposited_to_fund, note, settled_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(
+            settlementId,
+            snap.periodStart,
+            snap.periodEnd,
+            snap.combinedSales,
+            snap.mandiPurchases,
+            snap.dailyExpenses,
+            snap.staffSalaries,
+            split.netProfit,
+            split.partner1Name,
+            split.partner1Percent,
+            split.partner1Gross,
+            split.partner1Peshgi,
+            split.partner1NetPayable,
+            split.partner2Name,
+            split.partner2Percent,
+            split.partner2Gross,
+            split.partner2Peshgi,
+            split.partner2NetPayable,
+            split.investmentFundShare,
+            split.allahFundShare,
+            split.ownerPercent,
+            split.ownerGross,
+            split.ownerPeshgi,
+            split.ownerNetAvailable,
+            ownerDisposition,
+            ownerDepositedToFund,
+            note || `Friday Hisab (${snap.periodStart} to ${snap.periodEnd})`
+          ),
+        ];
+
+        // Lock all open partner & owner peshgi advances up to periodEnd so they are never deducted twice
+        for (const p of snap.unsettledPeshgi) {
+          if (p.dateKey <= snap.periodEnd && (p.role === 'partner' || p.role === 'owner')) {
+            statements.push(
+              env.DB.prepare('UPDATE peshgi_advances SET settled_id = ? WHERE id = ?').bind(settlementId, p.id)
+            );
+          }
+        }
+
+        // Auto-credit 10% Business Investment Fund
+        if (split.investmentFundShare > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO investment_fund_entries (id, entry_type, amount, purpose, settlement_id, date_key, created_at)
+               VALUES (?, 'friday_allocation', ?, ?, ?, ?, datetime('now'))`
+            ).bind(
+              `inv_fri_${settlementId}`,
+              split.investmentFundShare,
+              `Friday Hisab 10% Allocation (${snap.periodStart} to ${snap.periodEnd})`,
+              settlementId,
+              snap.periodEnd
+            )
+          );
+        }
+
+        // Auto-credit 10% Allah Fund (Sadqah Amanat)
+        if (split.allahFundShare > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO allah_fund_entries (id, entry_type, amount, note, settlement_id, date_key, created_at)
+               VALUES (?, 'friday_allocation', ?, ?, ?, ?, datetime('now'))`
+            ).bind(
+              `allah_fri_${settlementId}`,
+              split.allahFundShare,
+              `Friday Hisab 10% Sadqah (${snap.periodStart} to ${snap.periodEnd})`,
+              settlementId,
+              snap.periodEnd
+            )
+          );
+        }
+
+        // Optional direct Owner Share deposit into Business Investment Fund
+        if (ownerDepositedToFund > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO investment_fund_entries (id, entry_type, amount, purpose, settlement_id, date_key, created_at)
+               VALUES (?, 'profit_deposit', ?, ?, ?, ?, datetime('now'))`
+            ).bind(
+              `inv_own_${settlementId}`,
+              ownerDepositedToFund,
+              `Friday Owner Share Deposited to Business Account (${snap.periodStart} to ${snap.periodEnd})`,
+              settlementId,
+              snap.periodEnd
+            )
+          );
+        }
+
+        // Record Partner 1 & Partner 2 net payouts in equity_payouts for complete historical ledger
+        if (split.partner1Active && split.partner1NetPayable > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
+               VALUES (?, 'partner_1', ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
+            ).bind(
+              `ep_p1_${settlementId}`,
+              split.partner1Name,
+              split.partner1NetPayable,
+              snap.periodEnd,
+              `Friday Hisab (${split.partner1Percent}% minus Peshgi Rs ${split.partner1Peshgi})`
+            )
+          );
+        }
+        if (split.partner2Active && split.partner2NetPayable > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
+               VALUES (?, 'partner_2', ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
+            ).bind(
+              `ep_p2_${settlementId}`,
+              split.partner2Name,
+              split.partner2NetPayable,
+              snap.periodEnd,
+              `Friday Hisab (${split.partner2Percent}% minus Peshgi Rs ${split.partner2Peshgi})`
+            )
+          );
+        }
+
+        await env.DB.batch(statements);
+
+        const updatedSnap = await computeFridayHisabSnapshot(env.DB, snap.periodEnd);
+        return jsonResponse({ ok: true, settlementId, summary: updatedSnap }, 201);
+      }
+
       // Live Unified Sales, Profit, Galla Check, Capital & Partner Share Analytics
       if (path === '/api/admin/analytics' && method === 'GET') {
         const startDate = url.searchParams.get('start')?.trim() || '';
@@ -4929,10 +5894,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           payRows,
           udhaarRow,
           capitalInRangeRow,
-          capitalAllTimeRows,
           repayInRangeRow,
           staffMembersRes,
           payoutsInRangeRes,
+          bankTransfersRow,
+          peshgiInRangeRow,
+          tijoriSnap,
         ] = await Promise.all([
           env.DB.prepare(
             `SELECT
@@ -5022,14 +5989,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             .bind(startDate, endDate)
             .first<{ total_received: number }>(),
           env.DB.prepare(
-            `SELECT entry_type, COALESCE(SUM(amount), 0) AS total_amount, COALESCE(SUM(repaid_amount), 0) AS total_repaid
-             FROM capital_loans
-             GROUP BY entry_type`
-          ).all<{ entry_type: string; total_amount: number; total_repaid: number }>(),
-          env.DB.prepare(
             `SELECT COALESCE(SUM(amount), 0) AS total_repaid
              FROM capital_repayments
-             WHERE date_key >= ? AND date_key <= ?`
+             WHERE date_key >= ? AND date_key <= ? AND COALESCE(funding_source, 'galla') = 'galla'`
           )
             .bind(startDate, endDate)
             .first<{ total_repaid: number }>(),
@@ -5040,6 +6002,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           )
             .bind(startDate, endDate)
             .all(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total_transfers
+             FROM bank_transfers
+             WHERE date_key >= ? AND date_key <= ?`
+          )
+            .bind(startDate, endDate)
+            .first<{ total_transfers: number }>(),
+          env.DB.prepare(
+            `SELECT COALESCE(SUM(amount), 0) AS total_peshgi
+             FROM peshgi_advances
+             WHERE date_key >= ? AND date_key <= ? AND COALESCE(settled_id, '') NOT LIKE 'sal_%'`
+          )
+            .bind(startDate, endDate)
+            .first<{ total_peshgi: number }>(),
+          computeTijoriSnapshot(env.DB),
         ]);
 
         const byDate = new Map<string, DailySummary>();
@@ -5190,26 +6167,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           }
         }
 
-        let totalOwnCapitalAllTime = 0;
-        let totalBorrowedLoansAllTime = 0;
-        let totalLoansRepaidAllTime = 0;
-        let remainingLoansPayableAllTime = 0;
-        for (const r of capitalAllTimeRows.results ?? []) {
-          const amt = Number(r.total_amount || 0);
-          const rep = Number(r.total_repaid || 0);
-          if (String(r.entry_type) === 'borrowed_loan') {
-            totalBorrowedLoansAllTime += amt;
-            totalLoansRepaidAllTime += rep;
-            remainingLoansPayableAllTime += Math.max(0, amt - rep);
-          } else {
-            totalOwnCapitalAllTime += amt;
-            totalLoansRepaidAllTime += rep;
-          }
-        }
-
         const staffMembers = (staffMembersRes.results ?? []).map(mapStaffPartnerRow);
+        const { partner1, partner2 } = resolvePartnerSlotConfigs(staffMembers);
         const profitShareMembers = staffMembers
-          .filter((m) => m.payType === 'profit_share' && m.sharePercentOrSalary > 0)
+          .filter((m) => m.payType === 'profit_share' && m.status !== 'inactive' && m.sharePercentOrSalary > 0)
           .map((m) => ({
             id: m.id,
             personName: m.personName,
@@ -5242,10 +6203,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           profitSharePayoutsPaid,
           capitalReceivedInPeriod: Number(capitalInRangeRow?.total_received ?? 0),
           loanRepaymentsInPeriod: Number(repayInRangeRow?.total_repaid ?? 0),
-          totalOwnCapitalAllTime,
-          totalBorrowedLoansAllTime,
-          totalLoansRepaidAllTime,
-          remainingLoansPayableAllTime,
+          bankTransfersInPeriod: Number(bankTransfersRow?.total_transfers ?? 0),
+          peshgiAdvancesInPeriod: Number(peshgiInRangeRow?.total_peshgi ?? 0),
+          investmentFundBalance: tijoriSnap.summary.investmentFundBalance,
+          allahFundBalance: tijoriSnap.summary.allahFundBalance,
+          ownerPersonalProfitBalance: tijoriSnap.summary.ownerPersonalProfitBalance,
+          totalOwnCapitalAllTime: tijoriSnap.summary.totalOwnInvestment,
+          totalBorrowedLoansAllTime: tijoriSnap.summary.totalLoansBorrowed,
+          totalLoansRepaidAllTime: tijoriSnap.summary.totalLoansRepaid,
+          remainingLoansPayableAllTime: tijoriSnap.summary.remainingLoansPayable,
+          partner1Config: {
+            name: partner1.name,
+            active: partner1.active,
+            sharePercent: partner1.sharePercent,
+          },
+          partner2Config: {
+            name: partner2.name,
+            active: partner2.active,
+            sharePercent: partner2.sharePercent,
+          },
           profitShareMembers,
         });
 
@@ -5454,6 +6430,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         capitalRepayments: 'capital_repayments',
         staffPartners: 'staff_partners',
         equityPayouts: 'equity_payouts',
+        bankTransfers: 'bank_transfers',
+        investmentFundEntries: 'investment_fund_entries',
+        allahFundEntries: 'allah_fund_entries',
+        peshgiAdvances: 'peshgi_advances',
+        fridaySettlements: 'friday_settlements',
         dailySummaries: 'daily_summary',
         products: 'products',
         settings: 'business_settings',

@@ -22,7 +22,18 @@ export type UdhaarChannel = 'offline_dukaan' | 'mandi_phadi' | 'online';
 export type CapitalEntryType = 'own_capital' | 'borrowed_loan';
 export type TeamRole = 'staff' | 'partner' | 'owner';
 export type TeamPayType = 'fixed_salary' | 'profit_share' | 'owner_drawing';
+export type StaffPayCycle = 'daily' | 'weekly' | 'monthly';
+export type PartnerStatus = 'active' | 'inactive';
+export type PartnerSlot = 'partner_1' | 'partner_2' | '';
 export type EquityPayoutType = 'salary' | 'profit_share' | 'owner_drawing';
+export type InvestmentFundEntryType =
+  | 'own_investment'
+  | 'profit_deposit'
+  | 'friday_allocation'
+  | 'withdrawal';
+export type AllahFundEntryType = 'friday_allocation' | 'sadqah_given';
+export type QarzFundingSource = 'galla' | 'owner_profit' | 'investment_fund';
+export type OwnerSettlementDisposition = 'personal' | 'investment_fund';
 export type UserRole = 'admin' | 'rider' | 'customer' | null;
 export type StaffRole = UserRole;
 
@@ -213,6 +224,7 @@ export interface CapitalRepayment {
   capitalId: string;
   personName: string;
   amount: number;
+  fundingSource?: QarzFundingSource;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -223,6 +235,9 @@ export interface StaffPartner {
   personName: string;
   role: TeamRole;
   payType: TeamPayType;
+  payCycle?: StaffPayCycle;
+  status?: PartnerStatus;
+  partnerSlot?: PartnerSlot;
   sharePercentOrSalary: number;
   phone: string;
   createdAt?: unknown;
@@ -238,6 +253,135 @@ export interface EquityPayout {
   dateKey: string;
   note: string;
   createdAt?: unknown;
+}
+
+export interface BankTransfer {
+  id: string;
+  amount: number;
+  dateKey: string;
+  note: string;
+  createdAt?: unknown;
+}
+
+export interface InvestmentFundEntry {
+  id: string;
+  entryType: InvestmentFundEntryType;
+  amount: number;
+  purpose: string;
+  settlementId?: string;
+  dateKey: string;
+  createdAt?: unknown;
+}
+
+export interface AllahFundEntry {
+  id: string;
+  entryType: AllahFundEntryType;
+  amount: number;
+  note: string;
+  settlementId?: string;
+  dateKey: string;
+  createdAt?: unknown;
+}
+
+export interface PeshgiAdvance {
+  id: string;
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  amount: number;
+  dateKey: string;
+  note: string;
+  settledId: string;
+  createdAt?: unknown;
+}
+
+export interface FridaySplitBreakdown {
+  netProfit: number;
+  distributableProfit: number;
+  partner1Name: string;
+  partner1Active: boolean;
+  partner1Percent: number;
+  partner1Gross: number;
+  partner1Peshgi: number;
+  partner1NetPayable: number;
+  partner2Name: string;
+  partner2Active: boolean;
+  partner2Percent: number;
+  partner2Gross: number;
+  partner2Peshgi: number;
+  partner2NetPayable: number;
+  investmentFundPercent: number;
+  investmentFundShare: number;
+  allahFundPercent: number;
+  allahFundShare: number;
+  ownerPercent: number;
+  ownerGross: number;
+  ownerPeshgi: number;
+  ownerNetAvailable: number;
+}
+
+export interface FridaySettlement {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  combinedSales: number;
+  mandiPurchases: number;
+  dailyExpenses: number;
+  staffSalaries: number;
+  netProfit: number;
+  partner1Name: string;
+  partner1Percent: number;
+  partner1Gross: number;
+  partner1Peshgi: number;
+  partner1NetPayable: number;
+  partner2Name: string;
+  partner2Percent: number;
+  partner2Gross: number;
+  partner2Peshgi: number;
+  partner2NetPayable: number;
+  investmentFundShare: number;
+  allahFundShare: number;
+  ownerPercent: number;
+  ownerGross: number;
+  ownerPeshgi: number;
+  ownerNetAvailable: number;
+  ownerDisposition: OwnerSettlementDisposition;
+  ownerDepositedToFund: number;
+  note: string;
+  settledAt?: string;
+}
+
+export interface FridayHisabSummary {
+  periodStart: string;
+  periodEnd: string;
+  alreadySettledUpTo: string | null;
+  hasUnsettledPeriod: boolean;
+  combinedSales: number;
+  onlineOrdersTotal: number;
+  dukaanNaqad: number;
+  phadiNaqad: number;
+  manualUdhaarSales: number;
+  mandiPurchases: number;
+  dailyExpenses: number;
+  staffSalaries: number;
+  split: FridaySplitBreakdown;
+  unsettledPeshgi: PeshgiAdvance[];
+  settlements: FridaySettlement[];
+}
+
+export interface TijoriSummary {
+  investmentFundBalance: number;
+  totalOwnInvestment: number;
+  totalProfitDeposits: number;
+  totalFridayInvestmentAllocations: number;
+  totalInvestmentWithdrawals: number;
+  ownerPersonalProfitBalance: number;
+  allahFundBalance: number;
+  totalAllahAllocated: number;
+  totalSadqahGiven: number;
+  totalLoansBorrowed: number;
+  totalLoansRepaid: number;
+  remainingLoansPayable: number;
 }
 
 export interface PartnerShareSplit {
@@ -274,13 +418,19 @@ export interface SalesProfitOverview {
   profitSharePayoutsPaid: number;
   capitalReceivedInPeriod: number;
   loanRepaymentsInPeriod: number;
+  bankTransfersInPeriod: number;
+  peshgiAdvancesInPeriod: number;
   gallaCashInHand: number;
+  investmentFundBalance: number;
+  allahFundBalance: number;
+  ownerPersonalProfitBalance: number;
   totalOwnCapitalAllTime: number;
   totalBorrowedLoansAllTime: number;
   totalCapitalAndLoansAllTime: number;
   totalLoansRepaidAllTime: number;
   remainingLoansPayableAllTime: number;
   partnerShareSplits: PartnerShareSplit[];
+  fridaySplitPreview: FridaySplitBreakdown;
 }
 
 export interface DailySummary {

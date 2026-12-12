@@ -12,15 +12,18 @@ import {
   buildWhatsAppOrderUrl,
   buildWhatsAppPaymentReceiptUrl,
   calculateCartTotals,
+  calculateFridaySplit,
   calculateLineTotal,
   calculateMandiDailyResult,
   calculateRemainingUdhaar,
   calculateSalesProfitOverview,
+  calculateTijoriSummary,
   calculateTodayHisabKitab,
   computeReviewSummary,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
+  getNextDateKey,
   getPaymentMethodDisplayLabel,
   getYesterdayDateKey,
   groupCustomerUdhaarKhatas,
@@ -617,6 +620,148 @@ test('groupCustomerUdhaarKhatas groups entries by normalized phone/name and sort
   assert.equal(groups[1].customerName, 'Settled Buyer');
   assert.equal(groups[1].remainingBalance, 0);
 });
+
+test('calculateFridaySplit enforces exact 100% split, Peshgi deductions, and inactive partner reallocation to Owner', () => {
+  assert.equal(getNextDateKey('2026-12-31'), '2027-01-01');
+
+  // 1. Standard 40/20/20/10/10 split with odd net profit (zero rounding drift)
+  const std = calculateFridaySplit({
+    netProfit: 10003,
+    partner1: { name: 'Ali', active: true, sharePercent: 20, peshgi: 500 },
+    partner2: { name: 'Bilal', active: true, sharePercent: 20, peshgi: 300 },
+    ownerPeshgi: 1000,
+  });
+  assert.equal(
+    std.partner1Percent +
+      std.partner2Percent +
+      std.investmentFundPercent +
+      std.allahFundPercent +
+      std.ownerPercent,
+    100
+  );
+  assert.equal(
+    std.partner1Gross +
+      std.partner2Gross +
+      std.investmentFundShare +
+      std.allahFundShare +
+      std.ownerGross,
+    10003
+  );
+  assert.equal(std.partner1NetPayable, std.partner1Gross - 500);
+  assert.equal(std.partner2NetPayable, std.partner2Gross - 300);
+  assert.equal(std.ownerNetAvailable, std.ownerGross - 1000);
+
+  // 2. Partner 2 Inactive (Left) -> 20% automatically added to Me / Bhai (Owner becomes 60%)
+  const oneInactive = calculateFridaySplit({
+    netProfit: 10000,
+    partner1: { name: 'Ali', active: true, sharePercent: 20, peshgi: 0 },
+    partner2: { name: 'Bilal', active: false, sharePercent: 20, peshgi: 0 },
+    ownerPeshgi: 500,
+  });
+  assert.equal(oneInactive.partner1Percent, 20);
+  assert.equal(oneInactive.partner2Percent, 0);
+  assert.equal(oneInactive.ownerPercent, 60);
+  assert.equal(oneInactive.partner1Gross, 2000);
+  assert.equal(oneInactive.partner2Gross, 0);
+  assert.equal(oneInactive.investmentFundShare, 1000);
+  assert.equal(oneInactive.allahFundShare, 1000);
+  assert.equal(oneInactive.ownerGross, 6000);
+  assert.equal(oneInactive.ownerNetAvailable, 5500);
+
+  // 3. Negative profit -> 0 distributable
+  const loss = calculateFridaySplit({
+    netProfit: -2500,
+    partner1: { name: 'Ali', active: true, sharePercent: 20, peshgi: 0 },
+    partner2: { name: 'Bilal', active: true, sharePercent: 20, peshgi: 0 },
+    ownerPeshgi: 0,
+  });
+  assert.equal(loss.distributableProfit, 0);
+  assert.equal(loss.investmentFundShare, 0);
+  assert.equal(loss.allahFundShare, 0);
+  assert.equal(loss.ownerGross, 0);
+});
+
+test('calculateTijoriSummary and Galla cash handle Owner Investment Fund, Allah Fund, Qarz funding sources, Bank Transfers & Peshgi', () => {
+  const tijori = calculateTijoriSummary({
+    investmentEntries: [
+      { entryType: 'own_investment', amount: 50000 },
+      { entryType: 'friday_allocation', amount: 2000 },
+      { entryType: 'profit_deposit', amount: 3000 },
+      { entryType: 'withdrawal', amount: 4000 },
+    ],
+    allahEntries: [
+      { entryType: 'friday_allocation', amount: 2000 },
+      { entryType: 'sadqah_given', amount: 750 },
+    ],
+    capitalLoans: [
+      {
+        entryType: 'borrowed_loan',
+        amount: 20000,
+        repaidAmount: 5000,
+      },
+    ],
+    capitalRepayments: [
+      {
+        amount: 5000,
+        fundingSource: 'investment_fund',
+      },
+    ],
+    settlements: [
+      {
+        ownerNetAvailable: 8000,
+        ownerDepositedToFund: 0,
+      },
+    ],
+  });
+
+  // Investment Fund = 50000 + 2000 + 3000 - 4000 (withdrawal) - 5000 (qarz paid from investment fund) = 46000
+  assert.equal(tijori.investmentFundBalance, 46000);
+  assert.equal(tijori.allahFundBalance, 1250);
+  // Owner Personal Profit Balance = 8000 (personal settlement) - 3000 (profit_deposit moved to Tijori) = 5000
+  assert.equal(tijori.ownerPersonalProfitBalance, 5000);
+  assert.equal(tijori.remainingLoansPayable, 15000);
+
+  // Verify Bank Transfers + Mid-Week Peshgi deduct from Galla Cash in Hand without reducing Net Business Profit
+  const overview = calculateSalesProfitOverview({
+    onlineOrdersTotal: 0,
+    onlineOrdersCount: 0,
+    onlinePaidCash: 0,
+    onlineCreditTotal: 0,
+    dukaanNaqad: 10000,
+    phadiNaqad: 5000,
+    manualUdhaarSales: 0,
+    customerUdhaarVasooli: 0,
+    customerUdhaarRemaining: 0,
+    mandiPurchasesTotal: 5000,
+    mandiCashPaid: 5000,
+    supplierPaymentsPaid: 0,
+    supplierRemainingUdhaar: 0,
+    dailyExpensesTotal: 1000,
+    fixedStaffSalariesPaid: 1000,
+    ownerDrawingsPaid: 0,
+    profitSharePayoutsPaid: 0,
+    capitalReceivedInPeriod: 0,
+    loanRepaymentsInPeriod: 0,
+    bankTransfersInPeriod: 3000,
+    peshgiAdvancesInPeriod: 1500,
+    investmentFundBalance: 46000,
+    allahFundBalance: 1250,
+    ownerPersonalProfitBalance: 5000,
+    totalOwnCapitalAllTime: 50000,
+    totalBorrowedLoansAllTime: 20000,
+    totalLoansRepaidAllTime: 5000,
+    remainingLoansPayableAllTime: 15000,
+    profitShareMembers: [],
+  });
+  // Net Business Profit = 15000 - 5000 - 2000 = 8000 (NOT reduced by Bank Transfer or Peshgi!)
+  assert.equal(overview.netBusinessProfit, 8000);
+  // Galla Cash = 15000 - 5000 - 1000 - 1000 - 3000 (bank) - 1500 (peshgi) = 3500
+  assert.equal(overview.gallaCashInHand, 3500);
+  assert.equal(overview.fridaySplitPreview.ownerGross, 3200);
+  assert.equal(overview.fridaySplitPreview.investmentFundShare, 800);
+  assert.equal(overview.fridaySplitPreview.allahFundShare, 800);
+});
+
 
 
 

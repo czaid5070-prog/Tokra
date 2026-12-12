@@ -4,7 +4,9 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  HeartHandshake,
   RefreshCw,
+  ShieldCheck,
   TrendingDown,
   TrendingUp,
   Users,
@@ -374,13 +376,42 @@ const EMPTY_OVERVIEW: SalesProfitOverview = {
   profitSharePayoutsPaid: 0,
   capitalReceivedInPeriod: 0,
   loanRepaymentsInPeriod: 0,
+  bankTransfersInPeriod: 0,
+  peshgiAdvancesInPeriod: 0,
   gallaCashInHand: 0,
+  investmentFundBalance: 0,
+  allahFundBalance: 0,
+  ownerPersonalProfitBalance: 0,
   totalOwnCapitalAllTime: 0,
   totalBorrowedLoansAllTime: 0,
   totalCapitalAndLoansAllTime: 0,
   totalLoansRepaidAllTime: 0,
   remainingLoansPayableAllTime: 0,
   partnerShareSplits: [],
+  fridaySplitPreview: {
+    netProfit: 0,
+    distributableProfit: 0,
+    partner1Name: 'Partner 1',
+    partner1Active: true,
+    partner1Percent: 20,
+    partner1Gross: 0,
+    partner1Peshgi: 0,
+    partner1NetPayable: 0,
+    partner2Name: 'Partner 2',
+    partner2Active: true,
+    partner2Percent: 20,
+    partner2Gross: 0,
+    partner2Peshgi: 0,
+    partner2NetPayable: 0,
+    investmentFundPercent: 10,
+    investmentFundShare: 0,
+    allahFundPercent: 10,
+    allahFundShare: 0,
+    ownerPercent: 40,
+    ownerGross: 0,
+    ownerPeshgi: 0,
+    ownerNetAvailable: 0,
+  },
 };
 
 export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: propTodayKey }) => {
@@ -458,7 +489,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
     overview.fixedStaffSalariesPaid +
     overview.ownerDrawingsPaid +
     overview.profitSharePayoutsPaid +
-    overview.loanRepaymentsInPeriod;
+    overview.loanRepaymentsInPeriod +
+    overview.bankTransfersInPeriod +
+    overview.peshgiAdvancesInPeriod;
 
   const isCustomActive = rangePreset === 'custom_month' || rangePreset === 'custom_date';
 
@@ -591,12 +624,12 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
         </div>
       ) : (
         <>
-          {/* 1. Primary 4 KPI Summary Cards */}
-          <section aria-label="Primary Business Metrics" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Total Combined Sales */}
+          {/* 1. Primary Executive Row: Combined Total Sales & Net Business Profit */}
+          <section aria-label="Combined Sales and Net Profit" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Combined Total Sales */}
             <div className="rounded-2xl bg-emerald-50/70 p-4 space-y-2.5" data-testid="kpi-combined-sales">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#1B7F4B]">Total Combined Sales</p>
+                <p className="text-xs font-bold text-[#1B7F4B]">Combined Total Sales</p>
                 <span className="text-[11px] font-semibold text-emerald-800 bg-white/80 px-2 py-0.5 rounded-md tabular-nums">
                   {overview.onlineOrdersCount} online orders
                 </span>
@@ -618,7 +651,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
                   <span className="font-bold tabular-nums">{formatRs(overview.phadiNaqad)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Manual Udhaar</span>
+                  <span>Customer Udhaar</span>
                   <span className="font-bold tabular-nums">{formatRs(overview.manualUdhaarSales)}</span>
                 </div>
               </div>
@@ -654,218 +687,229 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
               </p>
               <div className="space-y-1 pt-2 border-t border-gray-200/60 text-[11px] text-gray-600">
                 <div className="flex justify-between">
-                  <span>Mandi Maal Khareed</span>
+                  <span>Mandi Purchases</span>
                   <span className="font-semibold text-gray-900 tabular-nums">
                     −{formatRs(overview.mandiPurchasesTotal)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Operating Expenses (Daily + Staff Salary)</span>
+                  <span>Daily Expenses ({formatRs(overview.dailyExpensesTotal)}) + Staff Salaries ({formatRs(overview.fixedStaffSalariesPaid)})</span>
                   <span className="font-semibold text-gray-900 tabular-nums">
                     −{formatRs(overview.totalOperatingExpenses)}
                   </span>
                 </div>
               </div>
             </div>
-
-            {/* Exact Physical Galla Check (Cash in Hand) */}
-            <div className="rounded-2xl bg-sky-50/70 p-4 space-y-2.5" data-testid="kpi-galla-check">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Wallet className="w-4 h-4 text-sky-700" />
-                  <p className="text-xs font-bold text-sky-900">Physical Galla Check (Cash in Hand)</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowGallaBreakdown((v) => !v)}
-                  className="text-[11px] font-semibold text-sky-800 inline-flex items-center gap-0.5 hover:underline"
-                >
-                  <span>{showGallaBreakdown ? 'Hide' : 'Details'}</span>
-                  {showGallaBreakdown ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-              <p
-                className={`text-2xl font-extrabold tabular-nums ${
-                  overview.gallaCashInHand >= 0 ? 'text-gray-900' : 'text-rose-700'
-                }`}
-              >
-                {formatRs(overview.gallaCashInHand)}
-              </p>
-              {showGallaBreakdown && (
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-sky-200/60 text-[11px]">
-                  <div className="space-y-0.5 text-gray-700">
-                    <p className="font-bold text-emerald-800">Cash In: {formatRs(totalCashIn)}</p>
-                    <p>Online Paid: {formatRs(overview.onlinePaidCash)}</p>
-                    <p>Dukaan + Phadi: {formatRs(overview.dukaanNaqad + overview.phadiNaqad)}</p>
-                    <p>Udhaar Vasooli: {formatRs(overview.customerUdhaarVasooli)}</p>
-                    <p>Capital / Loans: {formatRs(overview.capitalReceivedInPeriod)}</p>
-                  </div>
-                  <div className="space-y-0.5 text-gray-700">
-                    <p className="font-bold text-rose-800">Cash Out: {formatRs(totalCashOut)}</p>
-                    <p>Mandi + Suppliers: {formatRs(overview.mandiCashPaid + overview.supplierPaymentsPaid)}</p>
-                    <p>Expenses + Salary: {formatRs(overview.totalOperatingExpenses)}</p>
-                    <p>Owner Drawings: {formatRs(overview.ownerDrawingsPaid)}</p>
-                    <p>Shares + Repay: {formatRs(overview.profitSharePayoutsPaid + overview.loanRepaymentsInPeriod)}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Total Operating Expenses */}
-            <div className="rounded-2xl bg-gray-50 p-4 space-y-2.5" data-testid="kpi-operating-expenses">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-gray-700">Total Operating Expenses</p>
-                <span className="text-[10px] font-semibold text-gray-500 bg-white px-2 py-0.5 rounded-md">
-                  Drawings &amp; Loans excluded
-                </span>
-              </div>
-              <p className="text-2xl font-extrabold text-gray-900 tabular-nums">
-                {formatRs(overview.totalOperatingExpenses)}
-              </p>
-              <div className="space-y-1 pt-2 border-t border-gray-200/70 text-[11px] text-gray-600">
-                <div className="flex justify-between">
-                  <span>Daily Expenses (Kiraya, Mazdoori, Petrol…)</span>
-                  <span className="font-bold text-gray-900 tabular-nums">
-                    {formatRs(overview.dailyExpensesTotal)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Fixed Staff Salaries</span>
-                  <span className="font-bold text-gray-900 tabular-nums">
-                    {formatRs(overview.fixedStaffSalariesPaid)}
-                  </span>
-                </div>
-              </div>
-            </div>
           </section>
 
-          {/* 2. Balances Strip: Customer Udhaar, Mandi & Supplier Udhaar, Capital & Lenders */}
-          <section aria-label="Udhaar and Capital Balances" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {/* Customer Udhaar */}
-            <div className="rounded-2xl bg-amber-50/70 p-4 space-y-1.5" data-testid="kpi-customer-udhaar">
-              <p className="text-xs font-bold text-amber-900">Customer Udhaar (Total Lena Hai)</p>
-              <p className="text-xl font-extrabold text-amber-950 tabular-nums">
-                {formatRs(overview.customerUdhaarRemaining)}
-              </p>
-              <div className="pt-1.5 border-t border-amber-200/60 text-[11px] text-amber-900/90 space-y-0.5">
-                <p>
-                  Vasooli Recovered: <span className="font-bold tabular-nums">{formatRs(overview.customerUdhaarVasooli)}</span>
-                </p>
-                {overview.onlineCreditTotal > 0 && (
-                  <p>
-                    Rider Online Credit: <span className="font-bold tabular-nums">{formatRs(overview.onlineCreditTotal)}</span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Mandi & Supplier Udhaar */}
-            <div className="rounded-2xl bg-rose-50/60 p-4 space-y-1.5" data-testid="kpi-supplier-udhaar">
-              <p className="text-xs font-bold text-rose-900">Supplier Ka Baqi Udhaar (Dena Hai)</p>
-              <p className="text-xl font-extrabold text-rose-800 tabular-nums">
-                {formatRs(overview.supplierRemainingUdhaar)}
-              </p>
-              <div className="pt-1.5 border-t border-rose-200/60 text-[11px] text-rose-900/85 space-y-0.5">
-                <p>
-                  Mandi Maal Bought: <span className="font-bold tabular-nums">{formatRs(overview.mandiPurchasesTotal)}</span>
-                </p>
-                <p>
-                  Paid to Suppliers:{' '}
-                  <span className="font-bold tabular-nums">
-                    {formatRs(overview.mandiCashPaid + overview.supplierPaymentsPaid)}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            {/* Capital & Lenders Summary */}
-            <div className="rounded-2xl bg-indigo-50/60 p-4 space-y-1.5" data-testid="kpi-capital-lenders">
-              <p className="text-xs font-bold text-indigo-900">Capital &amp; Lenders Summary</p>
-              <p className="text-xl font-extrabold text-indigo-950 tabular-nums">
-                {formatRs(overview.totalCapitalAndLoansAllTime)}
-              </p>
-              <div className="pt-1.5 border-t border-indigo-200/60 text-[11px] text-indigo-950/85 space-y-0.5">
-                <p>
-                  Own Capital: <span className="font-bold tabular-nums">{formatRs(overview.totalOwnCapitalAllTime)}</span> · Loans:{' '}
-                  <span className="font-bold tabular-nums">{formatRs(overview.totalBorrowedLoansAllTime)}</span>
-                </p>
-                <p>
-                  Repaid: <span className="font-bold tabular-nums">{formatRs(overview.totalLoansRepaidAllTime)}</span> ·{' '}
-                  <span className="font-extrabold text-rose-700">
-                    Abhi Dena Hai: {formatRs(overview.remainingLoansPayableAllTime)}
-                  </span>
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* 3. Partner / Staff Profit Share Calculator Strip */}
+          {/* 2. Friday 5-Way Split Preview */}
           <section
-            aria-label="Partner and Staff Profit Share Calculator"
-            data-testid="partner-share-calculator"
+            aria-label="Friday 5-Way Profit Split Preview"
+            data-testid="friday-split-preview"
             className="rounded-2xl bg-gray-50/80 p-4 space-y-3"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-200/70">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200/70">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#1B7F4B]" />
                 <h3 className="text-sm font-extrabold text-gray-900">
-                  Partner &amp; Staff Profit Share Calculator
+                  Friday 5-Way Split Preview (100%)
                 </h3>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#1B7F4B] font-bold tabular-nums">
-                  Net Business Profit: {formatRs(overview.netBusinessProfit)}
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-white text-gray-700 font-semibold tabular-nums">
-                  Owner Drawings: {formatRs(overview.ownerDrawingsPaid)}
-                </span>
+              <span className="text-[11px] font-semibold text-gray-500">
+                Based on selected period Net Profit
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs tabular-nums">
+              <div className="rounded-xl bg-white p-2.5">
+                <p className="text-[10px] font-bold text-gray-500 truncate">
+                  {overview.fridaySplitPreview.partner1Name} ({overview.fridaySplitPreview.partner1Percent}%)
+                </p>
+                <p className="text-sm font-extrabold text-gray-900 mt-0.5">
+                  {formatRs(overview.fridaySplitPreview.partner1Gross)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-white p-2.5">
+                <p className="text-[10px] font-bold text-gray-500 truncate">
+                  {overview.fridaySplitPreview.partner2Name} ({overview.fridaySplitPreview.partner2Percent}%)
+                </p>
+                <p className="text-sm font-extrabold text-gray-900 mt-0.5">
+                  {formatRs(overview.fridaySplitPreview.partner2Gross)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-emerald-50/70 p-2.5">
+                <p className="text-[10px] font-bold text-[#1B7F4B] truncate">
+                  Investment Fund ({overview.fridaySplitPreview.investmentFundPercent}%)
+                </p>
+                <p className="text-sm font-extrabold text-[#1B7F4B] mt-0.5">
+                  {formatRs(overview.fridaySplitPreview.investmentFundShare)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-emerald-50/70 p-2.5">
+                <p className="text-[10px] font-bold text-[#1B7F4B] truncate">
+                  Allah Fund ({overview.fridaySplitPreview.allahFundPercent}%)
+                </p>
+                <p className="text-sm font-extrabold text-[#1B7F4B] mt-0.5">
+                  {formatRs(overview.fridaySplitPreview.allahFundShare)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-emerald-100/70 p-2.5 col-span-2 sm:col-span-1">
+                <p className="text-[10px] font-bold text-[#1B7F4B] truncate">
+                  Me / Bhai ({overview.fridaySplitPreview.ownerPercent}%)
+                </p>
+                <p className="text-sm font-extrabold text-gray-900 mt-0.5">
+                  {formatRs(overview.fridaySplitPreview.ownerGross)}
+                </p>
               </div>
             </div>
+          </section>
 
-            {overview.partnerShareSplits.length === 0 ? (
-              <p className="text-xs text-gray-500">
-                No profit-share partners or staff configured yet. Add them in{' '}
-                <span className="font-semibold text-gray-700">Expenses &amp; Khata → + Staff / Partner / Mera</span>{' '}
-                to automatically calculate each person&apos;s share from Net Business Profit.
-              </p>
-            ) : (
-              <div className="divide-y divide-gray-200/70">
-                {overview.partnerShareSplits.map((split) => (
-                  <div
-                    key={split.personId}
-                    className="py-2.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+          {/* 3. Live Balances: Physical Galla Cash, Owner Business Investment Fund, Allah Fund */}
+          <section aria-label="Live Cash and Fund Balances" className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Live Balances
+            </h3>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {/* Physical Galla Cash in Hand */}
+              <div className="rounded-2xl bg-sky-50/70 p-4 space-y-2.5" data-testid="kpi-galla-check">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-sky-700" />
+                    <p className="text-xs font-bold text-sky-900">Physical Galla Cash in Hand</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowGallaBreakdown((v) => !v)}
+                    className="text-[11px] font-semibold text-sky-800 inline-flex items-center gap-0.5 hover:underline"
                   >
-                    <div className="min-w-0">
-                      <span className="font-bold text-gray-900">{split.personName}</span>
-                      <span className="ms-1.5 px-2 py-0.5 rounded-md bg-white text-gray-600 text-[10px] font-semibold uppercase">
-                        {split.role} · {split.sharePercent}%
-                      </span>
+                    <span>{showGallaBreakdown ? 'Hide' : 'Details'}</span>
+                    {showGallaBreakdown ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+                <p
+                  className={`text-2xl font-extrabold tabular-nums ${
+                    overview.gallaCashInHand >= 0 ? 'text-gray-900' : 'text-rose-700'
+                  }`}
+                >
+                  {formatRs(overview.gallaCashInHand)}
+                </p>
+                {showGallaBreakdown && (
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-sky-200/60 text-[11px]">
+                    <div className="space-y-0.5 text-gray-700">
+                      <p className="font-bold text-emerald-800">In: {formatRs(totalCashIn)}</p>
+                      <p>Online Paid: {formatRs(overview.onlinePaidCash)}</p>
+                      <p>Dukaan + Phadi: {formatRs(overview.dukaanNaqad + overview.phadiNaqad)}</p>
+                      <p>Vasooli: {formatRs(overview.customerUdhaarVasooli)}</p>
+                      <p>Capital/Loans: {formatRs(overview.capitalReceivedInPeriod)}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                      <span className="text-gray-600">
-                        Share: <strong className="text-gray-900">{formatRs(split.entitledShare)}</strong>
-                      </span>
-                      <span className="text-gray-600">
-                        Paid: <strong className="text-[#1B7F4B]">{formatRs(split.paidInPeriod)}</strong>
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-bold ${
-                          split.remainingPayable > 0
-                            ? 'bg-amber-100/80 text-amber-900'
-                            : 'bg-emerald-50 text-[#1B7F4B]'
-                        }`}
-                      >
-                        Remaining: {formatRs(split.remainingPayable)}
-                      </span>
+                    <div className="space-y-0.5 text-gray-700">
+                      <p className="font-bold text-rose-800">Out: {formatRs(totalCashOut)}</p>
+                      <p>Mandi/Sup: {formatRs(overview.mandiCashPaid + overview.supplierPaymentsPaid)}</p>
+                      <p>Exp/Salary: {formatRs(overview.totalOperatingExpenses)}</p>
+                      <p>Bank Trf: {formatRs(overview.bankTransfersInPeriod)}</p>
+                      <p>Peshgi/Other: {formatRs(overview.peshgiAdvancesInPeriod + overview.ownerDrawingsPaid + overview.profitSharePayoutsPaid + overview.loanRepaymentsInPeriod)}</p>
                     </div>
                   </div>
-                ))}
+                )}
               </div>
-            )}
+
+              {/* Owner Business Account / Investment Fund Balance */}
+              <div className="rounded-2xl bg-emerald-50/70 p-4 space-y-2" data-testid="kpi-investment-fund">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#1B7F4B]" />
+                  <p className="text-xs font-bold text-[#1B7F4B]">Owner Business Account / Investment Fund</p>
+                </div>
+                <p className="text-2xl font-extrabold text-gray-900 tabular-nums">
+                  {formatRs(overview.investmentFundBalance)}
+                </p>
+                <div className="pt-2 border-t border-emerald-200/60 text-[11px] text-gray-700 space-y-0.5 tabular-nums">
+                  <p>100% Owner-Controlled (excluded from partner equity)</p>
+                  <p>
+                    Owner Personal Profit Balance:{' '}
+                    <strong className="text-[#1B7F4B]">{formatRs(overview.ownerPersonalProfitBalance)}</strong>
+                  </p>
+                </div>
+              </div>
+
+              {/* Allah Fund Balance */}
+              <div className="rounded-2xl bg-teal-50/70 p-4 space-y-2" data-testid="kpi-allah-fund">
+                <div className="flex items-center gap-1.5">
+                  <HeartHandshake className="w-4 h-4 text-teal-700" />
+                  <p className="text-xs font-bold text-teal-900">Allah Fund Balance (10% Sadqah)</p>
+                </div>
+                <p className="text-2xl font-extrabold text-teal-950 tabular-nums">
+                  {formatRs(overview.allahFundBalance)}
+                </p>
+                <div className="pt-2 border-t border-teal-200/60 text-[11px] text-teal-900/85">
+                  <p>Amanat reserved from weekly Friday Hisab settlements</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 4. Pending Totals: Customer Udhaar, Supplier Udhaar, Owner Qarz */}
+          <section aria-label="Pending Udhaar and Qarz Totals" className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Pending Totals
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Customer Udhaar (Lena Hai) */}
+              <div className="rounded-2xl bg-amber-50/70 p-4 space-y-1.5" data-testid="kpi-customer-udhaar">
+                <p className="text-xs font-bold text-amber-900">Customer Udhaar (Lena Hai)</p>
+                <p className="text-xl font-extrabold text-amber-950 tabular-nums">
+                  {formatRs(overview.customerUdhaarRemaining)}
+                </p>
+                <div className="pt-1.5 border-t border-amber-200/60 text-[11px] text-amber-900/90 space-y-0.5">
+                  <p>
+                    Vasooli Recovered:{' '}
+                    <span className="font-bold tabular-nums">{formatRs(overview.customerUdhaarVasooli)}</span>
+                  </p>
+                  {overview.onlineCreditTotal > 0 && (
+                    <p>
+                      Rider Online Credit:{' '}
+                      <span className="font-bold tabular-nums">{formatRs(overview.onlineCreditTotal)}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Supplier Udhaar (Dena Hai) */}
+              <div className="rounded-2xl bg-rose-50/60 p-4 space-y-1.5" data-testid="kpi-supplier-udhaar">
+                <p className="text-xs font-bold text-rose-900">Supplier Udhaar (Dena Hai)</p>
+                <p className="text-xl font-extrabold text-rose-800 tabular-nums">
+                  {formatRs(overview.supplierRemainingUdhaar)}
+                </p>
+                <div className="pt-1.5 border-t border-rose-200/60 text-[11px] text-rose-900/85 space-y-0.5">
+                  <p>
+                    Mandi Maal Bought:{' '}
+                    <span className="font-bold tabular-nums">{formatRs(overview.mandiPurchasesTotal)}</span>
+                  </p>
+                  <p>
+                    Paid to Suppliers:{' '}
+                    <span className="font-bold tabular-nums">
+                      {formatRs(overview.mandiCashPaid + overview.supplierPaymentsPaid)}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Owner Qarz (Dena Hai) */}
+              <div className="rounded-2xl bg-indigo-50/60 p-4 space-y-1.5" data-testid="kpi-capital-lenders">
+                <p className="text-xs font-bold text-indigo-900">Owner Qarz (Dena Hai)</p>
+                <p className="text-xl font-extrabold text-rose-700 tabular-nums">
+                  {formatRs(overview.remainingLoansPayableAllTime)}
+                </p>
+                <div className="pt-1.5 border-t border-indigo-200/60 text-[11px] text-indigo-950/85 space-y-0.5 tabular-nums">
+                  <p>
+                    Borrowed: <span className="font-bold">{formatRs(overview.totalBorrowedLoansAllTime)}</span> · Repaid:{' '}
+                    <span className="font-bold">{formatRs(overview.totalLoansRepaidAllTime)}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
           </section>
 
           {/* 4. Visual Charts */}

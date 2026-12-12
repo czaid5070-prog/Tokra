@@ -2,7 +2,9 @@
 import { DEFAULT_SETTINGS } from '../data/seedData';
 import type {
   AdminReview,
+  AllahFundEntry,
   ArchivedOrdersDay,
+  BankTransfer,
   BusinessSettings,
   CapitalEntryType,
   CapitalLoan,
@@ -16,19 +18,29 @@ import type {
   EquityPayout,
   EquityPayoutType,
   Expense,
+  FridayHisabSummary,
+  InvestmentFundEntry,
+  InvestmentFundEntryType,
   Order,
   OrderStatus,
+  OwnerSettlementDisposition,
+  PartnerSlot,
+  PartnerStatus,
+  PeshgiAdvance,
   Product,
   Purchase,
+  QarzFundingSource,
   ReviewsResponse,
   Rider,
   SalesChannel,
   SalesProfitOverview,
   StaffPartner,
+  StaffPayCycle,
   Supplier,
   SupplierPayment,
   TeamPayType,
   TeamRole,
+  TijoriSummary,
 } from '../types';
 
 const CACHE_KEYS = {
@@ -950,7 +962,7 @@ export async function addCapitalLoan(data: {
 
 export async function repayCapitalLoan(
   capitalId: string,
-  data: { amount: number; dateKey: string; note?: string }
+  data: { amount: number; dateKey: string; note?: string; fundingSource?: QarzFundingSource }
 ): Promise<{ ok: boolean; repayment: CapitalRepayment; loan: CapitalLoan }> {
   return apiRequest(`/api/admin/capital/${encodeURIComponent(capitalId)}/repay`, {
     method: 'POST',
@@ -976,6 +988,9 @@ export async function saveStaffPartner(
     role: TeamRole;
     payType: TeamPayType;
     sharePercentOrSalary: number;
+    payCycle?: StaffPayCycle;
+    status?: PartnerStatus;
+    partnerSlot?: PartnerSlot;
     phone?: string;
   }
 ): Promise<{ ok: boolean; member: StaffPartner }> {
@@ -1020,6 +1035,137 @@ export async function addEquityPayout(data: {
 export async function deleteEquityPayout(id: string): Promise<void> {
   await apiRequest(`/api/admin/equity-payouts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+// ---------- BUSINESS BANK TRANSFERS (ROZNAMCHA) ----------
+
+export async function fetchBankTransfers(dateKey?: string): Promise<BankTransfer[]> {
+  const queryStr = dateKey ? `?dateKey=${encodeURIComponent(dateKey)}` : '';
+  const res = await apiRequest<{ transfers: BankTransfer[] }>(`/api/admin/bank-transfers${queryStr}`);
+  return res.transfers;
+}
+
+export async function addBankTransfer(data: {
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; transfer: BankTransfer }> {
+  return apiRequest('/api/admin/bank-transfers', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteBankTransfer(id: string): Promise<void> {
+  await apiRequest(`/api/admin/bank-transfers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------- TIJORI (OWNER BUSINESS INVESTMENT FUND & ALLAH FUND) ----------
+
+export async function fetchTijoriSnapshot(): Promise<{
+  summary: TijoriSummary;
+  investmentEntries: InvestmentFundEntry[];
+  allahEntries: AllahFundEntry[];
+  loans: CapitalLoan[];
+  repayments: CapitalRepayment[];
+}> {
+  return apiRequest('/api/admin/tijori');
+}
+
+export async function addInvestmentFundEntry(data: {
+  entryType: Extract<InvestmentFundEntryType, 'own_investment' | 'profit_deposit' | 'withdrawal'>;
+  amount: number;
+  dateKey: string;
+  purpose?: string;
+}): Promise<{ ok: boolean; entry: InvestmentFundEntry }> {
+  return apiRequest('/api/admin/investment-fund', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteInvestmentFundEntry(id: string): Promise<void> {
+  await apiRequest(`/api/admin/investment-fund/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function recordSadqahGiven(data: {
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; entry: AllahFundEntry }> {
+  return apiRequest('/api/admin/allah-fund/give', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteAllahFundEntry(id: string): Promise<void> {
+  await apiRequest(`/api/admin/allah-fund/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------- PESHGI (MID-WEEK ADVANCES) & STAFF SALARY SETTLEMENT ----------
+
+export async function fetchPeshgiAdvances(): Promise<PeshgiAdvance[]> {
+  const res = await apiRequest<{ advances: PeshgiAdvance[] }>('/api/admin/peshgi');
+  return res.advances;
+}
+
+export async function addPeshgiAdvance(data: {
+  personId?: string;
+  personName: string;
+  role: TeamRole;
+  partnerSlot?: PartnerSlot;
+  amount: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; advance: PeshgiAdvance }> {
+  return apiRequest('/api/admin/peshgi', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deletePeshgiAdvance(id: string): Promise<void> {
+  await apiRequest(`/api/admin/peshgi/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function payStaffSalaryWithPeshgi(data: {
+  personId?: string;
+  personName: string;
+  grossSalary: number;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; payout: EquityPayout; peshgiDeducted: number; netCashPaid: number }> {
+  return apiRequest('/api/admin/staff-salary-pay', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+// ---------- FRIDAY HISAB (WEEKLY SETTLEMENT & 100% PROFIT SPLIT) ----------
+
+export async function fetchFridayHisab(endDate?: string): Promise<FridayHisabSummary> {
+  const q = endDate ? `?endDate=${encodeURIComponent(endDate)}` : '';
+  return apiRequest(`/api/admin/friday-hisab${q}`);
+}
+
+export async function settleFridayHisab(data: {
+  periodEnd: string;
+  ownerDisposition: OwnerSettlementDisposition;
+  note?: string;
+}): Promise<{ ok: boolean; settlementId: string; summary: FridayHisabSummary }> {
+  return apiRequest('/api/admin/friday-hisab/settle', {
+    method: 'POST',
+    body: JSON.stringify(data),
   });
 }
 

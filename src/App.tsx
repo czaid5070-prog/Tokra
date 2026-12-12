@@ -209,7 +209,7 @@ function AppContent() {
     () => [
       { id: 'orders', label: 'Orders' },
       { id: 'items', label: 'Items' },
-      { id: 'expenses', label: 'Expenses' },
+      { id: 'expenses', label: 'Khata' },
       { id: 'reports', label: 'Sales & Profit' },
       { id: 'riders', label: 'Riders' },
       { id: 'reviews', label: 'Reviews' },

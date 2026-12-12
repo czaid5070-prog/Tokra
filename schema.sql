@@ -297,6 +297,7 @@ CREATE TABLE IF NOT EXISTS capital_repayments (
   capital_id TEXT NOT NULL,
   person_name TEXT NOT NULL,
   amount REAL NOT NULL,
+  funding_source TEXT NOT NULL DEFAULT 'galla', -- 'galla' | 'owner_profit' | 'investment_fund'
   date_key TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -310,6 +311,9 @@ CREATE TABLE IF NOT EXISTS staff_partners (
   person_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'staff', -- 'staff' | 'partner' | 'owner'
   pay_type TEXT NOT NULL DEFAULT 'fixed_salary', -- 'fixed_salary' | 'profit_share' | 'owner_drawing'
+  pay_cycle TEXT NOT NULL DEFAULT 'monthly', -- 'daily' | 'weekly' | 'monthly'
+  status TEXT NOT NULL DEFAULT 'active', -- 'active' | 'inactive'
+  partner_slot TEXT NOT NULL DEFAULT '', -- 'partner_1' | 'partner_2' | ''
   share_percent_or_salary REAL NOT NULL DEFAULT 0,
   phone TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -330,5 +334,93 @@ CREATE TABLE IF NOT EXISTS equity_payouts (
 
 CREATE INDEX IF NOT EXISTS idx_equity_payouts_date_key ON equity_payouts(date_key DESC);
 CREATE INDEX IF NOT EXISTS idx_equity_payouts_person ON equity_payouts(person_id);
+
+-- Daily Cash Deposits from Physical Galla to Tokra Business Bank Account
+CREATE TABLE IF NOT EXISTS bank_transfers (
+  id TEXT PRIMARY KEY,
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_bank_transfers_date_key ON bank_transfers(date_key DESC);
+
+-- 100% Owner-Controlled Business Account & Investment Fund
+CREATE TABLE IF NOT EXISTS investment_fund_entries (
+  id TEXT PRIMARY KEY,
+  entry_type TEXT NOT NULL, -- 'own_investment' | 'profit_deposit' | 'friday_allocation' | 'withdrawal'
+  amount REAL NOT NULL,
+  purpose TEXT NOT NULL DEFAULT '',
+  settlement_id TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_investment_fund_date_key ON investment_fund_entries(date_key DESC);
+
+-- Allah Fund (10% Sadqah Amanat)
+CREATE TABLE IF NOT EXISTS allah_fund_entries (
+  id TEXT PRIMARY KEY,
+  entry_type TEXT NOT NULL, -- 'friday_allocation' | 'sadqah_given'
+  amount REAL NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  settlement_id TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_allah_fund_date_key ON allah_fund_entries(date_key DESC);
+
+-- Mid-Week Peshgi / Cash Advances (Owner, Partners, Workers)
+CREATE TABLE IF NOT EXISTS peshgi_advances (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL DEFAULT '',
+  person_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'staff', -- 'owner' | 'partner' | 'staff'
+  amount REAL NOT NULL,
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  settled_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_peshgi_date_key ON peshgi_advances(date_key DESC);
+CREATE INDEX IF NOT EXISTS idx_peshgi_settled ON peshgi_advances(settled_id);
+
+-- Friday Hisab Weekly Settlements (Locks settled periods so no week is ever settled twice)
+CREATE TABLE IF NOT EXISTS friday_settlements (
+  id TEXT PRIMARY KEY,
+  period_start TEXT NOT NULL,
+  period_end TEXT NOT NULL,
+  combined_sales REAL NOT NULL DEFAULT 0,
+  mandi_purchases REAL NOT NULL DEFAULT 0,
+  daily_expenses REAL NOT NULL DEFAULT 0,
+  staff_salaries REAL NOT NULL DEFAULT 0,
+  net_profit REAL NOT NULL DEFAULT 0,
+  partner1_name TEXT NOT NULL DEFAULT 'Partner 1',
+  partner1_percent REAL NOT NULL DEFAULT 20,
+  partner1_gross REAL NOT NULL DEFAULT 0,
+  partner1_peshgi REAL NOT NULL DEFAULT 0,
+  partner1_net_payable REAL NOT NULL DEFAULT 0,
+  partner2_name TEXT NOT NULL DEFAULT 'Partner 2',
+  partner2_percent REAL NOT NULL DEFAULT 20,
+  partner2_gross REAL NOT NULL DEFAULT 0,
+  partner2_peshgi REAL NOT NULL DEFAULT 0,
+  partner2_net_payable REAL NOT NULL DEFAULT 0,
+  investment_fund_share REAL NOT NULL DEFAULT 0,
+  allah_fund_share REAL NOT NULL DEFAULT 0,
+  owner_percent REAL NOT NULL DEFAULT 40,
+  owner_gross REAL NOT NULL DEFAULT 0,
+  owner_peshgi REAL NOT NULL DEFAULT 0,
+  owner_net_available REAL NOT NULL DEFAULT 0,
+  owner_disposition TEXT NOT NULL DEFAULT 'personal',
+  owner_deposited_to_fund REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  settled_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_friday_settlements_end ON friday_settlements(period_end DESC);
+
 
 

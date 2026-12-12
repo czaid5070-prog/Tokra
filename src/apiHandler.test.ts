@@ -1898,6 +1898,281 @@ test('3-Channel Khata, Rider Credit Delivery, Customer Vasooli, Capital/Loans, S
   assert.equal(ov.partnerShareSplits[0].remainingPayable, 900);
 });
 
+test('5-Tab Khata APIs: Bank Transfer, Owner Tijori & Allah Fund, Peshgi + Staff Salary zero double-counting, Partner Exit, and Friday Hisab 409 lock', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.99');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` };
+
+  // 1. Dukaan + Phadi Naqad Sales = 20,000; Daily Expense = 1,000; Bank Transfer = 4,000
+  const s1 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ channel: 'offline_dukaan', amount: 12000, dateKey: today, note: 'Dukaan' }),
+    }),
+    env
+  );
+  assert.equal(s1.status, 201);
+  const s2 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ channel: 'mandi_phadi', amount: 8000, dateKey: today, note: 'Phadi' }),
+    }),
+    env
+  );
+  assert.equal(s2.status, 201);
+
+  const exp1 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        id: 'exp_khata_1',
+        expense: { dateKey: today, category: 'mazdoori', amount: 1000, note: 'Loader' },
+      }),
+    }),
+    env
+  );
+  assert.equal(exp1.status, 201);
+
+  const bt1 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/bank-transfers', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ amount: 4000, dateKey: today, note: 'Meezan deposit' }),
+    }),
+    env
+  );
+  assert.equal(bt1.status, 201);
+
+  // 2. Owner Tijori: Add Own Investment (50,000), Withdrawal without purpose fails (400), valid Withdrawal (5,000), Sadqah Given (300)
+  const inv1 = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ entryType: 'own_investment', amount: 50000, dateKey: today, purpose: 'Initial fund' }),
+    }),
+    env
+  );
+  assert.equal(inv1.status, 201);
+
+  const badWithdraw = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ entryType: 'withdrawal', amount: 5000, dateKey: today, purpose: '' }),
+    }),
+    env
+  );
+  assert.equal(badWithdraw.status, 400);
+
+  const okWithdraw = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ entryType: 'withdrawal', amount: 5000, dateKey: today, purpose: 'Weighing scale' }),
+    }),
+    env
+  );
+  assert.equal(okWithdraw.status, 201);
+
+  // 3. Staff Worker + Mid-Week Peshgi (1,000) + Pay Salary (3,000 gross -> 1,000 deducted, 2,000 net cash, zero Galla double-count!)
+  const workerRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personName: 'Bilal Worker',
+        role: 'staff',
+        payType: 'fixed_salary',
+        payCycle: 'weekly',
+        sharePercentOrSalary: 3000,
+      }),
+    }),
+    env
+  );
+  assert.equal(workerRes.status, 201);
+  const { member: worker } = (await workerRes.json()) as { member: { id: string } };
+
+  const workerPeshgiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/peshgi', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personId: worker.id,
+        personName: 'Bilal Worker',
+        role: 'staff',
+        amount: 1000,
+        dateKey: today,
+        note: 'Mid-week advance',
+      }),
+    }),
+    env
+  );
+  assert.equal(workerPeshgiRes.status, 201);
+
+  const paySalRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-salary-pay', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personId: worker.id,
+        personName: 'Bilal Worker',
+        grossSalary: 3000,
+        dateKey: today,
+        note: 'Weekly salary',
+      }),
+    }),
+    env
+  );
+  assert.equal(paySalRes.status, 201);
+  const paySalData = (await paySalRes.json()) as { peshgiDeducted: number; netCashPaid: number };
+  assert.equal(paySalData.peshgiDeducted, 1000);
+  assert.equal(paySalData.netCashPaid, 2000);
+
+  // 4. Partner 1 active (20%) with Rs 600 Peshgi; Partner 2 marked Inactive (Left) -> Owner gets 60%!
+  const p1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personName: 'Hamza Partner',
+        role: 'partner',
+        payType: 'profit_share',
+        sharePercentOrSalary: 20,
+        status: 'active',
+        partnerSlot: 'partner_1',
+      }),
+    }),
+    env
+  );
+  assert.equal(p1Res.status, 201);
+  const { member: p1 } = (await p1Res.json()) as { member: { id: string } };
+
+  const p2Res = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personName: 'Former Partner',
+        role: 'partner',
+        payType: 'profit_share',
+        sharePercentOrSalary: 20,
+        status: 'inactive',
+        partnerSlot: 'partner_2',
+      }),
+    }),
+    env
+  );
+  assert.equal(p2Res.status, 201);
+
+  const p1PeshgiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/peshgi', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        personId: p1.id,
+        personName: 'Hamza Partner',
+        role: 'partner',
+        amount: 600,
+        dateKey: today,
+        note: 'Partner advance',
+      }),
+    }),
+    env
+  );
+  assert.equal(p1PeshgiRes.status, 201);
+
+  // 5. Inspect GET /api/admin/friday-hisab before settling
+  // Net Profit = 20000 - 1000 (expense) - 3000 (salary) = 16000
+  // Split: Partner 1 (20% = 3200 - 600 peshgi = 2600), Partner 2 (0%), Inv Fund (10% = 1600), Allah Fund (10% = 1600), Owner (60% = 9600)
+  const friBeforeRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/friday-hisab?endDate=${today}`, { headers }),
+    env
+  );
+  assert.equal(friBeforeRes.status, 200);
+  const friBefore = (await friBeforeRes.json()) as {
+    hasUnsettledPeriod: boolean;
+    split: {
+      netProfit: number;
+      partner1Percent: number;
+      partner1NetPayable: number;
+      partner2Percent: number;
+      investmentFundShare: number;
+      allahFundShare: number;
+      ownerPercent: number;
+      ownerNetAvailable: number;
+    };
+  };
+  assert.equal(friBefore.hasUnsettledPeriod, true);
+  assert.equal(friBefore.split.netProfit, 16000);
+  assert.equal(friBefore.split.partner1Percent, 20);
+  assert.equal(friBefore.split.partner1NetPayable, 2600);
+  assert.equal(friBefore.split.partner2Percent, 0);
+  assert.equal(friBefore.split.investmentFundShare, 1600);
+  assert.equal(friBefore.split.allahFundShare, 1600);
+  assert.equal(friBefore.split.ownerPercent, 60);
+  assert.equal(friBefore.split.ownerNetAvailable, 9600);
+
+  // 6. Settle Friday Hisab with Owner depositing share into Business Investment Fund
+  const settleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/friday-hisab/settle', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        periodEnd: today,
+        ownerDisposition: 'investment_fund',
+        note: 'Week 1 closed',
+      }),
+    }),
+    env
+  );
+  assert.equal(settleRes.status, 201);
+
+  // Attempting to settle the same period again MUST return 409 Conflict!
+  const dupSettleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/friday-hisab/settle', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ periodEnd: today, ownerDisposition: 'personal' }),
+    }),
+    env
+  );
+  assert.equal(dupSettleRes.status, 409);
+
+  // 7. Verify Tijori & Analytics balances
+  // Investment Fund = 50000 - 5000 + 1600 (10%) + 9600 (owner deposited 60%) = 56200
+  // Allah Fund = 1600
+  // Galla Cash = 20000 (naqad) - 1000 (expense) - 3000 (gross salary; worker peshgi NOT double-counted!) - 4000 (bank) - 600 (partner peshgi) - 2600 (partner 1 Friday net payout) = 8800
+  const analyticsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, { headers }),
+    env
+  );
+  assert.equal(analyticsRes.status, 200);
+  const analyticsJson = (await analyticsRes.json()) as {
+    overview: {
+      netBusinessProfit: number;
+      gallaCashInHand: number;
+      investmentFundBalance: number;
+      allahFundBalance: number;
+      bankTransfersInPeriod: number;
+      peshgiAdvancesInPeriod: number;
+    };
+  };
+  assert.equal(analyticsJson.overview.netBusinessProfit, 16000);
+  assert.equal(analyticsJson.overview.bankTransfersInPeriod, 4000);
+  assert.equal(analyticsJson.overview.peshgiAdvancesInPeriod, 600); // Only partner peshgi; worker's 1000 settled into sal_ payout!
+  assert.equal(analyticsJson.overview.gallaCashInHand, 8800);
+  assert.equal(analyticsJson.overview.investmentFundBalance, 56200);
+  assert.equal(analyticsJson.overview.allahFundBalance, 1600);
+});
+
+
 
 
 
