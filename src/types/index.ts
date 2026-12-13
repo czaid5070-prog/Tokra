@@ -7,8 +7,12 @@ export type DeliverySlot = 'morning' | 'evening' | 'urgent';
 export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
 export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid' | 'credit';
-export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'udhaar' | '';
-export type PaymentChannel = 'cash' | 'bank';
+export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'jazzcash' | 'easypaisa' | 'udhaar' | '';
+export type PaymentChannel = 'cash' | 'bank' | 'jazzcash' | 'easypaisa';
+export type CashbookDirection = 'in' | 'out';
+export type AttendanceStatus = 'present' | 'half_day' | 'absent';
+export type StaffAttendanceStatus = AttendanceStatus;
+export type AnalyticsChannelFilter = 'all' | 'online' | 'offline_shop' | 'mandi_stall';
 export type OnlinePaymentMode = 'personal' | 'business';
 export type ExpenseCategory =
   | 'phadi_kiraya'
@@ -153,6 +157,7 @@ export interface Purchase {
   supplierName: string;
   amountPaidNow: number;
   paymentMethod?: PaymentChannel;
+  receiptImage?: string;
   note: string;
   createdAt?: unknown;
 }
@@ -164,6 +169,7 @@ export interface SupplierPayment {
   dateKey: string;
   amount: number;
   paymentMethod?: PaymentChannel;
+  receiptImage?: string;
   note: string;
   createdAt?: unknown;
 }
@@ -188,6 +194,7 @@ export interface CustomerCredit {
   amountDue: number;
   amountPaid: number;
   balance: number;
+  receiptImage?: string;
   note: string;
   dateKey: string;
   updatedAt?: unknown;
@@ -201,6 +208,7 @@ export interface CustomerCreditPayment {
   customerPhone: string;
   amount: number;
   paymentMethod?: PaymentChannel;
+  receiptImage?: string;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -211,6 +219,7 @@ export interface ChannelSale {
   channel: SalesChannel;
   amount: number;
   paymentMethod?: PaymentChannel;
+  receiptImage?: string;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -260,6 +269,7 @@ export interface EquityPayout {
   role: TeamRole;
   payoutType: EquityPayoutType;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -312,6 +322,9 @@ export interface LiveWalletSnapshot {
   totalBankBalance: number;
   investmentBucketBalance: number;
   cashFlowBankBalance: number;
+  jazzCashBalance?: number;
+  easypaisaBalance?: number;
+  digitalWalletBalance?: number;
   lenaHaiCustomerUdhaar: number;
   denaHaiSupplierUdhaar: number;
   denaHaiOwnerQarz: number;
@@ -322,6 +335,54 @@ export interface LiveWalletSnapshot {
   todayBankOut: number;
   todayGallaIn: number;
   todayGallaOut: number;
+}
+
+export interface CashbookEntry {
+  id: string;
+  refId: string;
+  dateKey: string;
+  direction: CashbookDirection;
+  amount: number;
+  paymentMode: PaymentChannel;
+  category: string;
+  sourceType: string;
+  sourceId: string;
+  partyName: string;
+  note: string;
+  receiptImage: string;
+  createdAt?: string;
+}
+
+export interface StaffAttendance {
+  id: string;
+  personId: string;
+  dateKey: string;
+  status: AttendanceStatus;
+  note: string;
+  createdAt?: string;
+}
+
+export interface ItemProfitRow {
+  key: string;
+  name: string;
+  nameUr: string;
+  unitLabel: string;
+  quantitySold: number;
+  revenue: number;
+  cost: number;
+  netProfit: number;
+  marginPercent: number;
+  costSource: 'mandi_purchase' | 'estimated';
+}
+
+export interface ChannelComparisonRow {
+  channel: 'online' | 'offline_shop' | 'mandi_stall';
+  label: string;
+  sales: number;
+  estimatedCogs: number;
+  estimatedExpenses: number;
+  estimatedNetProfit: number;
+  sharePercent: number;
 }
 
 export interface FridaySplitBreakdown {
@@ -475,6 +536,8 @@ export interface SalesProfitOverview {
   partnerShareSplits: PartnerShareSplit[];
   fridaySplitPreview: FridaySplitBreakdown;
   liveWallet?: LiveWalletSnapshot;
+  channelComparison?: ChannelComparisonRow[];
+  itemWiseProfit?: ItemProfitRow[];
 }
 
 export interface DailySummary {

@@ -1,5 +1,5 @@
-// v5 - Tokra Phase 5 Admin Shell: Drawer-controlled tabs, silent 35s incremental refresh, always-on sound, zero popups
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+// v6 - Tokra Admin Shell: Lazy-loaded tabs, KhataBook + read-only AdminSalesProfit, silent 35s refresh
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   ApiError,
@@ -15,12 +15,28 @@ import {
   unlockOrderAlertAudio,
 } from '../utils/notifications';
 import { useLanguage } from '../contexts/LanguageContext';
-import { AdminCustomersSettings } from './admin/AdminCustomersSettings';
-import { AdminExpensesReports } from './admin/AdminExpensesReports';
-import { AdminOrders } from './admin/AdminOrders';
-import { AdminProducts } from './admin/AdminProducts';
-import { AdminReviews } from './admin/AdminReviews';
-import { AdminRiders } from './admin/AdminRiders';
+
+const AdminOrders = lazy(() =>
+  import('./admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
+);
+const AdminProducts = lazy(() =>
+  import('./admin/AdminProducts').then((m) => ({ default: m.AdminProducts }))
+);
+const KhataBook = lazy(() =>
+  import('./admin/khata/KhataBook').then((m) => ({ default: m.KhataBook }))
+);
+const AdminSalesProfit = lazy(() =>
+  import('./admin/AdminSalesProfit').then((m) => ({ default: m.AdminSalesProfit }))
+);
+const AdminRiders = lazy(() =>
+  import('./admin/AdminRiders').then((m) => ({ default: m.AdminRiders }))
+);
+const AdminReviews = lazy(() =>
+  import('./admin/AdminReviews').then((m) => ({ default: m.AdminReviews }))
+);
+const AdminCustomersSettings = lazy(() =>
+  import('./admin/AdminCustomersSettings').then((m) => ({ default: m.AdminCustomersSettings }))
+);
 
 export type AdminTab = 'orders' | 'items' | 'expenses' | 'reports' | 'riders' | 'reviews' | 'settings';
 
@@ -44,6 +60,12 @@ function mergeUpdatedOrders(existing: Order[], incoming: Order[]): Order[] {
     return tb.localeCompare(ta);
   });
 }
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="mx-auto max-w-4xl px-4 py-12 text-center text-sm text-slate-400">
+    Loading section...
+  </div>
+);
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   activeTab,
@@ -167,7 +189,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         await refreshAuthRole();
       }
-      // Keep failures completely silent in UI — next 35s tick will retry automatically
     } finally {
       pollingBusyRef.current = false;
     }
@@ -177,7 +198,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (role !== 'admin') return;
 
     void loadInitialOrdersAndRiders();
-    // Silently compress orders older than yesterday into archived_orders
     void triggerOrdersArchive().catch(() => {});
 
     const intervalId = window.setInterval(() => {
@@ -209,7 +229,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const ADMIN_TAB_TITLES: Record<AdminTab, string> = {
     orders: 'Orders',
     items: 'Items',
-    expenses: 'Khata',
+    expenses: 'Khata Book',
     reports: 'Sales & Profit',
     riders: 'Riders',
     reviews: 'Customer Reviews',
@@ -238,55 +258,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {activeTab === 'orders' && (
-        <AdminOrders
-          orders={orders}
-          riders={riders}
-          todayKey={todayKey}
-          yesterdayKey={yesterdayKey}
-          loading={ordersLoading}
-          onRefresh={loadInitialOrdersAndRiders}
-        />
-      )}
+      <Suspense fallback={<TabLoadingFallback />}>
+        {activeTab === 'orders' && (
+          <AdminOrders
+            orders={orders}
+            riders={riders}
+            todayKey={todayKey}
+            yesterdayKey={yesterdayKey}
+            loading={ordersLoading}
+            onRefresh={loadInitialOrdersAndRiders}
+          />
+        )}
 
-      {activeTab === 'items' && (
-        <AdminProducts products={products} onRefresh={onRefreshPublic} />
-      )}
+        {activeTab === 'items' && (
+          <AdminProducts products={products} onRefresh={onRefreshPublic} />
+        )}
 
-      {activeTab === 'expenses' && (
-        <AdminExpensesReports
-          mode="expenses"
-          orders={orders}
-          todayKey={todayKey}
-          onDataChanged={loadInitialOrdersAndRiders}
-        />
-      )}
+        {activeTab === 'expenses' && (
+          <div className="px-3 sm:px-6 py-2">
+            <KhataBook />
+          </div>
+        )}
 
-      {activeTab === 'reports' && (
-        <AdminExpensesReports
-          mode="reports"
-          orders={orders}
-          todayKey={todayKey}
-          onDataChanged={loadInitialOrdersAndRiders}
-        />
-      )}
+        {activeTab === 'reports' && (
+          <div className="px-3 sm:px-6 py-2">
+            <AdminSalesProfit />
+          </div>
+        )}
 
-      {activeTab === 'riders' && (
-        <AdminRiders riders={riders} onRefresh={reloadRiders} />
-      )}
+        {activeTab === 'riders' && (
+          <AdminRiders riders={riders} onRefresh={reloadRiders} />
+        )}
 
-      {activeTab === 'reviews' && <AdminReviews />}
+        {activeTab === 'reviews' && <AdminReviews />}
 
-      {activeTab === 'settings' && (
-        <AdminCustomersSettings
-          settings={settings}
-          onSettingsSaved={onSettingsUpdated}
-          onDataReset={async () => {
-            await loadInitialOrdersAndRiders();
-            await onRefreshPublic();
-          }}
-        />
-      )}
+        {activeTab === 'settings' && (
+          <AdminCustomersSettings
+            settings={settings}
+            onSettingsSaved={onSettingsUpdated}
+            onDataReset={async () => {
+              await loadInitialOrdersAndRiders();
+              await onRefreshPublic();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

@@ -9,6 +9,8 @@ import type {
   CapitalEntryType,
   CapitalLoan,
   CapitalRepayment,
+  CashbookDirection,
+  CashbookEntry,
   ChannelSale,
   Customer,
   CustomerCredit,
@@ -37,6 +39,8 @@ import type {
   Rider,
   SalesChannel,
   SalesProfitOverview,
+  StaffAttendance,
+  StaffAttendanceStatus,
   StaffPartner,
   StaffPayCycle,
   Supplier,
@@ -856,11 +860,12 @@ export async function fetchSupplierPayments(dateKey?: string): Promise<SupplierP
 export async function recordSupplierPayment(
   paymentId: string,
   payment: Omit<SupplierPayment, 'id' | 'createdAt'>,
-  _supplier?: Supplier
+  _supplier?: Supplier,
+  logToCashbook = true
 ): Promise<void> {
   await apiRequest('/api/admin/supplier-payments', {
     method: 'POST',
-    body: JSON.stringify({ id: paymentId, payment }),
+    body: JSON.stringify({ id: paymentId, payment, logToCashbook }),
   });
 }
 
@@ -919,6 +924,8 @@ export async function recordCustomerVasooli(data: {
   paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
+  receiptImage?: string;
+  logToCashbook?: boolean;
 }): Promise<{ ok: boolean; payment: CustomerCreditPayment }> {
   return apiRequest('/api/admin/credits/vasooli', {
     method: 'POST',
@@ -940,6 +947,7 @@ export async function addChannelSale(data: {
   paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
+  receiptImage?: string;
 }): Promise<{ ok: boolean; sale: ChannelSale }> {
   return apiRequest('/api/admin/channel-sales', {
     method: 'POST',
@@ -1039,6 +1047,7 @@ export async function addEquityPayout(data: {
   role: TeamRole;
   payoutType: EquityPayoutType;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; payout: EquityPayout }> {
@@ -1165,10 +1174,85 @@ export async function payStaffSalaryWithPeshgi(data: {
   personId?: string;
   personName: string;
   grossSalary: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; payout: EquityPayout; peshgiDeducted: number; netCashPaid: number }> {
   return apiRequest('/api/admin/staff-salary-pay', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+// ---------- UNIFIED CASHBOOK (ROZNAMCHA) & STAFF ATTENDANCE ----------
+
+export async function fetchCashbook(options?: {
+  dateKey?: string;
+  start?: string;
+  end?: string;
+  paymentMode?: PaymentChannel | '';
+}): Promise<{
+  entries: CashbookEntry[];
+  cashIn: number;
+  cashOut: number;
+  netBalance: number;
+  liveWallet: LiveWalletSnapshot;
+}> {
+  const params = new URLSearchParams();
+  if (options?.dateKey) params.set('dateKey', options.dateKey);
+  if (options?.start) params.set('start', options.start);
+  if (options?.end) params.set('end', options.end);
+  if (options?.paymentMode) params.set('paymentMode', options.paymentMode);
+  const qs = params.toString();
+  return apiRequest(`/api/admin/cashbook${qs ? `?${qs}` : ''}`);
+}
+
+export async function addManualCashbookEntry(data: {
+  direction: CashbookDirection;
+  amount: number;
+  paymentMode: PaymentChannel;
+  category: string;
+  dateKey: string;
+  partyName?: string;
+  note?: string;
+  receiptImage?: string;
+}): Promise<{ ok: boolean; entry: CashbookEntry }> {
+  return apiRequest('/api/admin/cashbook', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteManualCashbookEntry(id: string): Promise<void> {
+  await apiRequest(`/api/admin/cashbook/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchStaffAttendance(options?: {
+  dateKey?: string;
+  start?: string;
+  end?: string;
+}): Promise<StaffAttendance[]> {
+  const params = new URLSearchParams();
+  if (options?.dateKey) params.set('dateKey', options.dateKey);
+  if (options?.start) params.set('start', options.start);
+  if (options?.end) params.set('end', options.end);
+  const qs = params.toString();
+  const res = await apiRequest<{ records: StaffAttendance[] }>(
+    `/api/admin/staff-attendance${qs ? `?${qs}` : ''}`
+  );
+  return res.records ?? [];
+}
+
+export async function saveStaffAttendance(data: {
+  personId: string;
+  personName: string;
+  dateKey: string;
+  status: StaffAttendanceStatus;
+  note?: string;
+}): Promise<{ ok: boolean; record: StaffAttendance }> {
+  return apiRequest('/api/admin/staff-attendance', {
     method: 'POST',
     body: JSON.stringify(data),
   });

@@ -8,9 +8,11 @@ import {
   buildDailySummaryPayload,
   buildDateRangeKeys,
   buildGoogleMapsUrl,
+  buildPartyChatLedger,
   buildWhatsAppContactUrl,
   buildWhatsAppOrderUrl,
   buildWhatsAppPaymentReceiptUrl,
+  buildWhatsAppUdhaarReminderUrl,
   calculateCartTotals,
   calculateFridayCashFlowTransfer,
   calculateFridaySplit,
@@ -19,8 +21,11 @@ import {
   calculateMandiDailyResult,
   calculateRemainingUdhaar,
   calculateSalesProfitOverview,
+  calculateStaffEarnedSummary,
   calculateTijoriSummary,
   calculateTodayHisabKitab,
+  computeChannelComparison,
+  computeItemWiseProfit,
   computeReviewSummary,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
@@ -30,10 +35,12 @@ import {
   getYesterdayDateKey,
   groupCustomerUdhaarKhatas,
   isOnlinePaymentMethod,
+  isPuranaUdhaar,
   joinHouseAndLandmark,
   normalizeCustomerKhataKey,
   resolveAnalyticsDateRange,
   resolveDeliverySlotSchedule,
+  resolveFridayWeekRange,
   sanitizePhone,
   splitHouseAndLandmark,
   toCsvString,
@@ -849,6 +856,95 @@ test('Partner Peshgi deficit carry-forward (Oper Ke Paise), Owner Qarz Owner-onl
   assert.equal(tijori.totalCapitalPurchases, 3500);
   assert.equal(tijori.investmentFundBalance, 6500);
 });
+
+test('DigiKhata helpers: party chat running balance, 15+ day Purana Udhaar, WhatsApp reminder, Friday range, staff earned, item-wise & channel analytics', () => {
+  // 1. Party chat ledger chronological running balance
+  const custChat = buildPartyChatLedger(
+    [
+      { id: '2', dateKey: '2026-12-10', side: 'got', amount: 400, paymentMode: 'jazzcash', note: 'Vasooli' },
+      { id: '1', dateKey: '2026-12-01', side: 'gave', amount: 1500, note: 'Sabzi Udhaar' },
+      { id: '3', dateKey: '2026-12-12', side: 'gave', amount: 300, note: 'Aloo' },
+    ],
+    'customer'
+  );
+  assert.equal(custChat.length, 3);
+  assert.equal(custChat[0].runningBalance, 1500);
+  assert.equal(custChat[1].runningBalance, 1100);
+  assert.equal(custChat[2].runningBalance, 1400);
+
+  // 2. Purana Udhaar (15+ days) & WhatsApp reminder URL
+  assert.equal(isPuranaUdhaar('2026-11-25', '2026-12-13'), true);
+  assert.equal(isPuranaUdhaar('2026-12-05', '2026-12-13'), false);
+  const waUrl = buildWhatsAppUdhaarReminderUrl({
+    customerName: 'Haji Imran',
+    phone: '03001234567',
+    pendingAmount: 1400,
+  });
+  assert.ok(waUrl.startsWith('https://wa.me/923001234567?text='));
+  assert.ok(decodeURIComponent(waUrl).includes('1,400'));
+
+  // 3. Friday-to-Friday week window
+  const friRange = resolveFridayWeekRange('2026-12-13'); // Sunday -> prev Friday 2026-12-11
+  assert.equal(friRange.start, '2026-12-11');
+  assert.equal(friRange.end, '2026-12-13');
+
+  // 4. Staff earned salary with attendance & Peshgi
+  const staffDaily = calculateStaffEarnedSummary({
+    salaryRate: 1000,
+    payCycle: 'daily',
+    presentDays: 5,
+    halfDays: 1,
+    totalPeshgiTaken: 1500,
+  });
+  assert.equal(staffDaily.effectiveDays, 5.5);
+  assert.equal(staffDaily.earnedSalary, 5500);
+  assert.equal(staffDaily.netPayable, 4000);
+
+  // 5. Item-wise profit breakdown & Channel comparison
+  const itemRows = computeItemWiseProfit({
+    orderItemLists: [
+      [
+        {
+          productId: 'p_aloo',
+          nameEn: 'Aloo (Potatoes)',
+          nameUr: 'آلو',
+          unit: 'kg',
+          quantity: 10,
+          pricePerUnit: 120,
+          lineTotal: 1200,
+        },
+      ],
+    ],
+    purchases: [
+      {
+        vegetableName: 'Aloo (Potatoes)',
+        productId: 'p_aloo',
+        kgBought: 20,
+        ratePerKg: 80,
+        totalAmount: 1600,
+      },
+    ],
+  });
+  assert.equal(itemRows.length, 1);
+  assert.equal(itemRows[0].revenue, 1200);
+  assert.equal(itemRows[0].cost, 800);
+  assert.equal(itemRows[0].netProfit, 400);
+  assert.equal(itemRows[0].marginPercent, 33.3);
+
+  const channels = computeChannelComparison({
+    onlineSales: 6000,
+    offlineShopSales: 3000,
+    mandiStallSales: 1000,
+    totalCogs: 5000,
+    totalOperatingExpenses: 1000,
+  });
+  assert.equal(channels.length, 3);
+  assert.equal(channels[0].sharePercent, 60);
+  assert.equal(channels[0].estimatedNetProfit, 2400);
+  assert.equal(channels[1].estimatedNetProfit, 1200);
+  assert.equal(channels[2].estimatedNetProfit, 400);
+});
+
 
 
 

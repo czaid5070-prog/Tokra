@@ -2792,6 +2792,220 @@ test('Digital Khata: Two-Bucket Bank, Investment Se Khareed, Rider 3-Option Paym
   assert.equal(nextFriday.split.partner1CarryForward, 300);
 });
 
+test('DigiKhata Zero-Double-Entry Auto-Sync: Order -> Cashbook idempotency, JazzCash/Easypaisa wallet, Staff Attendance & Salary sync, and Item/Channel Analytics', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.201');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Place an online order & toggle Delivered+Paid -> Udhaar -> Paid (must NEVER duplicate Cashbook row)
+  const orderId = 'ord_SyncCheck998877665544332';
+  const createOrdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.202' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: orderId,
+          customerPhone: '03004445566',
+          dateKey: today,
+          total: 1200,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(createOrdRes.status, 201);
+
+  // Mark Delivered + Paid twice (must produce exactly 1 cashbook row with refId = order_<id>)
+  for (let i = 0; i < 2; i++) {
+    const patchRes = await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/orders/${orderId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: 'delivered', paymentStatus: 'paid' }),
+      }),
+      env
+    );
+    assert.equal(patchRes.status, 200);
+  }
+
+  let cbRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/cashbook?dateKey=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(cbRes.status, 200);
+  let cbData = (await cbRes.json()) as {
+    entries: Array<{ refId: string; amount: number; direction: string; paymentMode: string }>;
+    cashIn: number;
+    cashOut: number;
+    liveWallet: { jazzCashBalance: number; easypaisaBalance: number; digitalWalletBalance: number };
+  };
+  assert.equal(cbData.entries.filter((e) => e.refId === `order_${orderId}`).length, 1);
+
+  // Switch order to Credit / Udhaar -> Cashbook row MUST be removed and Customer Credit created
+  const toCreditRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/orders/${orderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ paymentStatus: 'credit' }),
+    }),
+    env
+  );
+  assert.equal(toCreditRes.status, 200);
+
+  cbRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/cashbook?dateKey=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  cbData = (await cbRes.json()) as typeof cbData;
+  assert.equal(cbData.entries.filter((e) => e.refId === `order_${orderId}`).length, 0);
+
+  // 2. Add JazzCash channel sale & Easypaisa expense -> check digital wallet balances
+  const jcSaleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        channel: 'offline_dukaan',
+        amount: 3500,
+        paymentMethod: 'jazzcash',
+        dateKey: today,
+        note: 'Shop JazzCash',
+      }),
+    }),
+    env
+  );
+  assert.equal(jcSaleRes.status, 201);
+
+  const epExpRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_ep_1',
+        expense: {
+          dateKey: today,
+          category: 'petrol',
+          amount: 500,
+          paymentMethod: 'easypaisa',
+          note: 'Rider petrol via EP',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(epExpRes.status, 201);
+
+  // 3. Staff Attendance + Peshgi + Pay Salary (auto-syncs Net Paid to Cashbook without double-counting Peshgi)
+  const addStaffRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Kamran Helper',
+        role: 'staff',
+        payType: 'fixed_salary',
+        payCycle: 'daily',
+        sharePercentOrSalary: 1000,
+      }),
+    }),
+    env
+  );
+  assert.equal(addStaffRes.status, 201);
+  const staffMember = ((await addStaffRes.json()) as { member: { id: string } }).member;
+
+  const attRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-attendance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: staffMember.id,
+        personName: 'Kamran Helper',
+        dateKey: today,
+        status: 'present',
+      }),
+    }),
+    env
+  );
+  assert.equal(attRes.status, 201);
+
+  const peshgiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/peshgi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: staffMember.id,
+        personName: 'Kamran Helper',
+        role: 'staff',
+        amount: 400,
+        paymentMethod: 'cash',
+        dateKey: today,
+        note: 'Mid-day Peshgi',
+      }),
+    }),
+    env
+  );
+  assert.equal(peshgiRes.status, 201);
+
+  const salRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-salary-pay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: staffMember.id,
+        personName: 'Kamran Helper',
+        grossSalary: 1000,
+        paymentMethod: 'jazzcash',
+        dateKey: today,
+        note: 'Daily salary',
+      }),
+    }),
+    env
+  );
+  assert.equal(salRes.status, 201);
+  const salBody = (await salRes.json()) as { peshgiDeducted: number; netCashPaid: number };
+  assert.equal(salBody.peshgiDeducted, 400);
+  assert.equal(salBody.netCashPaid, 600);
+
+  // Verify Cashbook has peshgi (400 cash out) + salary net paid (600 jazzcash out) = exact 1000 total staff outflow!
+  cbRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/cashbook?dateKey=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  cbData = (await cbRes.json()) as typeof cbData;
+  // JazzCash net = +3500 (sale) - 600 (salary net) = 2900
+  assert.equal(cbData.liveWallet.jazzCashBalance, 2900);
+  // Easypaisa net = -500 (expense)
+  assert.equal(cbData.liveWallet.easypaisaBalance, -500);
+  assert.equal(cbData.liveWallet.digitalWalletBalance, 2400);
+
+  // 4. Analytics returns channelComparison & itemWiseProfit
+  const anaRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(anaRes.status, 200);
+  const anaBody = (await anaRes.json()) as {
+    overview: {
+      channelComparison: Array<{ channel: string; sales: number }>;
+      itemWiseProfit: Array<{ name: string; revenue: number }>;
+    };
+  };
+  assert.equal(anaBody.overview.channelComparison.length, 3);
+  assert.ok(anaBody.overview.itemWiseProfit.length >= 1);
+});
+
+
 
 
 

@@ -422,5 +422,37 @@ CREATE TABLE IF NOT EXISTS friday_settlements (
 
 CREATE INDEX IF NOT EXISTS idx_friday_settlements_end ON friday_settlements(period_end DESC);
 
+-- Staff Daily Attendance & Working Days Tracking
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  person_name TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'present', -- 'present' | 'half_day' | 'absent'
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(person_id, date_key)
+);
 
+CREATE INDEX IF NOT EXISTS idx_staff_attendance_person_date ON staff_attendance(person_id, date_key DESC);
+CREATE INDEX IF NOT EXISTS idx_staff_attendance_date ON staff_attendance(date_key DESC);
 
+-- Unified DigiKhata Cashbook (Idempotent Auto-Sync via UNIQUE ref_id)
+CREATE TABLE IF NOT EXISTS cashbook_entries (
+  id TEXT PRIMARY KEY,
+  ref_id TEXT NOT NULL UNIQUE,
+  date_key TEXT NOT NULL,
+  direction TEXT NOT NULL DEFAULT 'out', -- 'in' | 'out'
+  amount REAL NOT NULL DEFAULT 0,
+  payment_mode TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank' | 'jazzcash' | 'easypaisa'
+  category TEXT NOT NULL DEFAULT 'other',
+  source_type TEXT NOT NULL DEFAULT 'manual', -- 'order' | 'sale' | 'purchase' | 'expense' | 'customer_pay' | 'supplier_pay' | 'staff_salary' | 'staff_peshgi' | 'bank_transfer' | 'manual'
+  source_id TEXT NOT NULL DEFAULT '',
+  party_name TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  receipt_image TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_cashbook_date_created ON cashbook_entries(date_key DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cashbook_source ON cashbook_entries(source_type, source_id);

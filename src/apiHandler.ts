@@ -4,11 +4,14 @@ import type {
   AllahFundEntry,
   AllahFundEntryType,
   ArchivedOrdersDay,
+  AttendanceStatus,
   BankTransfer,
   BusinessSettings,
   CapitalEntryType,
   CapitalLoan,
   CapitalRepayment,
+  CashbookDirection,
+  CashbookEntry,
   ChannelSale,
   Customer,
   CustomerCredit,
@@ -44,6 +47,7 @@ import type {
   QarzFundingSource,
   Rider,
   SalesChannel,
+  StaffAttendance,
   StaffPartner,
   StaffPayCycle,
   Supplier,
@@ -58,6 +62,8 @@ import {
   calculateLiveWalletSnapshot,
   calculateSalesProfitOverview,
   calculateTijoriSummary,
+  computeChannelComparison,
+  computeItemWiseProfit,
   computeReviewSummary,
   getNextDateKey,
   getTodayDateKey,
@@ -198,13 +204,72 @@ const VALID_INVESTMENT_ENTRY_TYPES = new Set<InvestmentFundEntryType>([
 const VALID_QARZ_FUNDING_SOURCES = new Set<QarzFundingSource>(['galla', 'owner_profit', 'investment_fund']);
 
 function normalizePaymentChannel(raw: unknown): PaymentChannel {
-  return String(raw || '').trim().toLowerCase() === 'bank' ? 'bank' : 'cash';
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'bank' || v === 'online_bank') return 'bank';
+  if (v === 'jazzcash') return 'jazzcash';
+  if (v === 'easypaisa') return 'easypaisa';
+  return 'cash';
 }
 
 function normalizePaymentCollectedMethod(raw: unknown): PaymentCollectedMethod {
   const v = String(raw || '').trim().toLowerCase();
-  if (v === 'cash' || v === 'online_bank' || v === 'udhaar') return v;
+  if (v === 'cash' || v === 'online_bank' || v === 'jazzcash' || v === 'easypaisa' || v === 'udhaar') {
+    return v;
+  }
   return '';
+}
+
+function buildUpsertCashbookStmt(
+  db: D1DatabaseLike,
+  entry: {
+    refId: string;
+    dateKey: string;
+    direction: CashbookDirection;
+    amount: number;
+    paymentMode: PaymentChannel;
+    category: string;
+    sourceType: string;
+    sourceId: string;
+    partyName?: string;
+    note?: string;
+    receiptImage?: string;
+  }
+): D1PreparedStatementLike {
+  const id = `cb_${entry.refId}`.slice(0, 110);
+  return db
+    .prepare(
+      `INSERT INTO cashbook_entries (
+         id, ref_id, date_key, direction, amount, payment_mode,
+         category, source_type, source_id, party_name, note, receipt_image, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(ref_id) DO UPDATE SET
+         date_key = excluded.date_key,
+         direction = excluded.direction,
+         amount = excluded.amount,
+         payment_mode = excluded.payment_mode,
+         category = excluded.category,
+         party_name = excluded.party_name,
+         note = excluded.note,
+         receipt_image = excluded.receipt_image`
+    )
+    .bind(
+      id,
+      entry.refId.slice(0, 100),
+      entry.dateKey,
+      entry.direction,
+      Math.max(0, Math.round(entry.amount)),
+      normalizePaymentChannel(entry.paymentMode),
+      String(entry.category || 'other').slice(0, 60),
+      String(entry.sourceType || 'manual').slice(0, 40),
+      String(entry.sourceId || '').slice(0, 100),
+      String(entry.partyName || '').trim().slice(0, 120),
+      String(entry.note || '').trim().slice(0, 300),
+      String(entry.receiptImage || '').trim()
+    );
+}
+
+function buildDeleteCashbookStmt(db: D1DatabaseLike, refId: string): D1PreparedStatementLike {
+  return db.prepare('DELETE FROM cashbook_entries WHERE ref_id = ?').bind(refId.slice(0, 100));
 }
 
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
@@ -586,11 +651,48 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     )`
   );
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_friday_settlements_end ON friday_settlements(period_end DESC)');
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS staff_attendance (
+      id TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL,
+      person_name TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'present',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(person_id, date_key)
+    )`
+  );
+  await safeRun(db, "ALTER TABLE staff_attendance ADD COLUMN person_name TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_staff_attendance_person_date ON staff_attendance(person_id, date_key DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_staff_attendance_date ON staff_attendance(date_key DESC)');
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS cashbook_entries (
+      id TEXT PRIMARY KEY,
+      ref_id TEXT NOT NULL UNIQUE,
+      date_key TEXT NOT NULL,
+      direction TEXT NOT NULL DEFAULT 'out',
+      amount REAL NOT NULL DEFAULT 0,
+      payment_mode TEXT NOT NULL DEFAULT 'cash',
+      category TEXT NOT NULL DEFAULT 'other',
+      source_type TEXT NOT NULL DEFAULT 'manual',
+      source_id TEXT NOT NULL DEFAULT '',
+      party_name TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      receipt_image TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_cashbook_date_created ON cashbook_entries(date_key DESC, created_at DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_cashbook_source ON cashbook_entries(source_type, source_id)');
 
   // 2. Idempotent column additions for existing D1 tables (never drops tables or data)
   await safeRun(db, 'ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1');
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN channel TEXT NOT NULL DEFAULT 'offline_dukaan'");
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN order_id TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE capital_repayments ADD COLUMN funding_source TEXT NOT NULL DEFAULT 'galla'");
   await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN pay_cycle TEXT NOT NULL DEFAULT 'monthly'");
   await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
@@ -598,10 +700,15 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(db, "ALTER TABLE orders ADD COLUMN payment_collected_method TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE orders ADD COLUMN payment_collected_note TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE purchases ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE purchases ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE supplier_payments ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE supplier_payments ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   await safeRun(db, "ALTER TABLE channel_sales ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE channel_sales ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE customer_credit_payments ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE customer_credit_payments ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE equity_payouts ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   await safeRun(db, "ALTER TABLE peshgi_advances ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   await safeRun(db, 'ALTER TABLE peshgi_advances ADD COLUMN is_carry_forward INTEGER NOT NULL DEFAULT 0');
   await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN owner_qarz_repayment REAL NOT NULL DEFAULT 0');
@@ -1828,6 +1935,7 @@ function mapPurchaseRow(row: Record<string, unknown>): Purchase {
     supplierName: String(row.supplier_name),
     amountPaidNow: Number(row.amount_paid_now ?? 0),
     paymentMethod: normalizePaymentChannel(row.payment_method),
+    receiptImage: String(row.receipt_image ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
   };
@@ -1841,6 +1949,7 @@ function mapSupplierPaymentRow(row: Record<string, unknown>): SupplierPayment {
     dateKey: String(row.date_key),
     amount: Number(row.amount),
     paymentMethod: normalizePaymentChannel(row.payment_method),
+    receiptImage: String(row.receipt_image ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
   };
@@ -1876,6 +1985,7 @@ function mapCreditRow(row: Record<string, unknown>): CustomerCredit {
     amountDue: Number(row.amount_due ?? 0),
     amountPaid: Number(row.amount_paid ?? 0),
     balance: Number(row.balance ?? 0),
+    receiptImage: String(row.receipt_image ?? ''),
     note: String(row.note ?? ''),
     dateKey: String(row.date_key),
     updatedAt: row.updated_at,
@@ -1890,6 +2000,7 @@ function mapChannelSaleRow(row: Record<string, unknown>): ChannelSale {
     channel,
     amount: Number(row.amount ?? 0),
     paymentMethod: normalizePaymentChannel(row.payment_method),
+    receiptImage: String(row.receipt_image ?? ''),
     dateKey: String(row.date_key),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
@@ -1905,6 +2016,7 @@ function mapCustomerCreditPaymentRow(row: Record<string, unknown>): CustomerCred
     customerPhone: String(row.customer_phone ?? ''),
     amount: Number(row.amount ?? 0),
     paymentMethod: normalizePaymentChannel(row.payment_method),
+    receiptImage: String(row.receipt_image ?? ''),
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
@@ -1992,9 +2104,42 @@ function mapEquityPayoutRow(row: Record<string, unknown>): EquityPayout {
     role,
     payoutType,
     amount: Number(row.amount ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
+  };
+}
+
+function mapCashbookEntryRow(row: Record<string, unknown>): CashbookEntry {
+  return {
+    id: String(row.id),
+    refId: String(row.ref_id ?? ''),
+    dateKey: String(row.date_key ?? ''),
+    direction: String(row.direction) === 'in' ? 'in' : 'out',
+    amount: Number(row.amount ?? 0),
+    paymentMode: normalizePaymentChannel(row.payment_mode),
+    category: String(row.category ?? 'other'),
+    sourceType: String(row.source_type ?? 'manual'),
+    sourceId: String(row.source_id ?? ''),
+    partyName: String(row.party_name ?? ''),
+    note: String(row.note ?? ''),
+    receiptImage: String(row.receipt_image ?? ''),
+    createdAt: String(row.created_at ?? ''),
+  };
+}
+
+function mapStaffAttendanceRow(row: Record<string, unknown>): StaffAttendance {
+  const st = String(row.status ?? 'present');
+  const status: AttendanceStatus =
+    st === 'half_day' || st === 'absent' ? st : 'present';
+  return {
+    id: String(row.id),
+    personId: String(row.person_id ?? ''),
+    dateKey: String(row.date_key ?? ''),
+    status,
+    note: String(row.note ?? ''),
+    createdAt: String(row.created_at ?? ''),
   };
 }
 
@@ -2185,39 +2330,47 @@ async function computeLiveWalletSnapshot(
     suppUdhaarRow,
     invTodayRow,
     sadqahTodayRow,
+    manualCbAllRow,
+    manualCbTodayRow,
   ] = await Promise.all([
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
-           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS cash_paid
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND payment_collected_method = 'jazzcash' THEN total ELSE 0 END), 0) AS jc_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND payment_collected_method = 'easypaisa' THEN total ELSE 0 END), 0) AS ep_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
          WHERE status != 'cancelled'`
       )
-      .first<{ bank_paid: number; cash_paid: number }>(),
+      .first<{ bank_paid: number; jc_paid: number; ep_paid: number; cash_paid: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
-           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS cash_paid
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND payment_collected_method = 'jazzcash' THEN total ELSE 0 END), 0) AS jc_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND payment_collected_method = 'easypaisa' THEN total ELSE 0 END), 0) AS ep_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
          WHERE status != 'cancelled' AND date_key = ?`
       )
       .bind(today)
-      .first<{ bank_paid: number; cash_paid: number }>(),
+      .first<{ bank_paid: number; jc_paid: number; ep_paid: number; cash_paid: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM channel_sales`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM channel_sales WHERE date_key = ?`
       )
       .bind(today)
@@ -2226,15 +2379,17 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM customer_credit_payments`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM customer_credit_payments WHERE date_key = ?`
       )
       .bind(today)
@@ -2243,15 +2398,17 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount_paid_now ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount_paid_now ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount_paid_now ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
          FROM purchases`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount_paid_now ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
          FROM purchases WHERE date_key = ?`
       )
       .bind(today)
@@ -2260,15 +2417,17 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM supplier_payments`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM supplier_payments WHERE date_key = ?`
       )
       .bind(today)
@@ -2277,15 +2436,17 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM expenses`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM expenses WHERE date_key = ?`
       )
       .bind(today)
@@ -2293,36 +2454,48 @@ async function computeLiveWalletSnapshot(
     db
       .prepare(
         `SELECT
-           COALESCE(SUM(CASE WHEN payout_type = 'salary' THEN amount ELSE 0 END), 0) AS salary_amt,
-           COALESCE(SUM(CASE WHEN payout_type IN ('profit_share', 'owner_drawing') THEN amount ELSE 0 END), 0) AS dist_amt
-         FROM equity_payouts`
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_cash_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') = 'bank' THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_bank_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') = 'jazzcash' THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_jc_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') = 'easypaisa' THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_ep_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') THEN ep.amount ELSE 0 END), 0) AS dist_amt
+         FROM equity_payouts ep`
       )
-      .first<{ salary_amt: number; dist_amt: number }>(),
+      .first<{
+        salary_cash_amt: number;
+        salary_bank_amt: number;
+        salary_jc_amt: number;
+        salary_ep_amt: number;
+        dist_amt: number;
+      }>(),
     db
       .prepare(
         `SELECT
-           COALESCE(SUM(CASE WHEN payout_type = 'salary' THEN amount ELSE 0 END), 0) AS salary_amt,
-           COALESCE(SUM(CASE WHEN payout_type IN ('profit_share', 'owner_drawing') THEN amount ELSE 0 END), 0) AS dist_amt
-         FROM equity_payouts WHERE date_key = ?`
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_cash_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') = 'bank' THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_bank_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') THEN ep.amount ELSE 0 END), 0) AS dist_amt
+         FROM equity_payouts ep WHERE ep.date_key = ?`
       )
       .bind(today)
-      .first<{ salary_amt: number; dist_amt: number }>(),
+      .first<{ salary_cash_amt: number; salary_bank_amt: number; dist_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'jazzcash' THEN amount ELSE 0 END), 0) AS jc_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'easypaisa' THEN amount ELSE 0 END), 0) AS ep_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM peshgi_advances
-         WHERE COALESCE(is_carry_forward, 0) = 0 AND COALESCE(settled_id, '') NOT LIKE 'sal_%'`
+         WHERE COALESCE(is_carry_forward, 0) = 0`
       )
-      .first<{ bank_amt: number; cash_amt: number }>(),
+      .first<{ bank_amt: number; jc_amt: number; ep_amt: number; cash_amt: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM peshgi_advances
-         WHERE date_key = ? AND COALESCE(is_carry_forward, 0) = 0 AND COALESCE(settled_id, '') NOT LIKE 'sal_%'`
+         WHERE date_key = ? AND COALESCE(is_carry_forward, 0) = 0`
       )
       .bind(today)
       .first<{ bank_amt: number; cash_amt: number }>(),
@@ -2363,7 +2536,67 @@ async function computeLiveWalletSnapshot(
       )
       .bind(today)
       .first<{ total_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'cash' THEN amount ELSE 0 END), 0) AS in_cash,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'cash' THEN amount ELSE 0 END), 0) AS out_cash,
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'bank' THEN amount ELSE 0 END), 0) AS in_bank,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'bank' THEN amount ELSE 0 END), 0) AS out_bank,
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'jazzcash' THEN amount ELSE 0 END), 0) AS in_jc,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'jazzcash' THEN amount ELSE 0 END), 0) AS out_jc,
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'easypaisa' THEN amount ELSE 0 END), 0) AS in_ep,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'easypaisa' THEN amount ELSE 0 END), 0) AS out_ep
+         FROM cashbook_entries
+         WHERE source_type = 'manual'`
+      )
+      .first<{
+        in_cash: number;
+        out_cash: number;
+        in_bank: number;
+        out_bank: number;
+        in_jc: number;
+        out_jc: number;
+        in_ep: number;
+        out_ep: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'cash' THEN amount ELSE 0 END), 0) AS in_cash,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'cash' THEN amount ELSE 0 END), 0) AS out_cash,
+           COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode = 'bank' THEN amount ELSE 0 END), 0) AS in_bank,
+           COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode = 'bank' THEN amount ELSE 0 END), 0) AS out_bank
+         FROM cashbook_entries
+         WHERE source_type = 'manual' AND date_key = ?`
+      )
+      .bind(today)
+      .first<{ in_cash: number; out_cash: number; in_bank: number; out_bank: number }>(),
   ]);
+
+  const jazzCashNet =
+    Number(ordersAllRow?.jc_paid ?? 0) +
+    Number(channelAllRow?.jc_amt ?? 0) +
+    Number(vasooliAllRow?.jc_amt ?? 0) +
+    Number(manualCbAllRow?.in_jc ?? 0) -
+    (Number(purchasesAllRow?.jc_amt ?? 0) +
+      Number(suppPayAllRow?.jc_amt ?? 0) +
+      Number(expAllRow?.jc_amt ?? 0) +
+      Number(payoutsAllRow?.salary_jc_amt ?? 0) +
+      Number(peshgiAllRow?.jc_amt ?? 0) +
+      Number(manualCbAllRow?.out_jc ?? 0));
+
+  const easypaisaNet =
+    Number(ordersAllRow?.ep_paid ?? 0) +
+    Number(channelAllRow?.ep_amt ?? 0) +
+    Number(vasooliAllRow?.ep_amt ?? 0) +
+    Number(manualCbAllRow?.in_ep ?? 0) -
+    (Number(purchasesAllRow?.ep_amt ?? 0) +
+      Number(suppPayAllRow?.ep_amt ?? 0) +
+      Number(expAllRow?.ep_amt ?? 0) +
+      Number(payoutsAllRow?.salary_ep_amt ?? 0) +
+      Number(peshgiAllRow?.ep_amt ?? 0) +
+      Number(manualCbAllRow?.out_ep ?? 0));
 
   const todayBankIn =
     Number(bankTransferTodayRow?.total_amt ?? 0) +
@@ -2371,30 +2604,35 @@ async function computeLiveWalletSnapshot(
     Number(channelTodayRow?.bank_amt ?? 0) +
     Number(vasooliTodayRow?.bank_amt ?? 0) +
     Number(invTodayRow?.inv_in ?? 0) +
-    Number(fridayTransferTodayRow?.from_galla ?? 0);
+    Number(fridayTransferTodayRow?.from_galla ?? 0) +
+    Number(manualCbTodayRow?.in_bank ?? 0);
 
   const todayBankOut =
     Number(purchasesTodayRow?.bank_amt ?? 0) +
     Number(suppPayTodayRow?.bank_amt ?? 0) +
     Number(expTodayRow?.bank_amt ?? 0) +
+    Number(payoutsTodayRow?.salary_bank_amt ?? 0) +
     Number(peshgiTodayRow?.bank_amt ?? 0) +
-    Number(invTodayRow?.inv_out ?? 0);
+    Number(invTodayRow?.inv_out ?? 0) +
+    Number(manualCbTodayRow?.out_bank ?? 0);
 
   const todayGallaIn =
     Number(ordersTodayRow?.cash_paid ?? 0) +
     Number(channelTodayRow?.cash_amt ?? 0) +
-    Number(vasooliTodayRow?.cash_amt ?? 0);
+    Number(vasooliTodayRow?.cash_amt ?? 0) +
+    Number(manualCbTodayRow?.in_cash ?? 0);
 
   const todayGallaOut =
     Number(purchasesTodayRow?.cash_amt ?? 0) +
     Number(suppPayTodayRow?.cash_amt ?? 0) +
     Number(expTodayRow?.cash_amt ?? 0) +
-    Number(payoutsTodayRow?.salary_amt ?? 0) +
+    Number(payoutsTodayRow?.salary_cash_amt ?? 0) +
     Number(payoutsTodayRow?.dist_amt ?? 0) +
     Number(peshgiTodayRow?.cash_amt ?? 0) +
     Number(bankTransferTodayRow?.total_amt ?? 0) +
     Number(fridayTransferTodayRow?.from_galla ?? 0) +
-    Number(sadqahTodayRow?.total_amt ?? 0);
+    Number(sadqahTodayRow?.total_amt ?? 0) +
+    Number(manualCbTodayRow?.out_cash ?? 0);
 
   return calculateLiveWalletSnapshot({
     todayDateKey: today,
@@ -2404,26 +2642,28 @@ async function computeLiveWalletSnapshot(
     denaHaiSupplierUdhaar: Number(suppUdhaarRow?.total_bal ?? 0),
     denaHaiOwnerQarz: tijori.summary.remainingLoansPayable,
     cashOrdersCollected: Number(ordersAllRow?.cash_paid ?? 0),
-    cashChannelSales: Number(channelAllRow?.cash_amt ?? 0),
+    cashChannelSales: Number(channelAllRow?.cash_amt ?? 0) + Number(manualCbAllRow?.in_cash ?? 0),
     cashVasooli: Number(vasooliAllRow?.cash_amt ?? 0),
     cashMandiPaid: Number(purchasesAllRow?.cash_amt ?? 0),
     cashSupplierPayments: Number(suppPayAllRow?.cash_amt ?? 0),
-    cashExpenses: Number(expAllRow?.cash_amt ?? 0),
-    cashStaffSalaries: Number(payoutsAllRow?.salary_amt ?? 0),
+    cashExpenses: Number(expAllRow?.cash_amt ?? 0) + Number(manualCbAllRow?.out_cash ?? 0),
+    cashStaffSalaries: Number(payoutsAllRow?.salary_cash_amt ?? 0),
     cashPeshgi: Number(peshgiAllRow?.cash_amt ?? 0),
     cashPartnerAndOwnerPayouts: Number(payoutsAllRow?.dist_amt ?? 0),
     bankTransfersFromGalla: Number(bankTransferAllRow?.total_amt ?? 0),
     fridayTransferredFromGalla: Number(fridayTransferAllRow?.from_galla ?? 0),
     sadqahGivenCash: tijori.summary.totalSadqahGiven,
     onlineBankOrdersCollected: Number(ordersAllRow?.bank_paid ?? 0),
-    bankChannelSales: Number(channelAllRow?.bank_amt ?? 0),
+    bankChannelSales: Number(channelAllRow?.bank_amt ?? 0) + Number(manualCbAllRow?.in_bank ?? 0),
     bankVasooli: Number(vasooliAllRow?.bank_amt ?? 0),
     bankMandiPaid: Number(purchasesAllRow?.bank_amt ?? 0),
     bankSupplierPayments: Number(suppPayAllRow?.bank_amt ?? 0),
-    bankExpenses: Number(expAllRow?.bank_amt ?? 0),
-    bankStaffSalaries: 0,
+    bankExpenses: Number(expAllRow?.bank_amt ?? 0) + Number(manualCbAllRow?.out_bank ?? 0),
+    bankStaffSalaries: Number(payoutsAllRow?.salary_bank_amt ?? 0),
     bankPeshgi: Number(peshgiAllRow?.bank_amt ?? 0),
     fridayTransferredFromBank: Number(fridayTransferAllRow?.from_bank ?? 0),
+    jazzCashNet,
+    easypaisaNet,
     todayBankIn,
     todayBankOut,
     todayGallaIn,
@@ -4262,21 +4502,46 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               creditNote.slice(0, 300),
               creditDateKey
             ),
+            buildDeleteCashbookStmt(env.DB, `order_${order.id}`),
           ]);
           return jsonResponse({ ok: true, paymentCollectedMethod: 'udhaar', creditId });
         }
 
-        await env.DB.prepare(
-          `UPDATE orders
-           SET status = 'delivered',
-               payment_status = 'paid',
-               payment_collected_method = ?,
-               payment_collected_note = ?,
-               updated_at = datetime('now')
-           WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
-        )
-          .bind(collectedMethod, collectedNote, order.id, user.uid)
-          .run();
+        const cbMode: PaymentChannel =
+          collectedMethod === 'online_bank'
+            ? 'bank'
+            : collectedMethod === 'jazzcash'
+            ? 'jazzcash'
+            : collectedMethod === 'easypaisa'
+            ? 'easypaisa'
+            : 'cash';
+        const cbDateKey = isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey();
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE orders
+             SET status = 'delivered',
+                 payment_status = 'paid',
+                 payment_collected_method = ?,
+                 payment_collected_note = ?,
+                 updated_at = datetime('now')
+             WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+          ).bind(collectedMethod, collectedNote, order.id, user.uid),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `order_${order.id}`,
+            dateKey: cbDateKey,
+            direction: 'in',
+            amount: order.total,
+            paymentMode: cbMode,
+            category: 'online_order',
+            sourceType: 'order',
+            sourceId: order.id,
+            partyName: order.customerName,
+            note: collectedNote
+              ? `Online Order #${order.orderNumber} · ${collectedNote}`
+              : `Online Order #${order.orderNumber}`,
+          }),
+        ]);
 
         return jsonResponse({ ok: true, paymentCollectedMethod: collectedMethod });
       }
@@ -4284,32 +4549,92 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const deliveredMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/delivered$/);
       if (deliveredMatch && method === 'PATCH') {
         const orderId = decodeURIComponent(deliveredMatch[1]);
-        const res = await env.DB.prepare(
-          "UPDATE orders SET status = 'delivered', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled'"
+        const orderRow = await env.DB.prepare(
+          "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status != 'cancelled' LIMIT 1"
         )
           .bind(orderId, user.uid)
-          .run();
-        if ((res.meta?.changes ?? 0) === 0) {
+          .first<Record<string, unknown>>();
+        if (!orderRow) {
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
+        const order = mapOrderRow(orderRow);
+        const stmts: D1PreparedStatementLike[] = [
+          env.DB.prepare(
+            "UPDATE orders SET status = 'delivered', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled'"
+          ).bind(orderId, user.uid),
+        ];
+        if (order.paymentStatus === 'paid') {
+          const cbMode: PaymentChannel =
+            order.paymentCollectedMethod === 'jazzcash'
+              ? 'jazzcash'
+              : order.paymentCollectedMethod === 'easypaisa'
+              ? 'easypaisa'
+              : order.paymentCollectedMethod === 'online_bank' || order.paymentMethod === 'online_on_delivery'
+              ? 'bank'
+              : 'cash';
+          stmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `order_${order.id}`,
+              dateKey: isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey(),
+              direction: 'in',
+              amount: order.total,
+              paymentMode: cbMode,
+              category: 'online_order',
+              sourceType: 'order',
+              sourceId: order.id,
+              partyName: order.customerName,
+              note: `Online Order #${order.orderNumber}`,
+            })
+          );
+        }
+        await env.DB.batch(stmts);
         return jsonResponse({ ok: true });
       }
 
       const paymentReceivedMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/payment-received$/);
       if (paymentReceivedMatch && method === 'PATCH') {
         const orderId = decodeURIComponent(paymentReceivedMatch[1]);
-        const res = await env.DB.prepare(
-          `UPDATE orders
-           SET payment_status = 'paid',
-               payment_collected_method = CASE WHEN COALESCE(payment_collected_method, '') = '' THEN (CASE WHEN payment_method = 'online_on_delivery' THEN 'online_bank' ELSE 'cash' END) ELSE payment_collected_method END,
-               updated_at = datetime('now')
-           WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+        const orderRow = await env.DB.prepare(
+          "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status != 'cancelled' LIMIT 1"
         )
           .bind(orderId, user.uid)
-          .run();
-        if ((res.meta?.changes ?? 0) === 0) {
+          .first<Record<string, unknown>>();
+        if (!orderRow) {
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
+        const order = mapOrderRow(orderRow);
+        const resolvedMethod: PaymentCollectedMethod =
+          order.paymentCollectedMethod ||
+          (order.paymentMethod === 'online_on_delivery' ? 'online_bank' : 'cash');
+        const cbMode: PaymentChannel =
+          resolvedMethod === 'jazzcash'
+            ? 'jazzcash'
+            : resolvedMethod === 'easypaisa'
+            ? 'easypaisa'
+            : resolvedMethod === 'online_bank'
+            ? 'bank'
+            : 'cash';
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE orders
+             SET payment_status = 'paid',
+                 payment_collected_method = ?,
+                 updated_at = datetime('now')
+             WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+          ).bind(resolvedMethod, orderId, user.uid),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `order_${order.id}`,
+            dateKey: isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey(),
+            direction: 'in',
+            amount: order.total,
+            paymentMode: cbMode,
+            category: 'online_order',
+            sourceType: 'order',
+            sourceId: order.id,
+            partyName: order.customerName,
+            note: `Online Order #${order.orderNumber}`,
+          }),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -4358,6 +4683,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             creditNote.slice(0, 300),
             creditDateKey
           ),
+          buildDeleteCashbookStmt(env.DB, `order_${order.id}`),
         ]);
 
         return jsonResponse({ ok: true, creditId });
@@ -4719,15 +5045,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!body) return errorResponse('Invalid update payload');
 
         const existingOrderForStats = await env.DB.prepare(
-          'SELECT status, customer_id, customer_phone, total, payment_method FROM orders WHERE id = ?'
+          'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, total, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
         )
           .bind(orderId)
           .first<{
+            id: string;
+            order_number?: string;
+            date_key?: string;
+            customer_name?: string;
             status: string;
             customer_id?: string;
             customer_phone: string;
             total: number;
             payment_method: string;
+            payment_status: string;
+            payment_collected_method?: string;
           }>();
         if (!existingOrderForStats) {
           return errorResponse('Order not found', 404);
@@ -4773,12 +5105,77 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         vals.push(orderId);
         await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
 
+        // Idempotent Cashbook & Customer Udhaar Auto-Sync (Zero Double-Entry)
+        const nextStatus = body.status ?? existingOrderForStats.status;
+        const nextPaymentStatus = body.paymentStatus ?? existingOrderForStats.payment_status;
+        const orderDateKey =
+          existingOrderForStats.date_key && isValidDateKey(existingOrderForStats.date_key)
+            ? existingOrderForStats.date_key
+            : getTodayDateKey();
+        const orderTotal = Number(existingOrderForStats.total ?? 0);
+        const orderNum = String(existingOrderForStats.order_number || orderId);
+        const custName = String(existingOrderForStats.customer_name || 'Customer').trim().slice(0, 100);
+
+        if (nextStatus === 'cancelled' || nextPaymentStatus === 'credit' || nextPaymentStatus === 'pending') {
+          const syncStmts: D1PreparedStatementLike[] = [
+            buildDeleteCashbookStmt(env.DB, `order_${orderId}`),
+          ];
+          if (nextStatus !== 'cancelled' && nextPaymentStatus === 'credit') {
+            syncStmts.push(
+              env.DB.prepare(
+                `INSERT INTO customer_credit (
+                   id, customer_name, customer_phone, channel, order_id,
+                   amount_due, amount_paid, balance, note, date_key, updated_at
+                 ) VALUES (?, ?, ?, 'online', ?, ?, 0, ?, ?, ?, datetime('now'))
+                 ON CONFLICT(id) DO UPDATE SET
+                   customer_name = excluded.customer_name,
+                   customer_phone = excluded.customer_phone,
+                   amount_due = excluded.amount_due,
+                   balance = MAX(0, excluded.amount_due - customer_credit.amount_paid),
+                   note = excluded.note,
+                   updated_at = datetime('now')`
+              ).bind(
+                `cc_ord_${orderId}`,
+                custName,
+                String(existingOrderForStats.customer_phone || '').trim().slice(0, 32),
+                orderId,
+                orderTotal,
+                orderTotal,
+                `Online Order #${orderNum}`,
+                orderDateKey
+              )
+            );
+          }
+          await env.DB.batch(syncStmts);
+        } else if (nextStatus === 'delivered' && nextPaymentStatus === 'paid') {
+          const coll = String(existingOrderForStats.payment_collected_method || '');
+          const cbMode: PaymentChannel =
+            coll === 'jazzcash'
+              ? 'jazzcash'
+              : coll === 'easypaisa'
+              ? 'easypaisa'
+              : coll === 'online_bank' || existingOrderForStats.payment_method === 'online_on_delivery'
+              ? 'bank'
+              : 'cash';
+          await buildUpsertCashbookStmt(env.DB, {
+            refId: `order_${orderId}`,
+            dateKey: orderDateKey,
+            direction: 'in',
+            amount: orderTotal,
+            paymentMode: cbMode,
+            category: 'online_order',
+            sourceType: 'order',
+            sourceId: orderId,
+            partyName: custName,
+            note: `Online Order #${orderNum}`,
+          }).run();
+        }
+
         if (body.status !== undefined && existingOrderForStats.status !== body.status) {
           const customerId =
             existingOrderForStats.customer_id ||
             sanitizePhone(existingOrderForStats.customer_phone) ||
             existingOrderForStats.customer_phone.replace(/\W/g, '');
-          const orderTotal = Number(existingOrderForStats.total ?? 0);
           if (customerId.length >= 7) {
             if (existingOrderForStats.status !== 'cancelled' && body.status === 'cancelled') {
               await env.DB.prepare(
@@ -5265,13 +5662,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const payMethod = normalizePaymentChannel(p.paymentMethod);
+        const receiptImg = String(p.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
-        await env.DB.batch([
+        const purchaseStmts: D1PreparedStatementLike[] = [
           env.DB.prepare(
             `INSERT INTO purchases (
               id, date_key, vegetable_name, product_id, kg_bought, rate_per_kg,
-              total_amount, supplier_id, supplier_name, amount_paid_now, payment_method, note, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+              total_amount, supplier_id, supplier_name, amount_paid_now, payment_method, note, receipt_image, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             id,
             p.dateKey,
@@ -5284,7 +5684,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             String(p.supplierName || '').slice(0, 120),
             paidNow,
             payMethod,
-            String(p.note || '').trim().slice(0, 300)
+            String(p.note || '').trim().slice(0, 300),
+            receiptImg
           ),
           env.DB.prepare(
             `UPDATE suppliers
@@ -5294,7 +5695,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                  updated_at = datetime('now')
              WHERE id = ?`
           ).bind(totalAmount, paidNow, totalAmount, paidNow, p.supplierId),
-        ]);
+        ];
+        if (paidNow > 0) {
+          purchaseStmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `purchase_${id}`,
+              dateKey: p.dateKey,
+              direction: 'out',
+              amount: paidNow,
+              paymentMode: payMethod,
+              category: 'mandi_purchase',
+              sourceType: 'purchase',
+              sourceId: id,
+              partyName: String(p.supplierName || '').slice(0, 120),
+              note: p.note ? `${p.vegetableName.trim()} · ${p.note.trim()}` : p.vegetableName.trim(),
+              receiptImage: receiptImg,
+            })
+          );
+        }
+        await env.DB.batch(purchaseStmts);
         return jsonResponse({ ok: true }, 201);
       }
 
@@ -5310,10 +5729,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/supplier-payments' && method === 'POST') {
-        const body = await readJsonBody<{ id?: string; payment?: Omit<SupplierPayment, 'id' | 'createdAt'> }>(
-          request,
-          ADMIN_JSON_MAX_BYTES
-        );
+        const body = await readJsonBody<{
+          id?: string;
+          payment?: Omit<SupplierPayment, 'id' | 'createdAt'>;
+          logToCashbook?: boolean;
+        }>(request, ADMIN_JSON_MAX_BYTES);
         const id = body?.id?.trim();
         const pay = body?.payment;
         const amt = Number(pay?.amount);
@@ -5331,11 +5751,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const payMethod = normalizePaymentChannel(pay.paymentMethod);
+        const receiptImg = String(pay.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
-        await env.DB.batch([
+        const suppPayStmts: D1PreparedStatementLike[] = [
           env.DB.prepare(
-            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, payment_method, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, payment_method, note, receipt_image, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             id,
             pay.supplierId,
@@ -5343,7 +5766,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             pay.dateKey,
             amt,
             payMethod,
-            String(pay.note || '').trim().slice(0, 300)
+            String(pay.note || '').trim().slice(0, 300),
+            receiptImg
           ),
           env.DB.prepare(
             `UPDATE suppliers
@@ -5352,7 +5776,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                  updated_at = datetime('now')
              WHERE id = ?`
           ).bind(amt, amt, pay.supplierId),
-        ]);
+        ];
+        if (body?.logToCashbook !== false) {
+          suppPayStmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `supp_pay_${id}`,
+              dateKey: pay.dateKey,
+              direction: 'out',
+              amount: amt,
+              paymentMode: payMethod,
+              category: 'supplier_payment',
+              sourceType: 'supplier_payment',
+              sourceId: id,
+              partyName: String(pay.supplierName || '').slice(0, 120),
+              note: String(pay.note || '').trim() || 'Supplier Payment',
+              receiptImage: receiptImg,
+            })
+          );
+        }
+        await env.DB.batch(suppPayStmts);
         return jsonResponse({ ok: true }, 201);
       }
 
@@ -5393,19 +5835,35 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
-        await env.DB.prepare(
-          `INSERT INTO expenses (id, date_key, category, amount, payment_method, note, receipt_image, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-        )
-          .bind(id, ex.dateKey, category, amt, payMethod, String(ex.note || '').trim().slice(0, 300), receiptImg)
-          .run();
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO expenses (id, date_key, category, amount, payment_method, note, receipt_image, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(id, ex.dateKey, category, amt, payMethod, String(ex.note || '').trim().slice(0, 300), receiptImg),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `expense_${id}`,
+            dateKey: ex.dateKey,
+            direction: 'out',
+            amount: amt,
+            paymentMode: payMethod,
+            category,
+            sourceType: 'expense',
+            sourceId: id,
+            partyName: '',
+            note: String(ex.note || '').trim().slice(0, 300) || category,
+            receiptImage: receiptImg,
+          }),
+        ]);
         return jsonResponse({ ok: true }, 201);
       }
 
       if (path.startsWith('/api/admin/expenses/') && method === 'DELETE') {
         const id = decodeURIComponent(path.slice('/api/admin/expenses/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Invalid expense ID');
-        await env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(id).run();
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(id),
+          buildDeleteCashbookStmt(env.DB, `expense_${id}`),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -5433,6 +5891,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
+          receiptImage?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const id = (body?.id?.trim() || `cs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 100);
         const channel = body?.channel;
@@ -5450,16 +5909,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Valid sales channel, date, and positive cash amount are required');
         }
         const note = String(body?.note || '').trim().slice(0, 300);
-        await env.DB.prepare(
-          `INSERT INTO channel_sales (id, channel, amount, payment_method, date_key, note, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
-        )
-          .bind(id, channel, Math.round(amt), payMethod, dateKey, note)
-          .run();
+        const receiptImg = String(body?.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO channel_sales (id, channel, amount, payment_method, date_key, note, receipt_image, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(id, channel, Math.round(amt), payMethod, dateKey, note, receiptImg),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `sale_${id}`,
+            dateKey,
+            direction: 'in',
+            amount: Math.round(amt),
+            paymentMode: payMethod,
+            category: channel === 'mandi_phadi' ? 'mandi_stall' : 'offline_shop',
+            sourceType: 'channel_sale',
+            sourceId: id,
+            partyName: channel === 'mandi_phadi' ? 'Mandi Phadi' : 'Offline Shop',
+            note: note || (channel === 'mandi_phadi' ? 'Mandi Stall Cash Sale' : 'Offline Shop Cash Sale'),
+            receiptImage: receiptImg,
+          }),
+        ]);
         return jsonResponse(
           {
             ok: true,
-            sale: { id, channel, amount: Math.round(amt), paymentMethod: payMethod, dateKey, note },
+            sale: { id, channel, amount: Math.round(amt), paymentMethod: payMethod, dateKey, note, receiptImage: receiptImg },
           },
           201
         );
@@ -5468,7 +5944,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path.startsWith('/api/admin/channel-sales/') && method === 'DELETE') {
         const id = decodeURIComponent(path.slice('/api/admin/channel-sales/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Invalid channel sale ID');
-        await env.DB.prepare('DELETE FROM channel_sales WHERE id = ?').bind(id).run();
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM channel_sales WHERE id = ?').bind(id),
+          buildDeleteCashbookStmt(env.DB, `sale_${id}`),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -5496,6 +5975,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
+          receiptImage?: string;
+          logToCashbook?: boolean;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const amount = Math.round(Number(body?.amount));
         const payMethod = normalizePaymentChannel(body?.paymentMethod);
@@ -5504,6 +5985,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const customerPhone = String(body?.customerPhone || '').trim().slice(0, 32);
         const targetCreditId = String(body?.creditId || '').trim();
         const note = String(body?.note || '').trim().slice(0, 300);
+        const receiptImg = String(body?.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         if (!Number.isFinite(amount) || amount <= 0 || amount > 50_000_000) {
           return errorResponse('Valid positive Vasooli amount is required');
@@ -5559,8 +6043,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         stmts.push(
           env.DB.prepare(
             `INSERT INTO customer_credit_payments (
-               id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+               id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, receipt_image, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             paymentId,
             targetCreditId || matched[0].id,
@@ -5570,9 +6054,27 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             amount,
             payMethod,
             dateKey,
-            note || 'Vasooli received'
+            note || 'Vasooli received',
+            receiptImg
           )
         );
+        if (body?.logToCashbook !== false) {
+          stmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `cust_pay_${paymentId}`,
+              dateKey,
+              direction: 'in',
+              amount,
+              paymentMode: payMethod,
+              category: 'customer_vasooli',
+              sourceType: 'customer_vasooli',
+              sourceId: paymentId,
+              partyName: resolvedName,
+              note: note || 'Customer Vasooli',
+              receiptImage: receiptImg,
+            })
+          );
+        }
 
         await env.DB.batch(stmts);
         return jsonResponse(
@@ -5588,6 +6090,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               paymentMethod: payMethod,
               dateKey,
               note: note || 'Vasooli received',
+              receiptImage: receiptImg,
             },
           },
           201
@@ -5607,9 +6110,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const channel: UdhaarChannel =
           body.channel && VALID_UDHAAR_CHANNELS.has(body.channel) ? body.channel : 'offline_dukaan';
         const orderId = String(body.orderId || '').trim().slice(0, 100);
+        const receiptImg = String(body.receiptImage || '').trim();
+        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
+
         await env.DB.prepare(
-          `INSERT INTO customer_credit (id, customer_name, customer_phone, channel, order_id, amount_due, amount_paid, balance, note, date_key, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          `INSERT INTO customer_credit (id, customer_name, customer_phone, channel, order_id, amount_due, amount_paid, balance, note, receipt_image, date_key, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              customer_name = excluded.customer_name,
              customer_phone = excluded.customer_phone,
@@ -5619,6 +6126,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
              amount_paid = excluded.amount_paid,
              balance = excluded.balance,
              note = excluded.note,
+             receipt_image = excluded.receipt_image,
              date_key = excluded.date_key,
              updated_at = datetime('now')`
         )
@@ -5632,6 +6140,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             paid,
             balance,
             String(body.note || '').trim().slice(0, 300),
+            receiptImg,
             body.dateKey
           )
           .run();
@@ -5897,6 +6406,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           role?: TeamRole;
           payoutType?: EquityPayoutType;
           amount?: number;
+          paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
@@ -5905,6 +6415,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const role = body?.role;
         const payoutType = body?.payoutType;
         const amount = Math.round(Number(body?.amount));
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         const note = String(body?.note || '').trim().slice(0, 300);
 
@@ -5923,17 +6434,34 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const id = (body?.id?.trim() || `ep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 100);
-        await env.DB.prepare(
-          `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-        )
-          .bind(id, personId, personName, role, payoutType, amount, dateKey, note)
-          .run();
+        const epStmts: D1PreparedStatementLike[] = [
+          env.DB.prepare(
+            `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, payment_method, date_key, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(id, personId, personName, role, payoutType, amount, payMethod, dateKey, note),
+        ];
+        if (payoutType === 'salary') {
+          epStmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `staff_sal_${id}`,
+              dateKey,
+              direction: 'out',
+              amount,
+              paymentMode: payMethod,
+              category: 'staff_salary',
+              sourceType: 'staff_salary',
+              sourceId: id,
+              partyName: personName,
+              note: note || `Staff Salary (${personName})`,
+            })
+          );
+        }
+        await env.DB.batch(epStmts);
 
         return jsonResponse(
           {
             ok: true,
-            payout: { id, personId, personName, role, payoutType, amount, dateKey, note },
+            payout: { id, personId, personName, role, payoutType, amount, paymentMethod: payMethod, dateKey, note },
           },
           201
         );
@@ -5942,7 +6470,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path.startsWith('/api/admin/equity-payouts/') && method === 'DELETE') {
         const id = decodeURIComponent(path.slice('/api/admin/equity-payouts/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Invalid payout ID');
-        await env.DB.prepare('DELETE FROM equity_payouts WHERE id = ?').bind(id).run();
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM equity_payouts WHERE id = ?').bind(id),
+          buildDeleteCashbookStmt(env.DB, `staff_sal_${id}`),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -6136,12 +6667,24 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Valid person, role, positive amount, and date are required');
         }
         const id = `psh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await env.DB.prepare(
-          `INSERT INTO peshgi_advances (id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '', datetime('now'))`
-        )
-          .bind(id, personId, personName, role, amount, payMethod, dateKey, note || 'Mid-week Peshgi')
-          .run();
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO peshgi_advances (id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '', datetime('now'))`
+          ).bind(id, personId, personName, role, amount, payMethod, dateKey, note || 'Mid-week Peshgi'),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `staff_peshgi_${id}`,
+            dateKey,
+            direction: 'out',
+            amount,
+            paymentMode: payMethod,
+            category: 'staff_peshgi',
+            sourceType: 'peshgi',
+            sourceId: id,
+            partyName: personName,
+            note: note || `Peshgi (${personName})`,
+          }),
+        ]);
         return jsonResponse(
           {
             ok: true,
@@ -6165,9 +6708,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path.startsWith('/api/admin/peshgi/') && method === 'DELETE') {
         const id = decodeURIComponent(path.slice('/api/admin/peshgi/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Invalid Peshgi ID');
-        await env.DB.prepare("DELETE FROM peshgi_advances WHERE id = ? AND COALESCE(settled_id, '') = ''")
-          .bind(id)
-          .run();
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM peshgi_advances WHERE id = ? AND COALESCE(settled_id, '') = ''").bind(id),
+          buildDeleteCashbookStmt(env.DB, `staff_peshgi_${id}`),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -6176,12 +6720,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           personId?: string;
           personName?: string;
           grossSalary?: number;
+          paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const personId = String(body?.personId || '').trim().slice(0, 100);
         const personName = String(body?.personName || '').trim().slice(0, 100);
         const grossSalary = Math.round(Number(body?.grossSalary));
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         const note = String(body?.note || '').trim().slice(0, 260);
         if (
@@ -6211,15 +6757,32 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             ? `${note ? `${note} · ` : ''}Gross Rs ${grossSalary} − Peshgi Rs ${peshgiDeducted} = Net Cash Rs ${netPaidNow}`
             : note || 'Staff Salary';
 
-        const statements = [
+        const statements: D1PreparedStatementLike[] = [
           env.DB.prepare(
-            `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
-             VALUES (?, ?, ?, 'staff', 'salary', ?, ?, ?, datetime('now'))`
-          ).bind(payoutId, personId, personName, grossSalary, dateKey, fullNote),
+            `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, payment_method, date_key, note, created_at)
+             VALUES (?, ?, ?, 'staff', 'salary', ?, ?, ?, ?, datetime('now'))`
+          ).bind(payoutId, personId, personName, grossSalary, payMethod, dateKey, fullNote),
           ...openAdvances.map((a) =>
             env.DB.prepare('UPDATE peshgi_advances SET settled_id = ? WHERE id = ?').bind(payoutId, a.id)
           ),
         ];
+        // Individual peshgi advances were already logged as Cash Out when disbursed, so only log remaining netPaidNow!
+        if (netPaidNow > 0) {
+          statements.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `staff_sal_${payoutId}`,
+              dateKey,
+              direction: 'out',
+              amount: netPaidNow,
+              paymentMode: payMethod,
+              category: 'staff_salary',
+              sourceType: 'staff_salary',
+              sourceId: payoutId,
+              partyName: personName,
+              note: fullNote,
+            })
+          );
+        }
         await env.DB.batch(statements);
 
         return jsonResponse(
@@ -6232,6 +6795,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               role: 'staff',
               payoutType: 'salary',
               amount: grossSalary,
+              paymentMethod: payMethod,
               dateKey,
               note: fullNote,
             },
@@ -6241,6 +6805,190 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           },
           201
         );
+      }
+
+      // Unified Cashbook (Roznamcha — Single Source of Truth)
+      if (path === '/api/admin/cashbook' && method === 'GET') {
+        const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        const start = url.searchParams.get('start')?.trim() || '';
+        const end = url.searchParams.get('end')?.trim() || '';
+        const paymentModeParam = url.searchParams.get('paymentMode')?.trim().toLowerCase() || '';
+
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
+        if ((start && !isValidDateKey(start)) || (end && !isValidDateKey(end))) {
+          return errorResponse('Invalid start/end date format', 400);
+        }
+
+        const clauses: string[] = [];
+        const binds: unknown[] = [];
+        if (dateKey) {
+          clauses.push('date_key = ?');
+          binds.push(dateKey);
+        } else if (start && end) {
+          clauses.push('date_key >= ? AND date_key <= ?');
+          binds.push(start, end);
+        }
+        if (
+          paymentModeParam === 'cash' ||
+          paymentModeParam === 'bank' ||
+          paymentModeParam === 'jazzcash' ||
+          paymentModeParam === 'easypaisa'
+        ) {
+          clauses.push('payment_mode = ?');
+          binds.push(paymentModeParam);
+        }
+        const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+        const [entriesRes, liveWallet] = await Promise.all([
+          env.DB.prepare(
+            `SELECT * FROM cashbook_entries ${whereSql} ORDER BY date_key DESC, created_at DESC LIMIT 400`
+          )
+            .bind(...binds)
+            .all(),
+          computeLiveWalletSnapshot(env.DB),
+        ]);
+        const entries = (entriesRes.results ?? []).map(mapCashbookEntryRow);
+        const cashIn = entries.filter((e) => e.direction === 'in').reduce((s, e) => s + e.amount, 0);
+        const cashOut = entries.filter((e) => e.direction === 'out').reduce((s, e) => s + e.amount, 0);
+        return jsonResponse({
+          entries,
+          cashIn,
+          cashOut,
+          netBalance: cashIn - cashOut,
+          liveWallet,
+        });
+      }
+
+      if (path === '/api/admin/cashbook' && method === 'POST') {
+        const body = await readJsonBody<{
+          direction?: CashbookDirection;
+          amount?: number;
+          paymentMode?: PaymentChannel;
+          category?: string;
+          dateKey?: string;
+          partyName?: string;
+          note?: string;
+          receiptImage?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const direction = body?.direction === 'in' || body?.direction === 'out' ? body.direction : null;
+        const amount = Math.round(Number(body?.amount));
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const paymentMode = normalizePaymentChannel(body?.paymentMode);
+        const category = String(body?.category || (direction === 'in' ? 'cash_in' : 'other')).trim().slice(0, 60);
+        const partyName = String(body?.partyName || '').trim().slice(0, 120);
+        const note = String(body?.note || '').trim().slice(0, 300);
+        const receiptImage = String(body?.receiptImage || '').trim();
+        if (receiptImage.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(receiptImage)) return errorResponse('Invalid receipt image URL');
+
+        if (!direction || !Number.isFinite(amount) || amount <= 0 || amount > 50_000_000 || !isValidDateKey(dateKey)) {
+          return errorResponse('Valid direction (in/out), positive amount, and date are required');
+        }
+        const rawId = `man_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const refId = `manual_${rawId}`;
+        await buildUpsertCashbookStmt(env.DB, {
+          refId,
+          dateKey,
+          direction,
+          amount,
+          paymentMode,
+          category,
+          sourceType: 'manual',
+          sourceId: rawId,
+          partyName,
+          note: note || (direction === 'in' ? 'Cash In' : 'Cash Out'),
+          receiptImage,
+        }).run();
+        const savedId = `cb_${refId}`.slice(0, 110);
+        return jsonResponse(
+          {
+            ok: true,
+            entry: {
+              id: savedId,
+              refId,
+              dateKey,
+              direction,
+              amount,
+              paymentMode,
+              category,
+              sourceType: 'manual',
+              sourceId: rawId,
+              partyName,
+              note: note || (direction === 'in' ? 'Cash In' : 'Cash Out'),
+              receiptImage,
+            },
+          },
+          201
+        );
+      }
+
+      if (path.startsWith('/api/admin/cashbook/') && method === 'DELETE') {
+        const id = decodeURIComponent(path.slice('/api/admin/cashbook/'.length)).trim();
+        if (!id || id.length > 120) return errorResponse('Invalid cashbook entry ID');
+        const res = await env.DB.prepare(
+          "DELETE FROM cashbook_entries WHERE id = ? AND source_type = 'manual'"
+        )
+          .bind(id)
+          .run();
+        if ((res.meta?.changes ?? 0) === 0) {
+          return errorResponse('Only manual cashbook entries can be deleted here; auto-synced entries follow their source record.', 400);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      // Staff Attendance Log (Present / Half Day / Absent)
+      if (path === '/api/admin/staff-attendance' && method === 'GET') {
+        const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        const start = url.searchParams.get('start')?.trim() || '';
+        const end = url.searchParams.get('end')?.trim() || '';
+        if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
+        if ((start && !isValidDateKey(start)) || (end && !isValidDateKey(end))) {
+          return errorResponse('Invalid start/end date format', 400);
+        }
+        const res = dateKey
+          ? await env.DB.prepare('SELECT * FROM staff_attendance WHERE date_key = ? ORDER BY person_name ASC LIMIT 200')
+              .bind(dateKey)
+              .all()
+          : start && end
+          ? await env.DB.prepare(
+              'SELECT * FROM staff_attendance WHERE date_key >= ? AND date_key <= ? ORDER BY date_key DESC, person_name ASC LIMIT 1000'
+            )
+              .bind(start, end)
+              .all()
+          : await env.DB.prepare('SELECT * FROM staff_attendance ORDER BY date_key DESC, person_name ASC LIMIT 500').all();
+        return jsonResponse({ records: (res.results ?? []).map(mapStaffAttendanceRow) });
+      }
+
+      if (path === '/api/admin/staff-attendance' && method === 'POST') {
+        const body = await readJsonBody<{
+          personId?: string;
+          personName?: string;
+          dateKey?: string;
+          status?: 'present' | 'half_day' | 'absent';
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
+        const personId = String(body?.personId || '').trim().slice(0, 100);
+        const personName = String(body?.personName || '').trim().slice(0, 100);
+        const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
+        const status =
+          body?.status === 'present' || body?.status === 'half_day' || body?.status === 'absent'
+            ? body.status
+            : null;
+        const note = String(body?.note || '').trim().slice(0, 200);
+        if (!personId || !personName || !status || !isValidDateKey(dateKey)) {
+          return errorResponse('Valid staff member, date, and attendance status are required');
+        }
+        const id = `att_${personId}_${dateKey}`.slice(0, 120);
+        await env.DB.prepare(
+          `INSERT INTO staff_attendance (id, person_id, person_name, date_key, status, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(person_id, date_key) DO UPDATE SET
+             person_name = excluded.person_name,
+             status = excluded.status,
+             note = excluded.note`
+        )
+          .bind(id, personId, personName, dateKey, status, note)
+          .run();
+        return jsonResponse({ ok: true, record: { id, personId, personName, dateKey, status, note } }, 201);
       }
 
       // Friday Hisab (Weekly Unsettled Period & 100% 5-Way Settlement Lock)
@@ -6563,6 +7311,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           payoutsInRangeRes,
           bankTransfersRow,
           peshgiInRangeRow,
+          orderItemsRes,
+          purchaseDetailRes,
           tijoriSnap,
         ] = await Promise.all([
           env.DB.prepare(
@@ -6602,13 +7352,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             .bind(startDate, endDate)
             .all<{ date_key: string; channel: string; total_amount: number }>(),
           env.DB.prepare(
-            `SELECT date_key, COALESCE(SUM(amount_due), 0) AS manual_udhaar
+            `SELECT date_key, channel, COALESCE(SUM(amount_due), 0) AS manual_udhaar
              FROM customer_credit
              WHERE date_key >= ? AND date_key <= ? AND COALESCE(order_id, '') = ''
-             GROUP BY date_key`
+             GROUP BY date_key, channel`
           )
             .bind(startDate, endDate)
-            .all<{ date_key: string; manual_udhaar: number }>(),
+            .all<{ date_key: string; channel?: string; manual_udhaar: number }>(),
           env.DB.prepare(
             `SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS total_remaining
              FROM customer_credit`
@@ -6682,6 +7432,23 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           )
             .bind(startDate, endDate)
             .first<{ total_peshgi: number }>(),
+          env.DB.prepare(
+            `SELECT items_json FROM orders WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled' LIMIT 2000`
+          )
+            .bind(startDate, endDate)
+            .all<{ items_json: string }>(),
+          env.DB.prepare(
+            `SELECT vegetable_name, product_id, kg_bought, rate_per_kg, total_amount
+             FROM purchases WHERE date_key >= ? AND date_key <= ? LIMIT 2000`
+          )
+            .bind(startDate, endDate)
+            .all<{
+              vegetable_name: string;
+              product_id?: string;
+              kg_bought: number;
+              rate_per_kg: number;
+              total_amount: number;
+            }>(),
           computeTijoriSnapshot(env.DB),
         ]);
 
@@ -6895,6 +7662,42 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         const liveWallet = await computeLiveWalletSnapshot(env.DB, tijoriSnap);
 
+        let manualDukaanUdhaar = 0;
+        let manualPhadiUdhaar = 0;
+        for (const r of manualCreditRows.results ?? []) {
+          const amt = Number(r.manual_udhaar || 0);
+          if (String(r.channel) === 'mandi_phadi') manualPhadiUdhaar += amt;
+          else manualDukaanUdhaar += amt;
+        }
+
+        const parsedOrderItemLists: OrderItem[][] = [];
+        for (const r of orderItemsRes.results ?? []) {
+          if (!r.items_json) continue;
+          try {
+            const items = JSON.parse(r.items_json);
+            if (Array.isArray(items)) parsedOrderItemLists.push(items as OrderItem[]);
+          } catch {
+            // ignore malformed order items json
+          }
+        }
+        const itemWiseProfit = computeItemWiseProfit({
+          orderItemLists: parsedOrderItemLists,
+          purchases: (purchaseDetailRes.results ?? []).map((p) => ({
+            vegetableName: String(p.vegetable_name || ''),
+            productId: String(p.product_id || ''),
+            kgBought: Number(p.kg_bought || 0),
+            ratePerKg: Number(p.rate_per_kg || 0),
+            totalAmount: Number(p.total_amount || 0),
+          })),
+        });
+        const channelComparison = computeChannelComparison({
+          onlineSales: onlineOrdersTotal,
+          offlineShopSales: dukaanNaqad + manualDukaanUdhaar,
+          mandiStallSales: phadiNaqad + manualPhadiUdhaar,
+          totalCogs: mandiPurchasesTotal,
+          totalOperatingExpenses: dailyExpensesTotal + fixedStaffSalariesPaid,
+        });
+
         const days = Array.from(byDate.values())
           .map((d) => {
             const grossProfit = d.totalSales - d.totalMandiPurchases;
@@ -6912,6 +7715,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             cashFlowBankBalance: liveWallet.cashFlowBankBalance,
             totalBankBalance: liveWallet.totalBankBalance,
             liveWallet,
+            channelComparison,
+            itemWiseProfit,
           },
         });
       }

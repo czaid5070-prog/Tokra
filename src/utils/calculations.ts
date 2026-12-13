@@ -912,6 +912,9 @@ export interface LiveWalletCalculationInput {
   bankStaffSalaries: number;
   bankPeshgi: number;
   fridayTransferredFromBank: number;
+  // Optional Digital Wallets (JazzCash / Easypaisa) net balance
+  jazzCashNet?: number;
+  easypaisaNet?: number;
   // Today's visibility strip
   todayBankIn: number;
   todayBankOut: number;
@@ -930,6 +933,9 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
   totalBankBalance: number;
   investmentBucketBalance: number;
   cashFlowBankBalance: number;
+  jazzCashBalance: number;
+  easypaisaBalance: number;
+  digitalWalletBalance: number;
   lenaHaiCustomerUdhaar: number;
   denaHaiSupplierUdhaar: number;
   denaHaiOwnerQarz: number;
@@ -961,6 +967,10 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
 
   const totalBankBalance = investmentBucketBalance + cashFlowBankBalance;
 
+  const jazzCashBalance = n(input.jazzCashNet);
+  const easypaisaBalance = n(input.easypaisaNet);
+  const digitalWalletBalance = jazzCashBalance + easypaisaBalance;
+
   const gallaIn = n(input.cashOrdersCollected) + n(input.cashChannelSales) + n(input.cashVasooli);
   const gallaOut =
     n(input.cashMandiPaid) +
@@ -983,6 +993,9 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
     totalBankBalance,
     investmentBucketBalance,
     cashFlowBankBalance,
+    jazzCashBalance,
+    easypaisaBalance,
+    digitalWalletBalance,
     lenaHaiCustomerUdhaar,
     denaHaiSupplierUdhaar,
     denaHaiOwnerQarz,
@@ -1353,6 +1366,385 @@ export function groupCustomerUdhaarKhatas(
     });
 }
 
+// ============================================================================
+// DigiKhata Pakistan Redesign & Pure Analytics Helpers
+// ============================================================================
 
+export interface PartyChatLedgerEntry {
+  id: string;
+  dateKey: string;
+  createdAt?: string;
+  /** 'gave' = MAINE DIYE (Red: Udhaar diya / Payment given to supplier) | 'got' = MAINE LIYE (Green: Wusooli / Maal received on udhaar) */
+  side: 'gave' | 'got';
+  amount: number;
+  paymentMode?: 'cash' | 'bank' | 'jazzcash' | 'easypaisa';
+  note: string;
+  receiptImage: string;
+  /**
+   * Running balance after this entry:
+   * - For Customers: positive = Maine Lene Hain (customer owes Tokra)
+   * - For Suppliers: negative = Maine Dene Hain (Tokra owes supplier), positive = advance paid
+   */
+  runningBalance: number;
+}
 
+export type PartyChatEntry = PartyChatLedgerEntry;
+
+export function buildPartyChatLedger(
+  rawEntries: ReadonlyArray<{
+    id: string;
+    dateKey: string;
+    createdAt?: unknown;
+    side: 'gave' | 'got';
+    amount: number;
+    paymentMode?: string;
+    note?: string;
+    receiptImage?: string;
+  }>,
+  partyType: 'customer' | 'supplier'
+): PartyChatLedgerEntry[] {
+  const normalizeMode = (raw?: string): 'cash' | 'bank' | 'jazzcash' | 'easypaisa' | undefined => {
+    if (!raw) return undefined;
+    const v = String(raw).trim().toLowerCase();
+    if (v === 'bank' || v === 'jazzcash' || v === 'easypaisa' || v === 'cash') return v;
+    return undefined;
+  };
+
+  // Sort chronologically oldest -> newest so running balance flows naturally top-to-bottom like WhatsApp chat
+  const sorted = [...(rawEntries || [])]
+    .filter((e) => Number(e.amount) > 0)
+    .sort((a, b) => {
+      const cmp = a.dateKey.localeCompare(b.dateKey);
+      if (cmp !== 0) return cmp;
+      const ca = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const cb = typeof b.createdAt === 'string' ? b.createdAt : '';
+      if (ca && cb && ca !== cb) return ca.localeCompare(cb);
+      return a.id.localeCompare(b.id);
+    });
+
+  let running = 0;
+  return sorted.map((entry) => {
+    const amt = Math.round(Number(entry.amount) || 0);
+    // Customer: Maine Diye ('gave') => +amt (customer owes more); Maine Liye ('got') => -amt (vasooli)
+    // Supplier: Maal Liya on udhaar ('got') => -amt (Tokra owes more); Maine Diye ('gave') => +amt (payment reduces debt)
+    if (partyType === 'customer' || partyType === 'supplier') {
+      running += entry.side === 'gave' ? amt : -amt;
+    }
+    return {
+      id: entry.id,
+      dateKey: entry.dateKey,
+      createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : undefined,
+      side: entry.side,
+      amount: amt,
+      paymentMode: normalizeMode(entry.paymentMode),
+      note: entry.note || '',
+      receiptImage: entry.receiptImage || '',
+      runningBalance: running,
+    };
+  });
+}
+
+/**
+ * Ageing check for "Purana Udhaar (15+ Days)" filter based on oldest pending transaction dateKey.
+ */
+export function daysBetweenDateKeys(olderDateKey: string, newerDateKey: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(olderDateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(newerDateKey)) {
+    return 0;
+  }
+  const t1 = Date.parse(`${olderDateKey}T00:00:00Z`);
+  const t2 = Date.parse(`${newerDateKey}T00:00:00Z`);
+  if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 0;
+  return Math.floor((t2 - t1) / 86_400_000);
+}
+
+export function isPuranaUdhaar(
+  oldestPendingDateKey: string,
+  todayKey: string,
+  thresholdDays = 15
+): boolean {
+  if (!oldestPendingDateKey) return false;
+  return daysBetweenDateKeys(oldestPendingDateKey, todayKey) >= thresholdDays;
+}
+
+/**
+ * Builds a polite 1-tap WhatsApp reminder URL (https://wa.me/<phone>?text=...) for DigiKhata Parties.
+ */
+export function buildWhatsAppUdhaarReminderUrl(params: {
+  phone: string;
+  customerName: string;
+  pendingAmount: number;
+  businessName?: string;
+  lang?: 'en' | 'ur';
+}): string {
+  const rawDigits = String(params.phone || '').replace(/\D/g, '');
+  let waPhone = rawDigits;
+  if (waPhone.startsWith('0') && waPhone.length === 11) {
+    waPhone = `92${waPhone.slice(1)}`;
+  } else if (waPhone.length === 10 && waPhone.startsWith('3')) {
+    waPhone = `92${waPhone}`;
+  }
+
+  const biz = (params.businessName || 'Tokra').trim() || 'Tokra';
+  const name = (params.customerName || 'Valued Customer').trim();
+  const amt = Math.max(0, Math.round(Math.abs(params.pendingAmount)));
+  const formattedAmt = `Rs ${amt.toLocaleString('en-PK')}`;
+
+  const text =
+    params.lang === 'ur'
+      ? `السلام علیکم ${name}،\n${biz} کی طرف سے یاد دہانی: آپ کے کھاتے میں ${formattedAmt} بقایا ہیں۔ براہ کرم سہولت کے مطابق ادائیگی کر دیں۔ شکریہ!\n\nAssalam-o-Alaikum ${name}, gentle reminder from ${biz}: your pending balance is ${formattedAmt}. Thank you!`
+      : `Assalam-o-Alaikum ${name},\nGentle reminder from ${biz}: your pending khata balance is ${formattedAmt}. Please clear it at your earliest convenience. Shukriya!\n\n${biz} کی طرف سے یاد دہانی: آپ کے ذمے ${formattedAmt} بقایا ہیں۔ شکریہ!`;
+
+  return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Computes Friday-to-Friday week range containing the given dateKey (default Today).
+ */
+export function resolveFridayWeekRange(todayKey: string): { start: string; end: string } {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(todayKey)
+    ? new Date(`${todayKey}T12:00:00Z`)
+    : new Date();
+  const dow = base.getUTCDay(); // 0=Sun, ..., 5=Fri, 6=Sat
+  const daysSinceFriday = (dow - 5 + 7) % 7;
+  const friStart = new Date(base.getTime() - daysSinceFriday * 86_400_000);
+  return {
+    start: friStart.toISOString().slice(0, 10),
+    end: base.toISOString().slice(0, 10),
+  };
+}
+
+export interface StaffEarnedSummary {
+  effectiveDays: number;
+  presentDays: number;
+  halfDays: number;
+  earnedSalary: number;
+  totalPeshgi: number;
+  salaryAlreadyPaid: number;
+  netPayable: number;
+}
+
+/**
+ * Staff Book calculation:
+ * - Daily staff: effectiveDays * salaryRate
+ * - Weekly staff: effectiveDays > 0 ? Math.round((salaryRate / 7) * effectiveDays) : salaryRate
+ * - Monthly staff: effectiveDays > 0 ? Math.round((salaryRate / 30) * effectiveDays) : salaryRate
+ * - Net Payable = Earned Salary - Open Peshgi - Salary Already Paid
+ */
+export function calculateStaffEarnedSummary(input: {
+  payCycle?: 'daily' | 'weekly' | 'monthly';
+  salaryRate: number;
+  presentDays: number;
+  halfDays: number;
+  totalPeshgiTaken: number;
+  salaryAlreadyPaid?: number;
+}): StaffEarnedSummary {
+  const rate = Math.max(0, Number(input.salaryRate) || 0);
+  const presentDays = Math.max(0, Math.round(Number(input.presentDays) || 0));
+  const halfDays = Math.max(0, Math.round(Number(input.halfDays) || 0));
+  const effectiveDays = presentDays + halfDays * 0.5;
+  const cycle = input.payCycle || 'monthly';
+
+  let earnedSalary = 0;
+  if (cycle === 'daily') {
+    earnedSalary = Math.round(rate * effectiveDays);
+  } else if (cycle === 'weekly') {
+    earnedSalary = effectiveDays > 0 ? Math.round((rate / 7) * effectiveDays) : Math.round(rate);
+  } else {
+    earnedSalary = effectiveDays > 0 ? Math.round((rate / 30) * effectiveDays) : Math.round(rate);
+  }
+
+  const totalPeshgi = Math.max(0, Math.round(Number(input.totalPeshgiTaken) || 0));
+  const salaryAlreadyPaid = Math.max(0, Math.round(Number(input.salaryAlreadyPaid) || 0));
+  const netPayable = earnedSalary - totalPeshgi - salaryAlreadyPaid;
+
+  return {
+    effectiveDays,
+    presentDays,
+    halfDays,
+    earnedSalary,
+    totalPeshgi,
+    salaryAlreadyPaid,
+    netPayable,
+  };
+}
+
+/**
+ * Item-wise profit breakdown for Sales & Profit Analytics Dashboard.
+ * Matches sold online order items against average Mandi purchase unit rates (by productId or normalized name);
+ * falls back to average period COGS ratio when an item has no direct purchase rate logged.
+ */
+export function computeItemWiseProfit(input: {
+  orderItemLists: ReadonlyArray<
+    ReadonlyArray<{
+      productId?: string;
+      nameEn: string;
+      nameUr?: string;
+      unit?: string;
+      qty?: number;
+      quantity?: number;
+      pricePerUnit?: number;
+      lineTotal: number;
+    }>
+  >;
+  purchases: ReadonlyArray<{
+    productId?: string;
+    vegetableName: string;
+    kgBought: number;
+    ratePerKg?: number;
+    totalAmount: number;
+  }>;
+  fallbackCogsRatio?: number;
+}): Array<{
+  key: string;
+  name: string;
+  nameUr: string;
+  unitLabel: string;
+  quantitySold: number;
+  revenue: number;
+  cost: number;
+  netProfit: number;
+  marginPercent: number;
+  costSource: 'mandi_purchase' | 'estimated';
+}> {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+  const costByKey = new Map<string, { totalAmt: number; totalQty: number }>();
+  for (const p of input.purchases || []) {
+    const qty = Number(p.kgBought) || 0;
+    const amt = Number(p.totalAmount) || (qty > 0 && Number(p.ratePerKg) > 0 ? qty * Number(p.ratePerKg) : 0);
+    if (qty <= 0 || amt <= 0) continue;
+    const keys: string[] = [];
+    if (p.productId?.trim()) keys.push(`id:${p.productId.trim()}`);
+    if (p.vegetableName?.trim()) keys.push(`name:${norm(p.vegetableName)}`);
+    for (const k of keys) {
+      const prev = costByKey.get(k) || { totalAmt: 0, totalQty: 0 };
+      prev.totalAmt += amt;
+      prev.totalQty += qty;
+      costByKey.set(k, prev);
+    }
+  }
+
+  const itemMap = new Map<
+    string,
+    { productId: string; nameEn: string; nameUr: string; unit: string; qtySold: number; revenue: number }
+  >();
+
+  for (const list of input.orderItemLists || []) {
+    for (const it of list || []) {
+      const key = it.productId?.trim() ? `id:${it.productId.trim()}` : `name:${norm(it.nameEn || 'item')}`;
+      const prev = itemMap.get(key) || {
+        productId: it.productId?.trim() || '',
+        nameEn: it.nameEn || 'Item',
+        nameUr: it.nameUr || '',
+        unit: it.unit || 'kg',
+        qtySold: 0,
+        revenue: 0,
+      };
+      const itemQty = Number(it.qty ?? it.quantity ?? 0) || 0;
+      prev.qtySold += itemQty;
+      prev.revenue += Number(it.lineTotal) || 0;
+      if (!prev.nameUr && it.nameUr) prev.nameUr = it.nameUr;
+      itemMap.set(key, prev);
+    }
+  }
+
+  const ratio =
+    typeof input.fallbackCogsRatio === 'number' && Number.isFinite(input.fallbackCogsRatio)
+      ? Math.max(0, Math.min(1, input.fallbackCogsRatio))
+      : 0.72;
+
+  return Array.from(itemMap.entries())
+    .map(([key, row]) => {
+      const directCost =
+        (row.productId ? costByKey.get(`id:${row.productId}`) : undefined) ||
+        costByKey.get(`name:${norm(row.nameEn)}`);
+
+      let cost: number;
+      let costSource: 'mandi_purchase' | 'estimated';
+      if (directCost && directCost.totalQty > 0) {
+        const avgRate = directCost.totalAmt / directCost.totalQty;
+        cost = Math.round(avgRate * row.qtySold);
+        costSource = 'mandi_purchase';
+      } else {
+        cost = Math.round(row.revenue * ratio);
+        costSource = 'estimated';
+      }
+
+      const revenue = Math.round(row.revenue);
+      const netProfit = revenue - cost;
+      const marginPercent = revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0;
+
+      return {
+        key,
+        name: row.nameEn,
+        nameUr: row.nameUr,
+        unitLabel: row.unit,
+        quantitySold: Math.round(row.qtySold * 100) / 100,
+        revenue,
+        cost,
+        netProfit,
+        marginPercent,
+        costSource,
+      };
+    })
+    .sort((a, b) => b.netProfit - a.netProfit);
+}
+
+/**
+ * 3-Channel comparison (Online Delivery, Offline Shop, Mandi Stall) for Sales & Profit Analytics.
+ */
+export function computeChannelComparison(input: {
+  onlineSales: number;
+  offlineShopSales: number;
+  mandiStallSales: number;
+  totalCogs: number;
+  totalOperatingExpenses: number;
+}): Array<{
+  channel: 'online' | 'offline_shop' | 'mandi_stall';
+  label: string;
+  sales: number;
+  estimatedCogs: number;
+  estimatedExpenses: number;
+  estimatedNetProfit: number;
+  sharePercent: number;
+}> {
+  const rows: Array<{
+    channel: 'online' | 'offline_shop' | 'mandi_stall';
+    label: string;
+    sales: number;
+  }> = [
+    {
+      channel: 'online',
+      label: 'Online Delivery',
+      sales: Math.max(0, Math.round(input.onlineSales)),
+    },
+    {
+      channel: 'offline_shop',
+      label: 'Offline Shop',
+      sales: Math.max(0, Math.round(input.offlineShopSales)),
+    },
+    {
+      channel: 'mandi_stall',
+      label: 'Mandi Stall',
+      sales: Math.max(0, Math.round(input.mandiStallSales)),
+    },
+  ];
+
+  const totalSales = rows.reduce((s, r) => s + r.sales, 0);
+  const cogsTotal = Math.max(0, Math.round(input.totalCogs));
+  const expTotal = Math.max(0, Math.round(input.totalOperatingExpenses));
+
+  return rows.map((r) => {
+    const shareRatio = totalSales > 0 ? r.sales / totalSales : 0;
+    const estimatedCogs = Math.round(cogsTotal * shareRatio);
+    const estimatedExpenses = Math.round(expTotal * shareRatio);
+    return {
+      ...r,
+      estimatedCogs,
+      estimatedExpenses,
+      estimatedNetProfit: r.sales - estimatedCogs - estimatedExpenses,
+      sharePercent: Math.round(shareRatio * 1000) / 10,
+    };
+  });
+}
 
