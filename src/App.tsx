@@ -233,7 +233,7 @@ function AppContent() {
             <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
-          {/* Center: Official Tokra Symbol + Brand Title & FRESH & CLEAN */}
+          {/* Center: Prominent Tokra Symbol + ONLY FRESH & CLEAN underneath */}
           <a
             href={isAdminScreen ? '/admin' : '/'}
             onClick={(e) => {
@@ -247,24 +247,19 @@ function AppContent() {
               setSearchOpen(false);
               openStorefrontCategory('home');
             }}
-            aria-label={brandName}
-            className="inline-flex items-center justify-center gap-2.5 min-w-0 mx-auto group focus-visible:outline-none"
+            aria-label={`${brandName} — ${t.freshAndClean}`}
+            className="inline-flex flex-col items-center justify-center min-w-0 mx-auto group focus-visible:outline-none"
           >
             <img
               src="/tokra-icon.png"
-              alt=""
-              width={40}
-              height={40}
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0 select-none"
+              alt={brandName}
+              width={54}
+              height={54}
+              className="h-[54px] w-[54px] object-contain shrink-0 select-none"
             />
-            <div className="flex flex-col items-start min-w-0">
-              <span className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#111827] leading-none truncate">
-                {brandName}
-              </span>
-              <span className="mt-1 text-[9px] sm:text-[10px] font-semibold tracking-[0.22em] text-[#1B7F4B] whitespace-nowrap leading-none">
-                {t.freshAndClean}
-              </span>
-            </div>
+            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#1B7F4B] whitespace-nowrap leading-none">
+              {t.freshAndClean}
+            </span>
           </a>
 
           {/* Right: Search icon (storefront) or symmetric spacer (staff views) */}
@@ -334,13 +329,13 @@ function AppContent() {
 
           <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white shadow-2xl flex flex-col">
             <div className="flex items-center justify-between px-5 h-16 border-b border-gray-100">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src="/tokra-icon.png"
                   alt=""
-                  width={34}
-                  height={34}
-                  className="w-8 h-8 object-contain shrink-0 select-none"
+                  width={44}
+                  height={44}
+                  className="w-11 h-11 object-contain shrink-0 select-none"
                 />
                 <div className="min-w-0">
                   <p className="text-base font-extrabold text-[#111827] tracking-tight leading-none truncate">

@@ -114,13 +114,13 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
       {/* Flat Digital Receipt */}
       <section aria-label="Digital receipt" className="rounded-2xl bg-gray-50/70 p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-200/70">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/tokra-icon.png"
               alt={settings.businessNameEn || 'Tokra'}
-              width={28}
-              height={28}
-              className="w-7 h-7 object-contain shrink-0 select-none"
+              width={40}
+              height={40}
+              className="w-10 h-10 object-contain shrink-0 select-none"
             />
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-gray-900 leading-none truncate">

@@ -20,6 +20,7 @@ import type {
   EquityPayout,
   PartnerSlot,
   PartnerStatus,
+  PaymentChannel,
   PeshgiAdvance,
   StaffPartner,
   StaffPayCycle,
@@ -27,6 +28,7 @@ import type {
 } from '../../../types';
 import { formatRs } from '../../../utils/calculations';
 import { VisibleDateField } from '../AdminSalesProfit';
+import { ChannelPillToggle } from './KhataQuickActionSheet';
 
 export interface KhataTeamPeshgiTabProps {
   todayKey: string;
@@ -70,12 +72,12 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
     [staffPartners]
   );
 
-  // Partner 1 & 2 editable form state
-  const [p1Name, setP1Name] = useState(partnerSlots.p1?.personName || 'Partner 1');
+  // Partner 1 & 2 editable form state (defaults: Salman & Hafiz Akraam)
+  const [p1Name, setP1Name] = useState(partnerSlots.p1?.personName || 'Salman');
   const [p1Percent, setP1Percent] = useState(String(partnerSlots.p1?.sharePercentOrSalary ?? 20));
   const [p1Status, setP1Status] = useState<PartnerStatus>(partnerSlots.p1?.status || 'active');
 
-  const [p2Name, setP2Name] = useState(partnerSlots.p2?.personName || 'Partner 2');
+  const [p2Name, setP2Name] = useState(partnerSlots.p2?.personName || 'Hafiz Akraam');
   const [p2Percent, setP2Percent] = useState(String(partnerSlots.p2?.sharePercentOrSalary ?? 20));
   const [p2Status, setP2Status] = useState<PartnerStatus>(partnerSlots.p2?.status || 'active');
 
@@ -101,6 +103,7 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
   const [peshgiTargetKey, setPeshgiTargetKey] = useState('owner');
   const [peshgiAmount, setPeshgiAmount] = useState('');
   const [peshgiDate, setPeshgiDate] = useState(todayKey);
+  const [peshgiMethod, setPeshgiMethod] = useState<PaymentChannel>('cash');
   const [peshgiNote, setPeshgiNote] = useState('');
 
   const peshgiRecipients = useMemo(() => {
@@ -109,18 +112,18 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
       {
         key: 'partner_1',
         personId: partnerSlots.p1?.id || 'partner_1',
-        personName: partnerSlots.p1?.personName || 'Partner 1',
+        personName: partnerSlots.p1?.personName || 'Salman',
         role: 'partner',
         partnerSlot: 'partner_1',
-        label: `${partnerSlots.p1?.personName || 'Partner 1'} (Partner 1)`,
+        label: `${partnerSlots.p1?.personName || 'Salman'} (Partner 1)`,
       },
       {
         key: 'partner_2',
         personId: partnerSlots.p2?.id || 'partner_2',
-        personName: partnerSlots.p2?.personName || 'Partner 2',
+        personName: partnerSlots.p2?.personName || 'Hafiz Akraam',
         role: 'partner',
         partnerSlot: 'partner_2',
-        label: `${partnerSlots.p2?.personName || 'Partner 2'} (Partner 2)`,
+        label: `${partnerSlots.p2?.personName || 'Hafiz Akraam'} (Partner 2)`,
       },
     ];
     for (const w of workers) {
@@ -188,6 +191,7 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
         partnerSlot: recipient.partnerSlot,
         amount: amt,
         dateKey: peshgiDate || todayKey,
+        paymentMethod: peshgiMethod,
         note: peshgiNote.trim() || 'Mid-week Peshgi',
       });
       setPeshgiAmount('');
@@ -329,7 +333,7 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
         </div>
 
         <form onSubmit={handleRecordPeshgi} className="space-y-3" data-testid="form-record-peshgi">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
             <div>
               <label htmlFor="peshgi-person" className="block text-[11px] font-semibold text-gray-600 mb-1">
                 Person *
@@ -371,6 +375,7 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
                 onChange={(v) => v && setPeshgiDate(v)}
               />
             </div>
+            <ChannelPillToggle value={peshgiMethod} onChange={setPeshgiMethod} label="Paid From" />
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
             <div className="flex-1">
@@ -407,6 +412,11 @@ export const KhataTeamPeshgiTab: React.FC<KhataTeamPeshgiTabProps> = ({
                     <span className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 text-[10px] font-semibold uppercase">
                       {adv.role}
                     </span>
+                    {adv.isCarryForward && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                        Oper Ke Paise Carry-Forward
+                      </span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                         adv.settledId ? 'bg-emerald-50 text-[#1B7F4B]' : 'bg-amber-50 text-amber-800'

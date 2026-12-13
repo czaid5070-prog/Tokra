@@ -24,6 +24,7 @@ import type {
   FridaySettlement,
   InvestmentFundEntry,
   InvestmentFundEntryType,
+  LiveWalletSnapshot,
   OnlinePaymentMode,
   Order,
   OrderItem,
@@ -31,6 +32,8 @@ import type {
   OwnerSettlementDisposition,
   PartnerSlot,
   PartnerStatus,
+  PaymentChannel,
+  PaymentCollectedMethod,
   PaymentMethod,
   PaymentStatus,
   PeshgiAdvance,
@@ -50,7 +53,9 @@ import type {
   UdhaarChannel,
 } from './types';
 import {
+  calculateFridayCashFlowTransfer,
   calculateFridaySplit,
+  calculateLiveWalletSnapshot,
   calculateSalesProfitOverview,
   calculateTijoriSummary,
   computeReviewSummary,
@@ -187,9 +192,20 @@ const VALID_INVESTMENT_ENTRY_TYPES = new Set<InvestmentFundEntryType>([
   'own_investment',
   'profit_deposit',
   'friday_allocation',
+  'investment_purchase',
   'withdrawal',
 ]);
 const VALID_QARZ_FUNDING_SOURCES = new Set<QarzFundingSource>(['galla', 'owner_profit', 'investment_fund']);
+
+function normalizePaymentChannel(raw: unknown): PaymentChannel {
+  return String(raw || '').trim().toLowerCase() === 'bank' ? 'bank' : 'cash';
+}
+
+function normalizePaymentCollectedMethod(raw: unknown): PaymentCollectedMethod {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'cash' || v === 'online_bank' || v === 'udhaar') return v;
+  return '';
+}
 
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
 const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
@@ -579,6 +595,21 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN pay_cycle TEXT NOT NULL DEFAULT 'monthly'");
   await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
   await safeRun(db, "ALTER TABLE staff_partners ADD COLUMN partner_slot TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN payment_collected_method TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN payment_collected_note TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE purchases ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE supplier_payments ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE channel_sales ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE customer_credit_payments ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, "ALTER TABLE peshgi_advances ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
+  await safeRun(db, 'ALTER TABLE peshgi_advances ADD COLUMN is_carry_forward INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN owner_qarz_repayment REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN owner_take_home REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN transferred_from_bank REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN transferred_from_galla REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN partner1_carry_forward REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE friday_settlements ADD COLUMN partner2_carry_forward REAL NOT NULL DEFAULT 0');
 
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0');
   await safeRun(db, 'ALTER TABLE orders ADD COLUMN urgent_fee REAL NOT NULL DEFAULT 0');
@@ -1725,6 +1756,8 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     total: Number(row.total),
     paymentMethod: normalizeLegacyPaymentMethod(row.payment_method),
     paymentStatus: (String(row.payment_status ?? 'pending') as PaymentStatus) || 'pending',
+    paymentCollectedMethod: normalizePaymentCollectedMethod(row.payment_collected_method),
+    paymentCollectedNote: String(row.payment_collected_note ?? ''),
     transactionId: String(row.transaction_id ?? ''),
     senderNumber: String(row.sender_number ?? ''),
     isUrgent,
@@ -1794,6 +1827,7 @@ function mapPurchaseRow(row: Record<string, unknown>): Purchase {
     supplierId: String(row.supplier_id),
     supplierName: String(row.supplier_name),
     amountPaidNow: Number(row.amount_paid_now ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
   };
@@ -1806,6 +1840,7 @@ function mapSupplierPaymentRow(row: Record<string, unknown>): SupplierPayment {
     supplierName: String(row.supplier_name),
     dateKey: String(row.date_key),
     amount: Number(row.amount),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
   };
@@ -1817,6 +1852,7 @@ function mapExpenseRow(row: Record<string, unknown>): Expense {
     dateKey: String(row.date_key),
     category: String(row.category) as ExpenseCategory,
     amount: Number(row.amount),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     note: String(row.note ?? ''),
     receiptImage: String(row.receipt_image ?? ''),
     createdAt: row.created_at,
@@ -1853,6 +1889,7 @@ function mapChannelSaleRow(row: Record<string, unknown>): ChannelSale {
     id: String(row.id),
     channel,
     amount: Number(row.amount ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     dateKey: String(row.date_key),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
@@ -1867,6 +1904,7 @@ function mapCustomerCreditPaymentRow(row: Record<string, unknown>): CustomerCred
     customerName: String(row.customer_name ?? ''),
     customerPhone: String(row.customer_phone ?? ''),
     amount: Number(row.amount ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: row.created_at,
@@ -2009,6 +2047,8 @@ function mapPeshgiRow(row: Record<string, unknown>): PeshgiAdvance {
     personName: String(row.person_name ?? ''),
     role,
     amount: Number(row.amount ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
+    isCarryForward: Boolean(row.is_carry_forward),
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     settledId: String(row.settled_id ?? ''),
@@ -2020,6 +2060,13 @@ function mapFridaySettlementRow(row: Record<string, unknown>): FridaySettlement 
   const rawDisp = String(row.owner_disposition ?? 'personal');
   const ownerDisposition: OwnerSettlementDisposition =
     rawDisp === 'investment_fund' ? 'investment_fund' : 'personal';
+  const ownerNetAvailable = Number(row.owner_net_available ?? 0);
+  const ownerDepositedToFund = Number(row.owner_deposited_to_fund ?? 0);
+  const rawTakeHome = row.owner_take_home;
+  const ownerTakeHome =
+    rawTakeHome != null && Number.isFinite(Number(rawTakeHome)) && (Number(rawTakeHome) > 0 || ownerDepositedToFund > 0)
+      ? Number(rawTakeHome)
+      : Math.max(0, ownerNetAvailable - ownerDepositedToFund);
   return {
     id: String(row.id),
     periodStart: String(row.period_start ?? ''),
@@ -2029,24 +2076,30 @@ function mapFridaySettlementRow(row: Record<string, unknown>): FridaySettlement 
     dailyExpenses: Number(row.daily_expenses ?? 0),
     staffSalaries: Number(row.staff_salaries ?? 0),
     netProfit: Number(row.net_profit ?? 0),
-    partner1Name: String(row.partner1_name ?? 'Partner 1'),
+    partner1Name: String(row.partner1_name ?? 'Salman'),
     partner1Percent: Number(row.partner1_percent ?? 20),
     partner1Gross: Number(row.partner1_gross ?? 0),
     partner1Peshgi: Number(row.partner1_peshgi ?? 0),
     partner1NetPayable: Number(row.partner1_net_payable ?? 0),
-    partner2Name: String(row.partner2_name ?? 'Partner 2'),
+    partner1CarryForward: Number(row.partner1_carry_forward ?? 0),
+    partner2Name: String(row.partner2_name ?? 'Hafiz Akraam'),
     partner2Percent: Number(row.partner2_percent ?? 20),
     partner2Gross: Number(row.partner2_gross ?? 0),
     partner2Peshgi: Number(row.partner2_peshgi ?? 0),
     partner2NetPayable: Number(row.partner2_net_payable ?? 0),
+    partner2CarryForward: Number(row.partner2_carry_forward ?? 0),
     investmentFundShare: Number(row.investment_fund_share ?? 0),
     allahFundShare: Number(row.allah_fund_share ?? 0),
     ownerPercent: Number(row.owner_percent ?? 40),
     ownerGross: Number(row.owner_gross ?? 0),
     ownerPeshgi: Number(row.owner_peshgi ?? 0),
-    ownerNetAvailable: Number(row.owner_net_available ?? 0),
+    ownerQarzRepayment: Number(row.owner_qarz_repayment ?? 0),
+    ownerNetAvailable,
+    ownerTakeHome,
     ownerDisposition,
-    ownerDepositedToFund: Number(row.owner_deposited_to_fund ?? 0),
+    ownerDepositedToFund,
+    transferredFromBank: Number(row.transferred_from_bank ?? 0),
+    transferredFromGalla: Number(row.transferred_from_galla ?? 0),
     note: String(row.note ?? ''),
     settledAt: row.settled_at ? String(row.settled_at) : undefined,
   };
@@ -2064,13 +2117,13 @@ function resolvePartnerSlotConfigs(members: ReadonlyArray<StaffPartner>) {
   return {
     partner1: {
       id: p1?.id || 'partner_1',
-      name: p1?.personName || 'Partner 1',
+      name: p1?.personName || 'Salman',
       active: p1 ? p1.status !== 'inactive' : true,
       sharePercent: p1 ? p1.sharePercentOrSalary : 20,
     },
     partner2: {
       id: p2?.id || 'partner_2',
-      name: p2?.personName || 'Partner 2',
+      name: p2?.personName || 'Hafiz Akraam',
       active: p2 ? p2.status !== 'inactive' : true,
       sharePercent: p2 ? p2.sharePercentOrSalary : 20,
     },
@@ -2098,6 +2151,284 @@ async function computeTijoriSnapshot(db: D1DatabaseLike) {
     settlements,
   });
   return { summary, investmentEntries, allahEntries, loans, repayments, settlements };
+}
+
+async function computeLiveWalletSnapshot(
+  db: D1DatabaseLike,
+  existingTijori?: Awaited<ReturnType<typeof computeTijoriSnapshot>>
+): Promise<LiveWalletSnapshot> {
+  const today = getTodayDateKey();
+  const tijori = existingTijori ?? (await computeTijoriSnapshot(db));
+
+  const [
+    ordersAllRow,
+    ordersTodayRow,
+    channelAllRow,
+    channelTodayRow,
+    vasooliAllRow,
+    vasooliTodayRow,
+    purchasesAllRow,
+    purchasesTodayRow,
+    suppPayAllRow,
+    suppPayTodayRow,
+    expAllRow,
+    expTodayRow,
+    payoutsAllRow,
+    payoutsTodayRow,
+    peshgiAllRow,
+    peshgiTodayRow,
+    bankTransferAllRow,
+    bankTransferTodayRow,
+    fridayTransferAllRow,
+    fridayTransferTodayRow,
+    custUdhaarRow,
+    suppUdhaarRow,
+    invTodayRow,
+    sadqahTodayRow,
+  ] = await Promise.all([
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS cash_paid
+         FROM orders
+         WHERE status != 'cancelled'`
+      )
+      .first<{ bank_paid: number; cash_paid: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS cash_paid
+         FROM orders
+         WHERE status != 'cancelled' AND date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_paid: number; cash_paid: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM channel_sales`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM channel_sales WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM customer_credit_payments`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM customer_credit_payments WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount_paid_now ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
+         FROM purchases`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount_paid_now ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount_paid_now ELSE 0 END), 0) AS cash_amt
+         FROM purchases WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM supplier_payments`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM supplier_payments WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM expenses`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM expenses WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN payout_type = 'salary' THEN amount ELSE 0 END), 0) AS salary_amt,
+           COALESCE(SUM(CASE WHEN payout_type IN ('profit_share', 'owner_drawing') THEN amount ELSE 0 END), 0) AS dist_amt
+         FROM equity_payouts`
+      )
+      .first<{ salary_amt: number; dist_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN payout_type = 'salary' THEN amount ELSE 0 END), 0) AS salary_amt,
+           COALESCE(SUM(CASE WHEN payout_type IN ('profit_share', 'owner_drawing') THEN amount ELSE 0 END), 0) AS dist_amt
+         FROM equity_payouts WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ salary_amt: number; dist_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM peshgi_advances
+         WHERE COALESCE(is_carry_forward, 0) = 0 AND COALESCE(settled_id, '') NOT LIKE 'sal_%'`
+      )
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt
+         FROM peshgi_advances
+         WHERE date_key = ? AND COALESCE(is_carry_forward, 0) = 0 AND COALESCE(settled_id, '') NOT LIKE 'sal_%'`
+      )
+      .bind(today)
+      .first<{ bank_amt: number; cash_amt: number }>(),
+    db.prepare('SELECT COALESCE(SUM(amount), 0) AS total_amt FROM bank_transfers').first<{ total_amt: number }>(),
+    db
+      .prepare('SELECT COALESCE(SUM(amount), 0) AS total_amt FROM bank_transfers WHERE date_key = ?')
+      .bind(today)
+      .first<{ total_amt: number }>(),
+    db
+      .prepare(
+        'SELECT COALESCE(SUM(transferred_from_bank), 0) AS from_bank, COALESCE(SUM(transferred_from_galla), 0) AS from_galla FROM friday_settlements'
+      )
+      .first<{ from_bank: number; from_galla: number }>(),
+    db
+      .prepare(
+        'SELECT COALESCE(SUM(transferred_from_bank), 0) AS from_bank, COALESCE(SUM(transferred_from_galla), 0) AS from_galla FROM friday_settlements WHERE period_end = ?'
+      )
+      .bind(today)
+      .first<{ from_bank: number; from_galla: number }>(),
+    db
+      .prepare('SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS total_bal FROM customer_credit')
+      .first<{ total_bal: number }>(),
+    db
+      .prepare('SELECT COALESCE(SUM(CASE WHEN balance > 0 THEN balance ELSE 0 END), 0) AS total_bal FROM suppliers')
+      .first<{ total_bal: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN entry_type = 'own_investment' THEN amount ELSE 0 END), 0) AS inv_in,
+           COALESCE(SUM(CASE WHEN entry_type IN ('investment_purchase', 'withdrawal') THEN amount ELSE 0 END), 0) AS inv_out
+         FROM investment_fund_entries WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ inv_in: number; inv_out: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS total_amt FROM allah_fund_entries WHERE entry_type = 'sadqah_given' AND date_key = ?`
+      )
+      .bind(today)
+      .first<{ total_amt: number }>(),
+  ]);
+
+  const todayBankIn =
+    Number(bankTransferTodayRow?.total_amt ?? 0) +
+    Number(ordersTodayRow?.bank_paid ?? 0) +
+    Number(channelTodayRow?.bank_amt ?? 0) +
+    Number(vasooliTodayRow?.bank_amt ?? 0) +
+    Number(invTodayRow?.inv_in ?? 0) +
+    Number(fridayTransferTodayRow?.from_galla ?? 0);
+
+  const todayBankOut =
+    Number(purchasesTodayRow?.bank_amt ?? 0) +
+    Number(suppPayTodayRow?.bank_amt ?? 0) +
+    Number(expTodayRow?.bank_amt ?? 0) +
+    Number(peshgiTodayRow?.bank_amt ?? 0) +
+    Number(invTodayRow?.inv_out ?? 0);
+
+  const todayGallaIn =
+    Number(ordersTodayRow?.cash_paid ?? 0) +
+    Number(channelTodayRow?.cash_amt ?? 0) +
+    Number(vasooliTodayRow?.cash_amt ?? 0);
+
+  const todayGallaOut =
+    Number(purchasesTodayRow?.cash_amt ?? 0) +
+    Number(suppPayTodayRow?.cash_amt ?? 0) +
+    Number(expTodayRow?.cash_amt ?? 0) +
+    Number(payoutsTodayRow?.salary_amt ?? 0) +
+    Number(payoutsTodayRow?.dist_amt ?? 0) +
+    Number(peshgiTodayRow?.cash_amt ?? 0) +
+    Number(bankTransferTodayRow?.total_amt ?? 0) +
+    Number(fridayTransferTodayRow?.from_galla ?? 0) +
+    Number(sadqahTodayRow?.total_amt ?? 0);
+
+  return calculateLiveWalletSnapshot({
+    todayDateKey: today,
+    investmentBucketBalance: tijori.summary.investmentFundBalance,
+    allahFundBalance: tijori.summary.allahFundBalance,
+    lenaHaiCustomerUdhaar: Number(custUdhaarRow?.total_bal ?? 0),
+    denaHaiSupplierUdhaar: Number(suppUdhaarRow?.total_bal ?? 0),
+    denaHaiOwnerQarz: tijori.summary.remainingLoansPayable,
+    cashOrdersCollected: Number(ordersAllRow?.cash_paid ?? 0),
+    cashChannelSales: Number(channelAllRow?.cash_amt ?? 0),
+    cashVasooli: Number(vasooliAllRow?.cash_amt ?? 0),
+    cashMandiPaid: Number(purchasesAllRow?.cash_amt ?? 0),
+    cashSupplierPayments: Number(suppPayAllRow?.cash_amt ?? 0),
+    cashExpenses: Number(expAllRow?.cash_amt ?? 0),
+    cashStaffSalaries: Number(payoutsAllRow?.salary_amt ?? 0),
+    cashPeshgi: Number(peshgiAllRow?.cash_amt ?? 0),
+    cashPartnerAndOwnerPayouts: Number(payoutsAllRow?.dist_amt ?? 0),
+    bankTransfersFromGalla: Number(bankTransferAllRow?.total_amt ?? 0),
+    fridayTransferredFromGalla: Number(fridayTransferAllRow?.from_galla ?? 0),
+    sadqahGivenCash: tijori.summary.totalSadqahGiven,
+    onlineBankOrdersCollected: Number(ordersAllRow?.bank_paid ?? 0),
+    bankChannelSales: Number(channelAllRow?.bank_amt ?? 0),
+    bankVasooli: Number(vasooliAllRow?.bank_amt ?? 0),
+    bankMandiPaid: Number(purchasesAllRow?.bank_amt ?? 0),
+    bankSupplierPayments: Number(suppPayAllRow?.bank_amt ?? 0),
+    bankExpenses: Number(expAllRow?.bank_amt ?? 0),
+    bankStaffSalaries: 0,
+    bankPeshgi: Number(peshgiAllRow?.bank_amt ?? 0),
+    fridayTransferredFromBank: Number(fridayTransferAllRow?.from_bank ?? 0),
+    todayBankIn,
+    todayBankOut,
+    todayGallaIn,
+    todayGallaOut,
+  });
 }
 
 async function computeFridayHisabSnapshot(
@@ -2289,6 +2620,8 @@ async function computeFridayHisabSnapshot(
     ownerPeshgi,
   });
 
+  const liveWallet = await computeLiveWalletSnapshot(db);
+
   return {
     periodStart,
     periodEnd,
@@ -2305,6 +2638,7 @@ async function computeFridayHisabSnapshot(
     split,
     unsettledPeshgi,
     settlements,
+    liveWallet,
   };
 }
 
@@ -3862,6 +4196,91 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ orders: (res.results ?? []).map(mapOrderRow) });
       }
 
+      // Rider 3-Option Delivery Completion (Naqad Cash | Online/Bank Account | Udhaar)
+      const completeDeliveryMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/complete-delivery$/);
+      if (completeDeliveryMatch && method === 'PATCH') {
+        const orderId = decodeURIComponent(completeDeliveryMatch[1]);
+        const body = await readJsonBody<{
+          method?: PaymentCollectedMethod;
+          note?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+        const collectedMethod = normalizePaymentCollectedMethod(body?.method);
+        if (!collectedMethod) {
+          return errorResponse('Valid payment collection method (cash, online_bank, or udhaar) is required');
+        }
+        const collectedNote = String(body?.note || '').trim().slice(0, 200);
+
+        const orderRow = await env.DB.prepare(
+          "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status != 'cancelled' LIMIT 1"
+        )
+          .bind(orderId, user.uid)
+          .first<Record<string, unknown>>();
+        if (!orderRow) {
+          return errorResponse('Order not found, cancelled, or not assigned to you', 404);
+        }
+        const order = mapOrderRow(orderRow);
+
+        if (collectedMethod === 'udhaar') {
+          const creditId = `cc_ord_${order.id}`;
+          const creditNote = collectedNote
+            ? `Online Order #${order.orderNumber} · ${collectedNote}`
+            : `Online Order #${order.orderNumber}`;
+          const creditDateKey = isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey();
+
+          await env.DB.batch([
+            env.DB.prepare(
+              `UPDATE orders
+               SET status = 'delivered',
+                   payment_status = 'credit',
+                   payment_method = 'Credit / Udhaar',
+                   payment_collected_method = 'udhaar',
+                   payment_collected_note = ?,
+                   updated_at = datetime('now')
+               WHERE id = ? AND rider_id = ?`
+            ).bind(collectedNote, order.id, user.uid),
+            env.DB.prepare(
+              `INSERT INTO customer_credit (
+                 id, customer_name, customer_phone, channel, order_id,
+                 amount_due, amount_paid, balance, note, date_key, updated_at
+               ) VALUES (?, ?, ?, 'online', ?, ?, 0, ?, ?, ?, datetime('now'))
+               ON CONFLICT(id) DO UPDATE SET
+                 customer_name = excluded.customer_name,
+                 customer_phone = excluded.customer_phone,
+                 channel = 'online',
+                 order_id = excluded.order_id,
+                 amount_due = excluded.amount_due,
+                 balance = MAX(0, excluded.amount_due - customer_credit.amount_paid),
+                 note = excluded.note,
+                 updated_at = datetime('now')`
+            ).bind(
+              creditId,
+              order.customerName.trim().slice(0, 100),
+              order.customerPhone.trim().slice(0, 32),
+              order.id,
+              order.total,
+              order.total,
+              creditNote.slice(0, 300),
+              creditDateKey
+            ),
+          ]);
+          return jsonResponse({ ok: true, paymentCollectedMethod: 'udhaar', creditId });
+        }
+
+        await env.DB.prepare(
+          `UPDATE orders
+           SET status = 'delivered',
+               payment_status = 'paid',
+               payment_collected_method = ?,
+               payment_collected_note = ?,
+               updated_at = datetime('now')
+           WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+        )
+          .bind(collectedMethod, collectedNote, order.id, user.uid)
+          .run();
+
+        return jsonResponse({ ok: true, paymentCollectedMethod: collectedMethod });
+      }
+
       const deliveredMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/delivered$/);
       if (deliveredMatch && method === 'PATCH') {
         const orderId = decodeURIComponent(deliveredMatch[1]);
@@ -3880,7 +4299,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (paymentReceivedMatch && method === 'PATCH') {
         const orderId = decodeURIComponent(paymentReceivedMatch[1]);
         const res = await env.DB.prepare(
-          "UPDATE orders SET payment_status = 'paid', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled'"
+          `UPDATE orders
+           SET payment_status = 'paid',
+               payment_collected_method = CASE WHEN COALESCE(payment_collected_method, '') = '' THEN (CASE WHEN payment_method = 'online_on_delivery' THEN 'online_bank' ELSE 'cash' END) ELSE payment_collected_method END,
+               updated_at = datetime('now')
+           WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
         )
           .bind(orderId, user.uid)
           .run();
@@ -3909,7 +4332,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         await env.DB.batch([
           env.DB.prepare(
-            "UPDATE orders SET status = 'delivered', payment_status = 'credit', payment_method = 'Credit / Udhaar', updated_at = datetime('now') WHERE id = ? AND rider_id = ?"
+            "UPDATE orders SET status = 'delivered', payment_status = 'credit', payment_method = 'Credit / Udhaar', payment_collected_method = 'udhaar', updated_at = datetime('now') WHERE id = ? AND rider_id = ?"
           ).bind(order.id, user.uid),
           env.DB.prepare(
             `INSERT INTO customer_credit (
@@ -4841,12 +5264,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Invalid numeric values in purchase payload');
         }
 
+        const payMethod = normalizePaymentChannel(p.paymentMethod);
+
         await env.DB.batch([
           env.DB.prepare(
             `INSERT INTO purchases (
               id, date_key, vegetable_name, product_id, kg_bought, rate_per_kg,
-              total_amount, supplier_id, supplier_name, amount_paid_now, note, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+              total_amount, supplier_id, supplier_name, amount_paid_now, payment_method, note, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             id,
             p.dateKey,
@@ -4858,6 +5283,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             p.supplierId,
             String(p.supplierName || '').slice(0, 120),
             paidNow,
+            payMethod,
             String(p.note || '').trim().slice(0, 300)
           ),
           env.DB.prepare(
@@ -4904,16 +5330,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Invalid supplier payment payload');
         }
 
+        const payMethod = normalizePaymentChannel(pay.paymentMethod);
+
         await env.DB.batch([
           env.DB.prepare(
-            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, payment_method, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             id,
             pay.supplierId,
             String(pay.supplierName || '').slice(0, 120),
             pay.dateKey,
             amt,
+            payMethod,
             String(pay.note || '').trim().slice(0, 300)
           ),
           env.DB.prepare(
@@ -4959,15 +5388,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('Invalid expense payload');
         }
         const category = VALID_EXPENSE_CATEGORIES.has(ex.category) ? ex.category : 'other';
+        const payMethod = normalizePaymentChannel(ex.paymentMethod);
         const receiptImg = String(ex.receiptImage || '').trim();
         if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.prepare(
-          `INSERT INTO expenses (id, date_key, category, amount, note, receipt_image, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+          `INSERT INTO expenses (id, date_key, category, amount, payment_method, note, receipt_image, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
         )
-          .bind(id, ex.dateKey, category, amt, String(ex.note || '').trim().slice(0, 300), receiptImg)
+          .bind(id, ex.dateKey, category, amt, payMethod, String(ex.note || '').trim().slice(0, 300), receiptImg)
           .run();
         return jsonResponse({ ok: true }, 201);
       }
@@ -5000,6 +5430,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           id?: string;
           channel?: SalesChannel;
           amount?: number;
+          paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
@@ -5007,6 +5438,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const channel = body?.channel;
         const amt = Number(body?.amount);
         const dateKey = String(body?.dateKey || '').trim();
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         if (
           !channel ||
           !VALID_SALES_CHANNELS.has(channel) ||
@@ -5019,15 +5451,15 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
         const note = String(body?.note || '').trim().slice(0, 300);
         await env.DB.prepare(
-          `INSERT INTO channel_sales (id, channel, amount, date_key, note, created_at)
-           VALUES (?, ?, ?, ?, ?, datetime('now'))`
+          `INSERT INTO channel_sales (id, channel, amount, payment_method, date_key, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
         )
-          .bind(id, channel, Math.round(amt), dateKey, note)
+          .bind(id, channel, Math.round(amt), payMethod, dateKey, note)
           .run();
         return jsonResponse(
           {
             ok: true,
-            sale: { id, channel, amount: Math.round(amt), dateKey, note },
+            sale: { id, channel, amount: Math.round(amt), paymentMethod: payMethod, dateKey, note },
           },
           201
         );
@@ -5061,10 +5493,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           customerPhone?: string;
           creditId?: string;
           amount?: number;
+          paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const amount = Math.round(Number(body?.amount));
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         const customerName = String(body?.customerName || '').trim().slice(0, 100);
         const customerPhone = String(body?.customerPhone || '').trim().slice(0, 32);
@@ -5125,8 +5559,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         stmts.push(
           env.DB.prepare(
             `INSERT INTO customer_credit_payments (
-               id, credit_id, customer_key, customer_name, customer_phone, amount, date_key, note, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+               id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             paymentId,
             targetCreditId || matched[0].id,
@@ -5134,6 +5568,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             resolvedName,
             resolvedPhone,
             amount,
+            payMethod,
             dateKey,
             note || 'Vasooli received'
           )
@@ -5150,6 +5585,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               customerName: resolvedName,
               customerPhone: resolvedPhone,
               amount,
+              paymentMethod: payMethod,
               dateKey,
               note: note || 'Vasooli received',
             },
@@ -5549,15 +5985,23 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({ ok: true });
       }
 
+      // Live Business Wallet (Two-Bucket Business Bank + Physical Galla + Today Cash Flow Strip)
+      if (path === '/api/admin/wallet' && method === 'GET') {
+        const wallet = await computeLiveWalletSnapshot(env.DB);
+        return jsonResponse({ wallet });
+      }
+
       // Tijori & Qarz (Owner Investment Fund + Allah Fund + Owner Qarz Snapshot)
       if (path === '/api/admin/tijori' && method === 'GET') {
         const snap = await computeTijoriSnapshot(env.DB);
+        const liveWallet = await computeLiveWalletSnapshot(env.DB, snap);
         return jsonResponse({
           summary: snap.summary,
           investmentEntries: snap.investmentEntries,
           allahEntries: snap.allahEntries,
           loans: snap.loans,
           repayments: snap.repayments,
+          liveWallet,
         });
       }
 
@@ -5574,7 +6018,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         if (
           !entryType ||
-          !['own_investment', 'profit_deposit', 'withdrawal'].includes(entryType) ||
+          !['own_investment', 'profit_deposit', 'investment_purchase', 'withdrawal'].includes(entryType) ||
           !Number.isFinite(amount) ||
           amount <= 0 ||
           amount > 100_000_000 ||
@@ -5582,8 +6026,18 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         ) {
           return errorResponse('Valid entry type, positive amount, and date are required');
         }
-        if (entryType === 'withdrawal' && !purpose) {
-          return errorResponse('Please enter a purpose/reason for withdrawing from Investment Fund');
+        if ((entryType === 'investment_purchase' || entryType === 'withdrawal') && !purpose) {
+          return errorResponse('Please enter the item / purpose for this Investment purchase');
+        }
+        if (entryType === 'investment_purchase' || entryType === 'withdrawal') {
+          const snap = await computeTijoriSnapshot(env.DB);
+          const availableBucket = Math.max(0, Math.round(snap.summary.investmentFundBalance));
+          if (amount > availableBucket) {
+            return errorResponse(
+              `Insufficient Investment Bucket balance (Available: Rs ${availableBucket})`,
+              400
+            );
+          }
         }
         const id = `inv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const finalPurpose =
@@ -5659,6 +6113,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           personName?: string;
           role?: TeamRole;
           amount?: number;
+          paymentMethod?: PaymentChannel;
           dateKey?: string;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
@@ -5666,6 +6121,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const personName = String(body?.personName || '').trim().slice(0, 100);
         const role = body?.role;
         const amount = Math.round(Number(body?.amount));
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
         const note = String(body?.note || '').trim().slice(0, 300);
         if (
@@ -5681,10 +6137,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
         const id = `psh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         await env.DB.prepare(
-          `INSERT INTO peshgi_advances (id, person_id, person_name, role, amount, date_key, note, settled_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, '', datetime('now'))`
+          `INSERT INTO peshgi_advances (id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '', datetime('now'))`
         )
-          .bind(id, personId, personName, role, amount, dateKey, note || 'Mid-week Peshgi')
+          .bind(id, personId, personName, role, amount, payMethod, dateKey, note || 'Mid-week Peshgi')
           .run();
         return jsonResponse(
           {
@@ -5695,6 +6151,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               personName,
               role,
               amount,
+              paymentMethod: payMethod,
+              isCarryForward: false,
               dateKey,
               note: note || 'Mid-week Peshgi',
               settledId: '',
@@ -5799,14 +6257,19 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const body = await readJsonBody<{
           periodEnd?: string;
           ownerDisposition?: OwnerSettlementDisposition;
+          ownerTakeHome?: number;
+          ownerQarzRepayment?: number;
           note?: string;
         }>(request, ADMIN_JSON_MAX_BYTES);
         const requestedEnd = body?.periodEnd?.trim() || getTodayDateKey();
         if (!isValidDateKey(requestedEnd)) {
           return errorResponse('Valid settlement end date (YYYY-MM-DD) is required');
         }
-        const ownerDisposition: OwnerSettlementDisposition =
-          body?.ownerDisposition === 'investment_fund' ? 'investment_fund' : 'personal';
+        const rawOwnerQarz = Number(body?.ownerQarzRepayment ?? 0);
+        if (!Number.isFinite(rawOwnerQarz) || rawOwnerQarz < 0 || rawOwnerQarz > 100_000_000) {
+          return errorResponse('Valid non-negative Owner Qarz repayment is required');
+        }
+        const ownerQarzRepayment = Math.round(rawOwnerQarz);
         const note = String(body?.note || '').trim().slice(0, 300);
 
         const snap = await computeFridayHisabSnapshot(env.DB, requestedEnd);
@@ -5818,22 +6281,67 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const settlementId = `fri_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const { split } = snap;
-        const ownerDepositedToFund =
-          ownerDisposition === 'investment_fund' && split.ownerNetAvailable > 0
-            ? split.ownerNetAvailable
-            : 0;
+        const split = calculateFridaySplit({
+          netProfit: snap.split.netProfit,
+          partner1: {
+            name: snap.split.partner1Name,
+            active: snap.split.partner1Active,
+            sharePercent: snap.split.partner1Percent,
+            peshgi: snap.split.partner1Peshgi,
+          },
+          partner2: {
+            name: snap.split.partner2Name,
+            active: snap.split.partner2Active,
+            sharePercent: snap.split.partner2Percent,
+            peshgi: snap.split.partner2Peshgi,
+          },
+          ownerPeshgi: snap.split.ownerPeshgi,
+          ownerQarzRepayment,
+        });
 
-        const statements = [
+        const maxOwnerTakeHome = Math.max(0, split.ownerNetAvailable);
+        let ownerTakeHome: number;
+        let ownerDepositedToFund: number;
+        let ownerDisposition: OwnerSettlementDisposition;
+
+        if (body?.ownerTakeHome !== undefined && body?.ownerTakeHome !== null) {
+          const parsedTakeHome = Number(body.ownerTakeHome);
+          if (!Number.isFinite(parsedTakeHome) || parsedTakeHome < 0 || parsedTakeHome > maxOwnerTakeHome) {
+            return errorResponse(
+              `Owner Cash Take-Home must be between Rs 0 and Rs ${maxOwnerTakeHome}`,
+              400
+            );
+          }
+          ownerTakeHome = Math.round(parsedTakeHome);
+          ownerDepositedToFund = Math.max(0, maxOwnerTakeHome - ownerTakeHome);
+          ownerDisposition = ownerTakeHome === 0 && ownerDepositedToFund > 0 ? 'investment_fund' : 'personal';
+        } else {
+          ownerDisposition = body?.ownerDisposition === 'investment_fund' ? 'investment_fund' : 'personal';
+          ownerDepositedToFund = ownerDisposition === 'investment_fund' ? maxOwnerTakeHome : 0;
+          ownerTakeHome = Math.max(0, maxOwnerTakeHome - ownerDepositedToFund);
+        }
+
+        const totalNewInvestmentAddition = split.investmentFundShare + ownerDepositedToFund;
+        const walletBefore = snap.liveWallet ?? (await computeLiveWalletSnapshot(env.DB));
+        const transferPlan = calculateFridayCashFlowTransfer({
+          totalNewInvestmentAddition,
+          cashFlowBankBalance: walletBefore.cashFlowBankBalance,
+          gallaCashInHand: walletBefore.gallaCashInHand,
+        });
+
+        const membersRes = await env.DB.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all();
+        const { partner1, partner2 } = resolvePartnerSlotConfigs((membersRes.results ?? []).map(mapStaffPartnerRow));
+
+        const statements: D1PreparedStatementLike[] = [
           env.DB.prepare(
             `INSERT INTO friday_settlements (
                id, period_start, period_end, combined_sales, mandi_purchases, daily_expenses, staff_salaries, net_profit,
-               partner1_name, partner1_percent, partner1_gross, partner1_peshgi, partner1_net_payable,
-               partner2_name, partner2_percent, partner2_gross, partner2_peshgi, partner2_net_payable,
+               partner1_name, partner1_percent, partner1_gross, partner1_peshgi, partner1_net_payable, partner1_carry_forward,
+               partner2_name, partner2_percent, partner2_gross, partner2_peshgi, partner2_net_payable, partner2_carry_forward,
                investment_fund_share, allah_fund_share,
-               owner_percent, owner_gross, owner_peshgi, owner_net_available,
-               owner_disposition, owner_deposited_to_fund, note, settled_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+               owner_percent, owner_gross, owner_peshgi, owner_qarz_repayment, owner_net_available, owner_take_home,
+               owner_disposition, owner_deposited_to_fund, transferred_from_bank, transferred_from_galla, note, settled_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             settlementId,
             snap.periodStart,
@@ -5848,19 +6356,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             split.partner1Gross,
             split.partner1Peshgi,
             split.partner1NetPayable,
+            split.partner1CarryForward,
             split.partner2Name,
             split.partner2Percent,
             split.partner2Gross,
             split.partner2Peshgi,
             split.partner2NetPayable,
+            split.partner2CarryForward,
             split.investmentFundShare,
             split.allahFundShare,
             split.ownerPercent,
             split.ownerGross,
             split.ownerPeshgi,
+            split.ownerQarzRepayment,
             split.ownerNetAvailable,
+            ownerTakeHome,
             ownerDisposition,
             ownerDepositedToFund,
+            transferPlan.transferredFromBank,
+            transferPlan.transferredFromGalla,
             note || `Friday Hisab (${snap.periodStart} to ${snap.periodEnd})`
           ),
         ];
@@ -5872,6 +6386,41 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               env.DB.prepare('UPDATE peshgi_advances SET settled_id = ? WHERE id = ?').bind(settlementId, p.id)
             );
           }
+        }
+
+        // Auto-rollover excess Partner Peshgi ("Oper Ke Paise") into next week's open Khata
+        const nextWeekDateKey = getNextDateKey(snap.periodEnd);
+        if (split.partner1Active && split.partner1CarryForward > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO peshgi_advances (
+                 id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at
+               ) VALUES (?, ?, ?, 'partner', ?, 'cash', 1, ?, ?, '', datetime('now'))`
+            ).bind(
+              `psh_cf_p1_${settlementId}`,
+              partner1.id,
+              split.partner1Name,
+              split.partner1CarryForward,
+              nextWeekDateKey,
+              `Carry-forward Oper Ke Paise from Friday Hisab (${snap.periodStart} to ${snap.periodEnd})`
+            )
+          );
+        }
+        if (split.partner2Active && split.partner2CarryForward > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO peshgi_advances (
+                 id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at
+               ) VALUES (?, ?, ?, 'partner', ?, 'cash', 1, ?, ?, '', datetime('now'))`
+            ).bind(
+              `psh_cf_p2_${settlementId}`,
+              partner2.id,
+              split.partner2Name,
+              split.partner2CarryForward,
+              nextWeekDateKey,
+              `Carry-forward Oper Ke Paise from Friday Hisab (${snap.periodStart} to ${snap.periodEnd})`
+            )
+          );
         }
 
         // Auto-credit 10% Business Investment Fund
@@ -5906,7 +6455,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           );
         }
 
-        // Optional direct Owner Share deposit into Business Investment Fund
+        // Direct Unwithdrawn Owner Profit deposited into Business Investment Bucket
         if (ownerDepositedToFund > 0) {
           statements.push(
             env.DB.prepare(
@@ -5915,9 +6464,24 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             ).bind(
               `inv_own_${settlementId}`,
               ownerDepositedToFund,
-              `Friday Owner Share Deposited to Business Account (${snap.periodStart} to ${snap.periodEnd})`,
+              `Friday Owner Unwithdrawn Profit Added to Investment Bucket (${snap.periodStart} to ${snap.periodEnd})`,
               settlementId,
               snap.periodEnd
+            )
+          );
+        }
+
+        // Record Owner actual Cash Take-Home in equity_payouts
+        if (ownerTakeHome > 0) {
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
+               VALUES (?, 'owner', 'Me / Bhai (Owner)', 'owner', 'owner_drawing', ?, ?, ?, datetime('now'))`
+            ).bind(
+              `ep_own_${settlementId}`,
+              ownerTakeHome,
+              snap.periodEnd,
+              `Friday Owner Cash Take-Home (${snap.periodStart} to ${snap.periodEnd})`
             )
           );
         }
@@ -5927,9 +6491,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           statements.push(
             env.DB.prepare(
               `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
-               VALUES (?, 'partner_1', ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
+               VALUES (?, ?, ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
             ).bind(
               `ep_p1_${settlementId}`,
+              partner1.id,
               split.partner1Name,
               split.partner1NetPayable,
               snap.periodEnd,
@@ -5941,9 +6506,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           statements.push(
             env.DB.prepare(
               `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, date_key, note, created_at)
-               VALUES (?, 'partner_2', ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
+               VALUES (?, ?, ?, 'partner', 'profit_share', ?, ?, ?, datetime('now'))`
             ).bind(
               `ep_p2_${settlementId}`,
+              partner2.id,
               split.partner2Name,
               split.partner2NetPayable,
               snap.periodEnd,
@@ -5955,7 +6521,21 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         await env.DB.batch(statements);
 
         const updatedSnap = await computeFridayHisabSnapshot(env.DB, snap.periodEnd);
-        return jsonResponse({ ok: true, settlementId, summary: updatedSnap }, 201);
+        return jsonResponse(
+          {
+            ok: true,
+            settlementId,
+            ownerTakeHome,
+            ownerDepositedToFund,
+            totalNewInvestmentAddition,
+            transferredFromBank: transferPlan.transferredFromBank,
+            transferredFromGalla: transferPlan.transferredFromGalla,
+            partner1CarryForward: split.partner1CarryForward,
+            partner2CarryForward: split.partner2CarryForward,
+            summary: updatedSnap,
+          },
+          201
+        );
       }
 
       // Live Unified Sales, Profit, Galla Check, Capital & Partner Share Analytics
@@ -5990,7 +6570,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                date_key,
                COUNT(*) AS orders_count,
                COALESCE(SUM(total), 0) AS total_sales,
-               COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN total ELSE 0 END), 0) AS paid_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_cash_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
              FROM orders
              WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'
@@ -6001,7 +6582,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               date_key: string;
               orders_count: number;
               total_sales: number;
-              paid_sales: number;
+              paid_cash_sales: number;
+              paid_bank_sales: number;
               credit_sales: number;
             }>(),
           env.DB.prepare(
@@ -6126,6 +6708,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         let onlineOrdersCount = 0;
         let onlineOrdersTotal = 0;
         let onlinePaidCash = 0;
+        let onlinePaidBank = 0;
         let onlineCreditTotal = 0;
 
         for (const r of ordRows.results ?? []) {
@@ -6136,7 +6719,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           day.totalSales += tot;
           onlineOrdersCount += cnt;
           onlineOrdersTotal += tot;
-          onlinePaidCash += Number(r.paid_sales || 0);
+          onlinePaidCash += Number(r.paid_cash_sales || 0);
+          onlinePaidBank += Number(r.paid_bank_sales || 0);
           onlineCreditTotal += Number(r.credit_sales || 0);
         }
 
@@ -6309,6 +6893,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           profitShareMembers,
         });
 
+        const liveWallet = await computeLiveWalletSnapshot(env.DB, tijoriSnap);
+
         const days = Array.from(byDate.values())
           .map((d) => {
             const grossProfit = d.totalSales - d.totalMandiPurchases;
@@ -6320,7 +6906,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return jsonResponse({
           days,
           pendingSupplierUdhaar,
-          overview,
+          overview: {
+            ...overview,
+            onlinePaidBank,
+            cashFlowBankBalance: liveWallet.cashFlowBankBalance,
+            totalBankBalance: liveWallet.totalBankBalance,
+            liveWallet,
+          },
         });
       }
 

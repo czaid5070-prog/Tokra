@@ -3,9 +3,9 @@ import {
   HeartHandshake,
   Landmark,
   Loader2,
-  Minus,
   Plus,
   ShieldCheck,
+  ShoppingCart,
   Trash2,
 } from 'lucide-react';
 import {
@@ -22,6 +22,7 @@ import type {
   CapitalLoan,
   CapitalRepayment,
   InvestmentFundEntry,
+  LiveWalletSnapshot,
   QarzFundingSource,
   TijoriSummary,
 } from '../../../types';
@@ -31,6 +32,7 @@ import { VisibleDateField } from '../AdminSalesProfit';
 export interface KhataTijoriTabProps {
   todayKey: string;
   summary: TijoriSummary;
+  liveWallet: LiveWalletSnapshot;
   investmentEntries: InvestmentFundEntry[];
   allahEntries: AllahFundEntry[];
   loans: CapitalLoan[];
@@ -39,24 +41,35 @@ export interface KhataTijoriTabProps {
   onError: (msg: string) => void;
 }
 
-type InvestAction = null | 'own_investment' | 'profit_deposit' | 'withdrawal';
+type InvestAction = null | 'own_investment' | 'profit_deposit' | 'investment_purchase';
 
 function getFundingSourceLabel(src?: QarzFundingSource): string {
-  if (src === 'owner_profit') return 'Owner Personal Profit';
-  if (src === 'investment_fund') return 'Business Investment Fund';
+  if (src === 'owner_profit') return 'Owner Personal Profit (Me / Bhai Only)';
+  if (src === 'investment_fund') return 'Investment Ka Hissa';
   return 'Galla Cash';
 }
 
-function getInvestmentEntryLabel(type: InvestmentFundEntry['entryType']): string {
-  if (type === 'own_investment') return 'Own Investment';
-  if (type === 'profit_deposit') return 'Owner Profit Deposit';
-  if (type === 'friday_allocation') return 'Friday 10% Allocation';
-  return 'Withdrawal / Asset';
+function getInvestmentEntryBadge(type: InvestmentFundEntry['entryType']): {
+  label: string;
+  tone: string;
+  isOut: boolean;
+} {
+  if (type === 'own_investment') {
+    return { label: 'Own Investment', tone: 'bg-emerald-50 text-[#1B7F4B]', isOut: false };
+  }
+  if (type === 'profit_deposit') {
+    return { label: 'Owner Profit → Inv', tone: 'bg-emerald-50 text-[#1B7F4B]', isOut: false };
+  }
+  if (type === 'friday_allocation') {
+    return { label: 'Friday 10% Allocation', tone: 'bg-sky-50 text-sky-800', isOut: false };
+  }
+  return { label: 'Investment Khareed', tone: 'bg-indigo-50 text-indigo-800', isOut: true };
 }
 
 export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
   todayKey,
   summary,
+  liveWallet,
   investmentEntries,
   allahEntries,
   loans,
@@ -66,7 +79,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
 }) => {
   const [saving, setSaving] = useState(false);
 
-  // 1. Owner Business Account & Investment Fund
+  // 1. Owner Investment Bucket (inside Business Bank Account — NO Withdraw button)
   const [investAction, setInvestAction] = useState<InvestAction>(null);
   const [investAmount, setInvestAmount] = useState('');
   const [investDate, setInvestDate] = useState(todayKey);
@@ -78,7 +91,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
   const [sadqahDate, setSadqahDate] = useState(todayKey);
   const [sadqahNote, setSadqahNote] = useState('');
 
-  // 3. Owner Qarz Khata (Borrowed Loans Only)
+  // 3. Owner Qarz Khata (Pure Owner Record — Owner Profit Only)
   const [showAddQarz, setShowAddQarz] = useState(false);
   const [qarzPerson, setQarzPerson] = useState('');
   const [qarzPhone, setQarzPhone] = useState('');
@@ -89,7 +102,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
   const [repayLoanId, setRepayLoanId] = useState<string | null>(null);
   const [repayAmount, setRepayAmount] = useState('');
   const [repayDate, setRepayDate] = useState(todayKey);
-  const [repaySource, setRepaySource] = useState<QarzFundingSource>('galla');
+  const [repaySource, setRepaySource] = useState<QarzFundingSource>('owner_profit');
   const [repayNote, setRepayNote] = useState('');
 
   const borrowedLoans = useMemo(
@@ -115,9 +128,19 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
       onError('Please enter a valid positive amount.');
       return;
     }
-    if (investAction === 'withdrawal' && !investPurpose.trim()) {
-      onError('Please enter a Purpose / Reason for withdrawing from Business Investment Fund.');
-      return;
+    if (investAction === 'investment_purchase') {
+      if (!investPurpose.trim()) {
+        onError('Please enter Item / Purpose for Investment Se Khareed.');
+        return;
+      }
+      if (amt > summary.investmentFundBalance) {
+        onError(
+          `Cannot spend ${formatRs(amt)} — available Investment Ka Hissa is ${formatRs(
+            summary.investmentFundBalance
+          )}.`
+        );
+        return;
+      }
     }
     setSaving(true);
     onError('');
@@ -132,12 +155,12 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
       setInvestPurpose('');
       setInvestAction(null);
       await onRefresh(
-        investAction === 'withdrawal'
-          ? `Withdrew ${formatRs(amt)} from Business Investment Fund.`
-          : `Added ${formatRs(amt)} to Business Investment Fund.`
+        investAction === 'investment_purchase'
+          ? `Investment Se Khareed recorded (${formatRs(amt)} deducted from Investment Ka Hissa only).`
+          : `Added ${formatRs(amt)} to Investment Ka Hissa inside Business Bank.`
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to update Business Investment Fund.');
+      onError(err instanceof Error ? err.message : 'Failed to update Investment Bucket.');
     } finally {
       setSaving(false);
     }
@@ -148,7 +171,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
     onError('');
     try {
       await deleteInvestmentFundEntry(id);
-      await onRefresh('Investment fund entry deleted.');
+      await onRefresh('Investment ledger entry deleted.');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to delete entry.');
     } finally {
@@ -219,7 +242,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
       setQarzAmount('');
       setQarzNote('');
       setShowAddQarz(false);
-      await onRefresh(`Qarz added (${name} · ${formatRs(amt)}).`);
+      await onRefresh(`Owner Qarz added (${name} · ${formatRs(amt)}).`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to add loan.');
     } finally {
@@ -273,22 +296,25 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
 
   return (
     <div className="space-y-7" data-testid="khata-tijori-tab">
-      {/* SECTION 1: OWNER BUSINESS ACCOUNT & INVESTMENT FUND */}
-      <section className="space-y-4 pb-6 border-b border-gray-100" aria-label="Owner Business Account and Investment Fund">
+      {/* SECTION 1: OWNER INVESTMENT BUCKET (STRICTLY INSIDE BUSINESS BANK — NO WITHDRAW BUTTON) */}
+      <section
+        className="space-y-4 pb-6 border-b border-gray-100"
+        aria-label="Investment Ka Hissa inside Business Bank"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#1B7F4B]" />
               <h3 className="text-sm font-extrabold text-gray-900">
-                Owner Business Account &amp; Investment Fund
+                Investment Ka Hissa (Owner Capital Bucket)
               </h3>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
-              100% Owner-Controlled · Excluded from partner equity
+              100% Owner-Controlled inside Business Bank ({formatRs(liveWallet.totalBankBalance)} total) · Never counts as Sales, Expenses, or Partner Profit
             </p>
           </div>
           <div className="text-end" data-testid="tijori-investment-balance">
-            <p className="text-[11px] font-semibold text-gray-500">Live Investment Fund Balance</p>
+            <p className="text-[11px] font-semibold text-gray-500">Investment Bucket Balance</p>
             <p className="text-xl font-extrabold text-[#1B7F4B] tabular-nums">
               {formatRs(summary.investmentFundBalance)}
             </p>
@@ -296,17 +322,31 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
         </div>
 
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-600 tabular-nums">
-          <span>Own Investment: <strong className="text-gray-900">{formatRs(summary.totalOwnInvestment)}</strong></span>
-          <span>10% Friday Allocations: <strong className="text-gray-900">{formatRs(summary.totalFridayInvestmentAllocations)}</strong></span>
-          <span>Owner Profit Deposits: <strong className="text-gray-900">{formatRs(summary.totalProfitDeposits)}</strong></span>
-          <span>Withdrawals: <strong className="text-rose-700">−{formatRs(summary.totalInvestmentWithdrawals)}</strong></span>
+          <span>
+            Own Investment: <strong className="text-gray-900">{formatRs(summary.totalOwnInvestment)}</strong>
+          </span>
+          <span>
+            Friday 10% + Unwithdrawn:{' '}
+            <strong className="text-gray-900">
+              {formatRs(summary.totalFridayInvestmentAllocations + summary.totalProfitDeposits)}
+            </strong>
+          </span>
+          <span>
+            Investment Se Khareed:{' '}
+            <strong className="text-indigo-700">
+              −{formatRs(summary.totalCapitalPurchases + summary.totalInvestmentWithdrawals)}
+            </strong>
+          </span>
         </div>
 
-        {/* 3 Owner Actions */}
+        {/* Owner Investment Actions — STRICTLY NO Withdraw from Investment Button */}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setInvestAction(investAction === 'own_investment' ? null : 'own_investment')}
+            data-testid="btn-add-own-investment"
+            onClick={() =>
+              setInvestAction(investAction === 'own_investment' ? null : 'own_investment')
+            }
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
               investAction === 'own_investment'
                 ? 'bg-[#1B7F4B] text-white'
@@ -314,31 +354,40 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            Add Own Investment
+            + Add Own Investment
           </button>
+
           <button
             type="button"
-            onClick={() => setInvestAction(investAction === 'profit_deposit' ? null : 'profit_deposit')}
+            data-testid="btn-investment-se-khareed"
+            onClick={() =>
+              setInvestAction(
+                investAction === 'investment_purchase' ? null : 'investment_purchase'
+              )
+            }
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+              investAction === 'investment_purchase'
+                ? 'bg-indigo-700 text-white'
+                : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100/70'
+            }`}
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+            − Investment Se Khareed
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setInvestAction(investAction === 'profit_deposit' ? null : 'profit_deposit')
+            }
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
               investAction === 'profit_deposit'
-                ? 'bg-[#1B7F4B] text-white'
+                ? 'bg-gray-900 text-white'
                 : 'bg-gray-100 text-gray-800 hover:bg-gray-200/70'
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            Add My Profit to Business Account
-          </button>
-          <button
-            type="button"
-            onClick={() => setInvestAction(investAction === 'withdrawal' ? null : 'withdrawal')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-              investAction === 'withdrawal'
-                ? 'bg-rose-700 text-white'
-                : 'bg-rose-50 text-rose-700 hover:bg-rose-100/70'
-            }`}
-          >
-            <Minus className="w-3.5 h-3.5" />
-            Withdraw from Investment
+            Move Owner Profit to Investment
           </button>
         </div>
 
@@ -349,13 +398,24 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
             data-testid="form-investment-fund"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-extrabold text-gray-900">
-                {investAction === 'own_investment'
-                  ? 'Add Own Investment to Business Account'
-                  : investAction === 'profit_deposit'
-                  ? `Deposit My Personal Profit (Available: ${formatRs(summary.ownerPersonalProfitBalance)})`
-                  : 'Withdraw from Business Investment Fund'}
-              </h4>
+              <div>
+                <h4 className="text-xs font-extrabold text-gray-900">
+                  {investAction === 'own_investment'
+                    ? '+ Add Own Investment (Adds to Investment Ka Hissa & Total Bank)'
+                    : investAction === 'profit_deposit'
+                    ? `Move Personal Profit into Investment Bucket (Available: ${formatRs(
+                        summary.ownerPersonalProfitBalance
+                      )})`
+                    : `− Investment Se Khareed (Available Bucket: ${formatRs(
+                        summary.investmentFundBalance
+                      )})`}
+                </h4>
+                {investAction === 'investment_purchase' && (
+                  <p className="text-[11px] text-indigo-800 mt-0.5">
+                    Deducts ONLY from Investment Bucket &amp; Total Bank Balance. Does NOT touch Daily Cash Flow, Galla Cash, Daily Operating Expenses, or Net Business Profit.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setInvestAction(null)}
@@ -373,6 +433,11 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                   id="inv-amount"
                   type="number"
                   min={1}
+                  max={
+                    investAction === 'investment_purchase'
+                      ? Math.max(1, summary.investmentFundBalance)
+                      : undefined
+                  }
                   required
                   value={investAmount}
                   onChange={(e) => setInvestAmount(e.target.value)}
@@ -391,17 +456,17 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
               </div>
               <div>
                 <label htmlFor="inv-purpose" className="block text-[11px] font-semibold text-gray-600 mb-1">
-                  {investAction === 'withdrawal' ? 'Purpose / Reason *' : 'Note / Purpose'}
+                  {investAction === 'investment_purchase' ? 'Item / Purpose *' : 'Note / Purpose'}
                 </label>
                 <input
                   id="inv-purpose"
                   type="text"
-                  required={investAction === 'withdrawal'}
+                  required={investAction === 'investment_purchase'}
                   value={investPurpose}
                   onChange={(e) => setInvestPurpose(e.target.value)}
                   placeholder={
-                    investAction === 'withdrawal'
-                      ? 'e.g. Digital scale, freezer, personal need...'
+                    investAction === 'investment_purchase'
+                      ? 'e.g. Digital weighing scale, counter rack, crates...'
                       : 'Optional note...'
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-gray-200 text-sm"
@@ -413,62 +478,92 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                 type="submit"
                 disabled={saving}
                 className={`h-10 px-5 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ${
-                  investAction === 'withdrawal'
-                    ? 'bg-rose-700 hover:bg-rose-800'
+                  investAction === 'investment_purchase'
+                    ? 'bg-indigo-700 hover:bg-indigo-800'
                     : 'bg-[#1B7F4B] hover:bg-[#15663C]'
                 }`}
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {investAction === 'withdrawal' ? 'Record Withdrawal' : 'Save Deposit'}
+                {investAction === 'investment_purchase'
+                  ? 'Save Investment Khareed'
+                  : 'Save to Investment Bucket'}
               </button>
             </div>
           </form>
         )}
 
-        {investmentEntries.length > 0 && (
-          <div className="divide-y divide-gray-100">
-            {investmentEntries.slice(0, 15).map((entry) => {
-              const isOut = entry.entryType === 'withdrawal';
-              return (
-                <div key={entry.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-bold text-gray-900">
-                      {getInvestmentEntryLabel(entry.entryType)}
-                    </span>
-                    <span className="ms-2 text-[11px] text-gray-400 tabular-nums">{entry.dateKey}</span>
-                    {entry.purpose && <p className="text-gray-500 truncate">{entry.purpose}</p>}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className={`font-extrabold tabular-nums ${isOut ? 'text-rose-700' : 'text-[#1B7F4B]'}`}>
-                      {isOut ? '−' : '+'}
-                      {formatRs(entry.amount)}
-                    </span>
-                    {!entry.settlementId && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleDeleteInvestmentEntry(entry.id)}
-                        aria-label={`Delete investment entry ${entry.id}`}
-                        className="p-1 text-gray-400 hover:text-rose-600"
+        {/* Bottom Investment History Ledger */}
+        <div className="space-y-1.5" data-testid="investment-history-ledger">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+            Investment History Ledger ({investmentEntries.length})
+          </p>
+          {investmentEntries.length === 0 ? (
+            <p className="py-4 text-xs text-gray-500">No investment entries recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {investmentEntries.slice(0, 20).map((entry) => {
+                const badge = getInvestmentEntryBadge(entry.entryType);
+                return (
+                  <div
+                    key={entry.id}
+                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${badge.tone}`}
+                        >
+                          {badge.label}
+                        </span>
+                        <span className="text-[11px] text-gray-400 tabular-nums">
+                          {entry.dateKey}
+                        </span>
+                      </div>
+                      {entry.purpose && (
+                        <p className="text-gray-600 truncate mt-0.5">{entry.purpose}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`font-extrabold tabular-nums ${
+                          badge.isOut ? 'text-indigo-700' : 'text-[#1B7F4B]'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                        {badge.isOut ? '−' : '+'}
+                        {formatRs(entry.amount)}
+                      </span>
+                      {!entry.settlementId && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleDeleteInvestmentEntry(entry.id)}
+                          aria-label={`Delete investment entry ${entry.id}`}
+                          className="p-1 text-gray-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* SECTION 2: ALLAH FUND (10% SADQAH AMANAT) */}
-      <section className="space-y-4 pb-6 border-b border-gray-100" aria-label="Allah Fund 10 Percent Sadqah Amanat">
+      <section
+        className="space-y-4 pb-6 border-b border-gray-100"
+        aria-label="Allah Fund 10 Percent Sadqah Amanat"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5">
               <HeartHandshake className="w-4 h-4 text-[#1B7F4B]" />
-              <h3 className="text-sm font-extrabold text-gray-900">Allah Fund (10% Sadqah Amanat)</h3>
+              <h3 className="text-sm font-extrabold text-gray-900">
+                Allah Fund (10% Sadqah Amanat)
+              </h3>
             </div>
             <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
               Accumulated: <strong>{formatRs(summary.totalAllahAllocated)}</strong> · Distributed:{' '}
@@ -566,11 +661,17 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                     <span className="font-bold text-gray-900">
                       {isGiven ? 'Sadqah Given' : 'Friday 10% Allocation'}
                     </span>
-                    <span className="ms-2 text-[11px] text-gray-400 tabular-nums">{entry.dateKey}</span>
+                    <span className="ms-2 text-[11px] text-gray-400 tabular-nums">
+                      {entry.dateKey}
+                    </span>
                     {entry.note && <p className="text-gray-500 truncate">{entry.note}</p>}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`font-extrabold tabular-nums ${isGiven ? 'text-amber-700' : 'text-[#1B7F4B]'}`}>
+                    <span
+                      className={`font-extrabold tabular-nums ${
+                        isGiven ? 'text-amber-700' : 'text-[#1B7F4B]'
+                      }`}
+                    >
                       {isGiven ? '−' : '+'}
                       {formatRs(entry.amount)}
                     </span>
@@ -593,15 +694,20 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
         )}
       </section>
 
-      {/* SECTION 3: OWNER QARZ KHATA (BORROWED LOANS) */}
+      {/* SECTION 3: OWNER QARZ KHATA (PURE OWNER RECORD — NEVER REDUCES SHOP PROFIT OR PARTNER SHARES) */}
       <section className="space-y-4" aria-label="Owner Qarz Khata">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5">
               <Landmark className="w-4 h-4 text-gray-700" />
-              <h3 className="text-sm font-extrabold text-gray-900">Owner Qarz Khata (Borrowed Loans)</h3>
+              <h3 className="text-sm font-extrabold text-gray-900">
+                Owner Qarz Khata (Pure Owner Record)
+              </h3>
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
+            <p className="text-xs text-gray-500 mt-0.5">
+              Deducts ONLY from <strong className="text-gray-800">Me / Bhai Personal Profit (40%)</strong> — never reduces Shop Net Profit, Partner shares (Salman/Hafiz Akraam), or 10% Allah Fund.
+            </p>
+            <p className="text-xs text-gray-600 mt-1 tabular-nums">
               Borrowed: <strong>{formatRs(summary.totalLoansBorrowed)}</strong> · Repaid:{' '}
               <strong>{formatRs(summary.totalLoansRepaid)}</strong> · Remaining:{' '}
               <strong className="text-rose-700">{formatRs(summary.remainingLoansPayable)}</strong>
@@ -723,8 +829,12 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-gray-900">{loan.personName}</span>
-                        <span className="text-[11px] text-gray-400 tabular-nums">{loan.dateKey}</span>
+                        <span className="text-sm font-extrabold text-gray-900">
+                          {loan.personName}
+                        </span>
+                        <span className="text-[11px] text-gray-400 tabular-nums">
+                          {loan.dateKey}
+                        </span>
                       </div>
                       <p className="text-[11px] text-gray-500 tabular-nums">
                         Borrowed: {formatRs(loan.amount)} · Repaid: {formatRs(loan.repaidAmount)}
@@ -734,7 +844,11 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-end">
                         <p className="text-[10px] font-semibold uppercase text-gray-400">Baqi</p>
-                        <p className={`text-sm font-extrabold tabular-nums ${remaining > 0 ? 'text-rose-700' : 'text-[#1B7F4B]'}`}>
+                        <p
+                          className={`text-sm font-extrabold tabular-nums ${
+                            remaining > 0 ? 'text-rose-700' : 'text-[#1B7F4B]'
+                          }`}
+                        >
                           {formatRs(remaining)}
                         </p>
                       </div>
@@ -745,7 +859,7 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                             setRepayLoanId(isRepayOpen ? null : loan.id);
                             setRepayAmount(String(remaining));
                             setRepayDate(todayKey);
-                            setRepaySource('galla');
+                            setRepaySource('owner_profit');
                             setRepayNote('');
                           }}
                           className="px-3 py-1.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold"
@@ -791,13 +905,15 @@ export const KhataTijoriTab: React.FC<KhataTijoriTabProps> = ({
                             onChange={(e) => setRepaySource(e.target.value as QarzFundingSource)}
                             className="w-full h-9 px-3 rounded-xl bg-white border border-gray-200 text-xs font-semibold"
                           >
+                            <option value="owner_profit">Owner Personal Profit (Recommended)</option>
                             <option value="galla">Galla Cash</option>
-                            <option value="owner_profit">Owner Personal Profit</option>
-                            <option value="investment_fund">Business Investment Fund</option>
+                            <option value="investment_fund">Investment Ka Hissa</option>
                           </select>
                         </div>
                         <div>
-                          <span className="block text-[11px] font-semibold text-gray-600 mb-1">Date</span>
+                          <span className="block text-[11px] font-semibold text-gray-600 mb-1">
+                            Date
+                          </span>
                           <VisibleDateField
                             ariaLabel={`Repayment date for ${loan.personName}`}
                             value={repayDate}

@@ -1,4 +1,4 @@
-// v7 - Streamlined 5-Tab "Khata" System (ZERO top KPI summary cards; Sales & Profit is the ONLY summary dashboard)
+// v8 - Unified 6-Tab Mobile-First Digital Khata & Two-Bucket Business Wallet
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 import {
@@ -9,6 +9,7 @@ import {
   fetchEquityPayouts,
   fetchExpenses,
   fetchFridayHisab,
+  fetchLiveWallet,
   fetchPeshgiAdvances,
   fetchPurchases,
   fetchStaffPartners,
@@ -28,6 +29,7 @@ import type {
   Expense,
   FridayHisabSummary,
   InvestmentFundEntry,
+  LiveWalletSnapshot,
   Order,
   PeshgiAdvance,
   Purchase,
@@ -39,6 +41,8 @@ import type {
 import { getTodayDateKey } from '../../utils/calculations';
 import { AdminSalesProfit } from './AdminSalesProfit';
 import { KhataFridayHisabTab } from './khata/KhataFridayHisabTab';
+import { KhataLiveWalletCard } from './khata/KhataLiveWalletCard';
+import { KhataQuickActionSheet } from './khata/KhataQuickActionSheet';
 import { KhataRoznamchaTab } from './khata/KhataRoznamchaTab';
 import { KhataTeamPeshgiTab } from './khata/KhataTeamPeshgiTab';
 import { KhataTijoriTab } from './khata/KhataTijoriTab';
@@ -51,13 +55,20 @@ interface AdminExpensesReportsProps {
   onDataChanged?: () => Promise<void>;
 }
 
-type KhataTabId = 'roznamcha' | 'udhaar' | 'tijori' | 'team_peshgi' | 'friday_hisab';
+type KhataTabId =
+  | 'roznamcha'
+  | 'udhaar'
+  | 'tijori'
+  | 'team_peshgi'
+  | 'friday_hisab'
+  | 'profit_loss';
 
 const EMPTY_TIJORI_SUMMARY: TijoriSummary = {
   investmentFundBalance: 0,
   totalOwnInvestment: 0,
   totalProfitDeposits: 0,
   totalFridayInvestmentAllocations: 0,
+  totalCapitalPurchases: 0,
   totalInvestmentWithdrawals: 0,
   ownerPersonalProfitBalance: 0,
   allahFundBalance: 0,
@@ -68,12 +79,30 @@ const EMPTY_TIJORI_SUMMARY: TijoriSummary = {
   remainingLoansPayable: 0,
 };
 
+const EMPTY_LIVE_WALLET: LiveWalletSnapshot = {
+  todayDateKey: '',
+  gallaCashInHand: 0,
+  investmentBucketBalance: 0,
+  cashFlowBankBalance: 0,
+  totalBankBalance: 0,
+  lenaHaiCustomerUdhaar: 0,
+  denaHaiSupplierUdhaar: 0,
+  denaHaiOwnerQarz: 0,
+  denaHaiTotal: 0,
+  allahFundBalance: 0,
+  todayBankIn: 0,
+  todayBankOut: 0,
+  todayGallaIn: 0,
+  todayGallaOut: 0,
+};
+
 const KHATA_TABS: { id: KhataTabId; label: string }[] = [
   { id: 'roznamcha', label: 'Roznamcha' },
   { id: 'udhaar', label: 'Udhaar Khata' },
   { id: 'tijori', label: 'Tijori & Qarz' },
-  { id: 'team_peshgi', label: 'Staff, Partners & Peshgi' },
+  { id: 'team_peshgi', label: 'Team & Peshgi' },
   { id: 'friday_hisab', label: 'Friday Hisab' },
+  { id: 'profit_loss', label: 'Profit & Loss' },
 ];
 
 export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
@@ -83,7 +112,6 @@ export const AdminExpensesReports: React.FC<AdminExpensesReportsProps> = ({
 }) => {
   const todayKey = useMemo(() => propTodayKey || getTodayDateKey(), [propTodayKey]);
 
-  // Delegate Reports mode directly to the ONLY executive Summary Dashboard
   if (mode === 'reports') {
     return <AdminSalesProfit todayKey={todayKey} />;
   }
@@ -111,6 +139,10 @@ const KhataWorkspace: React.FC<{
   const [customerCredits, setCustomerCredits] = useState<CustomerCredit[]>([]);
   const [creditPayments, setCreditPayments] = useState<CustomerCreditPayment[]>([]);
   const [tijoriSummary, setTijoriSummary] = useState<TijoriSummary>(EMPTY_TIJORI_SUMMARY);
+  const [liveWallet, setLiveWallet] = useState<LiveWalletSnapshot>({
+    ...EMPTY_LIVE_WALLET,
+    todayDateKey: todayKey,
+  });
   const [investmentEntries, setInvestmentEntries] = useState<InvestmentFundEntry[]>([]);
   const [allahEntries, setAllahEntries] = useState<AllahFundEntry[]>([]);
   const [loans, setLoans] = useState<CapitalLoan[]>([]);
@@ -173,13 +205,22 @@ const KhataWorkspace: React.FC<{
         setPeshgiAdvances(peshgiList);
         setEquityPayouts(payoutList);
         setFridayHisab(fridayRes);
+
+        if (tijoriRes.liveWallet) {
+          setLiveWallet(tijoriRes.liveWallet);
+        } else if (fridayRes.liveWallet) {
+          setLiveWallet(fridayRes.liveWallet);
+        } else {
+          const fallbackWallet = await fetchLiveWallet().catch(() => null);
+          if (fallbackWallet) setLiveWallet(fallbackWallet);
+        }
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to load Khata records.');
       } finally {
         setLoading(false);
       }
     },
-    [fridayEndDate]
+    [fridayEndDate, todayKey]
   );
 
   useEffect(() => {
@@ -197,26 +238,26 @@ const KhataWorkspace: React.FC<{
     [loadAllKhataData, onDataChanged]
   );
 
-  const handleFridayEndDateChange = useCallback(
-    (nextDate: string) => {
-      setFridayEndDate(nextDate);
-      void fetchFridayHisab(nextDate)
-        .then((res) => setFridayHisab(res))
-        .catch((err) =>
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to update Friday Hisab period.')
-        );
-    },
-    []
-  );
+  const handleFridayEndDateChange = useCallback((nextDate: string) => {
+    setFridayEndDate(nextDate);
+    void fetchFridayHisab(nextDate)
+      .then((res) => {
+        setFridayHisab(res);
+        if (res.liveWallet) setLiveWallet(res.liveWallet);
+      })
+      .catch((err) =>
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to update Friday Hisab period.')
+      );
+  }, []);
 
   return (
-    <div className="bg-white px-4 sm:px-6 py-4 space-y-5" data-testid="khata-workspace">
-      {/* Clean Flat Header — NO KPI Summary Grid here */}
-      <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100">
+    <div className="bg-white px-4 sm:px-6 py-4 space-y-4" data-testid="khata-workspace">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">Khata</h2>
+          <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">Digital Khata</h2>
           <p className="text-xs text-gray-500">
-            Roznamcha, Udhaar, Owner Tijori, Staff &amp; Friday Hisab
+            Live Galla, Two-Bucket Business Bank, Udhaar &amp; Friday Hisab
           </p>
         </div>
         <button
@@ -229,7 +270,22 @@ const KhataWorkspace: React.FC<{
         </button>
       </div>
 
-      {/* 5 Scrollable Top Tabs with flat hairline underline */}
+      {/* 1. Live Business Wallet Card (Galla Cash + Two-Bucket Bank + 3-Item Strip + Daily Cash Flow Strip) */}
+      <KhataLiveWalletCard wallet={liveWallet} loading={loading} />
+
+      {/* 2. Two Big Primary Quick-Action Buttons (+ Paisa Aaya / - Paisa Gaya) */}
+      <KhataQuickActionSheet
+        todayKey={todayKey}
+        wallet={liveWallet}
+        suppliers={suppliers}
+        customerCredits={customerCredits}
+        creditPayments={creditPayments}
+        staffPartners={staffPartners}
+        onRefresh={handleRefresh}
+        onError={setErrorMsg}
+      />
+
+      {/* 3. 6 Scrollable Navigation Tabs */}
       <div className="border-b border-gray-100 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label="Khata sections">
           {KHATA_TABS.map((tab) => {
@@ -302,6 +358,8 @@ const KhataWorkspace: React.FC<{
               suppliers={suppliers}
               purchases={purchases}
               supplierPayments={supplierPayments}
+              staffPartners={staffPartners}
+              peshgiAdvances={peshgiAdvances}
               onRefresh={handleRefresh}
               onError={setErrorMsg}
             />
@@ -310,6 +368,7 @@ const KhataWorkspace: React.FC<{
             <KhataTijoriTab
               todayKey={todayKey}
               summary={tijoriSummary}
+              liveWallet={liveWallet}
               investmentEntries={investmentEntries}
               allahEntries={allahEntries}
               loans={loans}
@@ -331,12 +390,15 @@ const KhataWorkspace: React.FC<{
           {activeTab === 'friday_hisab' && (
             <KhataFridayHisabTab
               fridayHisab={fridayHisab}
+              liveWallet={liveWallet}
+              loans={loans}
               selectedEndDate={fridayEndDate}
               onChangeEndDate={handleFridayEndDateChange}
               onRefresh={handleRefresh}
               onError={setErrorMsg}
             />
           )}
+          {activeTab === 'profit_loss' && <AdminSalesProfit todayKey={todayKey} embedded />}
         </>
       )}
     </div>

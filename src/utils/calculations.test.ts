@@ -12,8 +12,10 @@ import {
   buildWhatsAppOrderUrl,
   buildWhatsAppPaymentReceiptUrl,
   calculateCartTotals,
+  calculateFridayCashFlowTransfer,
   calculateFridaySplit,
   calculateLineTotal,
+  calculateLiveWalletSnapshot,
   calculateMandiDailyResult,
   calculateRemainingUdhaar,
   calculateSalesProfitOverview,
@@ -760,6 +762,92 @@ test('calculateTijoriSummary and Galla cash handle Owner Investment Fund, Allah 
   assert.equal(overview.fridaySplitPreview.ownerGross, 3200);
   assert.equal(overview.fridaySplitPreview.investmentFundShare, 800);
   assert.equal(overview.fridaySplitPreview.allahFundShare, 800);
+});
+
+test('Partner Peshgi deficit carry-forward (Oper Ke Paise), Owner Qarz Owner-only deduction, and Friday Bank-first transfer', () => {
+  const split = calculateFridaySplit({
+    netProfit: 3750,
+    partner1: { name: 'Salman', active: true, sharePercent: 20, peshgi: 1000 },
+    partner2: { name: 'Hafiz Akraam', active: true, sharePercent: 20, peshgi: 200 },
+    ownerPeshgi: 100,
+    ownerQarzRepayment: 400,
+  });
+
+  assert.equal(split.partner1Gross, 750);
+  assert.equal(split.partner1NetPayable, 0);
+  assert.equal(split.partner1CarryForward, 250);
+
+  assert.equal(split.partner2Gross, 750);
+  assert.equal(split.partner2NetPayable, 550);
+  assert.equal(split.partner2CarryForward, 0);
+
+  assert.equal(split.investmentFundShare, 375);
+  assert.equal(split.allahFundShare, 375);
+  assert.equal(split.ownerGross, 1500);
+  assert.equal(split.ownerQarzRepayment, 400);
+  assert.equal(split.ownerNetAvailable, 1000);
+
+  const transfer = calculateFridayCashFlowTransfer({
+    totalNewInvestmentAddition: 1375,
+    cashFlowBankBalance: 900,
+    gallaCashInHand: 2000,
+  });
+  assert.equal(transfer.transferredFromBank, 900);
+  assert.equal(transfer.transferredFromGalla, 475);
+
+  const wallet = calculateLiveWalletSnapshot({
+    todayDateKey: '2026-12-13',
+    investmentBucketBalance: 50000,
+    allahFundBalance: 1500,
+    lenaHaiCustomerUdhaar: 4500,
+    denaHaiSupplierUdhaar: 6000,
+    denaHaiOwnerQarz: 8000,
+    cashOrdersCollected: 15000,
+    cashChannelSales: 10000,
+    cashVasooli: 0,
+    cashMandiPaid: 6000,
+    cashSupplierPayments: 0,
+    cashExpenses: 2000,
+    cashStaffSalaries: 0,
+    cashPeshgi: 0,
+    cashPartnerAndOwnerPayouts: 0,
+    bankTransfersFromGalla: 2000,
+    fridayTransferredFromGalla: 0,
+    onlineBankOrdersCollected: 10000,
+    bankChannelSales: 0,
+    bankVasooli: 0,
+    bankMandiPaid: 3000,
+    bankSupplierPayments: 0,
+    bankExpenses: 0,
+    bankStaffSalaries: 0,
+    bankPeshgi: 0,
+    fridayTransferredFromBank: 0,
+    todayBankIn: 4000,
+    todayBankOut: 500,
+    todayGallaIn: 7000,
+    todayGallaOut: 2500,
+  });
+  assert.equal(wallet.gallaCashInHand, 15000);
+  assert.equal(wallet.cashFlowBankBalance, 9000);
+  assert.equal(wallet.investmentBucketBalance, 50000);
+  assert.equal(wallet.totalBankBalance, 59000);
+  assert.equal(wallet.lenaHaiCustomerUdhaar, 4500);
+  assert.equal(wallet.denaHaiTotal, 14000);
+  assert.equal(wallet.todayBankIn, 4000);
+  assert.equal(wallet.todayGallaIn, 7000);
+
+  const tijori = calculateTijoriSummary({
+    investmentEntries: [
+      { entryType: 'own_investment', amount: 10000 },
+      { entryType: 'investment_purchase', amount: 3500 },
+    ],
+    allahEntries: [],
+    capitalLoans: [],
+    capitalRepayments: [],
+    settlements: [],
+  });
+  assert.equal(tijori.totalCapitalPurchases, 3500);
+  assert.equal(tijori.investmentFundBalance, 6500);
 });
 
 

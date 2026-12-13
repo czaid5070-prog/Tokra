@@ -783,6 +783,7 @@ export function calculateFridaySplit(input: {
   partner1?: { name?: string; active?: boolean; sharePercent?: number; peshgi?: number };
   partner2?: { name?: string; active?: boolean; sharePercent?: number; peshgi?: number };
   ownerPeshgi?: number;
+  ownerQarzRepayment?: number;
 }): FridaySplitBreakdown {
   const netProfit = Math.round(Number.isFinite(input.netProfit) ? input.netProfit : 0);
   const distributableProfit = Math.max(0, netProfit);
@@ -816,22 +817,30 @@ export function calculateFridaySplit(input: {
   const partner1Peshgi = Math.max(0, Math.round(Number(input.partner1?.peshgi) || 0));
   const partner2Peshgi = Math.max(0, Math.round(Number(input.partner2?.peshgi) || 0));
   const ownerPeshgi = Math.max(0, Math.round(Number(input.ownerPeshgi) || 0));
+  const ownerQarzRepayment = Math.max(0, Math.round(Number(input.ownerQarzRepayment) || 0));
+
+  const partner1NetPayable = Math.max(0, partner1Gross - partner1Peshgi);
+  const partner1CarryForward = Math.max(0, partner1Peshgi - partner1Gross);
+  const partner2NetPayable = Math.max(0, partner2Gross - partner2Peshgi);
+  const partner2CarryForward = Math.max(0, partner2Peshgi - partner2Gross);
 
   return {
     netProfit,
     distributableProfit,
-    partner1Name: input.partner1?.name?.trim() || 'Partner 1',
+    partner1Name: input.partner1?.name?.trim() || 'Salman',
     partner1Active: p1Active,
     partner1Percent: rawP1Pct,
     partner1Gross,
     partner1Peshgi,
-    partner1NetPayable: partner1Gross - partner1Peshgi,
-    partner2Name: input.partner2?.name?.trim() || 'Partner 2',
+    partner1NetPayable,
+    partner1CarryForward,
+    partner2Name: input.partner2?.name?.trim() || 'Hafiz Akraam',
     partner2Active: p2Active,
     partner2Percent: rawP2Pct,
     partner2Gross,
     partner2Peshgi,
-    partner2NetPayable: partner2Gross - partner2Peshgi,
+    partner2NetPayable,
+    partner2CarryForward,
     investmentFundPercent,
     investmentFundShare,
     allahFundPercent,
@@ -839,7 +848,151 @@ export function calculateFridaySplit(input: {
     ownerPercent,
     ownerGross,
     ownerPeshgi,
-    ownerNetAvailable: ownerGross - ownerPeshgi,
+    ownerQarzRepayment,
+    ownerNetAvailable: ownerGross - ownerPeshgi - ownerQarzRepayment,
+  };
+}
+
+/**
+ * Splits Friday's new Investment Bucket addition (10% Investment Fund + unwithdrawn Owner profit)
+ * cleanly out of Daily Cash Flow: shifts first from Daily Cash Flow Bank Balance,
+ * then any remainder from Galla Cash in Hand so Total Bank Balance & Galla stay 100% synced.
+ */
+export function calculateFridayCashFlowTransfer(input: {
+  totalNewInvestmentAddition: number;
+  cashFlowBankBalance: number;
+  gallaCashInHand: number;
+}): {
+  transferredFromBank: number;
+  transferredFromGalla: number;
+  gallaShortfall: number;
+} {
+  const needed = Math.max(0, Math.round(Number(input.totalNewInvestmentAddition) || 0));
+  const availableBank = Math.max(0, Math.round(Number(input.cashFlowBankBalance) || 0));
+  const availableGalla = Math.max(0, Math.round(Number(input.gallaCashInHand) || 0));
+
+  const transferredFromBank = Math.min(needed, availableBank);
+  const transferredFromGalla = Math.max(0, needed - transferredFromBank);
+  const gallaShortfall = Math.max(0, transferredFromGalla - availableGalla);
+
+  return {
+    transferredFromBank,
+    transferredFromGalla,
+    gallaShortfall,
+  };
+}
+
+export interface LiveWalletCalculationInput {
+  todayDateKey: string;
+  investmentBucketBalance: number;
+  allahFundBalance: number;
+  lenaHaiCustomerUdhaar: number;
+  denaHaiSupplierUdhaar: number;
+  denaHaiOwnerQarz: number;
+  // All-time Cash (Galla) flows
+  cashOrdersCollected: number;
+  cashChannelSales: number;
+  cashVasooli: number;
+  cashMandiPaid: number;
+  cashSupplierPayments: number;
+  cashExpenses: number;
+  cashStaffSalaries: number;
+  cashPeshgi: number;
+  cashPartnerAndOwnerPayouts: number;
+  bankTransfersFromGalla: number;
+  fridayTransferredFromGalla: number;
+  sadqahGivenCash?: number;
+  // All-time Daily Cash Flow Bank flows
+  onlineBankOrdersCollected: number;
+  bankChannelSales: number;
+  bankVasooli: number;
+  bankMandiPaid: number;
+  bankSupplierPayments: number;
+  bankExpenses: number;
+  bankStaffSalaries: number;
+  bankPeshgi: number;
+  fridayTransferredFromBank: number;
+  // Today's visibility strip
+  todayBankIn: number;
+  todayBankOut: number;
+  todayGallaIn: number;
+  todayGallaOut: number;
+}
+
+/**
+ * Pure two-bucket Business Bank & Live Galla Wallet calculator:
+ * - Total Business Bank Account = Investment Bucket + Daily Cash Flow Bucket.
+ * - Bank Deposit (Galla -> Bank) strictly moves cash from Galla to Daily Cash Flow Bank (NEVER an expense).
+ * - Owner Investment & Investment Se Khareed live strictly inside Investment Bucket (NEVER profit/expense/galla/cashFlowBank).
+ */
+export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): {
+  gallaCashInHand: number;
+  totalBankBalance: number;
+  investmentBucketBalance: number;
+  cashFlowBankBalance: number;
+  lenaHaiCustomerUdhaar: number;
+  denaHaiSupplierUdhaar: number;
+  denaHaiOwnerQarz: number;
+  denaHaiTotal: number;
+  allahFundBalance: number;
+  todayDateKey: string;
+  todayBankIn: number;
+  todayBankOut: number;
+  todayGallaIn: number;
+  todayGallaOut: number;
+} {
+  const n = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : 0);
+
+  const investmentBucketBalance = n(input.investmentBucketBalance);
+
+  const cashFlowBankIn =
+    n(input.bankTransfersFromGalla) +
+    n(input.onlineBankOrdersCollected) +
+    n(input.bankChannelSales) +
+    n(input.bankVasooli);
+  const cashFlowBankOut =
+    n(input.bankMandiPaid) +
+    n(input.bankSupplierPayments) +
+    n(input.bankExpenses) +
+    n(input.bankStaffSalaries) +
+    n(input.bankPeshgi) +
+    n(input.fridayTransferredFromBank);
+  const cashFlowBankBalance = cashFlowBankIn - cashFlowBankOut;
+
+  const totalBankBalance = investmentBucketBalance + cashFlowBankBalance;
+
+  const gallaIn = n(input.cashOrdersCollected) + n(input.cashChannelSales) + n(input.cashVasooli);
+  const gallaOut =
+    n(input.cashMandiPaid) +
+    n(input.cashSupplierPayments) +
+    n(input.cashExpenses) +
+    n(input.cashStaffSalaries) +
+    n(input.cashPeshgi) +
+    n(input.cashPartnerAndOwnerPayouts) +
+    n(input.bankTransfersFromGalla) +
+    n(input.fridayTransferredFromGalla) +
+    n(input.sadqahGivenCash);
+  const gallaCashInHand = gallaIn - gallaOut;
+
+  const lenaHaiCustomerUdhaar = Math.max(0, n(input.lenaHaiCustomerUdhaar));
+  const denaHaiSupplierUdhaar = Math.max(0, n(input.denaHaiSupplierUdhaar));
+  const denaHaiOwnerQarz = Math.max(0, n(input.denaHaiOwnerQarz));
+
+  return {
+    gallaCashInHand,
+    totalBankBalance,
+    investmentBucketBalance,
+    cashFlowBankBalance,
+    lenaHaiCustomerUdhaar,
+    denaHaiSupplierUdhaar,
+    denaHaiOwnerQarz,
+    denaHaiTotal: denaHaiSupplierUdhaar + denaHaiOwnerQarz,
+    allahFundBalance: n(input.allahFundBalance),
+    todayDateKey: input.todayDateKey,
+    todayBankIn: Math.max(0, n(input.todayBankIn)),
+    todayBankOut: Math.max(0, n(input.todayBankOut)),
+    todayGallaIn: Math.max(0, n(input.todayGallaIn)),
+    todayGallaOut: Math.max(0, n(input.todayGallaOut)),
   };
 }
 
@@ -854,13 +1007,20 @@ export function calculateTijoriSummary(input: {
   let totalProfitDeposits = 0;
   let totalFridayInvestmentAllocations = 0;
   let totalInvestmentWithdrawals = 0;
+  let totalCapitalPurchases = 0;
 
   for (const e of input.investmentEntries) {
     const amt = Math.max(0, Math.round(Number(e.amount) || 0));
     if (e.entryType === 'own_investment') totalOwnInvestment += amt;
     else if (e.entryType === 'profit_deposit') totalProfitDeposits += amt;
     else if (e.entryType === 'friday_allocation') totalFridayInvestmentAllocations += amt;
-    else if (e.entryType === 'withdrawal') totalInvestmentWithdrawals += amt;
+    else if (e.entryType === 'investment_purchase') {
+      totalCapitalPurchases += amt;
+      totalInvestmentWithdrawals += amt;
+    } else if (e.entryType === 'withdrawal') {
+      totalCapitalPurchases += amt;
+      totalInvestmentWithdrawals += amt;
+    }
   }
 
   // Seamlessly carry over any legacy own_capital entries from capital_loans
@@ -891,7 +1051,7 @@ export function calculateTijoriSummary(input: {
     totalOwnInvestment +
     totalProfitDeposits +
     totalFridayInvestmentAllocations -
-    totalInvestmentWithdrawals -
+    totalCapitalPurchases -
     repaidFromInvestmentFund;
 
   let totalAllahAllocated = 0;
@@ -918,6 +1078,7 @@ export function calculateTijoriSummary(input: {
     totalProfitDeposits,
     totalFridayInvestmentAllocations,
     totalInvestmentWithdrawals,
+    totalCapitalPurchases,
     ownerPersonalProfitBalance,
     allahFundBalance,
     totalAllahAllocated,

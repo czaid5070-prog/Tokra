@@ -6,6 +6,7 @@ import {
   BellRing,
   BookOpen,
   CheckCircle2,
+  Landmark,
   LogOut,
   MapPin,
   Phone,
@@ -21,11 +22,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   fetchRiderAssignedOrders,
-  riderMarkCreditDelivered,
-  riderMarkDelivered,
-  riderMarkPaymentReceived,
+  riderCompleteDelivery,
 } from '../lib/apiService';
-import type { Order } from '../types';
+import type { Order, PaymentCollectedMethod } from '../types';
 import {
   buildGoogleMapsUrl,
   formatQtyLabel,
@@ -53,7 +52,11 @@ export const RiderPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [confirmCreditId, setConfirmCreditId] = useState<string | null>(null);
+  const [confirmMethod, setConfirmMethod] = useState<{
+    orderId: string;
+    method: Exclude<PaymentCollectedMethod, ''>;
+  } | null>(null);
+  const [collectionNote, setCollectionNote] = useState('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -229,64 +232,69 @@ export const RiderPanel: React.FC = () => {
     return res;
   }, [activeDeliveries, completedDeliveries, lang]);
 
-  const handleMarkDelivered = async (orderId: string) => {
+  const handleCompleteDelivery = async (
+    orderId: string,
+    method: Exclude<PaymentCollectedMethod, ''>,
+    note?: string
+  ) => {
     setUpdatingId(orderId);
-    try {
-      await riderMarkDelivered(orderId);
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'delivered' } : o)));
-    } catch {
-      setErrorMsg(lang === 'ur' ? 'اسٹیٹس اپڈیٹ نہیں ہو سکا۔' : 'Failed to mark delivered.');
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleMarkPaymentReceived = async (orderId: string) => {
-    setUpdatingId(orderId);
-    setConfirmCreditId(null);
+    setConfirmMethod(null);
     setErrorMsg(null);
     try {
-      await riderMarkPaymentReceived(orderId);
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'paid' } : o)));
-    } catch {
-      setErrorMsg('Failed to mark payment received.');
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleMarkCreditDelivered = async (orderId: string) => {
-    setUpdatingId(orderId);
-    setConfirmCreditId(null);
-    setErrorMsg(null);
-    try {
-      await riderMarkCreditDelivered(orderId);
+      await riderCompleteDelivery(orderId, method, note);
+      setCollectionNote('');
       setOrders((prev) =>
         prev.map((o) =>
           o.id === orderId
             ? {
                 ...o,
                 status: 'delivered',
-                paymentStatus: 'credit',
-                paymentMethod: 'Credit / Udhaar',
+                paymentStatus: method === 'udhaar' ? 'credit' : 'paid',
+                paymentMethod: method === 'udhaar' ? 'Credit / Udhaar' : o.paymentMethod,
+                paymentCollectedMethod: method,
+                paymentCollectedNote: note?.trim() || '',
               }
             : o
         )
       );
-      setStatusNotice('Order delivered on Credit / Udhaar and automatically added to Customer Udhaar Khata.');
+      if (method === 'cash') {
+        setStatusNotice('Delivered · Naqad (Cash) recorded into Galla Cash in Hand.');
+      } else if (method === 'online_bank') {
+        setStatusNotice('Delivered · Online / Bank Account payment recorded directly into Business Bank Cash Flow.');
+      } else {
+        setStatusNotice('Delivered · Udhaar (Credit) automatically added to Customer Udhaar Khata.');
+      }
       window.setTimeout(() => setStatusNotice(null), 5000);
     } catch {
-      setErrorMsg('Failed to mark order as Credit / Udhaar.');
+      setErrorMsg('Failed to complete delivery. Please try again.');
     } finally {
       setUpdatingId(null);
     }
   };
 
   const getRiderPaymentBanner = (order: Order): { label: string; className: string; isOnlineVerified: boolean } => {
-    if (order.paymentStatus === 'credit' || order.paymentMethod === 'Credit / Udhaar') {
+    if (
+      order.paymentCollectedMethod === 'udhaar' ||
+      order.paymentStatus === 'credit' ||
+      order.paymentMethod === 'Credit / Udhaar'
+    ) {
       return {
-        label: `Credit / Udhaar (${formatRs(order.total)})`,
+        label: `Udhaar (Customer Credit) · ${formatRs(order.total)}`,
         className: 'bg-amber-50 text-amber-900 border-amber-300',
+        isOnlineVerified: false,
+      };
+    }
+    if (order.paymentCollectedMethod === 'online_bank') {
+      return {
+        label: `Bank Account Mein Aaya · ${formatRs(order.total)}`,
+        className: 'bg-sky-50 text-sky-900 border-sky-300',
+        isOnlineVerified: true,
+      };
+    }
+    if (order.paymentCollectedMethod === 'cash') {
+      return {
+        label: `Naqad Cash Collected · ${formatRs(order.total)}`,
+        className: 'bg-emerald-50 text-[#15803d] border-emerald-300',
         isOnlineVerified: false,
       };
     }
@@ -313,7 +321,7 @@ export const RiderPanel: React.FC = () => {
       };
     }
     return {
-      label: `Collect Cash: ${formatRs(order.total)}`,
+      label: `Collect: ${formatRs(order.total)}`,
       className: 'bg-stone-900 text-white border-stone-900',
       isOnlineVerified: false,
     };
@@ -601,8 +609,9 @@ export const RiderPanel: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="space-y-2.5">
+                        {/* Quick navigation & call row */}
+                        <div className="grid grid-cols-2 gap-2">
                           {hasPin ? (
                             <a
                               href={buildGoogleMapsUrl(order.lat as number, order.lng as number)}
@@ -623,93 +632,130 @@ export const RiderPanel: React.FC = () => {
                             className="min-h-[42px] rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-900 flex items-center justify-center gap-1.5 hover:bg-gray-200/70"
                           >
                             <Phone className="w-4 h-4 text-[#1B7F4B]" />
-                            <span>Call</span>
+                            <span>Call Customer</span>
                           </a>
-
-                          {order.paymentStatus === 'credit' || order.paymentMethod === 'Credit / Udhaar' ? (
-                            <div className="min-h-[42px] rounded-xl bg-amber-50 text-amber-900 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
-                              <BookOpen className="w-4 h-4 shrink-0" />
-                              <span>Credit / Udhaar</span>
-                            </div>
-                          ) : order.paymentStatus !== 'paid' ? (
-                            <button
-                              type="button"
-                              disabled={updatingId === order.id}
-                              onClick={() => handleMarkPaymentReceived(order.id)}
-                              className="min-h-[42px] rounded-xl bg-emerald-50 text-[#1B7F4B] px-3 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60"
-                            >
-                              <Banknote className="w-4 h-4 shrink-0" />
-                              <span>Payment Received (Paid)</span>
-                            </button>
-                          ) : (
-                            <div className="min-h-[42px] rounded-xl bg-emerald-50/70 text-[#1B7F4B] px-3 text-xs font-bold flex items-center justify-center gap-1.5">
-                              <ShieldCheck className="w-4 h-4 shrink-0" />
-                              <span>Paid</span>
-                            </div>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={isDelivered || updatingId === order.id}
-                            onClick={() => handleMarkDelivered(order.id)}
-                            className={`min-h-[42px] rounded-xl px-4 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                              isDelivered
-                                ? 'bg-gray-100 text-gray-500 cursor-default'
-                                : 'bg-[#1B7F4B] text-white hover:bg-[#15663C]'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>
-                              {isDelivered
-                                ? 'Delivered'
-                                : updatingId === order.id
-                                ? '...'
-                                : t.markDeliveredBtn}
-                            </span>
-                          </button>
                         </div>
 
-                        {/* Rider-Only Credit / Udhaar Delivery Action */}
-                        {order.paymentStatus !== 'paid' &&
-                          order.paymentStatus !== 'credit' &&
-                          order.paymentMethod !== 'Credit / Udhaar' && (
-                            <div className="pt-1">
-                              {confirmCreditId === order.id ? (
-                                <div className="rounded-xl bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
-                                  <p className="text-xs font-semibold text-amber-950">
-                                    Deliver {formatRs(order.total)} on Credit / Udhaar to {order.customerName}?
-                                  </p>
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      disabled={updatingId === order.id}
-                                      onClick={() => void handleMarkCreditDelivered(order.id)}
-                                      className="min-h-[36px] px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold disabled:opacity-60"
-                                    >
-                                      Confirm Udhaar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmCreditId(null)}
-                                      className="min-h-[36px] px-3 rounded-lg bg-white text-gray-700 text-xs font-semibold hover:bg-gray-100"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
+                        {/* 3-Option Delivery Payment Collection (Active orders) OR Recorded Badge (Delivered) */}
+                        {isDelivered ? (
+                          <div className="rounded-xl bg-gray-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-gray-700">
+                              <CheckCircle2 className="w-4 h-4 text-[#1B7F4B]" />
+                              <span>Delivered</span>
+                            </span>
+                            <span className="font-semibold text-gray-600">
+                              {order.paymentCollectedMethod === 'online_bank'
+                                ? 'Online / Bank Account (Account Mein Aaya)'
+                                : order.paymentCollectedMethod === 'udhaar' || order.paymentStatus === 'credit'
+                                ? 'Udhaar (Customer Credit)'
+                                : 'Naqad (Cash Collected)'}
+                              {order.paymentCollectedNote ? ` · ${order.paymentCollectedNote}` : ''}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl bg-[#FAF9F6] border border-stone-200 p-3 space-y-2.5">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                              Complete Delivery · Select Payment Received ({formatRs(order.total)})
+                            </p>
+
+                            {confirmMethod?.orderId === order.id ? (
+                              <div
+                                className={`rounded-xl p-3 space-y-2.5 ${
+                                  confirmMethod.method === 'cash'
+                                    ? 'bg-emerald-50 border border-emerald-200'
+                                    : confirmMethod.method === 'online_bank'
+                                    ? 'bg-sky-50 border border-sky-200'
+                                    : 'bg-amber-50 border border-amber-200'
+                                }`}
+                              >
+                                <p className="text-xs font-bold text-gray-900">
+                                  {confirmMethod.method === 'cash'
+                                    ? `Confirm Naqad Cash ${formatRs(order.total)} collected into Galla?`
+                                    : confirmMethod.method === 'online_bank'
+                                    ? `Confirm ${formatRs(order.total)} received in Tokra Business Bank Account?`
+                                    : `Confirm ${formatRs(order.total)} delivered on Udhaar to ${order.customerName}?`}
+                                </p>
+                                {confirmMethod.method === 'online_bank' && (
+                                  <input
+                                    type="text"
+                                    maxLength={120}
+                                    value={collectionNote}
+                                    onChange={(e) => setCollectionNote(e.target.value)}
+                                    placeholder="Optional note (e.g. Easypaisa / JazzCash / Bank ref)"
+                                    className="w-full min-h-[38px] rounded-lg border border-sky-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                  />
+                                )}
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === order.id}
+                                    onClick={() =>
+                                      void handleCompleteDelivery(order.id, confirmMethod.method, collectionNote)
+                                    }
+                                    className={`flex-1 min-h-[38px] px-3 rounded-lg text-white text-xs font-bold disabled:opacity-60 ${
+                                      confirmMethod.method === 'cash'
+                                        ? 'bg-[#1B7F4B] hover:bg-[#15663C]'
+                                        : confirmMethod.method === 'online_bank'
+                                        ? 'bg-sky-700 hover:bg-sky-800'
+                                        : 'bg-amber-700 hover:bg-amber-800'
+                                    }`}
+                                  >
+                                    {updatingId === order.id ? 'Saving...' : 'Confirm & Mark Delivered'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmMethod(null);
+                                      setCollectionNote('');
+                                    }}
+                                    className="min-h-[38px] px-3 rounded-lg bg-white text-gray-700 text-xs font-semibold hover:bg-gray-100 border border-gray-200"
+                                  >
+                                    Cancel
+                                  </button>
                                 </div>
-                              ) : (
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <button
                                   type="button"
                                   disabled={updatingId === order.id}
-                                  onClick={() => setConfirmCreditId(order.id)}
-                                  className="w-full min-h-[40px] rounded-xl bg-amber-50 hover:bg-amber-100/90 text-amber-900 px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                  onClick={() => {
+                                    setCollectionNote('');
+                                    setConfirmMethod({ orderId: order.id, method: 'cash' });
+                                  }}
+                                  className="min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                >
+                                  <Banknote className="w-4 h-4 shrink-0" />
+                                  <span>Naqad (Cash)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updatingId === order.id}
+                                  onClick={() => {
+                                    setCollectionNote('');
+                                    setConfirmMethod({ orderId: order.id, method: 'online_bank' });
+                                  }}
+                                  className="min-h-[44px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                >
+                                  <Landmark className="w-4 h-4 shrink-0" />
+                                  <span>Online / Bank</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updatingId === order.id}
+                                  onClick={() => {
+                                    setCollectionNote('');
+                                    setConfirmMethod({ orderId: order.id, method: 'udhaar' });
+                                  }}
+                                  className="min-h-[44px] rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-950 px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
                                 >
                                   <BookOpen className="w-4 h-4 shrink-0" />
-                                  <span>Credit / Udhaar Delivery</span>
+                                  <span>Udhaar (Credit)</span>
                                 </button>
-                              )}
-                            </div>
-                          )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

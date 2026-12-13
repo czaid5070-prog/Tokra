@@ -21,11 +21,14 @@ import type {
   FridayHisabSummary,
   InvestmentFundEntry,
   InvestmentFundEntryType,
+  LiveWalletSnapshot,
   Order,
   OrderStatus,
   OwnerSettlementDisposition,
   PartnerSlot,
   PartnerStatus,
+  PaymentChannel,
+  PaymentCollectedMethod,
   PeshgiAdvance,
   Product,
   Purchase,
@@ -704,6 +707,17 @@ export async function fetchRiderAssignedOrders(_riderUid?: string): Promise<Orde
   return res.orders;
 }
 
+export async function riderCompleteDelivery(
+  orderId: string,
+  method: Exclude<PaymentCollectedMethod, ''>,
+  note?: string
+): Promise<{ ok: boolean; paymentCollectedMethod: PaymentCollectedMethod; creditId?: string }> {
+  return apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/complete-delivery`, {
+    method: 'PATCH',
+    body: JSON.stringify({ method, note: note?.trim() || '' }),
+  });
+}
+
 export async function riderMarkDelivered(orderId: string): Promise<void> {
   await apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/delivered`, {
     method: 'PATCH',
@@ -902,6 +916,7 @@ export async function recordCustomerVasooli(data: {
   customerPhone: string;
   creditId?: string;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; payment: CustomerCreditPayment }> {
@@ -922,6 +937,7 @@ export async function fetchChannelSales(dateKey?: string): Promise<ChannelSale[]
 export async function addChannelSale(data: {
   channel: SalesChannel;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; sale: ChannelSale }> {
@@ -1063,7 +1079,12 @@ export async function deleteBankTransfer(id: string): Promise<void> {
   });
 }
 
-// ---------- TIJORI (OWNER BUSINESS INVESTMENT FUND & ALLAH FUND) ----------
+// ---------- LIVE BUSINESS WALLET & TIJORI ----------
+
+export async function fetchLiveWallet(): Promise<LiveWalletSnapshot> {
+  const res = await apiRequest<{ wallet: LiveWalletSnapshot }>('/api/admin/wallet');
+  return res.wallet;
+}
 
 export async function fetchTijoriSnapshot(): Promise<{
   summary: TijoriSummary;
@@ -1071,12 +1092,13 @@ export async function fetchTijoriSnapshot(): Promise<{
   allahEntries: AllahFundEntry[];
   loans: CapitalLoan[];
   repayments: CapitalRepayment[];
+  liveWallet?: LiveWalletSnapshot;
 }> {
   return apiRequest('/api/admin/tijori');
 }
 
 export async function addInvestmentFundEntry(data: {
-  entryType: Extract<InvestmentFundEntryType, 'own_investment' | 'profit_deposit' | 'withdrawal'>;
+  entryType: Extract<InvestmentFundEntryType, 'own_investment' | 'profit_deposit' | 'investment_purchase' | 'withdrawal'>;
   amount: number;
   dateKey: string;
   purpose?: string;
@@ -1123,6 +1145,7 @@ export async function addPeshgiAdvance(data: {
   role: TeamRole;
   partnerSlot?: PartnerSlot;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; advance: PeshgiAdvance }> {
@@ -1160,9 +1183,22 @@ export async function fetchFridayHisab(endDate?: string): Promise<FridayHisabSum
 
 export async function settleFridayHisab(data: {
   periodEnd: string;
-  ownerDisposition: OwnerSettlementDisposition;
+  ownerDisposition?: OwnerSettlementDisposition;
+  ownerTakeHome?: number;
+  ownerQarzRepayment?: number;
   note?: string;
-}): Promise<{ ok: boolean; settlementId: string; summary: FridayHisabSummary }> {
+}): Promise<{
+  ok: boolean;
+  settlementId: string;
+  ownerTakeHome?: number;
+  ownerDepositedToFund?: number;
+  totalNewInvestmentAddition?: number;
+  transferredFromBank?: number;
+  transferredFromGalla?: number;
+  partner1CarryForward?: number;
+  partner2CarryForward?: number;
+  summary: FridayHisabSummary;
+}> {
   return apiRequest('/api/admin/friday-hisab/settle', {
     method: 'POST',
     body: JSON.stringify(data),

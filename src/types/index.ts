@@ -7,6 +7,8 @@ export type DeliverySlot = 'morning' | 'evening' | 'urgent';
 export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
 export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid' | 'credit';
+export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'udhaar' | '';
+export type PaymentChannel = 'cash' | 'bank';
 export type OnlinePaymentMode = 'personal' | 'business';
 export type ExpenseCategory =
   | 'phadi_kiraya'
@@ -30,6 +32,7 @@ export type InvestmentFundEntryType =
   | 'own_investment'
   | 'profit_deposit'
   | 'friday_allocation'
+  | 'investment_purchase'
   | 'withdrawal';
 export type AllahFundEntryType = 'friday_allocation' | 'sadqah_given';
 export type QarzFundingSource = 'galla' | 'owner_profit' | 'investment_fund';
@@ -79,6 +82,8 @@ export interface Order {
   total: number;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  paymentCollectedMethod?: PaymentCollectedMethod;
+  paymentCollectedNote?: string;
   transactionId: string;
   senderNumber: string;
   isUrgent: boolean;
@@ -147,6 +152,7 @@ export interface Purchase {
   supplierId: string;
   supplierName: string;
   amountPaidNow: number;
+  paymentMethod?: PaymentChannel;
   note: string;
   createdAt?: unknown;
 }
@@ -157,6 +163,7 @@ export interface SupplierPayment {
   supplierName: string;
   dateKey: string;
   amount: number;
+  paymentMethod?: PaymentChannel;
   note: string;
   createdAt?: unknown;
 }
@@ -166,6 +173,7 @@ export interface Expense {
   dateKey: string;
   category: ExpenseCategory;
   amount: number;
+  paymentMethod?: PaymentChannel;
   note: string;
   receiptImage: string;
   createdAt?: unknown;
@@ -192,6 +200,7 @@ export interface CustomerCreditPayment {
   customerName: string;
   customerPhone: string;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -201,6 +210,7 @@ export interface ChannelSale {
   id: string;
   channel: SalesChannel;
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note: string;
   createdAt?: unknown;
@@ -289,10 +299,29 @@ export interface PeshgiAdvance {
   personName: string;
   role: TeamRole;
   amount: number;
+  paymentMethod?: PaymentChannel;
+  isCarryForward?: boolean;
   dateKey: string;
   note: string;
   settledId: string;
   createdAt?: unknown;
+}
+
+export interface LiveWalletSnapshot {
+  gallaCashInHand: number;
+  totalBankBalance: number;
+  investmentBucketBalance: number;
+  cashFlowBankBalance: number;
+  lenaHaiCustomerUdhaar: number;
+  denaHaiSupplierUdhaar: number;
+  denaHaiOwnerQarz: number;
+  denaHaiTotal: number;
+  allahFundBalance: number;
+  todayDateKey: string;
+  todayBankIn: number;
+  todayBankOut: number;
+  todayGallaIn: number;
+  todayGallaOut: number;
 }
 
 export interface FridaySplitBreakdown {
@@ -304,12 +333,14 @@ export interface FridaySplitBreakdown {
   partner1Gross: number;
   partner1Peshgi: number;
   partner1NetPayable: number;
+  partner1CarryForward: number;
   partner2Name: string;
   partner2Active: boolean;
   partner2Percent: number;
   partner2Gross: number;
   partner2Peshgi: number;
   partner2NetPayable: number;
+  partner2CarryForward: number;
   investmentFundPercent: number;
   investmentFundShare: number;
   allahFundPercent: number;
@@ -317,6 +348,7 @@ export interface FridaySplitBreakdown {
   ownerPercent: number;
   ownerGross: number;
   ownerPeshgi: number;
+  ownerQarzRepayment: number;
   ownerNetAvailable: number;
 }
 
@@ -334,19 +366,25 @@ export interface FridaySettlement {
   partner1Gross: number;
   partner1Peshgi: number;
   partner1NetPayable: number;
+  partner1CarryForward?: number;
   partner2Name: string;
   partner2Percent: number;
   partner2Gross: number;
   partner2Peshgi: number;
   partner2NetPayable: number;
+  partner2CarryForward?: number;
   investmentFundShare: number;
   allahFundShare: number;
   ownerPercent: number;
   ownerGross: number;
   ownerPeshgi: number;
+  ownerQarzRepayment?: number;
   ownerNetAvailable: number;
+  ownerTakeHome?: number;
   ownerDisposition: OwnerSettlementDisposition;
   ownerDepositedToFund: number;
+  transferredFromBank?: number;
+  transferredFromGalla?: number;
   note: string;
   settledAt?: string;
 }
@@ -367,6 +405,7 @@ export interface FridayHisabSummary {
   split: FridaySplitBreakdown;
   unsettledPeshgi: PeshgiAdvance[];
   settlements: FridaySettlement[];
+  liveWallet?: LiveWalletSnapshot;
 }
 
 export interface TijoriSummary {
@@ -375,6 +414,7 @@ export interface TijoriSummary {
   totalProfitDeposits: number;
   totalFridayInvestmentAllocations: number;
   totalInvestmentWithdrawals: number;
+  totalCapitalPurchases: number;
   ownerPersonalProfitBalance: number;
   allahFundBalance: number;
   totalAllahAllocated: number;
@@ -398,6 +438,7 @@ export interface SalesProfitOverview {
   onlineOrdersCount: number;
   onlineOrdersTotal: number;
   onlinePaidCash: number;
+  onlinePaidBank?: number;
   onlineCreditTotal: number;
   dukaanNaqad: number;
   phadiNaqad: number;
@@ -422,6 +463,8 @@ export interface SalesProfitOverview {
   peshgiAdvancesInPeriod: number;
   gallaCashInHand: number;
   investmentFundBalance: number;
+  cashFlowBankBalance?: number;
+  totalBankBalance?: number;
   allahFundBalance: number;
   ownerPersonalProfitBalance: number;
   totalOwnCapitalAllTime: number;
@@ -431,6 +474,7 @@ export interface SalesProfitOverview {
   remainingLoansPayableAllTime: number;
   partnerShareSplits: PartnerShareSplit[];
   fridaySplitPreview: FridaySplitBreakdown;
+  liveWallet?: LiveWalletSnapshot;
 }
 
 export interface DailySummary {

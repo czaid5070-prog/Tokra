@@ -459,9 +459,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                 <img
                   src="/tokra-icon.png"
                   alt="Tokra"
-                  width={44}
-                  height={44}
-                  className="w-11 h-11 object-contain shrink-0 select-none"
+                  width={48}
+                  height={48}
+                  className="w-12 h-12 object-contain shrink-0 select-none"
                 />
                 <div className="flex flex-col leading-none">
                   <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>
@@ -551,9 +551,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     <img
                       src="/tokra-icon.png"
                       alt="Tokra"
-                      width={44}
-                      height={44}
-                      className="w-11 h-11 object-contain shrink-0 select-none"
+                      width={48}
+                      height={48}
+                      className="w-12 h-12 object-contain shrink-0 select-none"
                     />
                     <div className="flex flex-col leading-none">
                       <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>

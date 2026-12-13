@@ -350,12 +350,14 @@ const NetProfitTrendChart: React.FC<{
 
 interface AdminSalesProfitProps {
   todayKey?: string;
+  embedded?: boolean;
 }
 
 const EMPTY_OVERVIEW: SalesProfitOverview = {
   onlineOrdersCount: 0,
   onlineOrdersTotal: 0,
   onlinePaidCash: 0,
+  onlinePaidBank: 0,
   onlineCreditTotal: 0,
   dukaanNaqad: 0,
   phadiNaqad: 0,
@@ -380,6 +382,8 @@ const EMPTY_OVERVIEW: SalesProfitOverview = {
   peshgiAdvancesInPeriod: 0,
   gallaCashInHand: 0,
   investmentFundBalance: 0,
+  cashFlowBankBalance: 0,
+  totalBankBalance: 0,
   allahFundBalance: 0,
   ownerPersonalProfitBalance: 0,
   totalOwnCapitalAllTime: 0,
@@ -391,18 +395,20 @@ const EMPTY_OVERVIEW: SalesProfitOverview = {
   fridaySplitPreview: {
     netProfit: 0,
     distributableProfit: 0,
-    partner1Name: 'Partner 1',
+    partner1Name: 'Salman',
     partner1Active: true,
     partner1Percent: 20,
     partner1Gross: 0,
     partner1Peshgi: 0,
     partner1NetPayable: 0,
-    partner2Name: 'Partner 2',
+    partner1CarryForward: 0,
+    partner2Name: 'Hafiz Akraam',
     partner2Active: true,
     partner2Percent: 20,
     partner2Gross: 0,
     partner2Peshgi: 0,
     partner2NetPayable: 0,
+    partner2CarryForward: 0,
     investmentFundPercent: 10,
     investmentFundShare: 0,
     allahFundPercent: 10,
@@ -410,11 +416,15 @@ const EMPTY_OVERVIEW: SalesProfitOverview = {
     ownerPercent: 40,
     ownerGross: 0,
     ownerPeshgi: 0,
+    ownerQarzRepayment: 0,
     ownerNetAvailable: 0,
   },
 };
 
-export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: propTodayKey }) => {
+export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
+  todayKey: propTodayKey,
+  embedded = false,
+}) => {
   const todayKey = useMemo(() => propTodayKey || getTodayDateKey(), [propTodayKey]);
   const currentMonthKey = useMemo(() => todayKey.slice(0, 7), [todayKey]);
 
@@ -496,7 +506,10 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
   const isCustomActive = rangePreset === 'custom_month' || rangePreset === 'custom_date';
 
   return (
-    <div className="bg-white px-4 sm:px-6 py-4 space-y-6" data-testid="sales-profit-dashboard">
+    <div
+      className={embedded ? 'bg-white space-y-6' : 'bg-white px-4 sm:px-6 py-4 space-y-6'}
+      data-testid="sales-profit-dashboard"
+    >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100">
         <div>
@@ -800,7 +813,12 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-sky-200/60 text-[11px]">
                     <div className="space-y-0.5 text-gray-700">
                       <p className="font-bold text-emerald-800">In: {formatRs(totalCashIn)}</p>
-                      <p>Online Paid: {formatRs(overview.onlinePaidCash)}</p>
+                      <p>Online Cash: {formatRs(overview.onlinePaidCash)}</p>
+                      {(overview.onlinePaidBank ?? 0) > 0 && (
+                        <p className="text-sky-800 font-semibold">
+                          Online Bank: {formatRs(overview.onlinePaidBank ?? 0)}
+                        </p>
+                      )}
                       <p>Dukaan + Phadi: {formatRs(overview.dukaanNaqad + overview.phadiNaqad)}</p>
                       <p>Vasooli: {formatRs(overview.customerUdhaarVasooli)}</p>
                       <p>Capital/Loans: {formatRs(overview.capitalReceivedInPeriod)}</p>
@@ -816,20 +834,27 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({ todayKey: pr
                 )}
               </div>
 
-              {/* Owner Business Account / Investment Fund Balance */}
+              {/* Total Business Bank Account (Two-Bucket: Investment + Daily Cash Flow) */}
               <div className="rounded-2xl bg-emerald-50/70 p-4 space-y-2" data-testid="kpi-investment-fund">
                 <div className="flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#1B7F4B]" />
-                  <p className="text-xs font-bold text-[#1B7F4B]">Owner Business Account / Investment Fund</p>
+                  <p className="text-xs font-bold text-[#1B7F4B]">Total Business Bank Account</p>
                 </div>
                 <p className="text-2xl font-extrabold text-gray-900 tabular-nums">
-                  {formatRs(overview.investmentFundBalance)}
+                  {formatRs(overview.totalBankBalance ?? overview.investmentFundBalance)}
                 </p>
                 <div className="pt-2 border-t border-emerald-200/60 text-[11px] text-gray-700 space-y-0.5 tabular-nums">
-                  <p>100% Owner-Controlled (excluded from partner equity)</p>
                   <p>
-                    Owner Personal Profit Balance:{' '}
-                    <strong className="text-[#1B7F4B]">{formatRs(overview.ownerPersonalProfitBalance)}</strong>
+                    Investment Ka Hissa:{' '}
+                    <strong className="text-[#1B7F4B]">{formatRs(overview.investmentFundBalance)}</strong>
+                  </p>
+                  <p>
+                    Daily Cash Flow Bank:{' '}
+                    <strong className="text-sky-800">{formatRs(overview.cashFlowBankBalance ?? 0)}</strong>
+                  </p>
+                  <p>
+                    Owner Personal Profit:{' '}
+                    <strong className="text-gray-900">{formatRs(overview.ownerPersonalProfitBalance)}</strong>
                   </p>
                 </div>
               </div>

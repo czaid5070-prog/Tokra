@@ -2488,6 +2488,310 @@ test('Security Audit: Public checkout and review inputs enforce bounds, date val
   assert.equal(reviewBody.review.comment, 'Fresh vegetables!');
 });
 
+test('Digital Khata: Two-Bucket Bank, Investment Se Khareed, Rider 3-Option Payment, Partner Carry-Forward & Editable Friday Take-Home', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+  const tomorrow = (() => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  })();
+
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.230');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  const addInvRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        entryType: 'own_investment',
+        amount: 50000,
+        dateKey: today,
+        purpose: 'Opening business investment',
+      }),
+    }),
+    env
+  );
+  assert.equal(addInvRes.status, 201);
+
+  const overSpendRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        entryType: 'investment_purchase',
+        amount: 60000,
+        dateKey: today,
+        purpose: 'Oversized purchase',
+      }),
+    }),
+    env
+  );
+  assert.equal(overSpendRes.status, 400);
+
+  const invBuyRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/investment-fund', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        entryType: 'investment_purchase',
+        amount: 10000,
+        dateKey: today,
+        purpose: 'Digital scale & shop counter',
+      }),
+    }),
+    env
+  );
+  assert.equal(invBuyRes.status, 201);
+
+  const createRiderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Bilal Rider',
+        username: 'bilal_3opt_rider',
+        password: 'RiderPassword123!',
+        phone: '03007771122',
+      }),
+    }),
+    env
+  );
+  assert.equal(createRiderRes.status, 201);
+  const riderUid = ((await createRiderRes.json()) as { uid: string }).uid;
+  const riderLogin = await loginAs(env, 'bilal_3opt_rider', 'RiderPassword123!', '198.51.100.231');
+  const riderToken = riderLogin.data.token!;
+
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/apple_pack', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        nameEn: 'Apple Box',
+        nameUr: 'سیب',
+        category: 'fruits',
+        pricePerUnit: 1000,
+        unit: 'kg',
+        inStock: true,
+        showOnHome: true,
+        imageUrl: '/apple.jpg',
+        sortOrder: 1,
+      }),
+    }),
+    env
+  );
+
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        freeDeliveryAbove: 500,
+        deliveryFee: 0,
+      }),
+    }),
+    env
+  );
+
+  const orderSpecs = [
+    { id: 'ord_RiderOptCash00000001', num: 'TK-3OPT-01', name: 'Cash Buyer', phone: '03001110001', qty: 2 },
+    { id: 'ord_RiderOptBank00000002', num: 'TK-3OPT-02', name: 'Bank Buyer', phone: '03001110002', qty: 3 },
+    { id: 'ord_RiderOptUdhr00000003', num: 'TK-3OPT-03', name: 'Udhaar Buyer', phone: '03001110003', qty: 1 },
+  ];
+
+  for (const spec of orderSpecs) {
+    const oRes = await handleApiRequest(
+      new Request('https://tokra.test/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.232' },
+        body: JSON.stringify({
+          id: spec.id,
+          orderNumber: spec.num,
+          customerName: spec.name,
+          customerPhone: spec.phone,
+          houseNo: 'Street 1',
+          deliverySlot: 'morning',
+          items: [
+            {
+              productId: 'apple_pack',
+              nameEn: 'Apple Box',
+              nameUr: 'سیب',
+              qty: spec.qty,
+              unit: 'kg',
+              pricePerUnit: 1000,
+              lineTotal: spec.qty * 1000,
+            },
+          ],
+          subtotal: spec.qty * 1000,
+          deliveryFee: 0,
+          total: spec.qty * 1000,
+          paymentMethod: 'cod',
+          dateKey: today,
+        }),
+      }),
+      env
+    );
+    assert.equal(oRes.status, 201);
+
+    await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/orders/${spec.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: 'confirmed', riderId: riderUid, riderName: 'Bilal Rider' }),
+      }),
+      env
+    );
+  }
+
+  const completeCash = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderOptCash00000001/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'cash' }),
+    }),
+    env
+  );
+  assert.equal(completeCash.status, 200);
+
+  const completeBank = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderOptBank00000002/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'online_bank', note: 'Meezan IBFT' }),
+    }),
+    env
+  );
+  assert.equal(completeBank.status, 200);
+
+  const completeUdhaar = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderOptUdhr00000003/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'udhaar' }),
+    }),
+    env
+  );
+  assert.equal(completeUdhaar.status, 200);
+
+  const bankDepRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/bank-transfers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ amount: 500, dateKey: today, note: 'Nightly galla deposit' }),
+    }),
+    env
+  );
+  assert.equal(bankDepRes.status, 201);
+
+  const peshgiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/peshgi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'partner_1',
+        personName: 'Salman',
+        role: 'partner',
+        partnerSlot: 'partner_1',
+        amount: 1500,
+        dateKey: today,
+        paymentMethod: 'cash',
+        note: 'Mid-week advance',
+      }),
+    }),
+    env
+  );
+  assert.equal(peshgiRes.status, 201);
+
+  const walletRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/wallet?today=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(walletRes.status, 200);
+  const wallet = ((await walletRes.json()) as { wallet: Record<string, number> }).wallet;
+  assert.equal(wallet.gallaCashInHand, 0);
+  assert.equal(wallet.cashFlowBankBalance, 3500);
+  assert.equal(wallet.investmentBucketBalance, 40000);
+  assert.equal(wallet.totalBankBalance, 43500);
+  assert.equal(wallet.lenaHaiCustomerUdhaar, 1000);
+  assert.equal(wallet.todayBankIn, 53500);
+  assert.equal(wallet.todayBankOut, 10000);
+  assert.equal(wallet.todayGallaIn, 2000);
+  assert.equal(wallet.todayGallaOut, 2000);
+
+  const anaRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(anaRes.status, 200);
+  const ana = (await anaRes.json()) as {
+    overview: { netBusinessProfit: number; onlinePaidCash: number; onlinePaidBank: number; totalBankBalance: number };
+  };
+  assert.equal(ana.overview.netBusinessProfit, 6000);
+  assert.equal(ana.overview.onlinePaidCash, 2000);
+  assert.equal(ana.overview.onlinePaidBank, 3000);
+  assert.equal(ana.overview.totalBankBalance, 43500);
+
+  const settleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/friday-hisab/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        periodEnd: today,
+        ownerTakeHome: 1000,
+        note: 'Partial owner take-home test',
+      }),
+    }),
+    env
+  );
+  assert.equal(settleRes.status, 201);
+  const settleData = (await settleRes.json()) as {
+    ownerTakeHome: number;
+    ownerDepositedToFund: number;
+    transferredFromBank: number;
+    transferredFromGalla: number;
+    partner1CarryForward: number;
+    summary: {
+      settlements: Array<{ partner1NetPayable: number }>;
+    };
+  };
+  assert.equal(settleData.summary.settlements[0].partner1NetPayable, 0);
+  assert.equal(settleData.partner1CarryForward, 300);
+  assert.equal(settleData.ownerTakeHome, 1000);
+  assert.equal(settleData.ownerDepositedToFund, 1400);
+  assert.equal(settleData.transferredFromBank, 2000);
+  assert.equal(settleData.transferredFromGalla, 0);
+
+  const walletAfterRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/wallet?today=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  const walletAfter = ((await walletAfterRes.json()) as { wallet: Record<string, number> }).wallet;
+  assert.equal(walletAfter.investmentBucketBalance, 42000);
+  assert.equal(walletAfter.cashFlowBankBalance, 1500);
+  assert.equal(walletAfter.totalBankBalance, 43500);
+  assert.equal(walletAfter.allahFundBalance, 600);
+
+  const nextFridayRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/friday-hisab?end=${tomorrow}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  const nextFriday = (await nextFridayRes.json()) as {
+    split: { partner1Peshgi: number; partner1CarryForward: number };
+  };
+  assert.equal(nextFriday.split.partner1Peshgi, 300);
+  assert.equal(nextFriday.split.partner1CarryForward, 300);
+});
+
 
 
 
