@@ -1134,6 +1134,7 @@ export async function deleteInvestmentFundEntry(id: string): Promise<void> {
 
 export async function recordSadqahGiven(data: {
   amount: number;
+  paymentMethod?: PaymentChannel;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; entry: AllahFundEntry }> {
@@ -1275,17 +1276,19 @@ export async function fetchTijoriWorkspace(endDate?: string): Promise<TijoriWork
 
 export async function createCapitalTransaction(data: {
   personId?: string;
-  personName: string;
-  role: 'owner' | 'partner';
+  personName?: string;
+  role?: 'owner' | 'partner';
   txType: CapitalTxType;
   amount: number;
-  paymentMethod: PaymentChannel;
+  paymentMethod?: PaymentChannel;
+  title?: string;
+  receiptImageUrl?: string;
   dateKey: string;
   note?: string;
 }): Promise<{ ok: boolean; transaction: CapitalTransaction }> {
   return apiRequest('/api/admin/capital-transactions', {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify({ ...data, paymentMethod: 'bank' }),
   });
 }
 

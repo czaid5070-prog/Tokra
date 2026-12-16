@@ -295,6 +295,7 @@ export interface AllahFundEntry {
   id: string;
   entryType: AllahFundEntryType;
   amount: number;
+  paymentMethod?: PaymentChannel;
   note: string;
   settlementId?: string;
   dateKey: string;
@@ -635,7 +636,7 @@ export interface ReviewsResponse<T extends CustomerReview = CustomerReview> {
   totalReviews: number;
 }
 
-export type CapitalTxType = 'in' | 'reinvest' | 'out';
+export type CapitalTxType = 'in' | 'reinvest' | 'purchase' | 'out';
 
 export interface CapitalTransaction {
   id: string;
@@ -645,6 +646,8 @@ export interface CapitalTransaction {
   txType: CapitalTxType;
   amount: number;
   paymentMethod: PaymentChannel;
+  title?: string;
+  receiptImageUrl?: string;
   dateKey: string;
   note: string;
   createdAt?: string;
@@ -739,7 +742,10 @@ export interface TijoriWorkspaceSnapshot {
   cashInHand: number;
   bankBalance: number;
   businessReserveFund: number;
+  allahFundBalance: number;
+  allahEntries: AllahFundEntry[];
   totalInvestedCapital: number;
+  totalCapitalPurchases: number;
   capitalByPerson: PersonCapitalSummary[];
   capitalTransactions: CapitalTransaction[];
   partnerAccounts: PartnerAccountSummary[];

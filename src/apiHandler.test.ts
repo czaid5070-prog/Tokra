@@ -3006,7 +3006,7 @@ test('DigiKhata Zero-Double-Entry Auto-Sync: Order -> Cashbook idempotency, Jazz
   assert.ok(anaBody.overview.itemWiseProfit.length >= 1);
 });
 
-test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-Withdrawal Carry-Forward & Owner-Only Qarz Deduction', async () => {
+test('Tijori Workspace: Strict Bank-Only Capital (in/purchase/reinvest/out), 10% Allah Share + Sadqah (Cash & Bank), 2-Week Carry-Forward & Owner-Only Qarz', async () => {
   const { env } = createTestContext();
   const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.211');
   assert.equal(adminLogin.status, 200);
@@ -3034,7 +3034,9 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   assert.equal(addPartnerRes.status, 201);
   const partner = ((await addPartnerRes.json()) as { member: { id: string; personName: string } }).member;
 
-  // 2. Capital Management: Fresh Investment (+50,000 Cash) -> updates Cash in Hand AND Total Invested Capital
+  // 2. Capital Management is STRICTLY BANK-ONLY:
+  //    Even if a caller passes paymentMethod: 'cash', the backend enforces 'bank' ->
+  //    Fresh Investment (+50,000) updates Bank Balance = 50,000 & Total Invested Capital = 50,000 (Cash in Hand stays 0!)
   const capInRes = await handleApiRequest(
     new Request('https://tokra.test/api/admin/capital-transactions', {
       method: 'POST',
@@ -3053,6 +3055,8 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
     env
   );
   assert.equal(capInRes.status, 201);
+  const capInBody = (await capInRes.json()) as { transaction: { paymentMethod: string } };
+  assert.equal(capInBody.transaction.paymentMethod, 'bank');
 
   // Attempting to withdraw MORE than invested capital (60,000 > 50,000) MUST fail with 400
   const capOutTooHigh = await handleApiRequest(
@@ -3065,7 +3069,7 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
         role: 'owner',
         txType: 'out',
         amount: 60000,
-        paymentMethod: 'cash',
+        paymentMethod: 'bank',
         dateKey: '2026-12-08',
       }),
     }),
@@ -3073,7 +3077,7 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   );
   assert.equal(capOutTooHigh.status, 400);
 
-  // Valid Capital Withdrawal (10,000 Cash) -> Capital = 40,000, Cash in Hand = 40,000
+  // Valid Capital Withdrawal (10,000 Bank) -> Capital = 40,000, Bank Balance = 40,000
   const capOutOk = await handleApiRequest(
     new Request('https://tokra.test/api/admin/capital-transactions', {
       method: 'POST',
@@ -3084,7 +3088,7 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
         role: 'owner',
         txType: 'out',
         amount: 10000,
-        paymentMethod: 'cash',
+        paymentMethod: 'bank',
         dateKey: '2026-12-09',
         note: 'Partial Capital Return',
       }),
@@ -3092,6 +3096,29 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
     env
   );
   assert.equal(capOutOk.status, 201);
+
+  // NEW: Buy / Spend from Investment (Rs 5,000 Weighing Scale, strictly Bank-only) ->
+  //      Deducts ONLY from Invested Capital (40,000 -> 35,000) & Bank Balance (40,000 -> 35,000).
+  //      NEVER touches Cash in Hand or Weekly Operating Profit!
+  const capPurchaseRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'purchase',
+        title: 'Digital Weighing Scale',
+        amount: 5000,
+        paymentMethod: 'bank',
+        dateKey: '2026-12-09',
+        note: 'Shop asset purchase',
+      }),
+    }),
+    env
+  );
+  assert.equal(capPurchaseRes.status, 201);
 
   // 3. Add Owner Qarz (Personal Loan of Rs 15,000 placed in Personal Only so business cash stays exact)
   const addLoanRes = await handleApiRequest(
@@ -3111,8 +3138,8 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   assert.equal(addLoanRes.status, 201);
   const ownerLoan = ((await addLoanRes.json()) as { loan: { id: string } }).loan;
 
-  // 4. Week 1 Profit = Rs 30,000 (Offline cash sale Rs 30,000) ->
-  //    10% Business Reserve = Rs 3,000 | Partner (20%) = Rs 6,000 | Owner (70%) = Rs 21,000
+  // 4. Week 1 Profit = Rs 30,000 (Offline cash sale Rs 30,000; Rs 5,000 capital purchase MUST NOT reduce operating profit!)
+  //    Complete 100% Split: 10% Reserve (3,000) + 10% Allah's Share (3,000) + Partner 1 (20% = 6,000) + Partner 2 (20% = 6,000) + Owner (40% = 12,000) = 30,000
   const sale1Res = await handleApiRequest(
     new Request('https://tokra.test/api/admin/channel-sales', {
       method: 'POST',
@@ -3149,7 +3176,8 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   assert.equal(wdRes.status, 201);
 
   // Check workspace BEFORE Week 1 settlement:
-  // Cash in Hand = 40,000 (net capital) + 30,000 (sale) - 10,000 (partner withdrawal) = 60,000
+  // Cash in Hand = 30,000 (sale) - 10,000 (partner withdrawal) = 20,000
+  // Bank Balance = 50,000 (in) - 10,000 (out) - 5,000 (purchase) = 35,000
   let wsRes = await handleApiRequest(
     new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${week1Date}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -3161,7 +3189,16 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
     cashInHand: number;
     bankBalance: number;
     businessReserveFund: number;
+    allahFundBalance: number;
     totalInvestedCapital: number;
+    totalCapitalPurchases: number;
+    fridayHisab: {
+      split: {
+        netProfit: number;
+        investmentFundShare: number;
+        allahFundShare: number;
+      };
+    };
     partnerAccounts: Array<{
       personId: string;
       role: string;
@@ -3174,8 +3211,13 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
     }>;
     ownerLoans: Array<{ id: string; repaidAmount: number; remainingBalance: number }>;
   };
-  assert.equal(ws.cashInHand, 60000);
-  assert.equal(ws.totalInvestedCapital, 40000);
+  assert.equal(ws.cashInHand, 20000);
+  assert.equal(ws.bankBalance, 35000);
+  assert.equal(ws.totalInvestedCapital, 35000);
+  assert.equal(ws.totalCapitalPurchases, 5000);
+  assert.equal(ws.fridayHisab.split.netProfit, 30000);
+  assert.equal(ws.fridayHisab.split.investmentFundShare, 3000);
+  assert.equal(ws.fridayHisab.split.allahFundShare, 3000);
   const p1Before = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
   assert.equal(p1Before.weeklyProfitShare, 6000);
   assert.equal(p1Before.withdrawalsThisWeek, 10000);
@@ -3184,7 +3226,7 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
 
   // Settle Week 1 Friday:
   // - Owner pays Rs 3,000 Qarz from Owner Profit Share (via Cash)
-  // - Owner leaves remaining profit in Running Account (carry_forward) so we can test Reinvest Profit next!
+  // - Owner leaves remaining profit (12,000 - 3,000 = 9,000) in Running Account (carry_forward)
   const settle1Res = await handleApiRequest(
     new Request('https://tokra.test/api/admin/friday-hisab/settle', {
       method: 'POST',
@@ -3207,12 +3249,12 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   assert.equal(settle1Res.status, 201);
 
   // Verify after Week 1 Settlement:
-  // - 10% Reserve Fund = Rs 3,000 (UNTOUCHED by Owner Qarz, transferred Galla -> Bank)
+  // - 10% Reserve Fund = Rs 3,000 (transferred from Bank first since Bank has 35,000 >= 3,000, so Cash is untouched by reserve transfer!)
+  // - 10% Allah's Share (Sadqah Fund) = Rs 3,000
   // - Partner 2 (Hafiz Akraam, 20%) paid Rs 6,000 Cash (UNTOUCHED by Owner Qarz!)
   // - Owner Qarz remaining = 15,000 - 3,000 = 12,000
-  // - Cash in Hand = 60,000 - 3,000 (Qarz) - 3,000 (10% Reserve -> Bank) - 6,000 (Partner 2 payout) = 48,000
-  // - Bank Balance = +3,000 (10% Reserve received into Bank)
-  // - Partner 1 carry-forward balance = -4,000
+  // - Cash in Hand = 20,000 - 3,000 (Qarz) - 6,000 (Partner 2 payout) - 0 (reserve funded from bank) = 11,000
+  // - Bank Balance = 35,000 (reserve moved internally within bank buckets -> total bank stays 35,000)
   wsRes = await handleApiRequest(
     new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${week1Date}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -3221,17 +3263,51 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   );
   ws = (await wsRes.json()) as typeof ws;
   assert.equal(ws.businessReserveFund, 3000);
-  assert.equal(ws.cashInHand, 48000);
-  assert.equal(ws.bankBalance, 3000);
+  assert.equal(ws.allahFundBalance, 3000);
+  assert.equal(ws.cashInHand, 11000);
+  assert.equal(ws.bankBalance, 35000);
   assert.equal(ws.ownerLoans[0].repaidAmount, 3000);
   assert.equal(ws.ownerLoans[0].remainingBalance, 12000);
   const p1AfterW1 = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
   assert.equal(p1AfterW1.currentRunningBalance, -4000);
   const p2AfterW1 = ws.partnerAccounts.find((a) => a.personId === 'partner_2')!;
-  assert.equal(p2AfterW1.currentRunningBalance, 0); // Earned 6,000 and paid out 6,000 cleanly
+  assert.equal(p2AfterW1.currentRunningBalance, 0);
+
+  // 4b. Give / Distribute Sadqah from 10% Allah's Share Fund (Rs 1,000 Cash + Rs 500 Bank):
+  //     Deducts from Allah's Share Fund (3,000 -> 1,500), Cash (11,000 -> 10,000), and Bank (35,000 -> 34,500)
+  //     WITHOUT counting as an operating expense!
+  const sadqahCashRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/allah-fund/give', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        amount: 1000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-12',
+        note: 'Ration bag for family',
+      }),
+    }),
+    env
+  );
+  assert.equal(sadqahCashRes.status, 201);
+
+  const sadqahBankRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/allah-fund/give', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        amount: 500,
+        paymentMethod: 'bank',
+        dateKey: '2026-12-12',
+        note: 'Charity transfer',
+      }),
+    }),
+    env
+  );
+  assert.equal(sadqahBankRes.status, 201);
 
   // 5. Reinvest Profit into Capital: Owner reinvests Rs 5,000 from Profit Balance ->
-  //    Total Invested Capital increases 40,000 -> 45,000, while Cash (48,000) & Bank (3,000) MUST NOT CHANGE (ZERO double-counting!)
+  //    Total Invested Capital increases 35,000 -> 40,000, while Cash & Bank MUST NOT CHANGE (ZERO double-counting!)
   const reinvestRes = await handleApiRequest(
     new Request('https://tokra.test/api/admin/capital-transactions', {
       method: 'POST',
@@ -3242,7 +3318,7 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
         role: 'owner',
         txType: 'reinvest',
         amount: 5000,
-        paymentMethod: 'cash',
+        paymentMethod: 'bank',
         dateKey: '2026-12-12',
         note: 'Reinvest Week 1 Profit',
       }),
@@ -3251,7 +3327,8 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
   );
   assert.equal(reinvestRes.status, 201);
 
-  // 6. Week 2 Profit = Rs 35,000 -> Partner (20%) = Rs 7,000 + (-Rs 4,000 carry-forward) = Rs 3,000 net payable!
+  // 6. Week 2 Profit = Rs 35,000 (Sadqah given on 2026-12-12 MUST NOT reduce Week 2 profit!) ->
+  //    Partner (20%) = Rs 7,000 + (-Rs 4,000 carry-forward) = Rs 3,000 net payable!
   const sale2Res = await handleApiRequest(
     new Request('https://tokra.test/api/admin/channel-sales', {
       method: 'POST',
@@ -3275,10 +3352,16 @@ test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-With
     env
   );
   ws = (await wsRes.json()) as typeof ws;
-  // Capital grew to 45,000, Cash grew ONLY by Week 2 sales (48,000 + 35,000 = 83,000; Bank stays 3,000 — zero double-count from reinvest!)
-  assert.equal(ws.totalInvestedCapital, 45000);
-  assert.equal(ws.cashInHand, 83000);
-  assert.equal(ws.bankBalance, 3000);
+  // Capital grew to 40,000; Allah Fund = 1,500;
+  // Cash = 10,000 (after Rs 1,000 cash Sadqah) + 35,000 (Week 2 sales) = 45,000;
+  // Bank = 34,500 (after Rs 500 bank Sadqah — zero double-count from reinvest!)
+  // Week 2 Net Profit = EXACTLY 35,000 (Sadqah did not reduce operating profit!)
+  assert.equal(ws.totalInvestedCapital, 40000);
+  assert.equal(ws.allahFundBalance, 1500);
+  assert.equal(ws.cashInHand, 45000);
+  assert.equal(ws.bankBalance, 34500);
+  assert.equal(ws.fridayHisab.split.netProfit, 35000);
+  assert.equal(ws.fridayHisab.split.allahFundShare, 3500);
 
   const p1Week2 = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
   assert.equal(p1Week2.previousCarryForward, -4000);

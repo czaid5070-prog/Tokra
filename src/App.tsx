@@ -219,7 +219,7 @@ function AppContent() {
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#1A201C]">
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 min-h-[78px] sm:min-h-[84px] grid grid-cols-[44px_1fr_44px] items-center gap-2">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[88px] sm:h-[92px] grid grid-cols-[44px_1fr_44px] items-center gap-2">
           {/* Left: Green square hamburger menu button */}
           <button
             type="button"

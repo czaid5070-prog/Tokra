@@ -250,16 +250,16 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top 2-Box Summary Header (To Receive vs To Pay) */}
-      <div className="grid grid-cols-2 gap-3">
+    <div className="bg-white">
+      {/* Top 2-Column Flat Summary Strip (To Receive vs To Pay) */}
+      <div className="grid grid-cols-2 divide-x divide-gray-100 border-b border-gray-100">
         <button
           type="button"
           onClick={() => {
             setPartyKind('customers');
             setFilter('receivable');
           }}
-          className="rounded-2xl border border-emerald-200 bg-white p-4 text-left transition hover:border-[#16A34A]"
+          className="px-4 sm:px-6 py-4 text-left transition hover:bg-gray-50/70"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             To Receive (Customers)
@@ -278,7 +278,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             setPartyKind('suppliers');
             setFilter('payable');
           }}
-          className="rounded-2xl border border-red-200 bg-white p-4 text-left transition hover:border-[#DC2626]"
+          className="px-4 sm:px-6 py-4 text-left transition hover:bg-gray-50/70"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             To Pay (Suppliers)
@@ -293,17 +293,17 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
       </div>
 
       {/* Customers / Suppliers Toggle + Add Party CTA */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-gray-100">
+        <div className="inline-flex rounded-lg bg-gray-100 p-1">
           <button
             type="button"
             onClick={() => {
               setPartyKind('customers');
               setFilter('all');
             }}
-            className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+            className={`min-h-[36px] rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
               partyKind === 'customers'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -315,9 +315,9 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               setPartyKind('suppliers');
               setFilter('all');
             }}
-            className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+            className={`min-h-[36px] rounded-md px-3.5 py-1.5 text-xs font-bold transition ${
               partyKind === 'suppliers'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -331,15 +331,15 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             setShowAddModal(true);
             setAddError('');
           }}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
         >
           <UserPlus className="h-4 w-4" />
           {partyKind === 'customers' ? 'Add Customer' : 'Add Supplier'}
         </button>
       </div>
 
-      {/* Search + Quick Filter Chips */}
-      <div className="space-y-2.5">
+      {/* Search + Quick Filter Row */}
+      <div className="px-4 sm:px-6 py-3 space-y-2.5 border-b border-gray-100">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -347,11 +347,11 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name or phone..."
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#16A34A] focus:outline-none"
+            className="w-full rounded-lg bg-gray-100 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#16A34A]"
           />
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {(
             [
               { id: 'all', label: 'All' },
@@ -364,10 +364,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               key={chip.id}
               type="button"
               onClick={() => setFilter(chip.id)}
-              className={`min-h-[34px] rounded-lg border px-3 py-1 text-xs font-semibold transition ${
+              className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-semibold transition ${
                 filter === chip.id
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-gray-100 text-slate-600 hover:bg-gray-200'
               }`}
             >
               {chip.label}
@@ -376,11 +376,11 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         </div>
       </div>
 
-      {/* Party List */}
-      <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      {/* Flat Hairline Party List */}
+      <div className="divide-y divide-gray-100">
         {partyKind === 'customers' ? (
           filteredCustomers.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
+            <div className="px-4 sm:px-6 py-10 text-center text-sm text-slate-500">
               No matching customer accounts found.
             </div>
           ) : (
@@ -397,7 +397,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               return (
                 <div
                   key={c.key}
-                  className="flex items-center justify-between gap-2 px-4 py-3.5 hover:bg-slate-50/80 transition"
+                  className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 hover:bg-gray-50/70 transition"
                 >
                   <button
                     type="button"
@@ -468,7 +468,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             })
           )
         ) : filteredSuppliers.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
+          <div className="px-4 sm:px-6 py-10 text-center text-sm text-slate-500">
             No matching Mandi suppliers found.
           </div>
         ) : (
@@ -480,7 +480,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 key={r.supplier.id}
                 type="button"
                 onClick={() => setSelectedPartyRef({ kind: 'supplier', id: r.supplier.id })}
-                className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left hover:bg-slate-50/80 transition"
+                className="flex w-full items-center justify-between gap-2 px-4 sm:px-6 py-3.5 text-left hover:bg-gray-50/70 transition"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-xs font-extrabold text-[#DC2626]">

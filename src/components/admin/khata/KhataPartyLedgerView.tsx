@@ -289,9 +289,9 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const isReceivable = party.kind === 'customer' ? closingBalance > 0 : closingBalance < 0;
 
   return (
-    <div className="flex flex-col min-h-[72vh] rounded-2xl border border-slate-200 bg-[#F7F9F8] overflow-hidden">
-      {/* Sticky Ledger Header */}
-      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-3">
+    <div className="flex flex-col min-h-[72vh] bg-gray-50/50">
+      {/* Sticky Ledger Header (clears top Tokra navbar on mobile & desktop) */}
+      <div className="sticky top-[88px] sm:top-[92px] z-20 flex items-center justify-between gap-2 border-b border-gray-100 bg-white px-4 sm:px-6 py-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

@@ -606,12 +606,14 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
       id TEXT PRIMARY KEY,
       entry_type TEXT NOT NULL,
       amount REAL NOT NULL,
+      payment_method TEXT NOT NULL DEFAULT 'cash',
       note TEXT NOT NULL DEFAULT '',
       settlement_id TEXT NOT NULL DEFAULT '',
       date_key TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`
   );
+  await safeRun(db, "ALTER TABLE allah_fund_entries ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'cash'");
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_allah_fund_date_key ON allah_fund_entries(date_key DESC)');
 
   await safeRun(
@@ -712,12 +714,16 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
       role TEXT NOT NULL DEFAULT 'owner',
       tx_type TEXT NOT NULL,
       amount REAL NOT NULL DEFAULT 0,
-      payment_method TEXT NOT NULL DEFAULT 'cash',
+      payment_method TEXT NOT NULL DEFAULT 'bank',
+      title TEXT NOT NULL DEFAULT '',
+      receipt_image_url TEXT NOT NULL DEFAULT '',
       date_key TEXT NOT NULL,
       note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`
   );
+  await safeRun(db, "ALTER TABLE capital_transactions ADD COLUMN title TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE capital_transactions ADD COLUMN receipt_image_url TEXT NOT NULL DEFAULT ''");
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_capital_tx_date ON capital_transactions(date_key DESC, created_at DESC)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_capital_tx_person ON capital_transactions(person_id)');
 
@@ -2221,7 +2227,8 @@ function mapCashbookEntryRow(row: Record<string, unknown>): CashbookEntry {
 
 function mapCapitalTransactionRow(row: Record<string, unknown>): CapitalTransaction {
   const rawType = String(row.tx_type ?? 'in');
-  const txType: CapitalTxType = rawType === 'reinvest' || rawType === 'out' ? rawType : 'in';
+  const txType: CapitalTxType =
+    rawType === 'reinvest' || rawType === 'out' || rawType === 'purchase' ? rawType : 'in';
   const rawRole = String(row.role ?? 'owner');
   const role: TeamRole = rawRole === 'partner' ? 'partner' : 'owner';
   return {
@@ -2232,6 +2239,8 @@ function mapCapitalTransactionRow(row: Record<string, unknown>): CapitalTransact
     txType,
     amount: Math.max(0, Math.round(Number(row.amount ?? 0))),
     paymentMethod: normalizePaymentChannel(row.payment_method),
+    title: String(row.title ?? ''),
+    receiptImageUrl: String(row.receipt_image_url ?? ''),
     dateKey: String(row.date_key ?? ''),
     note: String(row.note ?? ''),
     createdAt: String(row.created_at ?? ''),
@@ -2349,6 +2358,7 @@ function mapAllahFundRow(row: Record<string, unknown>): AllahFundEntry {
     id: String(row.id),
     entryType,
     amount: Number(row.amount ?? 0),
+    paymentMethod: normalizePaymentChannel(row.payment_method),
     note: String(row.note ?? ''),
     settlementId: String(row.settlement_id ?? ''),
     dateKey: String(row.date_key ?? ''),
@@ -2502,6 +2512,7 @@ async function computeLiveWalletSnapshot(
     custUdhaarRow,
     suppUdhaarRow,
     invTodayRow,
+    sadqahAllRow,
     sadqahTodayRow,
     manualCbAllRow,
     manualCbTodayRow,
@@ -2701,10 +2712,21 @@ async function computeLiveWalletSnapshot(
       .first<{ inv_in: number; inv_out: number }>(),
     db
       .prepare(
-        `SELECT COALESCE(SUM(amount), 0) AS total_amt FROM allah_fund_entries WHERE entry_type = 'sadqah_given' AND date_key = ?`
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt
+         FROM allah_fund_entries WHERE entry_type = 'sadqah_given'`
+      )
+      .first<{ cash_amt: number; bank_amt: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') != 'bank' THEN amount ELSE 0 END), 0) AS cash_amt,
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') = 'bank' THEN amount ELSE 0 END), 0) AS bank_amt
+         FROM allah_fund_entries WHERE entry_type = 'sadqah_given' AND date_key = ?`
       )
       .bind(today)
-      .first<{ total_amt: number }>(),
+      .first<{ cash_amt: number; bank_amt: number }>(),
     db
       .prepare(
         `SELECT
@@ -2732,9 +2754,9 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN tx_type = 'in' AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS in_cash,
-           COALESCE(SUM(CASE WHEN tx_type = 'out' AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS out_cash,
+           COALESCE(SUM(CASE WHEN tx_type IN ('out', 'purchase') AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS out_cash,
            COALESCE(SUM(CASE WHEN tx_type = 'in' AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS in_bank,
-           COALESCE(SUM(CASE WHEN tx_type = 'out' AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS out_bank
+           COALESCE(SUM(CASE WHEN tx_type IN ('out', 'purchase') AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS out_bank
          FROM capital_transactions`
       )
       .first<{ in_cash: number; out_cash: number; in_bank: number; out_bank: number }>(),
@@ -2742,9 +2764,9 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN tx_type = 'in' AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS in_cash,
-           COALESCE(SUM(CASE WHEN tx_type = 'out' AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS out_cash,
+           COALESCE(SUM(CASE WHEN tx_type IN ('out', 'purchase') AND payment_method != 'bank' THEN amount ELSE 0 END), 0) AS out_cash,
            COALESCE(SUM(CASE WHEN tx_type = 'in' AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS in_bank,
-           COALESCE(SUM(CASE WHEN tx_type = 'out' AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS out_bank
+           COALESCE(SUM(CASE WHEN tx_type IN ('out', 'purchase') AND payment_method = 'bank' THEN amount ELSE 0 END), 0) AS out_bank
          FROM capital_transactions WHERE date_key = ?`
       )
       .bind(today)
@@ -2825,7 +2847,8 @@ async function computeLiveWalletSnapshot(
     Number(manualCbTodayRow?.out_bank ?? 0) +
     Number(capitalTxTodayRow?.out_bank ?? 0) +
     Number(partnerWdTodayRow?.wd_bank ?? 0) +
-    Number(ownerLoanRepTodayRow?.out_bank ?? 0);
+    Number(ownerLoanRepTodayRow?.out_bank ?? 0) +
+    Number(sadqahTodayRow?.bank_amt ?? 0);
 
   const todayGallaIn =
     Number(ordersTodayRow?.cash_paid ?? 0) +
@@ -2844,7 +2867,7 @@ async function computeLiveWalletSnapshot(
     Number(peshgiTodayRow?.cash_amt ?? 0) +
     Number(bankTransferTodayRow?.total_amt ?? 0) +
     Number(fridayTransferTodayRow?.from_galla ?? 0) +
-    Number(sadqahTodayRow?.total_amt ?? 0) +
+    Number(sadqahTodayRow?.cash_amt ?? 0) +
     Number(manualCbTodayRow?.out_cash ?? 0) +
     Number(capitalTxTodayRow?.out_cash ?? 0) +
     Number(partnerWdTodayRow?.wd_cash ?? 0) +
@@ -2878,7 +2901,7 @@ async function computeLiveWalletSnapshot(
     cashOwnerLoanRepayments: Number(ownerLoanRepAllRow?.out_cash ?? 0),
     bankTransfersFromGalla: Number(bankTransferAllRow?.total_amt ?? 0),
     fridayTransferredFromGalla: Number(fridayTransferAllRow?.from_galla ?? 0),
-    sadqahGivenCash: tijori.summary.totalSadqahGiven,
+    sadqahGivenCash: Number(sadqahAllRow?.cash_amt ?? 0),
     onlineBankOrdersCollected: Number(ordersAllRow?.bank_paid ?? 0),
     bankChannelSales: Number(channelAllRow?.bank_amt ?? 0) + Number(manualCbAllRow?.in_bank ?? 0),
     bankVasooli: Number(vasooliAllRow?.bank_amt ?? 0),
@@ -2894,6 +2917,7 @@ async function computeLiveWalletSnapshot(
     bankPartnerWithdrawals: Number(partnerWdAllRow?.wd_bank ?? 0),
     bankOwnerLoanRepayments: Number(ownerLoanRepAllRow?.out_bank ?? 0),
     fridayTransferredFromBank: Number(fridayTransferAllRow?.from_bank ?? 0),
+    sadqahGivenBank: Number(sadqahAllRow?.bank_amt ?? 0),
     todayBankIn,
     todayBankOut,
     todayGallaIn,
@@ -3123,6 +3147,7 @@ async function computeTijoriWorkspace(
     partnerLedgerRes,
     ownerLoansRes,
     ownerLoanRepRes,
+    allahEntriesRes,
   ] = await Promise.all([
     computeFridayHisabSnapshot(db, requestedEnd),
     db.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
@@ -3130,6 +3155,7 @@ async function computeTijoriWorkspace(
     db.prepare('SELECT * FROM partner_ledger_entries ORDER BY date_key ASC, created_at ASC LIMIT 1000').all(),
     db.prepare('SELECT * FROM owner_loans ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
     db.prepare('SELECT * FROM owner_loan_repayments ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
+    db.prepare('SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
   ]);
 
   const liveWallet = fridayHisab.liveWallet ?? (await computeLiveWalletSnapshot(db));
@@ -3137,8 +3163,13 @@ async function computeTijoriWorkspace(
   const { partner1, partner2 } = resolvePartnerSlotConfigs(members);
 
   const capitalTransactions = (capTxRes.results ?? []).map(mapCapitalTransactionRow);
-  const { totalInvestedCapital, byPerson: capitalByPerson } = computeCapitalSummary(capitalTransactions);
+  const {
+    totalInvestedCapital,
+    totalCapitalPurchases,
+    byPerson: capitalByPerson,
+  } = computeCapitalSummary(capitalTransactions);
 
+  const allahEntries = (allahEntriesRes.results ?? []).map(mapAllahFundRow);
   const allLedgerEntries = (partnerLedgerRes.results ?? []).map(mapPartnerLedgerRow);
   const ownerLoans = (ownerLoansRes.results ?? []).map(mapOwnerLoanRow);
   const ownerLoanRepayments = (ownerLoanRepRes.results ?? []).map(mapOwnerLoanRepaymentRow);
@@ -3273,7 +3304,10 @@ async function computeTijoriWorkspace(
     cashInHand: liveWallet.gallaCashInHand,
     bankBalance: liveWallet.totalBankBalance,
     businessReserveFund: liveWallet.businessReserveFundBalance ?? 0,
+    allahFundBalance: liveWallet.allahFundBalance ?? 0,
+    allahEntries,
     totalInvestedCapital,
+    totalCapitalPurchases,
     capitalByPerson,
     capitalTransactions,
     partnerAccounts,
@@ -6982,25 +7016,59 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       if (path === '/api/admin/allah-fund/give' && method === 'POST') {
-        const body = await readJsonBody<{ amount?: number; dateKey?: string; note?: string }>(
-          request,
-          ADMIN_JSON_MAX_BYTES
-        );
+        const body = await readJsonBody<{
+          amount?: number;
+          paymentMethod?: PaymentChannel;
+          dateKey?: string;
+          note?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
         const amount = Math.round(Number(body?.amount));
+        const payMethod = normalizePaymentChannel(body?.paymentMethod);
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
-        const note = String(body?.note || '').trim().slice(0, 300);
+        const note = sanitizePlainText(body?.note || '', 300);
         if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000 || !isValidDateKey(dateKey)) {
           return errorResponse('Valid positive Sadqah amount and date are required');
         }
+        const snap = await computeTijoriSnapshot(env.DB);
+        const availableAllahFund = Math.max(0, snap.summary.allahFundBalance);
+        if (amount > availableAllahFund) {
+          return errorResponse(
+            `Amount exceeds available Allah's Share Fund balance (Available: Rs ${availableAllahFund}).`,
+            400
+          );
+        }
         const id = `sadqah_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await env.DB.prepare(
-          `INSERT INTO allah_fund_entries (id, entry_type, amount, note, settlement_id, date_key, created_at)
-           VALUES (?, 'sadqah_given', ?, ?, '', ?, datetime('now'))`
-        )
-          .bind(id, amount, note || 'Sadqah distributed', dateKey)
-          .run();
+        const finalNote = note || 'Sadqah distributed';
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO allah_fund_entries (id, entry_type, amount, payment_method, note, settlement_id, date_key, created_at)
+             VALUES (?, 'sadqah_given', ?, ?, ?, '', ?, datetime('now'))`
+          ).bind(id, amount, payMethod, finalNote, dateKey),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `sadqah_${id}`,
+            dateKey,
+            direction: 'out',
+            amount,
+            paymentMode: payMethod,
+            category: 'sadqah',
+            sourceType: 'sadqah',
+            sourceId: id,
+            partyName: "Allah's Share (Sadqah)",
+            note: finalNote,
+          }),
+        ]);
         return jsonResponse(
-          { ok: true, entry: { id, entryType: 'sadqah_given', amount, note: note || 'Sadqah distributed', dateKey } },
+          {
+            ok: true,
+            entry: {
+              id,
+              entryType: 'sadqah_given',
+              amount,
+              paymentMethod: payMethod,
+              note: finalNote,
+              dateKey,
+            },
+          },
           201
         );
       }
@@ -7008,9 +7076,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (path.startsWith('/api/admin/allah-fund/') && method === 'DELETE') {
         const id = decodeURIComponent(path.slice('/api/admin/allah-fund/'.length)).trim();
         if (!id || id.length > 100) return errorResponse('Invalid Allah Fund entry ID');
-        await env.DB.prepare("DELETE FROM allah_fund_entries WHERE id = ? AND COALESCE(settlement_id, '') = ''")
-          .bind(id)
-          .run();
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM allah_fund_entries WHERE id = ? AND COALESCE(settlement_id, '') = ''").bind(id),
+          buildDeleteCashbookStmt(env.DB, `sadqah_${id}`),
+        ]);
         return jsonResponse({ ok: true });
       }
 
@@ -7389,53 +7458,75 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           txType?: CapitalTxType;
           amount?: number;
           paymentMethod?: PaymentChannel;
+          title?: string;
+          receiptImageUrl?: string;
           dateKey?: string;
           note?: string;
-        }>(request, ADMIN_JSON_MAX_BYTES);
+        }>(request, 2_400_000);
         const txType = body?.txType;
         const amount = Math.round(Number(body?.amount));
         const dateKey = String(body?.dateKey || '').trim() || getTodayDateKey();
-        const paymentMethod = normalizePaymentChannel(body?.paymentMethod);
+        // STRICT BANK-ONLY RULE: All Investment / Capital transactions route strictly through Business Bank Account (never Cash/Galla)
+        const paymentMethod: PaymentChannel = 'bank';
         const role: TeamRole = body?.role === 'partner' ? 'partner' : 'owner';
         const personId = String(body?.personId || (role === 'owner' ? 'owner' : '')).trim().slice(0, 100);
-        const personName = sanitizePlainText(body?.personName || (role === 'owner' ? 'Me (Owner)' : ''), 100);
+        const personName = sanitizePlainText(
+          body?.personName || (txType === 'purchase' ? 'Business Capital' : role === 'owner' ? 'Me (Owner)' : ''),
+          100
+        );
+        const title = sanitizePlainText(body?.title || '', 160);
+        const rawReceipt = typeof body?.receiptImageUrl === 'string' ? body.receiptImageUrl.trim() : '';
+        const receiptImageUrl =
+          rawReceipt.length <= 2_000_000 &&
+          (rawReceipt === '' || rawReceipt.startsWith('data:image/') || rawReceipt.startsWith('https://'))
+            ? rawReceipt
+            : '';
         const note = sanitizePlainText(body?.note || '', 300);
 
         if (
           !txType ||
-          !['in', 'reinvest', 'out'].includes(txType) ||
+          !['in', 'reinvest', 'purchase', 'out'].includes(txType) ||
           !personName ||
+          (txType === 'purchase' && !title) ||
           !Number.isFinite(amount) ||
           amount <= 0 ||
           amount > 100_000_000 ||
           !isValidDateKey(dateKey)
         ) {
-          return errorResponse('Valid transaction type, person, positive amount, and date are required.', 400);
+          return errorResponse(
+            txType === 'purchase'
+              ? 'Item/Title, positive amount, and valid date are required for a capital purchase.'
+              : 'Valid transaction type, person, positive amount, and date are required.',
+            400
+          );
         }
 
         const workspace = await computeTijoriWorkspace(env.DB);
-        if (txType === 'out') {
-          const availableAccount = paymentMethod === 'bank' ? workspace.bankBalance : workspace.cashInHand;
-          if (amount > Math.max(0, availableAccount)) {
+        if (txType === 'out' || txType === 'purchase') {
+          const availableBank = Math.max(0, workspace.bankBalance);
+          if (amount > availableBank) {
             return errorResponse(
-              `Insufficient ${paymentMethod === 'bank' ? 'Bank' : 'Cash in Hand'} balance (Available: Rs ${Math.max(0, availableAccount)}).`,
+              `Insufficient Bank Balance (Available: Rs ${availableBank}). Investment transactions use Bank Account only.`,
               400
             );
           }
-          if (amount > Math.max(0, workspace.totalInvestedCapital)) {
+          const availableCapital = Math.max(0, workspace.totalInvestedCapital);
+          if (amount > availableCapital) {
             return errorResponse(
-              `Withdrawal exceeds Total Invested Capital (Available: Rs ${Math.max(0, workspace.totalInvestedCapital)}).`,
+              `${txType === 'purchase' ? 'Capital purchase' : 'Withdrawal'} exceeds Total Invested Capital (Available: Rs ${availableCapital}).`,
               400
             );
           }
-          const personCap = workspace.capitalByPerson.find(
-            (c) => (personId && c.personId === personId) || c.personName.toLowerCase() === personName.toLowerCase()
-          );
-          if (personCap && amount > Math.max(0, personCap.netInvestedCapital)) {
-            return errorResponse(
-              `Withdrawal exceeds ${personName}'s invested capital (Available: Rs ${Math.max(0, personCap.netInvestedCapital)}).`,
-              400
+          if (txType === 'out') {
+            const personCap = workspace.capitalByPerson.find(
+              (c) => (personId && c.personId === personId) || c.personName.toLowerCase() === personName.toLowerCase()
             );
+            if (personCap && amount > Math.max(0, personCap.netInvestedCapital)) {
+              return errorResponse(
+                `Withdrawal exceeds ${personName}'s invested capital (Available: Rs ${Math.max(0, personCap.netInvestedCapital)}).`,
+                400
+              );
+            }
           }
         } else if (txType === 'reinvest') {
           const acct = workspace.partnerAccounts.find(
@@ -7451,20 +7542,35 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const resolvedPersonId = personId || `name:${personName.toLowerCase()}`;
+        const resolvedPersonId =
+          txType === 'purchase' ? 'business_capital' : personId || `name:${personName.toLowerCase()}`;
         const defaultNote =
           txType === 'in'
             ? `Fresh Capital Added (${personName})`
             : txType === 'reinvest'
             ? `Profit Reinvested into Capital (${personName})`
+            : txType === 'purchase'
+            ? `Capital Purchase: ${title}`
             : `Capital Withdrawn (${personName})`;
         const finalNote = note || defaultNote;
 
         const stmts: D1PreparedStatementLike[] = [
           env.DB.prepare(
-            `INSERT INTO capital_transactions (id, person_id, person_name, role, tx_type, amount, payment_method, date_key, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-          ).bind(id, resolvedPersonId, personName, role, txType, amount, paymentMethod, dateKey, finalNote),
+            `INSERT INTO capital_transactions (id, person_id, person_name, role, tx_type, amount, payment_method, title, receipt_image_url, date_key, note, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(
+            id,
+            resolvedPersonId,
+            personName,
+            role,
+            txType,
+            amount,
+            paymentMethod,
+            title,
+            receiptImageUrl,
+            dateKey,
+            finalNote
+          ),
         ];
 
         if (txType === 'in') {
@@ -7474,7 +7580,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               dateKey,
               direction: 'in',
               amount,
-              paymentMode: paymentMethod,
+              paymentMode: 'bank',
               category: 'capital_in',
               sourceType: 'capital',
               sourceId: id,
@@ -7489,7 +7595,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               dateKey,
               direction: 'out',
               amount,
-              paymentMode: paymentMethod,
+              paymentMode: 'bank',
               category: 'capital_out',
               sourceType: 'capital',
               sourceId: id,
@@ -7497,12 +7603,28 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               note: finalNote,
             })
           );
+        } else if (txType === 'purchase') {
+          stmts.push(
+            buildUpsertCashbookStmt(env.DB, {
+              refId: `cap_${id}`,
+              dateKey,
+              direction: 'out',
+              amount,
+              paymentMode: 'bank',
+              category: 'capital_purchase',
+              sourceType: 'capital_purchase',
+              sourceId: id,
+              partyName: title,
+              note: finalNote,
+              receiptImage: receiptImageUrl,
+            })
+          );
         } else if (txType === 'reinvest') {
           // Deduct from the person's running profit ledger without changing Cash/Bank (zero double-counting!)
           stmts.push(
             env.DB.prepare(
               `INSERT INTO partner_ledger_entries (id, person_id, person_name, role, entry_type, amount, payment_method, settlement_id, date_key, note, created_at)
-               VALUES (?, ?, ?, ?, 'reinvest', ?, 'cash', '', ?, ?, datetime('now'))`
+               VALUES (?, ?, ?, ?, 'reinvest', ?, 'bank', '', ?, ?, datetime('now'))`
             ).bind(`pl_reinv_${id}`, resolvedPersonId, personName, role, amount, dateKey, finalNote)
           );
         }
@@ -7519,6 +7641,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               txType,
               amount,
               paymentMethod,
+              title,
+              receiptImageUrl,
               dateKey,
               note: finalNote,
             },
@@ -8229,7 +8353,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             ),
             env.DB.prepare(
               `INSERT INTO capital_transactions (id, person_id, person_name, role, tx_type, amount, payment_method, date_key, note, created_at)
-               VALUES (?, 'owner', 'Me (Owner)', 'owner', 'reinvest', ?, 'cash', ?, ?, datetime('now'))`
+               VALUES (?, 'owner', 'Me (Owner)', 'owner', 'reinvest', ?, 'bank', ?, ?, datetime('now'))`
             ).bind(
               `cap_fri_own_${settlementId}`,
               ownerDepositedToFund,
@@ -8300,7 +8424,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               ).bind(`pl_reinv_${pr.tag}_${settlementId}`, pr.id, pr.name, pr.payable, settlementId, snap.periodEnd, rNote),
               env.DB.prepare(
                 `INSERT INTO capital_transactions (id, person_id, person_name, role, tx_type, amount, payment_method, date_key, note, created_at)
-                 VALUES (?, ?, ?, 'partner', 'reinvest', ?, 'cash', ?, ?, datetime('now'))`
+                 VALUES (?, ?, ?, 'partner', 'reinvest', ?, 'bank', ?, ?, datetime('now'))`
               ).bind(`cap_fri_${pr.tag}_${settlementId}`, pr.id, pr.name, pr.payable, snap.periodEnd, rNote)
             );
           } else if (disp === 'payout') {

@@ -948,26 +948,69 @@ test('DigiKhata helpers: party chat running balance, 15+ day Purana Udhaar, What
   assert.equal(channels[2].estimatedNetProfit, 400);
 });
 
-test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-Only Qarz Friday Deduction', () => {
-  // 1. Capital summary across Fresh Investment, Reinvested Profit, and Withdrawal
+test('Tijori Capital Summary (with Asset Purchase), 100% Split with 10% Allah Share, Bank Sadqah, Partner Carry-Forward & Owner-Only Qarz', () => {
+  // 1. Capital summary across Fresh Investment, Reinvested Profit, Asset Purchase, and Withdrawal
   const cap = computeCapitalSummary([
     { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'in', amount: 50000 },
     { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'reinvest', amount: 15000 },
     { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'out', amount: 10000 },
+    { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'purchase', amount: 12000 },
     { personId: 'p1', personName: 'Usman', role: 'partner', txType: 'in', amount: 25000 },
   ]);
-  assert.equal(cap.totalInvestedCapital, 80000);
+  assert.equal(cap.totalCapitalPurchases, 12000);
+  // Contributed = 50,000 + 15,000 - 10,000 + 25,000 = 80,000; Net Invested Capital = 80,000 - 12,000 = 68,000
+  assert.equal(cap.totalInvestedCapital, 68000);
   assert.equal(cap.byPerson.length, 2);
   assert.equal(cap.byPerson[0].personId, 'owner');
   assert.equal(cap.byPerson[0].netInvestedCapital, 55000);
   assert.equal(cap.byPerson[1].netInvestedCapital, 25000);
 
-  // 2. Partner Over-Withdrawal Carry-Forward across 2 weeks:
-  // Week 1: Net Profit = Rs 30,000 -> 10% Reserve = 3,000, Partner (20%) = 6,000, Owner (70%) = 21,000.
+  // 1b. Bank Sadqah deducts strictly from Bank Balance without affecting Cash in Hand
+  const walletWithBankSadqah = calculateLiveWalletSnapshot({
+    todayDateKey: '2026-12-13',
+    investmentBucketBalance: 0,
+    allahFundBalance: 1500,
+    lenaHaiCustomerUdhaar: 0,
+    denaHaiSupplierUdhaar: 0,
+    denaHaiOwnerQarz: 0,
+    cashOrdersCollected: 5000,
+    cashChannelSales: 0,
+    cashVasooli: 0,
+    cashMandiPaid: 0,
+    cashSupplierPayments: 0,
+    cashExpenses: 0,
+    cashStaffSalaries: 0,
+    cashPeshgi: 0,
+    cashPartnerAndOwnerPayouts: 0,
+    bankTransfersFromGalla: 0,
+    fridayTransferredFromGalla: 0,
+    sadqahGivenCash: 500,
+    sadqahGivenBank: 1000,
+    onlineBankOrdersCollected: 10000,
+    bankChannelSales: 0,
+    bankVasooli: 0,
+    bankMandiPaid: 0,
+    bankSupplierPayments: 0,
+    bankExpenses: 0,
+    bankStaffSalaries: 0,
+    bankPeshgi: 0,
+    fridayTransferredFromBank: 0,
+    todayBankIn: 0,
+    todayBankOut: 0,
+    todayGallaIn: 0,
+    todayGallaOut: 0,
+  });
+  assert.equal(walletWithBankSadqah.gallaCashInHand, 4500);
+  assert.equal(walletWithBankSadqah.cashFlowBankBalance, 9000);
+
+  // 2. Partner Over-Withdrawal Carry-Forward across 2 weeks with complete 100% split:
+  // Week 1: Net Profit = Rs 30,000 -> 10% Reserve = 3,000, 10% Allah's Share = 3,000,
+  // Partner (20%) = 6,000, Owner (60%) = 18,000 (Total = 100%!).
   // Partner withdrew Rs 10,000 mid-week -> Week 1 Payable = Rs 0, Negative Carry-Forward = -Rs 4,000!
   const week1 = calculatePartnerCarryForwardSettlement({
     weeklyNetProfit: 30000,
     reserveFundPercent: 10,
+    allahFundPercent: 10,
     participants: [
       {
         personId: 'p1',
@@ -982,7 +1025,7 @@ test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-On
         personId: 'owner',
         personName: 'Me (Owner)',
         role: 'owner',
-        sharePercent: 70,
+        sharePercent: 60,
         active: true,
         previousCarryForward: 0,
         withdrawalsThisWeek: 2000,
@@ -993,6 +1036,7 @@ test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-On
   });
 
   assert.equal(week1.reserveFundAmount, 3000);
+  assert.equal(week1.allahFundAmount, 3000);
   const p1Week1 = week1.participants.find((p) => p.personId === 'p1')!;
   const ownerWeek1 = week1.participants.find((p) => p.personId === 'owner')!;
   assert.equal(p1Week1.weeklyProfitShare, 6000);
@@ -1000,15 +1044,20 @@ test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-On
   assert.equal(p1Week1.negativeCarryForward, -4000);
   assert.equal(p1Week1.qarzDeducted, 0); // Qarz NEVER touches partners!
 
-  // Owner: 21,000 - 2,000 withdrawal = 19,000 payable -> pays 5,000 Qarz -> 14,000 final take-home
-  assert.equal(ownerWeek1.payableThisWeek, 19000);
+  // Owner: 18,000 - 2,000 withdrawal = 16,000 payable -> pays 5,000 Qarz -> 11,000 final take-home
+  assert.equal(ownerWeek1.payableThisWeek, 16000);
   assert.equal(ownerWeek1.qarzDeducted, 5000);
-  assert.equal(ownerWeek1.finalPayableAfterQarz, 14000);
+  assert.equal(ownerWeek1.finalPayableAfterQarz, 11000);
+  assert.equal(
+    week1.reserveFundAmount + week1.allahFundAmount + p1Week1.weeklyProfitShare + ownerWeek1.weeklyProfitShare,
+    30000
+  );
 
   // Week 2: Net Profit = Rs 35,000 -> Partner (20%) = 7,000 + (-4,000 carry-forward) - 0 withdrawals = Rs 3,000 payable!
   const week2 = calculatePartnerCarryForwardSettlement({
     weeklyNetProfit: 35000,
     reserveFundPercent: 10,
+    allahFundPercent: 10,
     participants: [
       {
         personId: 'p1',
@@ -1023,7 +1072,7 @@ test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-On
         personId: 'owner',
         personName: 'Me (Owner)',
         role: 'owner',
-        sharePercent: 70,
+        sharePercent: 60,
         active: true,
         previousCarryForward: 0,
         withdrawalsThisWeek: 0,

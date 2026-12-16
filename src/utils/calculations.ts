@@ -929,6 +929,7 @@ export interface LiveWalletCalculationInput {
   bankPartnerWithdrawals?: number;
   bankOwnerLoanRepayments?: number;
   fridayTransferredFromBank: number;
+  sadqahGivenBank?: number;
   // Today's visibility strip
   todayBankIn: number;
   todayBankOut: number;
@@ -982,7 +983,8 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
     n(input.bankCapitalOut) +
     n(input.bankPartnerWithdrawals) +
     n(input.bankOwnerLoanRepayments) +
-    n(input.fridayTransferredFromBank);
+    n(input.fridayTransferredFromBank) +
+    n(input.sadqahGivenBank);
   const cashFlowBankBalance = cashFlowBankIn - cashFlowBankOut;
 
   const totalBankBalance = investmentBucketBalance + cashFlowBankBalance;
@@ -1772,20 +1774,28 @@ export function computeChannelComparison(input: {
 // ============================================================================
 
 /**
- * Computes Total Invested Capital and per-person capital totals across all
- * capital_transactions ('in' = Fresh Investment, 'reinvest' = Reinvested Profit, 'out' = Capital Withdrawal).
+ * Computes Total Invested Capital, Total Capital Purchases, and per-person capital totals across all
+ * capital_transactions ('in' = Fresh Investment, 'reinvest' = Reinvested Profit, 'purchase' = Buy/Spend from Investment, 'out' = Capital Withdrawal).
  */
 export function computeCapitalSummary(
   transactions: ReadonlyArray<Pick<CapitalTransaction, 'personId' | 'personName' | 'role' | 'txType' | 'amount'>>
 ): {
   totalInvestedCapital: number;
+  totalCapitalPurchases: number;
   byPerson: PersonCapitalSummary[];
 } {
   const byKey = new Map<string, PersonCapitalSummary>();
+  let totalCapitalPurchases = 0;
 
   for (const tx of transactions || []) {
     const amt = Math.max(0, Math.round(Number(tx.amount) || 0));
     if (amt <= 0) continue;
+
+    if (tx.txType === 'purchase') {
+      totalCapitalPurchases += amt;
+      continue;
+    }
+
     const pid = (tx.personId || '').trim() || `name:${(tx.personName || 'Owner').trim().toLowerCase()}`;
     const pname = (tx.personName || 'Owner').trim() || 'Owner';
     const role: TeamRole = tx.role === 'partner' ? 'partner' : 'owner';
@@ -1819,8 +1829,9 @@ export function computeCapitalSummary(
     return b.netInvestedCapital - a.netInvestedCapital;
   });
 
-  const totalInvestedCapital = byPerson.reduce((sum, p) => sum + p.netInvestedCapital, 0);
-  return { totalInvestedCapital, byPerson };
+  const contributedCapital = byPerson.reduce((sum, p) => sum + p.netInvestedCapital, 0);
+  const totalInvestedCapital = contributedCapital - totalCapitalPurchases;
+  return { totalInvestedCapital, totalCapitalPurchases, byPerson };
 }
 
 /**
@@ -1957,7 +1968,7 @@ export function calculatePartnerCarryForwardSettlement(input: {
   const distributableProfit = Math.max(0, weeklyNetProfit);
 
   const reservePct = Math.max(0, Math.min(50, Number(input.reserveFundPercent ?? 10)));
-  const allahPct = Math.max(0, Math.min(50, Number(input.allahFundPercent ?? 0)));
+  const allahPct = Math.max(0, Math.min(50, Number(input.allahFundPercent ?? 10)));
 
   const reserveFundAmount = Math.round((distributableProfit * reservePct) / 100);
   const allahFundAmount = Math.round((distributableProfit * allahPct) / 100);

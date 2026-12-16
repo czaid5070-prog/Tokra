@@ -359,11 +359,12 @@ CREATE TABLE IF NOT EXISTS investment_fund_entries (
 
 CREATE INDEX IF NOT EXISTS idx_investment_fund_date_key ON investment_fund_entries(date_key DESC);
 
--- Allah Fund (10% Sadqah Amanat)
+-- Allah Fund (10% Sadqah / Charity Share)
 CREATE TABLE IF NOT EXISTS allah_fund_entries (
   id TEXT PRIMARY KEY,
   entry_type TEXT NOT NULL, -- 'friday_allocation' | 'sadqah_given'
   amount REAL NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank'
   note TEXT NOT NULL DEFAULT '',
   settlement_id TEXT NOT NULL DEFAULT '',
   date_key TEXT NOT NULL,
@@ -457,15 +458,17 @@ CREATE TABLE IF NOT EXISTS cashbook_entries (
 CREATE INDEX IF NOT EXISTS idx_cashbook_date_created ON cashbook_entries(date_key DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cashbook_source ON cashbook_entries(source_type, source_id);
 
--- Investment / Capital Management Ledger (Add Fresh, Reinvest Profit, Withdraw Capital)
+-- Investment / Capital Management Ledger (Strict Bank-Only: Add Fresh, Reinvest Profit, Buy/Spend from Investment, Withdraw Capital)
 CREATE TABLE IF NOT EXISTS capital_transactions (
   id TEXT PRIMARY KEY,
   person_id TEXT NOT NULL DEFAULT '',
   person_name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'owner', -- 'owner' | 'partner'
-  tx_type TEXT NOT NULL, -- 'in' | 'reinvest' | 'out'
+  tx_type TEXT NOT NULL, -- 'in' | 'reinvest' | 'purchase' | 'out'
   amount REAL NOT NULL DEFAULT 0,
-  payment_method TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank'
+  payment_method TEXT NOT NULL DEFAULT 'bank', -- strict 'bank' only
+  title TEXT NOT NULL DEFAULT '',
+  receipt_image_url TEXT NOT NULL DEFAULT '',
   date_key TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

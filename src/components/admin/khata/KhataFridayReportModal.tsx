@@ -104,6 +104,12 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
                 {formatRs(hisab.split.investmentFundShare)}
               </span>
             </div>
+            <div className="flex items-center justify-between px-4 py-3 text-xs">
+              <span className="font-semibold text-slate-700">10% Allah&apos;s Share (Sadqah / Charity Fund)</span>
+              <span className="font-extrabold text-emerald-700 tabular-nums">
+                {formatRs(hisab.split.allahFundShare)}
+              </span>
+            </div>
             {partnerAccounts.length > 0 ? (
               partnerAccounts.map((acc) => (
                 <div
@@ -146,7 +152,7 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
           </div>
 
           <p className="text-center text-[11px] text-slate-400">
-            Tokra Accounting · 10% Business Reserve Fund, Capital &amp; Partner Withdrawals tracked strictly separately.
+            Tokra Accounting · 10% Business Reserve + 10% Allah&apos;s Share + 80% Team (100% Split) · Capital &amp; Withdrawals tracked separately.
           </p>
         </div>
       </div>

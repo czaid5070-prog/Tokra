@@ -154,15 +154,15 @@ export const AdminSalesProfit: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-12">
+    <div className="mx-auto max-w-5xl bg-white pb-12">
       {/* Header + Export / Print PDF */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-gray-100">
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">
-            Sales & Profit Analytics
+            Sales &amp; Profit Analytics
           </h2>
           <p className="text-xs text-slate-500">
-            Read-only P&L · {formatShortDate(dateRange.start)} – {formatShortDate(dateRange.end)}
+            Read-only P&amp;L · {formatShortDate(dateRange.start)} – {formatShortDate(dateRange.end)}
           </p>
         </div>
 
@@ -170,7 +170,7 @@ export const AdminSalesProfit: React.FC = () => {
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
           >
             <Printer className="h-4 w-4" />
             Export / Print PDF
@@ -179,7 +179,7 @@ export const AdminSalesProfit: React.FC = () => {
             type="button"
             disabled={refreshing}
             onClick={() => void loadAnalytics(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-slate-600 hover:bg-gray-200"
             aria-label="Refresh Analytics"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -188,8 +188,8 @@ export const AdminSalesProfit: React.FC = () => {
       </div>
 
       {/* Top Filter Bar: Channel Chips + Date Presets */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3 print:hidden">
-        {/* Channel Filter Chips */}
+      <div className="px-4 sm:px-6 py-3.5 space-y-3 border-b border-gray-100 print:hidden">
+        {/* Channel Filter */}
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -203,10 +203,10 @@ export const AdminSalesProfit: React.FC = () => {
               key={ch.id}
               type="button"
               onClick={() => setChannelFilter(ch.id)}
-              className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 channelFilter === ch.id
-                  ? 'border-[#16A34A] bg-[#16A34A] text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  ? 'bg-[#16A34A] text-white'
+                  : 'bg-gray-100 text-slate-600 hover:bg-gray-200'
               }`}
             >
               {ch.label}
@@ -215,7 +215,7 @@ export const AdminSalesProfit: React.FC = () => {
         </div>
 
         {/* Date Presets + Custom Date Range */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-100">
           {(
             [
               { id: 'today', label: 'Today' },
@@ -229,10 +229,10 @@ export const AdminSalesProfit: React.FC = () => {
               key={p.id}
               type="button"
               onClick={() => setDatePreset(p.id)}
-              className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+              className={`min-h-[32px] rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                 datePreset === p.id
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-gray-100 text-slate-600 hover:bg-gray-200'
               }`}
             >
               {p.label}
@@ -241,7 +241,7 @@ export const AdminSalesProfit: React.FC = () => {
 
           {datePreset === 'custom' && (
             <div className="flex flex-wrap items-center gap-1.5 ml-0 sm:ml-2">
-              <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+              <label className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-xs">
                 <Calendar className="h-3.5 w-3.5 text-slate-400" />
                 <input
                   type="date"
@@ -251,7 +251,7 @@ export const AdminSalesProfit: React.FC = () => {
                 />
               </label>
               <span className="text-xs text-slate-400">to</span>
-              <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+              <label className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2.5 py-1 text-xs">
                 <input
                   type="date"
                   value={customEnd}
@@ -265,43 +265,41 @@ export const AdminSalesProfit: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">
-          Calculating Sales & Profit report...
+        <div className="px-4 sm:px-6 py-12 text-center text-sm text-slate-400">
+          Calculating Sales &amp; Profit report...
         </div>
       ) : (
         <>
-          {/* Clear P&L Formula Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Profit & Loss Summary Section */}
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-gray-100">
               <div className="flex items-center gap-2">
-                <BarChart3 className="h-5 w-5 text-[#16A34A]" />
+                <BarChart3 className="h-4 w-4 text-[#16A34A]" />
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                  Profit & Loss Summary
+                  Profit &amp; Loss Summary
                 </h3>
               </div>
-              <div className="flex items-center gap-3 text-xs">
-                <span
-                  className={`inline-flex items-center gap-1 font-extrabold tabular-nums ${
-                    pnl.netProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
-                  }`}
-                >
-                  {pnl.netProfit >= 0 ? (
-                    <TrendingUp className="h-4 w-4" />
-                  ) : (
-                    <TrendingDown className="h-4 w-4" />
-                  )}
-                  Margin {pnl.marginPercent}%
-                </span>
-              </div>
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-extrabold tabular-nums ${
+                  pnl.netProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                }`}
+              >
+                {pnl.netProfit >= 0 ? (
+                  <TrendingUp className="h-4 w-4" />
+                ) : (
+                  <TrendingDown className="h-4 w-4" />
+                )}
+                Margin {pnl.marginPercent}%
+              </span>
             </div>
 
-            {/* 4-Step Formula Grid: Total Sales − COGS − Operating Expenses = Net Profit */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            {/* 4-Step Flat Hairline Formula Grid */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-gray-100 border-b border-gray-100">
+              <div className="px-4 sm:px-6 py-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   Total Sales
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">
+                <p className="mt-1 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums">
                   {formatRs(pnl.sales)}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-400">
@@ -311,31 +309,29 @@ export const AdminSalesProfit: React.FC = () => {
                 </p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="px-4 sm:px-6 py-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   − Purchase Cost (COGS)
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-[#DC2626] tabular-nums">
+                <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#DC2626] tabular-nums">
                   {formatRs(pnl.cogs)}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-400">Mandi stock bought</p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="px-4 sm:px-6 py-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   − Operating Expenses
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-[#DC2626] tabular-nums">
+                <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#DC2626] tabular-nums">
                   {formatRs(pnl.expenses)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">Daily expenses & salaries</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">Daily expenses &amp; salaries</p>
               </div>
 
               <div
-                className={`rounded-xl border p-3.5 ${
-                  pnl.netProfit >= 0
-                    ? 'border-emerald-200 bg-emerald-50/60'
-                    : 'border-red-200 bg-red-50/60'
+                className={`px-4 sm:px-6 py-4 ${
+                  pnl.netProfit >= 0 ? 'bg-emerald-50/40' : 'bg-red-50/40'
                 }`}
               >
                 <p
@@ -358,30 +354,40 @@ export const AdminSalesProfit: React.FC = () => {
               </div>
             </div>
 
-            {/* 10% Reserve Fund Preview Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3 text-xs">
-              <div className="flex items-center gap-2 text-slate-700">
-                <ShieldCheck className="h-4 w-4 text-[#16A34A] shrink-0" />
-                <span className="font-semibold">
-                  10% Business Reserve Fund Preview (Friday Allocation)
+            {/* Friday 10% Reserve + 10% Allah's Share Preview Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-gray-100 bg-emerald-50/30">
+              <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs">
+                <div className="flex items-center gap-2 text-slate-700">
+                  <ShieldCheck className="h-4 w-4 text-[#16A34A] shrink-0" />
+                  <span className="font-semibold">10% Business Reserve Preview</span>
+                </div>
+                <span className="text-sm font-extrabold text-[#16A34A] tabular-nums">
+                  {formatRs(pnl.reservePreview)}
                 </span>
               </div>
-              <span className="text-sm font-extrabold text-[#16A34A] tabular-nums">
-                {formatRs(pnl.reservePreview)}
-              </span>
+              <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs">
+                <span className="font-semibold text-slate-700">
+                  10% Allah&apos;s Share (Sadqah) Preview
+                </span>
+                <span className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                  {formatRs(pnl.reservePreview)}
+                </span>
+              </div>
             </div>
-          </div>
+          </section>
+
+          <div className="h-1.5 bg-gray-100" />
 
           {/* Channel Comparison Breakdown */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <section>
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-gray-100">
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                 Channel Comparison Breakdown
               </h3>
               <span className="text-[11px] text-slate-400">Online · Shop · Mandi</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-100">
               {channelComparison.map((ch) => {
                 const widthPct = Math.max(4, Math.round((ch.sales / maxChannelSales) * 100));
                 const isSelected = channelFilter === ch.channel;
@@ -392,10 +398,8 @@ export const AdminSalesProfit: React.FC = () => {
                     onClick={() =>
                       setChannelFilter((prev) => (prev === ch.channel ? 'all' : ch.channel))
                     }
-                    className={`rounded-xl border p-4 text-left transition ${
-                      isSelected
-                        ? 'border-[#16A34A] bg-emerald-50/30'
-                        : 'border-slate-200 bg-white hover:bg-slate-50/70'
+                    className={`px-4 sm:px-6 py-4 text-left transition ${
+                      isSelected ? 'bg-emerald-50/40' : 'bg-white hover:bg-gray-50/70'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -412,8 +416,7 @@ export const AdminSalesProfit: React.FC = () => {
                       {formatRs(ch.sales)}
                     </p>
 
-                    {/* Clean Proportional Bar */}
-                    <div className="mt-2.5 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-[#16A34A] transition-all"
                         style={{ width: `${ch.sales > 0 ? widthPct : 0}%` }}
@@ -434,11 +437,13 @@ export const AdminSalesProfit: React.FC = () => {
                 );
               })}
             </div>
-          </div>
+          </section>
 
-          {/* Sortable Item-Wise Profit Breakdown (Desktop Table + Stacked Mobile Cards) */}
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+          <div className="h-1.5 bg-gray-100" />
+
+          {/* Sortable Item-Wise Profit Breakdown */}
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 sm:px-6 py-3.5">
               <div>
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                   Item-Wise Profit Breakdown
@@ -453,7 +458,7 @@ export const AdminSalesProfit: React.FC = () => {
                 <select
                   value={itemSort}
                   onChange={(e) => setItemSort(e.target.value as ItemSortKey)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 focus:outline-none"
+                  className="rounded-lg bg-gray-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 focus:outline-none"
                   aria-label="Sort items by"
                 >
                   <option value="netProfit">Sort: Net Profit</option>
@@ -465,28 +470,28 @@ export const AdminSalesProfit: React.FC = () => {
             </div>
 
             {sortedItems.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
+              <div className="px-4 sm:px-6 py-10 text-center text-xs text-slate-400">
                 No itemized online orders recorded in this date range yet.
               </div>
             ) : (
               <>
                 {/* Desktop Table (md+) */}
                 <div className="hidden md:block">
-                  <div className="grid grid-cols-12 gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  <div className="grid grid-cols-12 gap-2 border-b border-gray-100 bg-gray-50/70 px-6 py-2.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
                     <div className="col-span-4">Item</div>
                     <div className="col-span-2 text-right">Qty Sold</div>
                     <div className="col-span-2 text-right">Revenue</div>
                     <div className="col-span-2 text-right">Est. Cost</div>
-                    <div className="col-span-2 text-right">Net Profit & Margin</div>
+                    <div className="col-span-2 text-right">Net Profit &amp; Margin</div>
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-gray-100">
                     {sortedItems.map((item) => {
                       const isLowMargin = item.marginPercent < 10;
                       const isTopMargin = item.marginPercent >= 25 && item.netProfit > 0;
                       return (
                         <div
                           key={item.key}
-                          className="grid grid-cols-12 gap-2 items-center px-5 py-3 text-xs hover:bg-slate-50/60"
+                          className="grid grid-cols-12 gap-2 items-center px-6 py-3 text-xs hover:bg-gray-50/60"
                         >
                           <div className="col-span-4 min-w-0">
                             <p className="truncate font-bold text-slate-900">{item.name}</p>
@@ -528,13 +533,13 @@ export const AdminSalesProfit: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Mobile Stacked Cards (<md — Zero Horizontal Scroll) */}
-                <div className="divide-y divide-slate-100 md:hidden">
+                {/* Mobile Stacked Rows (<md — Zero Horizontal Scroll) */}
+                <div className="divide-y divide-gray-100 md:hidden">
                   {sortedItems.map((item) => {
                     const isLowMargin = item.marginPercent < 10;
                     const isTopMargin = item.marginPercent >= 25 && item.netProfit > 0;
                     return (
-                      <div key={item.key} className="p-4 space-y-2">
+                      <div key={item.key} className="px-4 py-3.5 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
@@ -556,19 +561,13 @@ export const AdminSalesProfit: React.FC = () => {
                             </p>
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                          <div>
-                            <span className="text-slate-400 text-[10px] block">Revenue</span>
-                            <span className="font-bold text-slate-900 tabular-nums">
-                              {formatRs(item.revenue)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 text-[10px] block">Est. Cost</span>
-                            <span className="font-bold text-slate-700 tabular-nums">
-                              {formatRs(item.cost)}
-                            </span>
-                          </div>
+                        <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums">
+                          <span>
+                            Revenue: <strong className="text-slate-900">{formatRs(item.revenue)}</strong>
+                          </span>
+                          <span>
+                            Cost: <strong className="text-slate-700">{formatRs(item.cost)}</strong>
+                          </span>
                         </div>
                       </div>
                     );
@@ -576,41 +575,44 @@ export const AdminSalesProfit: React.FC = () => {
                 </div>
               </>
             )}
-          </div>
+          </section>
 
-          {/* Daily Trend Strip (Compact Stacked Rows, Mobile-Safe) */}
+          {/* Daily Trend Strip (Flat Hairline Rows) */}
           {days.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-              <div className="border-b border-slate-100 px-5 py-3.5">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Day-by-Day P&L Breakdown ({days.length} {days.length === 1 ? 'Day' : 'Days'})
-                </h3>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {[...days].reverse().map((d) => (
-                  <div
-                    key={d.dateKey}
-                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-slate-900">{formatShortDate(d.dateKey)}</p>
-                      <p className="text-[11px] text-slate-400 tabular-nums">
-                        Sales {formatRs(d.totalSales)} · COGS {formatRs(d.totalMandiPurchases)} · Exp{' '}
-                        {formatRs(d.totalOtherExpenses)}
-                      </p>
-                    </div>
-                    <span
-                      className={`text-sm font-extrabold tabular-nums ${
-                        d.netProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
-                      }`}
+            <>
+              <div className="h-1.5 bg-gray-100" />
+              <section>
+                <div className="border-b border-gray-100 px-4 sm:px-6 py-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Day-by-Day P&amp;L Breakdown ({days.length} {days.length === 1 ? 'Day' : 'Days'})
+                  </h3>
+                </div>
+                <div className="divide-y divide-gray-100">
+                  {[...days].reverse().map((d) => (
+                    <div
+                      key={d.dateKey}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs"
                     >
-                      {d.netProfit >= 0 ? '+' : ''}
-                      {formatRs(d.netProfit)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+                      <div>
+                        <p className="font-bold text-slate-900">{formatShortDate(d.dateKey)}</p>
+                        <p className="text-[11px] text-slate-400 tabular-nums">
+                          Sales {formatRs(d.totalSales)} · COGS {formatRs(d.totalMandiPurchases)} · Exp{' '}
+                          {formatRs(d.totalOtherExpenses)}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-sm font-extrabold tabular-nums ${
+                          d.netProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                        }`}
+                      >
+                        {d.netProfit >= 0 ? '+' : ''}
+                        {formatRs(d.netProfit)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </>
           )}
         </>
       )}

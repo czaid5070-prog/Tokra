@@ -151,13 +151,13 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const netDay = cashIn - cashOut;
 
   return (
-    <div className="space-y-4">
+    <div className="bg-white">
       {/* Exactly 2 Primary Actions ONLY */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 px-4 sm:px-6 py-4 border-b border-gray-100">
         <button
           type="button"
           onClick={() => openModal('expense')}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#DC2626] px-4 py-3 text-sm font-extrabold text-white hover:bg-red-700 transition"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#DC2626] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-red-700 transition"
         >
           <Receipt className="h-4 w-4 shrink-0" />
           + Add Expense
@@ -165,7 +165,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         <button
           type="button"
           onClick={() => openModal('sale')}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#16A34A] px-4 py-3 text-sm font-extrabold text-white hover:bg-green-700 transition"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-green-700 transition"
         >
           <Store className="h-4 w-4 shrink-0" />
           + Add Offline / Mandi Sale
@@ -173,8 +173,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       </div>
 
       {/* Date Picker & Cash/Bank Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <label className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-gray-100">
+        <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
           <Calendar className="h-4 w-4 text-[#16A34A]" />
           <span>Date:</span>
           <input
@@ -185,7 +185,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           />
         </label>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="inline-flex rounded-lg bg-gray-100 p-1">
           {(
             [
               { id: '', label: 'All' },
@@ -197,9 +197,9 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               key={f.id || 'all'}
               type="button"
               onClick={() => setModeFilter(f.id)}
-              className={`min-h-[34px] rounded-lg px-3.5 py-1 text-xs font-bold transition ${
+              className={`min-h-[32px] rounded-md px-3.5 py-1 text-xs font-bold transition ${
                 modeFilter === f.id
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-slate-900'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -209,21 +209,21 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
       </div>
 
-      {/* Selected Day Cash & Bank Summary Strip */}
-      <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-        <div className="p-3.5 text-center">
+      {/* Selected Day Cash & Bank Summary Strip (Flat Hairlines) */}
+      <div className="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100">
+        <div className="px-3 py-3.5 text-center">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Money In</p>
           <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#16A34A] tabular-nums">
             +{formatRs(cashIn)}
           </p>
         </div>
-        <div className="p-3.5 text-center">
+        <div className="px-3 py-3.5 text-center">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Money Out</p>
           <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#DC2626] tabular-nums">
             -{formatRs(cashOut)}
           </p>
         </div>
-        <div className="p-3.5 text-center">
+        <div className="px-3 py-3.5 text-center">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Day Net</p>
           <p
             className={`mt-1 text-sm sm:text-lg font-extrabold tabular-nums ${
@@ -235,15 +235,18 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
       </div>
 
+      {/* Slim Flat Section Divider Band */}
+      <div className="h-1.5 bg-gray-100" />
+
       {/* Read-Only Unified Daily Cash & Bank Activity Feed */}
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+      <div>
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 sm:px-6 py-3">
           <div className="min-w-0">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
               Daily Cash &amp; Bank Activity Feed
             </h3>
             <p className="text-[11px] text-slate-400">
-              Auto-synced from Online Orders, Parties, Staff, Tijori &amp; Daily Entries
+              Auto-synced from Online Orders, Parties, Team, Tijori &amp; Daily Entries
             </p>
           </div>
           <span className="text-xs font-bold text-slate-500 tabular-nums whitespace-nowrap shrink-0">
@@ -252,9 +255,9 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Loading activity...</div>
+          <div className="px-4 sm:px-6 py-10 text-center text-sm text-slate-400">Loading activity...</div>
         ) : entries.length === 0 ? (
-          <div className="p-8 text-center">
+          <div className="px-4 sm:px-6 py-10 text-center">
             <p className="text-sm font-semibold text-slate-600">
               No Cash or Bank activity on {formatShortDate(dateKey)}
             </p>
@@ -263,17 +266,17 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-gray-100">
             {entries.map((entry) => {
               const isIn = entry.direction === 'in';
               return (
                 <div
                   key={entry.id}
-                  className="flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-slate-50/70 transition"
+                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 hover:bg-gray-50/70 transition"
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
                         isIn ? 'bg-emerald-50 text-[#16A34A]' : 'bg-red-50 text-[#DC2626]'
                       }`}
                     >
@@ -311,7 +314,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoomImg(entry.receiptImage)}
-                        className="overflow-hidden rounded-lg border border-slate-200"
+                        className="overflow-hidden rounded border border-gray-200"
                         aria-label="View receipt photo"
                       >
                         <img

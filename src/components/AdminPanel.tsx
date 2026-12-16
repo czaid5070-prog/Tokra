@@ -270,17 +270,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <AdminProducts products={products} onRefresh={onRefreshPublic} />
         )}
 
-        {activeTab === 'expenses' && (
-          <div className="px-3 sm:px-6 py-2">
-            <KhataBook />
-          </div>
-        )}
+        {activeTab === 'expenses' && <KhataBook />}
 
-        {activeTab === 'reports' && (
-          <div className="px-3 sm:px-6 py-2">
-            <AdminSalesProfit />
-          </div>
-        )}
+        {activeTab === 'reports' && <AdminSalesProfit />}
 
         {activeTab === 'riders' && (
           <AdminRiders riders={riders} onRefresh={reloadRiders} />
