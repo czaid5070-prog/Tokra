@@ -1,18 +1,17 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
-import type { Language } from '../../../contexts/LanguageContext';
-import type { FridayHisabSummary } from '../../../types';
-import { formatRs, formatShortDate } from './khataI18n';
+import type { FridayHisabSummary, PartnerAccountSummary } from '../../../types';
+import { formatRs, formatShortDate } from '../../../utils/labels';
 
 interface KhataFridayReportModalProps {
   hisab: FridayHisabSummary;
-  lang: Language;
+  partnerAccounts?: PartnerAccountSummary[];
   onClose: () => void;
 }
 
 export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
   hisab,
-  lang,
+  partnerAccounts = [],
   onClose,
 }) => {
   return (
@@ -24,9 +23,7 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
     >
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl print:max-h-none print:shadow-none print:rounded-none">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 print:hidden">
-          <h3 className="text-sm font-bold text-slate-900">
-            {lang === 'ur' ? 'ہفتہ وار جمعہ حساب رپورٹ' : 'Weekly Friday Settlement Report'}
-          </h3>
+          <h3 className="text-sm font-bold text-slate-900">Weekly Friday Settlement Report</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -55,7 +52,7 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
               <div>
                 <p className="text-base font-extrabold text-slate-900">TOKRA</p>
                 <p className="text-[11px] font-medium text-slate-500">
-                  Weekly Friday Hisab & Profit Split Statement
+                  Weekly Friday Settlement &amp; Profit Split Statement
                 </p>
               </div>
             </div>
@@ -63,28 +60,28 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
               <p className="text-xs font-bold text-slate-900">
                 {formatShortDate(hisab.periodStart)} – {formatShortDate(hisab.periodEnd)}
               </p>
-              <p className="text-[11px] text-slate-400">Friday Settlement Schedule</p>
+              <p className="text-[11px] text-slate-400">Weekly Friday Schedule</p>
             </div>
           </div>
 
           {/* Weekly P&L Formula */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div>
-              <p className="text-[11px] text-slate-500">Total Sales</p>
+              <p className="text-[11px] text-slate-500">Combined Sales</p>
               <p className="text-sm font-extrabold text-slate-900 tabular-nums">
                 {formatRs(hisab.combinedSales)}
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">Mandi COGS</p>
+              <p className="text-[11px] text-slate-500">Mandi Purchases</p>
               <p className="text-sm font-extrabold text-[#DC2626] tabular-nums">
-                −{formatRs(hisab.mandiPurchases)}
+                -{formatRs(hisab.mandiPurchases)}
               </p>
             </div>
             <div>
               <p className="text-[11px] text-slate-500">Expenses + Salaries</p>
               <p className="text-sm font-extrabold text-[#DC2626] tabular-nums">
-                −{formatRs(hisab.dailyExpenses + hisab.staffSalaries)}
+                -{formatRs(hisab.dailyExpenses + hisab.staffSalaries)}
               </p>
             </div>
             <div>
@@ -99,66 +96,57 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
             </div>
           </div>
 
-          {/* Profit Distribution */}
+          {/* Profit Distribution & Running Carry-Forward */}
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             <div className="flex items-center justify-between px-4 py-3 text-xs">
-              <span className="font-semibold text-slate-700">10% Business Reserve Fund (Tijori)</span>
+              <span className="font-semibold text-slate-700">10% Business Reserve Fund</span>
               <span className="font-extrabold text-[#16A34A] tabular-nums">
                 {formatRs(hisab.split.investmentFundShare)}
               </span>
             </div>
-            <div className="flex items-center justify-between px-4 py-3 text-xs">
-              <span className="font-semibold text-slate-700">Allah Fund (Sadqah Share)</span>
-              <span className="font-extrabold text-slate-900 tabular-nums">
-                {formatRs(hisab.split.allahFundShare)}
-              </span>
-            </div>
-            {hisab.split.partner1Active && (
-              <div className="flex items-center justify-between px-4 py-3 text-xs">
-                <div>
-                  <span className="font-semibold text-slate-800">
-                    {hisab.split.partner1Name} ({hisab.split.partner1Percent}%)
-                  </span>
-                  {hisab.split.partner1Peshgi > 0 && (
-                    <span className="block text-[11px] text-slate-400">
-                      Share {formatRs(hisab.split.partner1Gross)} − Peshgi {formatRs(hisab.split.partner1Peshgi)}
-                    </span>
-                  )}
+            {partnerAccounts.length > 0 ? (
+              partnerAccounts.map((acc) => (
+                <div
+                  key={acc.personId}
+                  className={`flex items-center justify-between gap-2 px-4 py-3 text-xs ${
+                    acc.role === 'owner' ? 'bg-emerald-50/50' : ''
+                  }`}
+                >
+                  <div>
+                    <p className="font-bold text-slate-900">
+                      {acc.personName} ({acc.sharePercent}%)
+                    </p>
+                    <p className="text-[11px] text-slate-500 tabular-nums">
+                      Prev Carry-Forward: {formatRs(acc.previousCarryForward)} + Share:{' '}
+                      {formatRs(acc.weeklyProfitShare)} - Withdrawals: {formatRs(acc.withdrawalsThisWeek)}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="font-extrabold text-slate-900 tabular-nums">
+                      {formatRs(acc.netPayableThisWeek)}
+                    </p>
+                    {acc.nextCarryForwardIfUnpaid < 0 && (
+                      <p className="text-[10px] font-bold text-[#DC2626] tabular-nums">
+                        Carries Forward: {formatRs(acc.nextCarryForwardIfUnpaid)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <span className="font-extrabold text-slate-900 tabular-nums">
-                  {formatRs(hisab.split.partner1NetPayable)}
+              ))
+            ) : (
+              <div className="flex items-center justify-between px-4 py-3 text-xs bg-emerald-50/50">
+                <span className="font-bold text-slate-900">
+                  Owner Share ({hisab.split.ownerPercent}%)
+                </span>
+                <span className="font-extrabold text-[#16A34A] tabular-nums">
+                  {formatRs(hisab.split.ownerNetAvailable)}
                 </span>
               </div>
             )}
-            {hisab.split.partner2Active && (
-              <div className="flex items-center justify-between px-4 py-3 text-xs">
-                <div>
-                  <span className="font-semibold text-slate-800">
-                    {hisab.split.partner2Name} ({hisab.split.partner2Percent}%)
-                  </span>
-                  {hisab.split.partner2Peshgi > 0 && (
-                    <span className="block text-[11px] text-slate-400">
-                      Share {formatRs(hisab.split.partner2Gross)} − Peshgi {formatRs(hisab.split.partner2Peshgi)}
-                    </span>
-                  )}
-                </div>
-                <span className="font-extrabold text-slate-900 tabular-nums">
-                  {formatRs(hisab.split.partner2NetPayable)}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-between px-4 py-3 text-xs bg-emerald-50/50">
-              <span className="font-bold text-slate-900">
-                Owner Share ({hisab.split.ownerPercent}%)
-              </span>
-              <span className="font-extrabold text-[#16A34A] tabular-nums">
-                {formatRs(hisab.split.ownerNetAvailable)}
-              </span>
-            </div>
           </div>
 
           <p className="text-center text-[11px] text-slate-400">
-            Tokra Accounting · Business Reserve Fund & Partner Personal Withdrawals tracked separately.
+            Tokra Accounting · 10% Business Reserve Fund, Capital &amp; Partner Withdrawals tracked strictly separately.
           </p>
         </div>
       </div>

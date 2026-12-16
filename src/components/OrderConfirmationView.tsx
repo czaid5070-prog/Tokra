@@ -24,7 +24,7 @@ import {
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../utils/calculations';
-import { getOrderStatusLabel } from '../utils/i18n';
+import { getOrderStatusLabel } from '../utils/labels';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 interface OrderConfirmationViewProps {
@@ -55,9 +55,9 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   const [showPaymentCard, setShowPaymentCard] = useState(isOnline);
 
   const waHref = buildWhatsAppOrderUrl(settings.whatsappNumber, order, settings.businessNameEn || 'Tokra');
-  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod);
   const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
-  const slotText = getDeliverySlotDisplayLabel(order.deliverySlot, 'en');
+  const slotText = getDeliverySlotDisplayLabel(order.deliverySlot);
 
   return (
     <div
@@ -78,7 +78,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
             {formatDisplayOrderNumber(order.orderNumber)}
           </span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800">
-            {getOrderStatusLabel(order.status, 'en')}
+            {getOrderStatusLabel(order.status)}
           </span>
           {order.isUrgent && (
             <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 px-2.5 py-1 text-xs font-bold">
@@ -142,14 +142,9 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-gray-900 leading-snug">
                   {item.nameEn}
-                  {item.nameUr ? (
-                    <span className="font-urdu text-gray-500 font-normal ms-1.5" dir="rtl">
-                      {item.nameUr}
-                    </span>
-                  ) : null}
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {formatQtyLabel(item.qty, item.unit, 'en')} · {formatRs(item.pricePerUnit)}/{item.unit}
+                  {formatQtyLabel(item.qty, item.unit)} · {formatRs(item.pricePerUnit)}/{item.unit}
                 </p>
               </div>
               <span className="text-sm font-semibold text-gray-900 tabular-nums shrink-0">

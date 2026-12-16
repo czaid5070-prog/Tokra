@@ -185,7 +185,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           <section className="w-full overflow-hidden bg-[#168148]">
             {!heroImgError ? (
               <img
-                src="/banner-en.png"
+                src="/banner-en.webp"
                 alt="Ab Arifwala Mai Fresh Vegetables aur Fruits Ab Aap Ke Darwaze Par"
                 width={1600}
                 height={900}
@@ -220,7 +220,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-100/90 group-hover:ring-2 group-hover:ring-[#1B7F4B]/40 group-focus-visible:ring-2 group-focus-visible:ring-[#1B7F4B] transition-all flex items-center justify-center overflow-hidden">
                     {!fruitsCatError ? (
                       <img
-                        src="/category-fruits.png"
+                        src="/category-fruits.webp"
                         alt="Fresh Fruits"
                         width={160}
                         height={160}
@@ -245,7 +245,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-100/90 group-hover:ring-2 group-hover:ring-[#1B7F4B]/40 group-focus-visible:ring-2 group-focus-visible:ring-[#1B7F4B] transition-all flex items-center justify-center overflow-hidden">
                     {!vegCatError ? (
                       <img
-                        src="/category-vegetables.png"
+                        src="/category-vegetables.webp"
                         alt="Fresh Vegetables"
                         width={160}
                         height={160}

@@ -1,7 +1,6 @@
-// v1 - Unified Slide-Over Cart Drawer panel for Tokra
+// v2 - English-only Slide-Over Cart Drawer panel for Tokra
 import React from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import { useLanguage } from '../contexts/LanguageContext';
 import type { CartItem, Product } from '../types';
 import { formatQtyLabel, formatRs } from '../utils/calculations';
 
@@ -22,8 +21,6 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
   onClose,
   onProceedToCheckout,
 }) => {
-  const { lang, t } = useLanguage();
-
   return (
     <div
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex justify-end"
@@ -34,14 +31,13 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={t.shoppingCartTitle}
+        aria-label="Shopping Cart"
         className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
       >
-        {/* Top Header */}
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#15803d]" />
-            <h2 className="text-base sm:text-lg font-bold text-[#1A201C]">{t.shoppingCartTitle}</h2>
+            <h2 className="text-base sm:text-lg font-bold text-[#1A201C]">Shopping Cart</h2>
             {items.length > 0 && (
               <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-full bg-emerald-50 text-[#15803d] text-xs font-bold tabular-nums">
                 {items.length}
@@ -50,7 +46,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
           </div>
           <button
             type="button"
-            aria-label={lang === 'ur' ? 'کارٹ بند کریں' : 'Close cart'}
+            aria-label="Close cart"
             onClick={onClose}
             className="w-10 h-10 rounded-xl flex items-center justify-center text-stone-500 hover:bg-stone-100 hover:text-[#1A201C] transition"
           >
@@ -58,7 +54,6 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
           </button>
         </div>
 
-        {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4 space-y-4">
@@ -66,15 +61,17 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                 <ShoppingBag className="w-8 h-8" />
               </div>
               <div className="space-y-1">
-                <p className="text-base font-bold text-[#1A201C]">{t.noProductsInCart}</p>
-                <p className="text-xs text-[#5C665F] max-w-xs">{t.emptyCartDesc}</p>
+                <p className="text-base font-bold text-[#1A201C]">Your cart is empty</p>
+                <p className="text-xs text-[#5C665F] max-w-xs">
+                  Add fresh vegetables and fruits to start your order.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 className="min-h-[44px] px-6 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-semibold transition shadow-sm"
               >
-                {t.continueShopping}
+                Continue Shopping
               </button>
             </div>
           ) : (
@@ -101,16 +98,9 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
 
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-[#1A201C] leading-snug line-clamp-1">
-                            {item.product.nameEn}
-                          </p>
-                          {item.product.nameUr && (
-                            <p className="text-xs text-gray-500 font-urdu leading-relaxed truncate" dir="rtl">
-                              {item.product.nameUr}
-                            </p>
-                          )}
-                        </div>
+                        <p className="text-sm font-bold text-[#1A201C] leading-snug line-clamp-1">
+                          {item.product.nameEn}
+                        </p>
                         <button
                           type="button"
                           aria-label={`Remove ${item.product.nameEn}`}
@@ -126,18 +116,22 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                           <button
                             type="button"
                             aria-label={`Decrease ${item.product.nameEn}`}
-                            onClick={() => onUpdateQty(item.product, Number((item.qty - step).toFixed(3)))}
+                            onClick={() =>
+                              onUpdateQty(item.product, Number((item.qty - step).toFixed(3)))
+                            }
                             className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-gray-200/70 rounded-s-lg transition"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="px-2.5 text-xs font-bold text-[#1A201C] tabular-nums min-w-[54px] text-center">
-                            {formatQtyLabel(item.qty, item.product.unit, 'en')}
+                            {formatQtyLabel(item.qty, item.product.unit)}
                           </span>
                           <button
                             type="button"
                             aria-label={`Increase ${item.product.nameEn}`}
-                            onClick={() => onUpdateQty(item.product, Number((item.qty + step).toFixed(3)))}
+                            onClick={() =>
+                              onUpdateQty(item.product, Number((item.qty + step).toFixed(3)))
+                            }
                             className="w-8 h-8 flex items-center justify-center text-[#1A201C] hover:bg-gray-200/70 rounded-e-lg transition"
                           >
                             <Plus className="w-3.5 h-3.5" />
@@ -156,12 +150,13 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
           )}
         </div>
 
-        {/* Sticky Footer */}
         {items.length > 0 && (
           <div className="border-t border-stone-200 bg-[#FAF9F6] p-5 space-y-3.5 shrink-0">
             <div className="flex items-center justify-between text-base">
-              <span className="font-semibold text-[#5C665F]">{t.subtotal}</span>
-              <span className="text-lg font-extrabold text-[#1A201C] tabular-nums">{formatRs(subtotal)}</span>
+              <span className="font-semibold text-[#5C665F]">Subtotal</span>
+              <span className="text-lg font-extrabold text-[#1A201C] tabular-nums">
+                {formatRs(subtotal)}
+              </span>
             </div>
 
             <button
@@ -169,8 +164,8 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               onClick={onProceedToCheckout}
               className="w-full min-h-[50px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition shadow-md flex items-center justify-center gap-2"
             >
-              <span>{t.proceedToCheckout}</span>
-              <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+              <span>Proceed to Checkout</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
 
             <button
@@ -178,7 +173,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               onClick={onClose}
               className="w-full py-2 text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] transition"
             >
-              {t.continueShopping}
+              Continue Shopping
             </button>
           </div>
         )}

@@ -21,7 +21,7 @@ import type {
 } from '../../types';
 import { fetchAnalyticsRange } from '../../lib/apiService';
 import { getTodayDateKey, resolveFridayWeekRange } from '../../utils/calculations';
-import { formatRs, formatShortDate } from './khata/khataI18n';
+import { formatRs, formatShortDate } from '../../utils/labels';
 
 type DatePreset = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom';
 type ItemSortKey = 'netProfit' | 'revenue' | 'marginPercent' | 'quantitySold';

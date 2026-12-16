@@ -444,9 +444,9 @@ CREATE TABLE IF NOT EXISTS cashbook_entries (
   date_key TEXT NOT NULL,
   direction TEXT NOT NULL DEFAULT 'out', -- 'in' | 'out'
   amount REAL NOT NULL DEFAULT 0,
-  payment_mode TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank' | 'jazzcash' | 'easypaisa'
+  payment_mode TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank'
   category TEXT NOT NULL DEFAULT 'other',
-  source_type TEXT NOT NULL DEFAULT 'manual', -- 'order' | 'sale' | 'purchase' | 'expense' | 'customer_pay' | 'supplier_pay' | 'staff_salary' | 'staff_peshgi' | 'bank_transfer' | 'manual'
+  source_type TEXT NOT NULL DEFAULT 'manual', -- 'order' | 'sale' | 'purchase' | 'expense' | 'customer_pay' | 'supplier_pay' | 'staff_salary' | 'staff_peshgi' | 'bank_transfer' | 'capital' | 'partner_withdrawal' | 'partner_payout' | 'owner_loan' | 'manual'
   source_id TEXT NOT NULL DEFAULT '',
   party_name TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
@@ -456,3 +456,68 @@ CREATE TABLE IF NOT EXISTS cashbook_entries (
 
 CREATE INDEX IF NOT EXISTS idx_cashbook_date_created ON cashbook_entries(date_key DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cashbook_source ON cashbook_entries(source_type, source_id);
+
+-- Investment / Capital Management Ledger (Add Fresh, Reinvest Profit, Withdraw Capital)
+CREATE TABLE IF NOT EXISTS capital_transactions (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL DEFAULT '',
+  person_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'owner', -- 'owner' | 'partner'
+  tx_type TEXT NOT NULL, -- 'in' | 'reinvest' | 'out'
+  amount REAL NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank'
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_capital_tx_date ON capital_transactions(date_key DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_capital_tx_person ON capital_transactions(person_id);
+
+-- Partner & Owner Running Carry-Forward Profit Ledger
+CREATE TABLE IF NOT EXISTS partner_ledger_entries (
+  id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  person_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'partner', -- 'owner' | 'partner'
+  entry_type TEXT NOT NULL, -- 'profit_share' | 'withdrawal' | 'reinvest' | 'qarz_deduction' | 'payout'
+  amount REAL NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank'
+  settlement_id TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_partner_ledger_person_date ON partner_ledger_entries(person_id, date_key ASC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_partner_ledger_settlement ON partner_ledger_entries(settlement_id);
+
+-- My Loans / Qarz (Owner Personal/Business Loans Repayable from Owner Profit Share, Cash, or Bank)
+CREATE TABLE IF NOT EXISTS owner_loans (
+  id TEXT PRIMARY KEY,
+  lender_name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  total_amount REAL NOT NULL DEFAULT 0,
+  repaid_amount REAL NOT NULL DEFAULT 0,
+  deposit_mode TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank' | 'personal'
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_owner_loans_date ON owner_loans(date_key DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS owner_loan_repayments (
+  id TEXT PRIMARY KEY,
+  loan_id TEXT NOT NULL,
+  lender_name TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'profit_share', -- 'profit_share' | 'cash' | 'bank'
+  settlement_id TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_loan ON owner_loan_repayments(loan_id, date_key DESC);
+CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_date ON owner_loan_repayments(date_key DESC, created_at DESC);

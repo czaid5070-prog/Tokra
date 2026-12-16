@@ -1,11 +1,10 @@
-/* v4 - Tokra Phase 2 storefront design with Poppins English & untouched Urdu typography */
+/* v5 - Tokra English-only storefront & admin design with Poppins typography */
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --font-display: 'Poppins', 'Noto Sans Arabic', system-ui, sans-serif;
-    --font-body: 'Poppins', 'Noto Sans Arabic', system-ui, sans-serif;
-    --font-urdu: 'Noto Nastaliq Urdu', 'Noto Sans Arabic', 'Segoe UI', system-ui, sans-serif;
+    --font-display: 'Poppins', system-ui, sans-serif;
+    --font-body: 'Poppins', system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
@@ -28,41 +27,6 @@
   h4,
   .font-display {
     font-family: var(--font-display);
-  }
-
-  [dir="rtl"] body,
-  [dir="rtl"] h1,
-  [dir="rtl"] h2,
-  [dir="rtl"] h3,
-  [dir="rtl"] h4,
-  [dir="rtl"] p,
-  [dir="rtl"] span,
-  [dir="rtl"] button,
-  [dir="rtl"] a,
-  [dir="rtl"] input,
-  [dir="rtl"] select,
-  [dir="rtl"] textarea,
-  [dir="rtl"] label,
-  .font-urdu {
-    font-family: var(--font-urdu);
-  }
-
-  [dir="rtl"] body {
-    line-height: 1.75;
-  }
-
-  [dir="rtl"] h1,
-  [dir="rtl"] h2,
-  [dir="rtl"] h3,
-  [dir="rtl"] h4 {
-    line-height: 1.55;
-  }
-
-  [dir="rtl"] button,
-  [dir="rtl"] input,
-  [dir="rtl"] select,
-  [dir="rtl"] textarea {
-    line-height: 1.65;
   }
 
   button,

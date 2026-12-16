@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Building2, Check, Copy, QrCode, UserCheck } from 'lucide-react';
-import { useLanguage } from '../contexts/LanguageContext';
 import type { BusinessSettings } from '../types';
 import { getActiveOnlinePaymentConfig } from '../utils/calculations';
 
@@ -15,7 +14,6 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
   largeQr = false,
   className = '',
 }) => {
-  const { lang, t } = useLanguage();
   const [copiedField, setCopiedField] = useState<'number' | 'till' | null>(null);
   const config = getActiveOnlinePaymentConfig(settings);
 
@@ -42,16 +40,10 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
           ) : (
             <UserCheck className="w-4 h-4 shrink-0" />
           )}
-          <span>{t.paymentDetailsCardTitle}</span>
+          <span>Bank Transfer Details</span>
         </div>
         <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-[#15803d]">
-          {config.mode === 'business'
-            ? lang === 'ur'
-              ? 'بزنس اکاؤنٹ / QR'
-              : 'Business QR'
-            : lang === 'ur'
-            ? 'پرسنل اکاؤنٹ'
-            : 'Personal Account'}
+          {config.mode === 'business' ? 'Business Bank / QR' : 'Bank Account'}
         </span>
       </div>
 
@@ -59,7 +51,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
         <div className="space-y-3">
           {config.businessName && (
             <div className="text-xs text-[#5C665F]">
-              <span>{t.businessNameLabel}: </span>
+              <span>Business Name: </span>
               <strong className="text-sm text-[#1A201C]">{config.businessName}</strong>
             </div>
           )}
@@ -76,7 +68,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
               />
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C665F]">
                 <QrCode className="w-3.5 h-3.5 text-[#15803d]" />
-                <span>{t.scanQrLabel}</span>
+                <span>Scan QR to pay via Bank App</span>
               </span>
             </div>
           )}
@@ -84,7 +76,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
           {config.tillId && (
             <div className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded-xl px-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-[11px] text-[#5C665F]">{t.tillIdLabel}</div>
+                <div className="text-[11px] text-[#5C665F]">IBAN / Till ID</div>
                 <div className="font-mono text-sm font-bold text-[#1A201C] tabular-nums truncate">
                   {config.tillId}
                 </div>
@@ -97,12 +89,12 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
                 {copiedField === 'till' ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>{t.copied}</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{t.copyNumber}</span>
+                    <span>Copy</span>
                   </>
                 )}
               </button>
@@ -112,7 +104,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
           {config.accountNumber && (
             <div className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded-xl px-3 py-2">
               <div className="min-w-0">
-                <div className="text-[11px] text-[#5C665F]">{t.accountNumberLabel}</div>
+                <div className="text-[11px] text-[#5C665F]">Account Number</div>
                 <div className="font-mono text-sm font-bold text-[#1A201C] tabular-nums truncate">
                   {config.accountNumber}
                 </div>
@@ -125,12 +117,12 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
                 {copiedField === 'number' ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>{t.copied}</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{t.copyNumber}</span>
+                    <span>Copy</span>
                   </>
                 )}
               </button>
@@ -139,9 +131,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
 
           {!hasBusinessDetails && (
             <p className="text-xs text-amber-800">
-              {lang === 'ur'
-                ? 'آن لائن ادائیگی کی تفصیلات جلد شامل کی جائیں گی۔'
-                : 'Business payment QR details have not been added yet.'}
+              Business bank payment details have not been added yet.
             </p>
           )}
         </div>
@@ -149,7 +139,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
         <div className="space-y-2.5">
           {config.accountName && (
             <div className="text-xs text-[#5C665F]">
-              <span>{t.accountHolderLabel}: </span>
+              <span>Account Holder: </span>
               <strong className="text-sm text-[#1A201C]">{config.accountName}</strong>
             </div>
           )}
@@ -157,7 +147,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
           {config.accountNumber && (
             <div className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded-xl px-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-[11px] text-[#5C665F]">{t.accountNumberLabel}</div>
+                <div className="text-[11px] text-[#5C665F]">Account Number</div>
                 <div className="font-mono text-base font-extrabold text-[#1A201C] tabular-nums truncate">
                   {config.accountNumber}
                 </div>
@@ -170,12 +160,12 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
                 {copiedField === 'number' ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>{t.copied}</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{t.copyNumber}</span>
+                    <span>Copy</span>
                   </>
                 )}
               </button>
@@ -184,9 +174,7 @@ export const OnlinePaymentDetailsCard: React.FC<OnlinePaymentDetailsCardProps> =
 
           {!hasPersonalDetails && (
             <p className="text-xs text-amber-800">
-              {lang === 'ur'
-                ? 'اکاؤنٹ کی تفصیلات جلد شامل کی جائیں گی۔'
-                : 'Personal account details have not been configured yet.'}
+              Bank account details have not been configured yet.
             </p>
           )}
         </div>

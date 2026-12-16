@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, MessageCircle, Plus, Search, UserPlus, X } from 'lucide-react';
-import type { Language } from '../../../contexts/LanguageContext';
 import type {
   CustomerCredit,
   CustomerCreditPayment,
@@ -13,8 +12,8 @@ import {
   getTodayDateKey,
   isPuranaUdhaar,
 } from '../../../utils/calculations';
+import { formatRs, formatShortDate } from '../../../utils/labels';
 import { saveCustomerCredit, saveSupplier } from '../../../lib/apiService';
-import { formatRs, formatShortDate, KHATA_TEXT } from './khataI18n';
 import { KhataPartyLedgerView, type SelectedParty } from './KhataPartyLedgerView';
 
 interface KhataPartiesTabProps {
@@ -23,12 +22,11 @@ interface KhataPartiesTabProps {
   suppliers: Supplier[];
   purchases: Purchase[];
   supplierPayments: SupplierPayment[];
-  lang: Language;
   onRefresh: () => Promise<void>;
 }
 
 type PartyKind = 'customers' | 'suppliers';
-type PartyFilter = 'all' | 'lene' | 'dene' | 'purana';
+type PartyFilter = 'all' | 'receivable' | 'payable' | 'overdue';
 
 interface CustomerPartyRow {
   key: string;
@@ -37,7 +35,7 @@ interface CustomerPartyRow {
   balance: number;
   lastDateKey: string;
   oldestPendingDateKey: string;
-  isPurana: boolean;
+  isOverdue: boolean;
   credits: CustomerCredit[];
   payments: CustomerCreditPayment[];
 }
@@ -54,10 +52,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
   suppliers,
   purchases,
   supplierPayments,
-  lang,
   onRefresh,
 }) => {
-  const t = KHATA_TEXT[lang];
   const today = getTodayDateKey();
   const [partyKind, setPartyKind] = useState<PartyKind>('customers');
   const [filter, setFilter] = useState<PartyFilter>('all');
@@ -88,7 +84,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           balance: 0,
           lastDateKey: c.dateKey,
           oldestPendingDateKey: '',
-          isPurana: false,
+          isOverdue: false,
           credits: [],
           payments: [],
         };
@@ -114,7 +110,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
     return Array.from(map.values())
       .map((r) => ({
         ...r,
-        isPurana: r.balance > 0 && isPuranaUdhaar(r.oldestPendingDateKey, today),
+        isOverdue: r.balance > 0 && isPuranaUdhaar(r.oldestPendingDateKey, today),
       }))
       .sort((a, b) => b.balance - a.balance || b.lastDateKey.localeCompare(a.lastDateKey));
   }, [credits, creditPayments, today]);
@@ -135,22 +131,21 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           purchases: sPurchases,
           payments: sPayments,
           lastDateKey,
-          isPurana: s.balance > 0 && isPuranaUdhaar(oldestDateKey, today),
+          isOverdue: s.balance > 0 && isPuranaUdhaar(oldestDateKey, today),
         };
       })
       .sort((a, b) => b.supplier.balance - a.supplier.balance || a.supplier.name.localeCompare(b.supplier.name));
   }, [suppliers, purchases, supplierPayments, today]);
 
-  const totalLeneHain = useMemo(
+  const totalToReceive = useMemo(
     () => customerParties.reduce((s, c) => s + Math.max(0, c.balance), 0),
     [customerParties]
   );
-  const totalDeneHain = useMemo(
+  const totalToPay = useMemo(
     () => supplierRows.reduce((s, r) => s + Math.max(0, Math.round(r.supplier.balance)), 0),
     [supplierRows]
   );
 
-  // Resolve active selected party live from latest props so updates reflect immediately
   const activeParty: SelectedParty | null = useMemo(() => {
     if (!selectedPartyRef) return null;
     if (selectedPartyRef.kind === 'customer') {
@@ -179,7 +174,6 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
     return (
       <KhataPartyLedgerView
         party={activeParty}
-        lang={lang}
         onBack={() => setSelectedPartyRef(null)}
         onSaved={onRefresh}
       />
@@ -192,9 +186,9 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
     if (q && !c.name.toLowerCase().includes(q) && !c.phone.toLowerCase().includes(q)) {
       return false;
     }
-    if (filter === 'lene') return c.balance > 0;
-    if (filter === 'dene') return c.balance < 0;
-    if (filter === 'purana') return c.isPurana;
+    if (filter === 'receivable') return c.balance > 0;
+    if (filter === 'payable') return c.balance < 0;
+    if (filter === 'overdue') return c.isOverdue;
     return true;
   });
 
@@ -202,9 +196,9 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
     if (q && !r.supplier.name.toLowerCase().includes(q) && !r.supplier.phone.toLowerCase().includes(q)) {
       return false;
     }
-    if (filter === 'lene') return r.supplier.balance < 0;
-    if (filter === 'dene') return r.supplier.balance > 0;
-    if (filter === 'purana') return r.isPurana;
+    if (filter === 'receivable') return r.supplier.balance < 0;
+    if (filter === 'payable') return r.supplier.balance > 0;
+    if (filter === 'overdue') return r.isOverdue;
     return true;
   });
 
@@ -227,7 +221,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           amountDue: opening,
           amountPaid: 0,
           balance: opening,
-          note: newNote.trim() || 'Opening Udhaar',
+          note: newNote.trim() || 'Opening Credit',
           dateKey: today,
         });
       } else {
@@ -257,25 +251,24 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top 2-Box DigiKhata Summary Header (Green vs Red) */}
+      {/* Top 2-Box Summary Header (To Receive vs To Pay) */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => {
             setPartyKind('customers');
-            setFilter('lene');
+            setFilter('receivable');
           }}
           className="rounded-2xl border border-emerald-200 bg-white p-4 text-left transition hover:border-[#16A34A]"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {t.maineLeneHain}
+            To Receive (Customers)
           </p>
           <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#16A34A] tabular-nums">
-            {formatRs(totalLeneHain)}
+            {formatRs(totalToReceive)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            {customerParties.filter((c) => c.balance > 0).length}{' '}
-            {lang === 'ur' ? 'کسٹمرز' : 'customers'}
+            {customerParties.filter((c) => c.balance > 0).length} customers
           </p>
         </button>
 
@@ -283,19 +276,18 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           type="button"
           onClick={() => {
             setPartyKind('suppliers');
-            setFilter('dene');
+            setFilter('payable');
           }}
           className="rounded-2xl border border-red-200 bg-white p-4 text-left transition hover:border-[#DC2626]"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {t.maineDeneHain}
+            To Pay (Suppliers)
           </p>
           <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#DC2626] tabular-nums">
-            {formatRs(totalDeneHain)}
+            {formatRs(totalToPay)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            {supplierRows.filter((s) => s.supplier.balance > 0).length}{' '}
-            {lang === 'ur' ? 'آڑھتی' : 'suppliers'}
+            {supplierRows.filter((s) => s.supplier.balance > 0).length} suppliers
           </p>
         </button>
       </div>
@@ -315,7 +307,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {t.customers} ({customerParties.length})
+            Customers ({customerParties.length})
           </button>
           <button
             type="button"
@@ -329,7 +321,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {t.suppliers} ({supplierRows.length})
+            Suppliers ({supplierRows.length})
           </button>
         </div>
 
@@ -342,7 +334,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
         >
           <UserPlus className="h-4 w-4" />
-          {t.addParty}
+          {partyKind === 'customers' ? 'Add Customer' : 'Add Supplier'}
         </button>
       </div>
 
@@ -354,7 +346,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.searchParties}
+            placeholder="Search by name or phone..."
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#16A34A] focus:outline-none"
           />
         </div>
@@ -362,10 +354,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: 'all', label: t.filterAll },
-              { id: 'lene', label: t.filterLene },
-              { id: 'dene', label: t.filterDene },
-              { id: 'purana', label: t.filterPurana },
+              { id: 'all', label: 'All' },
+              { id: 'receivable', label: 'To Receive' },
+              { id: 'payable', label: 'To Pay' },
+              { id: 'overdue', label: '15d+ Overdue' },
             ] as const
           ).map((chip) => (
             <button
@@ -384,12 +376,12 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         </div>
       </div>
 
-      {/* Party List (Mobile-First Full-Width Tappable Cards) */}
+      {/* Party List */}
       <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white overflow-hidden">
         {partyKind === 'customers' ? (
           filteredCustomers.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              {lang === 'ur' ? 'کوئی کسٹمر کھاتہ نہیں ملا' : 'No matching customer khata found.'}
+              No matching customer accounts found.
             </div>
           ) : (
             filteredCustomers.map((c) => {
@@ -418,7 +410,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-bold text-slate-900">{c.name}</p>
-                        {c.isPurana && (
+                        {c.isOverdue && (
                           <span className="shrink-0 text-[10px] font-bold text-[#DC2626]">
                             15d+
                           </span>
@@ -445,7 +437,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                         {formatRs(c.balance)}
                       </p>
                       <p className="text-[10px] font-medium text-slate-400">
-                        {c.balance > 0 ? t.filterLene : t.settled}
+                        {c.balance > 0 ? 'To Receive' : 'Settled'}
                       </p>
                     </button>
 
@@ -455,7 +447,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-[#16A34A] hover:bg-emerald-100"
-                        title={t.whatsappRemind}
+                        title="Send WhatsApp Reminder"
                         aria-label={`WhatsApp reminder for ${c.name}`}
                       >
                         <MessageCircle className="h-4 w-4" />
@@ -477,7 +469,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           )
         ) : filteredSuppliers.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            {lang === 'ur' ? 'کوئی آڑھتی / سپلائر نہیں ملا' : 'No matching Mandi supplier found.'}
+            No matching Mandi suppliers found.
           </div>
         ) : (
           filteredSuppliers.map((r) => {
@@ -497,12 +489,12 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate text-sm font-bold text-slate-900">{r.supplier.name}</p>
-                      {r.isPurana && (
+                      {r.isOverdue && (
                         <span className="shrink-0 text-[10px] font-bold text-[#DC2626]">15d+</span>
                       )}
                     </div>
                     <p className="truncate text-xs text-slate-500 tabular-nums">
-                      {r.supplier.phone || 'Mandi Aarhti'}
+                      {r.supplier.phone || 'Mandi Supplier'}
                       {r.lastDateKey ? ` · ${formatShortDate(r.lastDateKey)}` : ''}
                     </p>
                   </div>
@@ -522,7 +514,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                       {formatRs(Math.abs(bal))}
                     </p>
                     <p className="text-[10px] font-medium text-slate-400">
-                      {bal > 0 ? t.filterDene : bal < 0 ? t.filterLene : t.settled}
+                      {bal > 0 ? 'To Pay' : bal < 0 ? 'Advance' : 'Settled'}
                     </p>
                   </div>
                   <ChevronRight className="h-5 w-5 text-slate-300" />
@@ -542,12 +534,13 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           >
             <div className="flex items-center justify-between">
               <h4 className="text-base font-extrabold text-slate-900">
-                {partyKind === 'customers' ? 'Add Customer Khata' : 'Add Mandi Supplier'}
+                {partyKind === 'customers' ? 'Add Customer Account' : 'Add Mandi Supplier'}
               </h4>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+                aria-label="Close"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -566,7 +559,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 required
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder={partyKind === 'customers' ? 'e.g. Haji Rashid' : 'e.g. Chacha Bashir Aarhti'}
+                placeholder={partyKind === 'customers' ? 'e.g. Haji Rashid' : 'e.g. Bashir Mandi Supplier'}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
               />
             </div>
@@ -619,7 +612,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               className="flex w-full min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] py-3 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
-              {savingNew ? t.saving : t.addParty}
+              {savingNew ? 'Saving...' : partyKind === 'customers' ? 'Add Customer' : 'Add Supplier'}
             </button>
           </form>
         </div>

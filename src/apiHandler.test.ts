@@ -2973,19 +2973,20 @@ test('DigiKhata Zero-Double-Entry Auto-Sync: Order -> Cashbook idempotency, Jazz
   assert.equal(salBody.peshgiDeducted, 400);
   assert.equal(salBody.netCashPaid, 600);
 
-  // Verify Cashbook has peshgi (400 cash out) + salary net paid (600 jazzcash out) = exact 1000 total staff outflow!
+  // Verify Cashbook has peshgi (400 cash out) + salary net paid (600 folded to bank out) = exact 1000 total staff outflow!
   cbRes = await handleApiRequest(
     new Request(`https://tokra.test/api/admin/cashbook?dateKey=${today}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     }),
     env
   );
-  cbData = (await cbRes.json()) as typeof cbData;
-  // JazzCash net = +3500 (sale) - 600 (salary net) = 2900
-  assert.equal(cbData.liveWallet.jazzCashBalance, 2900);
-  // Easypaisa net = -500 (expense)
-  assert.equal(cbData.liveWallet.easypaisaBalance, -500);
-  assert.equal(cbData.liveWallet.digitalWalletBalance, 2400);
+  const cbWalletData = (await cbRes.json()) as {
+    liveWallet: { totalBankBalance: number; gallaCashInHand: number };
+  };
+  // Legacy jazzcash/easypaisa normalize cleanly into the single Bank account:
+  // Bank net = +3500 (sale) - 500 (expense) - 600 (salary net) = 2400
+  assert.equal(cbWalletData.liveWallet.totalBankBalance, 2400);
+  assert.equal(cbWalletData.liveWallet.gallaCashInHand, -400);
 
   // 4. Analytics returns channelComparison & itemWiseProfit
   const anaRes = await handleApiRequest(
@@ -3004,6 +3005,287 @@ test('DigiKhata Zero-Double-Entry Auto-Sync: Order -> Cashbook idempotency, Jazz
   assert.equal(anaBody.overview.channelComparison.length, 3);
   assert.ok(anaBody.overview.itemWiseProfit.length >= 1);
 });
+
+test('Tijori Workspace: Capital in/reinvest/out bounds, 2-Week Partner Over-Withdrawal Carry-Forward & Owner-Only Qarz Deduction', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.211');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  const week1Date = '2026-12-11';
+  const week2Date = '2026-12-18';
+
+  // 1. Add active Partner (20% share)
+  const addPartnerRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/staff-partners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Usman Partner',
+        role: 'partner',
+        payType: 'profit_share',
+        sharePercentOrSalary: 20,
+        status: 'active',
+        partnerSlot: 'partner_1',
+      }),
+    }),
+    env
+  );
+  assert.equal(addPartnerRes.status, 201);
+  const partner = ((await addPartnerRes.json()) as { member: { id: string; personName: string } }).member;
+
+  // 2. Capital Management: Fresh Investment (+50,000 Cash) -> updates Cash in Hand AND Total Invested Capital
+  const capInRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'in',
+        amount: 50000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-08',
+        note: 'Starting Capital',
+      }),
+    }),
+    env
+  );
+  assert.equal(capInRes.status, 201);
+
+  // Attempting to withdraw MORE than invested capital (60,000 > 50,000) MUST fail with 400
+  const capOutTooHigh = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'out',
+        amount: 60000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-08',
+      }),
+    }),
+    env
+  );
+  assert.equal(capOutTooHigh.status, 400);
+
+  // Valid Capital Withdrawal (10,000 Cash) -> Capital = 40,000, Cash in Hand = 40,000
+  const capOutOk = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'out',
+        amount: 10000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-09',
+        note: 'Partial Capital Return',
+      }),
+    }),
+    env
+  );
+  assert.equal(capOutOk.status, 201);
+
+  // 3. Add Owner Qarz (Personal Loan of Rs 15,000 placed in Personal Only so business cash stays exact)
+  const addLoanRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/owner-loans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        lenderName: 'Uncle Tariq',
+        totalAmount: 15000,
+        depositMode: 'personal',
+        dateKey: '2026-12-09',
+        note: 'Personal borrowing',
+      }),
+    }),
+    env
+  );
+  assert.equal(addLoanRes.status, 201);
+  const ownerLoan = ((await addLoanRes.json()) as { loan: { id: string } }).loan;
+
+  // 4. Week 1 Profit = Rs 30,000 (Offline cash sale Rs 30,000) ->
+  //    10% Business Reserve = Rs 3,000 | Partner (20%) = Rs 6,000 | Owner (70%) = Rs 21,000
+  const sale1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        channel: 'offline_dukaan',
+        amount: 30000,
+        paymentMethod: 'cash',
+        dateKey: week1Date,
+        note: 'Week 1 Cash Sales',
+      }),
+    }),
+    env
+  );
+  assert.equal(sale1Res.status, 201);
+
+  // Partner withdraws Rs 10,000 mid-week (exceeding Rs 6,000 share by Rs 4,000!)
+  const wdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/partner-withdrawals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: partner.id,
+        personName: partner.personName,
+        role: 'partner',
+        amount: 10000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-10',
+        note: 'Mid-week personal withdrawal',
+      }),
+    }),
+    env
+  );
+  assert.equal(wdRes.status, 201);
+
+  // Check workspace BEFORE Week 1 settlement:
+  // Cash in Hand = 40,000 (net capital) + 30,000 (sale) - 10,000 (partner withdrawal) = 60,000
+  let wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${week1Date}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(wsRes.status, 200);
+  let ws = (await wsRes.json()) as {
+    cashInHand: number;
+    bankBalance: number;
+    businessReserveFund: number;
+    totalInvestedCapital: number;
+    partnerAccounts: Array<{
+      personId: string;
+      role: string;
+      previousCarryForward: number;
+      weeklyProfitShare: number;
+      withdrawalsThisWeek: number;
+      netPayableThisWeek: number;
+      nextCarryForwardIfUnpaid: number;
+      currentRunningBalance: number;
+    }>;
+    ownerLoans: Array<{ id: string; repaidAmount: number; remainingBalance: number }>;
+  };
+  assert.equal(ws.cashInHand, 60000);
+  assert.equal(ws.totalInvestedCapital, 40000);
+  const p1Before = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
+  assert.equal(p1Before.weeklyProfitShare, 6000);
+  assert.equal(p1Before.withdrawalsThisWeek, 10000);
+  assert.equal(p1Before.netPayableThisWeek, 0);
+  assert.equal(p1Before.nextCarryForwardIfUnpaid, -4000);
+
+  // Settle Week 1 Friday:
+  // - Owner pays Rs 3,000 Qarz from Owner Profit Share (via Cash)
+  // - Owner leaves remaining profit in Running Account (carry_forward) so we can test Reinvest Profit next!
+  const settle1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/friday-hisab/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        periodEnd: week1Date,
+        ownerQarzRepayment: 3000,
+        ownerQarzLoanId: ownerLoan.id,
+        ownerQarzPayMode: 'cash',
+        payoutMethod: 'cash',
+        partnerDispositions: {
+          owner: 'carry_forward',
+          [partner.id]: 'payout',
+        },
+        note: 'Week 1 Friday Settlement',
+      }),
+    }),
+    env
+  );
+  assert.equal(settle1Res.status, 201);
+
+  // Verify after Week 1 Settlement:
+  // - 10% Reserve Fund = Rs 3,000 (UNTOUCHED by Owner Qarz, transferred Galla -> Bank)
+  // - Partner 2 (Hafiz Akraam, 20%) paid Rs 6,000 Cash (UNTOUCHED by Owner Qarz!)
+  // - Owner Qarz remaining = 15,000 - 3,000 = 12,000
+  // - Cash in Hand = 60,000 - 3,000 (Qarz) - 3,000 (10% Reserve -> Bank) - 6,000 (Partner 2 payout) = 48,000
+  // - Bank Balance = +3,000 (10% Reserve received into Bank)
+  // - Partner 1 carry-forward balance = -4,000
+  wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${week1Date}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  ws = (await wsRes.json()) as typeof ws;
+  assert.equal(ws.businessReserveFund, 3000);
+  assert.equal(ws.cashInHand, 48000);
+  assert.equal(ws.bankBalance, 3000);
+  assert.equal(ws.ownerLoans[0].repaidAmount, 3000);
+  assert.equal(ws.ownerLoans[0].remainingBalance, 12000);
+  const p1AfterW1 = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
+  assert.equal(p1AfterW1.currentRunningBalance, -4000);
+  const p2AfterW1 = ws.partnerAccounts.find((a) => a.personId === 'partner_2')!;
+  assert.equal(p2AfterW1.currentRunningBalance, 0); // Earned 6,000 and paid out 6,000 cleanly
+
+  // 5. Reinvest Profit into Capital: Owner reinvests Rs 5,000 from Profit Balance ->
+  //    Total Invested Capital increases 40,000 -> 45,000, while Cash (48,000) & Bank (3,000) MUST NOT CHANGE (ZERO double-counting!)
+  const reinvestRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'reinvest',
+        amount: 5000,
+        paymentMethod: 'cash',
+        dateKey: '2026-12-12',
+        note: 'Reinvest Week 1 Profit',
+      }),
+    }),
+    env
+  );
+  assert.equal(reinvestRes.status, 201);
+
+  // 6. Week 2 Profit = Rs 35,000 -> Partner (20%) = Rs 7,000 + (-Rs 4,000 carry-forward) = Rs 3,000 net payable!
+  const sale2Res = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        channel: 'offline_dukaan',
+        amount: 35000,
+        paymentMethod: 'cash',
+        dateKey: week2Date,
+        note: 'Week 2 Cash Sales',
+      }),
+    }),
+    env
+  );
+  assert.equal(sale2Res.status, 201);
+
+  wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${week2Date}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  ws = (await wsRes.json()) as typeof ws;
+  // Capital grew to 45,000, Cash grew ONLY by Week 2 sales (48,000 + 35,000 = 83,000; Bank stays 3,000 — zero double-count from reinvest!)
+  assert.equal(ws.totalInvestedCapital, 45000);
+  assert.equal(ws.cashInHand, 83000);
+  assert.equal(ws.bankBalance, 3000);
+
+  const p1Week2 = ws.partnerAccounts.find((a) => a.personId === partner.id)!;
+  assert.equal(p1Week2.previousCarryForward, -4000);
+  assert.equal(p1Week2.weeklyProfitShare, 7000);
+  assert.equal(p1Week2.netPayableThisWeek, 3000);
+});
+
 
 
 

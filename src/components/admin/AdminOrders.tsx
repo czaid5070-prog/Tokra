@@ -27,7 +27,7 @@ import {
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../../utils/calculations';
-import { getOrderStatusLabel } from '../../utils/i18n';
+import { getOrderStatusLabel } from '../../utils/labels';
 
 interface AdminOrdersProps {
   orders: Order[];
@@ -229,7 +229,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   STATUS_BADGE_MAP[order.status] ?? STATUS_BADGE_MAP.pending
                 }`}
               >
-                {getOrderStatusLabel(order.status, 'en')}
+                {getOrderStatusLabel(order.status)}
               </span>
               {order.isUrgent && (
                 <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-bold">
@@ -317,13 +317,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             >
               <span className="text-gray-900 font-medium truncate">
                 {item.nameEn}
-                {item.nameUr ? (
-                  <span className="font-urdu text-gray-500 font-normal ms-1.5" dir="rtl">
-                    {item.nameUr}
-                  </span>
-                ) : null}
                 <span className="text-gray-500 ms-1.5 font-normal">
-                  × {formatQtyLabel(item.qty, item.unit, 'en')}
+                  × {formatQtyLabel(item.qty, item.unit)}
                 </span>
               </span>
               <span className="font-semibold text-gray-900 tabular-nums shrink-0">

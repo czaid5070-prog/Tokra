@@ -1,14 +1,12 @@
-// v3 - Tokra Phase 1 Types (No colonies, no sub-admins, simplified statuses & payments)
-export type Language = 'en' | 'ur';
-
+// v4 - Tokra English-only, 2-Channel (Cash & Bank) Types
 export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal' | 'fruits';
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
 export type DeliverySlot = 'morning' | 'evening' | 'urgent';
 export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
 export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid' | 'credit';
-export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'jazzcash' | 'easypaisa' | 'udhaar' | '';
-export type PaymentChannel = 'cash' | 'bank' | 'jazzcash' | 'easypaisa';
+export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'udhaar' | '';
+export type PaymentChannel = 'cash' | 'bank';
 export type CashbookDirection = 'in' | 'out';
 export type AttendanceStatus = 'present' | 'half_day' | 'absent';
 export type StaffAttendanceStatus = AttendanceStatus;
@@ -322,9 +320,7 @@ export interface LiveWalletSnapshot {
   totalBankBalance: number;
   investmentBucketBalance: number;
   cashFlowBankBalance: number;
-  jazzCashBalance?: number;
-  easypaisaBalance?: number;
-  digitalWalletBalance?: number;
+  businessReserveFundBalance?: number;
   lenaHaiCustomerUdhaar: number;
   denaHaiSupplierUdhaar: number;
   denaHaiOwnerQarz: number;
@@ -638,4 +634,120 @@ export interface ReviewsResponse<T extends CustomerReview = CustomerReview> {
   averageRating: number;
   totalReviews: number;
 }
+
+export type CapitalTxType = 'in' | 'reinvest' | 'out';
+
+export interface CapitalTransaction {
+  id: string;
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  txType: CapitalTxType;
+  amount: number;
+  paymentMethod: PaymentChannel;
+  dateKey: string;
+  note: string;
+  createdAt?: string;
+}
+
+export interface PersonCapitalSummary {
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  totalAdded: number;
+  totalReinvested: number;
+  totalWithdrawn: number;
+  netInvestedCapital: number;
+}
+
+export type PartnerLedgerEntryType =
+  | 'profit_share'
+  | 'withdrawal'
+  | 'reinvest'
+  | 'qarz_deduction'
+  | 'payout';
+
+export interface PartnerLedgerEntry {
+  id: string;
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  entryType: PartnerLedgerEntryType;
+  amount: number;
+  paymentMethod: PaymentChannel;
+  settlementId: string;
+  dateKey: string;
+  note: string;
+  createdAt?: string;
+}
+
+export interface PartnerRunningLedgerRow extends PartnerLedgerEntry {
+  delta: number;
+  runningBalance: number;
+}
+
+export interface PartnerAccountSummary {
+  personId: string;
+  personName: string;
+  role: TeamRole;
+  partnerSlot?: PartnerSlot;
+  sharePercent: number;
+  active: boolean;
+  previousCarryForward: number;
+  weeklyProfitShare: number;
+  withdrawalsThisWeek: number;
+  netPayableThisWeek: number;
+  nextCarryForwardIfUnpaid: number;
+  currentRunningBalance: number;
+  totalProfitEarned: number;
+  totalWithdrawn: number;
+  totalReinvested: number;
+  totalQarzDeducted: number;
+  totalPaidOut: number;
+  ledger: PartnerRunningLedgerRow[];
+}
+
+export type OwnerLoanDepositMode = 'cash' | 'bank' | 'personal';
+export type OwnerLoanRepaymentSource = 'profit_share' | 'cash' | 'bank';
+
+export interface OwnerLoan {
+  id: string;
+  lenderName: string;
+  phone: string;
+  totalAmount: number;
+  repaidAmount: number;
+  remainingBalance: number;
+  depositMode: OwnerLoanDepositMode;
+  dateKey: string;
+  note: string;
+  createdAt?: string;
+}
+
+export interface OwnerLoanRepayment {
+  id: string;
+  loanId: string;
+  lenderName: string;
+  amount: number;
+  source: OwnerLoanRepaymentSource;
+  settlementId: string;
+  dateKey: string;
+  note: string;
+  createdAt?: string;
+}
+
+export interface TijoriWorkspaceSnapshot {
+  cashInHand: number;
+  bankBalance: number;
+  businessReserveFund: number;
+  totalInvestedCapital: number;
+  capitalByPerson: PersonCapitalSummary[];
+  capitalTransactions: CapitalTransaction[];
+  partnerAccounts: PartnerAccountSummary[];
+  ownerLoans: OwnerLoan[];
+  ownerLoanRepayments: OwnerLoanRepayment[];
+  totalOwnerLoansRemaining: number;
+  fridayHisab: FridayHisabSummary;
+  liveWallet: LiveWalletSnapshot;
+}
+
 

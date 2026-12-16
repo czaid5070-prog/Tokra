@@ -1,12 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  Camera,
-  FileText,
-  MessageCircle,
-  X,
-} from 'lucide-react';
-import type { Language } from '../../../contexts/LanguageContext';
+import { ArrowLeft, Camera, FileText, MessageCircle, X } from 'lucide-react';
 import type {
   CustomerCredit,
   CustomerCreditPayment,
@@ -21,6 +14,13 @@ import {
   getTodayDateKey,
   type PartyChatEntry,
 } from '../../../utils/calculations';
+import {
+  formatEntryTime,
+  formatRs,
+  formatShortDate,
+  getPaymentMethodLabel,
+  paymentModeTextClass,
+} from '../../../utils/labels';
 import { compressImageFile } from '../../../utils/imageCompress';
 import {
   addPurchaseAndUpdateSupplier,
@@ -28,14 +28,6 @@ import {
   recordSupplierPayment,
   saveCustomerCredit,
 } from '../../../lib/apiService';
-import {
-  formatEntryTime,
-  formatRs,
-  formatShortDate,
-  KHATA_TEXT,
-  paymentModeLabel,
-  paymentModeTextClass,
-} from './khataI18n';
 import { KhataStatementModal } from './KhataStatementModal';
 
 export interface SelectedCustomerParty {
@@ -58,25 +50,20 @@ export type SelectedParty = SelectedCustomerParty | SelectedSupplierParty;
 
 interface KhataPartyLedgerViewProps {
   party: SelectedParty;
-  lang: Language;
   onBack: () => void;
   onSaved: () => Promise<void>;
 }
 
-const PAYMENT_MODES: { value: PaymentChannel; en: string; ur: string }[] = [
-  { value: 'cash', en: 'Cash', ur: 'نقد کیش' },
-  { value: 'bank', en: 'Bank', ur: 'بینک' },
-  { value: 'jazzcash', en: 'JazzCash', ur: 'جاز کیش' },
-  { value: 'easypaisa', en: 'Easypaisa', ur: 'ایزی پیسہ' },
+const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank', label: 'Bank' },
 ];
 
 export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   party,
-  lang,
   onBack,
   onSaved,
 }) => {
-  const t = KHATA_TEXT[lang];
   const [drawerSide, setDrawerSide] = useState<'gave' | 'got' | null>(null);
   const [amount, setAmount] = useState('');
   const [paidNow, setPaidNow] = useState('');
@@ -110,7 +97,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           createdAt: c.updatedAt,
           side: 'gave' as const,
           amount: Math.round(c.amountDue),
-          note: c.note || (c.orderId ? `Online Order` : 'Udhaar'),
+          note: c.note || (c.orderId ? 'Online Order' : 'Credit / Udhaar'),
           receiptImage: c.receiptImage,
         })),
         ...party.payments.map((p) => ({
@@ -120,7 +107,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           side: 'got' as const,
           amount: Math.round(p.amount),
           paymentMode: p.paymentMethod,
-          note: p.note || 'Vasooli',
+          note: p.note || 'Payment Received',
           receiptImage: p.receiptImage,
         })),
       ];
@@ -238,7 +225,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             amountDue: amt,
             amountPaid: 0,
             balance: amt,
-            note: note.trim() || 'Udhaar entry',
+            note: note.trim() || 'Credit entry',
             receiptImage,
             dateKey,
           });
@@ -249,7 +236,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             amount: amt,
             paymentMethod: paymentMode,
             dateKey,
-            note: note.trim() || 'Vasooli received',
+            note: note.trim() || 'Customer payment received',
             receiptImage,
             logToCashbook,
           });
@@ -277,7 +264,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           await addPurchaseAndUpdateSupplier(purId, {
             dateKey,
             productId: '',
-            vegetableName: itemName.trim() || 'Mandi Maal',
+            vegetableName: itemName.trim() || 'Mandi Stock',
             kgBought: 1,
             ratePerKg: amt,
             totalAmount: amt,
@@ -303,7 +290,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
 
   return (
     <div className="flex flex-col min-h-[72vh] rounded-2xl border border-slate-200 bg-[#F7F9F8] overflow-hidden">
-      {/* Sticky Chat Header */}
+      {/* Sticky Ledger Header */}
       <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -336,11 +323,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               {formatRs(Math.abs(closingBalance))}
             </p>
             <p className="text-[10px] font-semibold text-slate-500">
-              {closingBalance === 0
-                ? t.settled
-                : isReceivable
-                ? t.maineLeneHain
-                : t.maineDeneHain}
+              {closingBalance === 0 ? 'Settled' : isReceivable ? 'To Receive' : 'To Pay'}
             </p>
           </div>
 
@@ -361,42 +344,37 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             type="button"
             onClick={() => setShowStatement(true)}
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
-            title={t.pdfStatement}
-            aria-label={t.pdfStatement}
+            title="PDF / Print Statement"
+            aria-label="PDF / Print Statement"
           >
             <FileText className="h-5 w-5" />
           </button>
         </div>
       </div>
 
-      {/* WhatsApp-Style Chat Timeline */}
+      {/* Chronological Ledger Timeline */}
       <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3">
         {ledgerEntries.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm font-medium text-slate-500">
-              {lang === 'ur' ? 'ابھی تک کوئی اندراج نہیں' : 'No transactions yet'}
-            </p>
+            <p className="text-sm font-medium text-slate-500">No transactions yet</p>
             <p className="mt-1 text-xs text-slate-400">
-              {lang === 'ur'
-                ? 'نیچے دیے گئے بٹن سے پہلا اندراج شامل کریں'
-                : 'Use MAINE DIYE or MAINE LIYE below to log the first entry.'}
+              {party.kind === 'customer'
+                ? 'Use Give Credit or Receive Payment below to record the first entry.'
+                : 'Use Pay Supplier or Add Stock Bill below to record the first entry.'}
             </p>
           </div>
         ) : (
           ledgerEntries.map((entry) => {
             const isGave = entry.side === 'gave';
-            const isGreen =
-              party.kind === 'customer' ? !isGave : isGave;
+            const isGreen = party.kind === 'customer' ? !isGave : isGave;
             const label =
               party.kind === 'customer'
                 ? isGave
-                  ? t.maineDiye
-                  : t.maineLiye
+                  ? 'Credit Given'
+                  : 'Payment Received'
                 : isGave
-                ? t.maineDiye
-                : lang === 'ur'
-                ? 'مال لیا'
-                : 'Maal Bought';
+                ? 'Paid Supplier'
+                : 'Stock Bill';
 
             return (
               <div
@@ -454,15 +432,14 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     </span>
                     {entry.paymentMode && (
                       <span className={`font-semibold ${paymentModeTextClass(entry.paymentMode)}`}>
-                        {paymentModeLabel(entry.paymentMode, lang)}
+                        {getPaymentMethodLabel(entry.paymentMode)}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Running Balance Caption */}
                 <p className="mt-1 px-1 text-[11px] font-medium text-slate-400 tabular-nums">
-                  {lang === 'ur' ? 'بیلنس:' : 'Bal:'} {formatRs(Math.abs(entry.runningBalance))}
+                  Bal: {formatRs(Math.abs(entry.runningBalance))}
                 </p>
               </div>
             );
@@ -470,22 +447,16 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
         )}
       </div>
 
-      {/* Sticky Bottom Action Bar (MAINE DIYE Red | MAINE LIYE Green) */}
+      {/* Sticky Bottom Action Bar */}
       <div className="sticky bottom-0 z-20 grid grid-cols-2 gap-3 border-t border-slate-200 bg-white p-3">
         <button
           type="button"
           onClick={() => openDrawer('gave')}
           className="min-h-[48px] rounded-xl bg-[#DC2626] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-white shadow-xs hover:bg-red-700 active:scale-[0.99] transition"
         >
-          {t.maineDiye}
+          {party.kind === 'customer' ? 'Give Credit' : 'Pay Supplier'}
           <span className="block text-[10px] font-medium text-red-100 mt-0.5">
-            {party.kind === 'customer'
-              ? lang === 'ur'
-                ? 'ادھار دیا'
-                : 'Give Udhaar'
-              : lang === 'ur'
-              ? 'آڑھتی کو ادائیگی'
-              : 'Pay Supplier'}
+            {party.kind === 'customer' ? 'Add to Customer Udhaar' : 'Cash or Bank Payment'}
           </span>
         </button>
 
@@ -494,20 +465,14 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           onClick={() => openDrawer('got')}
           className="min-h-[48px] rounded-xl bg-[#16A34A] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-white shadow-xs hover:bg-green-700 active:scale-[0.99] transition"
         >
-          {t.maineLiye}
+          {party.kind === 'customer' ? 'Receive Payment' : 'Add Stock Bill'}
           <span className="block text-[10px] font-medium text-emerald-100 mt-0.5">
-            {party.kind === 'customer'
-              ? lang === 'ur'
-                ? 'وصولی ملی'
-                : 'Receive Vasooli'
-              : lang === 'ur'
-              ? 'منڈی مال بل'
-              : 'Buy Maal Bill'}
+            {party.kind === 'customer' ? 'Recovery (Cash or Bank)' : 'Mandi Credit Purchase'}
           </span>
         </button>
       </div>
 
-      {/* Inline Entry Slide-Up Drawer */}
+      {/* Slide-Up Entry Modal */}
       {drawerSide && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
           <form
@@ -521,15 +486,22 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     drawerSide === 'gave' ? 'text-[#DC2626]' : 'text-[#16A34A]'
                   }`}
                 >
-                  {drawerSide === 'gave' ? t.maineDiye : t.maineLiye} · {partyName}
+                  {party.kind === 'customer'
+                    ? drawerSide === 'gave'
+                      ? 'Give Credit'
+                      : 'Receive Payment'
+                    : drawerSide === 'gave'
+                    ? 'Pay Supplier'
+                    : 'Add Stock Bill'}{' '}
+                  · {partyName}
                 </h4>
                 <p className="text-xs text-slate-500">
                   {party.kind === 'customer'
                     ? drawerSide === 'gave'
-                      ? 'Add udhaar to customer khata'
-                      : 'Record Vasooli received from customer'
+                      ? 'Add udhaar balance to customer account'
+                      : 'Record Cash or Bank payment received from customer'
                     : drawerSide === 'gave'
-                    ? 'Record cash/bank payment to supplier'
+                    ? 'Record Cash or Bank payment to supplier'
                     : 'Record Mandi stock purchase bill'}
                 </p>
               </div>
@@ -549,7 +521,6 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               </div>
             )}
 
-            {/* Amount Input Auto-Focused */}
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
                 {party.kind === 'supplier' && drawerSide === 'got'
@@ -574,18 +545,17 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               </div>
             </div>
 
-            {/* Extra fields for Supplier Maal Bill */}
             {party.kind === 'supplier' && drawerSide === 'got' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Maal / Item Details
+                    Stock / Item Details
                   </label>
                   <input
                     type="text"
                     value={itemName}
                     onChange={(e) => setItemName(e.target.value)}
-                    placeholder="e.g. Aloo, Piyaz, Tamatar"
+                    placeholder="e.g. Potato, Onion, Tomato"
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
                   />
                 </div>
@@ -599,40 +569,39 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     min={0}
                     value={paidNow}
                     onChange={(e) => setPaidNow(e.target.value)}
-                    placeholder="0 (Full Udhaar)"
+                    placeholder="0 (Full Credit)"
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
-            {/* Payment Mode Selector (for money movement entries) */}
+            {/* 2-Account Payment Mode Selector (Cash | Bank ONLY) */}
             {(party.kind === 'customer' && drawerSide === 'got') ||
             party.kind === 'supplier' ? (
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Payment Mode
+                  Account / Mode
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {PAYMENT_MODES.map((m) => (
                     <button
                       key={m.value}
                       type="button"
                       onClick={() => setPaymentMode(m.value)}
-                      className={`min-h-[40px] rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
                         paymentMode === m.value
                           ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#16A34A]'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      {lang === 'ur' ? m.ur : m.en}
+                      {m.label}
                     </button>
                   ))}
                 </div>
               </div>
             ) : null}
 
-            {/* Date & Note */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Date</label>
@@ -655,7 +624,6 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               </div>
             </div>
 
-            {/* Auto-log in Cashbook Checkbox */}
             {((party.kind === 'customer' && drawerSide === 'got') ||
               (party.kind === 'supplier' && drawerSide === 'gave')) && (
               <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 cursor-pointer">
@@ -666,16 +634,15 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   className="h-4 w-4 rounded accent-[#16A34A]"
                 />
                 <span className="text-xs font-semibold text-slate-700">
-                  {t.autoLogCashbook} ({party.kind === 'customer' ? 'Cash In' : 'Cash Out'})
+                  Sync automatically to Daily Activity &amp; {paymentMode === 'bank' ? 'Bank' : 'Cash'} Balance
                 </span>
               </label>
             )}
 
-            {/* Bill / Parchi Photo Attachment */}
             <div>
               <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
                 <Camera className="h-4 w-4 text-slate-500" />
-                {receiptImage ? 'Change Bill Photo' : t.attachBill}
+                {receiptImage ? 'Change Bill Photo' : 'Attach Bill / Receipt Photo'}
                 <input
                   type="file"
                   accept="image/*"
@@ -711,7 +678,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   : 'bg-[#16A34A] hover:bg-green-700'
               }`}
             >
-              {saving ? t.saving : t.saveEntry}
+              {saving ? 'Saving...' : 'Save Entry'}
             </button>
           </form>
         </div>
@@ -748,7 +715,6 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           partyRole={party.kind}
           entries={ledgerEntries}
           closingBalance={closingBalance}
-          lang={lang}
           onClose={() => setShowStatement(false)}
         />
       )}

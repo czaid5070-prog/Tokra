@@ -1,5 +1,3 @@
-// v2
-import heroFreshSabziImg from '../assets/images/hero_produce_spread_1796539704364.jpg';
+// v3 - Clean seed exports without bundled dummy images
 export { DEFAULT_SETTINGS } from './defaultSettings';
-
-export const HERO_IMAGE_URL = heroFreshSabziImg;
+export const HERO_IMAGE_URL = '/banner-en.webp';

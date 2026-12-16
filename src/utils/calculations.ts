@@ -4,6 +4,7 @@ import type {
   BusinessSettings,
   CapitalLoan,
   CapitalRepayment,
+  CapitalTransaction,
   CartItem,
   DailySummary,
   DeliverySlot,
@@ -13,9 +14,14 @@ import type {
   OnlinePaymentMode,
   Order,
   OrderItem,
+  PartnerLedgerEntry,
+  PartnerRunningLedgerRow,
+  PaymentChannel,
   PaymentMethod,
+  PersonCapitalSummary,
   Purchase,
   SupplierPayment,
+  TeamRole,
   TijoriSummary,
 } from '../types';
 
@@ -68,21 +74,21 @@ export function formatRs(amount: number): string {
   return `Rs ${rounded.toLocaleString('en-PK')}`;
 }
 
-export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch', lang: 'en' | 'ur' = 'en'): string {
+export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch'): string {
   if (unit === 'kg') {
     if (qty < 1) {
       const grams = Math.round(qty * 1000);
-      return lang === 'ur' ? `${grams} گرام` : `${grams}g`;
+      return `${grams}g`;
     }
     const clean = Number(qty.toFixed(2));
-    return lang === 'ur' ? `${clean} کلو` : `${clean} kg`;
+    return `${clean} kg`;
   }
   if (unit === 'dozen') {
     const clean = Number(qty.toFixed(2));
-    return lang === 'ur' ? `${clean} درجن` : `${clean} doz`;
+    return `${clean} doz`;
   }
   const clean = Number(qty.toFixed(2));
-  return lang === 'ur' ? `${clean} گٹھی` : `${clean} bunch`;
+  return `${clean} bunch`;
 }
 
 export function calculateLineTotal(pricePerUnit: number, qty: number): number {
@@ -271,21 +277,24 @@ export function isOnlinePaymentMethod(method?: PaymentMethod | string): boolean 
   return method === 'online_on_delivery';
 }
 
-export function getPaymentMethodDisplayLabel(method?: PaymentMethod | string, lang: 'en' | 'ur' = 'en'): string {
+export function getPaymentMethodDisplayLabel(method?: PaymentMethod | string): string {
   if (method === 'online_on_delivery') {
-    return lang === 'ur' ? 'ڈیلیوری پر آن لائن ادائیگی' : 'Online Payment on Delivery';
+    return 'Online Payment on Delivery';
   }
-  return lang === 'ur' ? 'کیش آن ڈیلیوری (نقد)' : 'Cash on Delivery';
+  if (method === 'Credit / Udhaar') {
+    return 'Credit / Udhaar';
+  }
+  return 'Cash on Delivery';
 }
 
-export function getDeliverySlotDisplayLabel(slot: DeliverySlot, lang: 'en' | 'ur' = 'en'): string {
+export function getDeliverySlotDisplayLabel(slot: DeliverySlot): string {
   if (slot === 'urgent') {
-    return lang === 'ur' ? 'ارجنٹ (45 تا 60 منٹ)' : 'Urgent (45 – 60 mins)';
+    return 'Urgent (45 – 60 mins)';
   }
   if (slot === 'evening') {
-    return lang === 'ur' ? 'شام (3:00 تا 6:00 بجے)' : 'Evening (3:00 PM – 6:00 PM)';
+    return 'Evening (3:00 PM – 6:00 PM)';
   }
-  return lang === 'ur' ? 'صبح (9:00 تا 1:00 بجے)' : 'Morning (9:00 AM – 1:00 PM)';
+  return 'Morning (9:00 AM – 1:00 PM)';
 }
 
 export interface DeliverySlotSchedule {
@@ -293,7 +302,6 @@ export interface DeliverySlotSchedule {
   deliveryDate: string;
   isTomorrow: boolean;
   badgeEn: string | null;
-  badgeUr: string | null;
 }
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
@@ -308,8 +316,8 @@ function formatUtcDateKey(ms: number): string {
 
 /**
  * Resolves the scheduled delivery date in Pakistan Standard Time (PKT / UTC+5).
- * - Morning (9:00 AM – 1:00 PM): rolls over to tomorrow at or after 13:00 PKT -> "Kal subah (Tomorrow Morning)".
- * - Evening (3:00 PM – 6:00 PM): rolls over to tomorrow at or after 18:00 PKT -> "Kal shaam (Tomorrow Evening)".
+ * - Morning (9:00 AM – 1:00 PM): rolls over to tomorrow at or after 13:00 PKT -> "Tomorrow Morning".
+ * - Evening (3:00 PM – 6:00 PM): rolls over to tomorrow at or after 18:00 PKT -> "Tomorrow Evening".
  * - Urgent (45 – 60 mins): never rolls over automatically.
  */
 export function resolveDeliverySlotSchedule(
@@ -327,8 +335,7 @@ export function resolveDeliverySlotSchedule(
       slot,
       deliveryDate: tomorrowPktKey,
       isTomorrow: true,
-      badgeEn: 'Kal subah (Tomorrow Morning)',
-      badgeUr: 'کل صبح (Tomorrow Morning)',
+      badgeEn: 'Tomorrow Morning',
     };
   }
 
@@ -337,8 +344,7 @@ export function resolveDeliverySlotSchedule(
       slot,
       deliveryDate: tomorrowPktKey,
       isTomorrow: true,
-      badgeEn: 'Kal shaam (Tomorrow Evening)',
-      badgeUr: 'کل شام (Tomorrow Evening)',
+      badgeEn: 'Tomorrow Evening',
     };
   }
 
@@ -347,7 +353,6 @@ export function resolveDeliverySlotSchedule(
     deliveryDate: todayPktKey,
     isTomorrow: false,
     badgeEn: null,
-    badgeUr: null,
   };
 }
 
@@ -401,7 +406,7 @@ export function buildWhatsAppOrderUrl(
   businessName: string
 ): string {
   const digits = sanitizePhone(businessWhatsappRaw);
-  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod);
   const cleanHouse = order.houseNo.trim();
   const houseDisplay = cleanHouse || (order.lat != null && order.lng != null ? '(GPS Pin Only)' : '-');
   const isUrgent = Boolean(order.isUrgent || order.deliverySlot === 'urgent');
@@ -409,7 +414,7 @@ export function buildWhatsAppOrderUrl(
     `*${businessName} - ${isUrgent ? 'URGENT ' : ''}Order #${order.orderNumber}*`,
     `Address: ${houseDisplay}`,
     `Customer: ${order.customerName} (${order.customerPhone})`,
-    `Slot: ${getDeliverySlotDisplayLabel(order.deliverySlot, 'en')}`,
+    `Slot: ${getDeliverySlotDisplayLabel(order.deliverySlot)}`,
   ];
   if (order.deliveryDate?.trim()) {
     lines.push(`Delivery Date: ${order.deliveryDate.trim()}`);
@@ -419,7 +424,7 @@ export function buildWhatsAppOrderUrl(
     '',
     '*Items:*',
     ...order.items.map(
-      (i) => `- ${i.nameEn} (${i.nameUr}): ${formatQtyLabel(i.qty, i.unit, 'en')} = ${formatRs(i.lineTotal)}`
+      (i) => `- ${i.nameEn}: ${formatQtyLabel(i.qty, i.unit)} = ${formatRs(i.lineTotal)}`
     ),
     '',
     `*Total: ${formatRs(order.total)}*`,
@@ -447,7 +452,7 @@ export function buildWhatsAppPaymentReceiptUrl(
   businessName: string
 ): string {
   const digits = sanitizePhone(businessWhatsappRaw);
-  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod, 'en');
+  const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod);
   const lines = [
     `*${businessName} - Payment Receipt*`,
     `Order ID: ${order.orderNumber || order.id || ''}`,
@@ -465,7 +470,7 @@ export function buildWhatsAppPaymentReceiptUrl(
 export function buildWhatsAppContactUrl(businessWhatsappRaw: string): string | null {
   const digits = sanitizePhone(businessWhatsappRaw);
   if (!digits) return null;
-  const greeting = 'Assalam-o-Alaikum! Mujhe Tokra se fresh sabzi aur fruits order ya maloomat chahiye.';
+  const greeting = 'Hello! I would like to order fresh vegetables and fruits from Tokra.';
   return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
 }
 
@@ -885,6 +890,7 @@ export function calculateFridayCashFlowTransfer(input: {
 export interface LiveWalletCalculationInput {
   todayDateKey: string;
   investmentBucketBalance: number;
+  businessReserveFundBalance?: number;
   allahFundBalance: number;
   lenaHaiCustomerUdhaar: number;
   denaHaiSupplierUdhaar: number;
@@ -893,28 +899,36 @@ export interface LiveWalletCalculationInput {
   cashOrdersCollected: number;
   cashChannelSales: number;
   cashVasooli: number;
+  cashCapitalIn?: number;
+  cashOwnerLoansIn?: number;
   cashMandiPaid: number;
   cashSupplierPayments: number;
   cashExpenses: number;
   cashStaffSalaries: number;
   cashPeshgi: number;
   cashPartnerAndOwnerPayouts: number;
+  cashCapitalOut?: number;
+  cashPartnerWithdrawals?: number;
+  cashOwnerLoanRepayments?: number;
   bankTransfersFromGalla: number;
   fridayTransferredFromGalla: number;
   sadqahGivenCash?: number;
-  // All-time Daily Cash Flow Bank flows
+  // All-time Business Bank flows (2-channel Cash / Bank only)
   onlineBankOrdersCollected: number;
   bankChannelSales: number;
   bankVasooli: number;
+  bankCapitalIn?: number;
+  bankOwnerLoansIn?: number;
   bankMandiPaid: number;
   bankSupplierPayments: number;
   bankExpenses: number;
   bankStaffSalaries: number;
   bankPeshgi: number;
+  bankPartnerAndOwnerPayouts?: number;
+  bankCapitalOut?: number;
+  bankPartnerWithdrawals?: number;
+  bankOwnerLoanRepayments?: number;
   fridayTransferredFromBank: number;
-  // Optional Digital Wallets (JazzCash / Easypaisa) net balance
-  jazzCashNet?: number;
-  easypaisaNet?: number;
   // Today's visibility strip
   todayBankIn: number;
   todayBankOut: number;
@@ -923,19 +937,18 @@ export interface LiveWalletCalculationInput {
 }
 
 /**
- * Pure two-bucket Business Bank & Live Galla Wallet calculator:
- * - Total Business Bank Account = Investment Bucket + Daily Cash Flow Bucket.
- * - Bank Deposit (Galla -> Bank) strictly moves cash from Galla to Daily Cash Flow Bank (NEVER an expense).
- * - Owner Investment & Investment Se Khareed live strictly inside Investment Bucket (NEVER profit/expense/galla/cashFlowBank).
+ * Clean 2-Account Business Wallet calculator (Cash in Hand + Bank Balance + 10% Business Reserve Fund):
+ * - Cash in Hand (Galla) tracks every Cash In and Cash Out with zero double-counting.
+ * - Bank Balance tracks Investment Bucket + Daily Cash Flow Bank movements (no JazzCash/Easypaisa).
+ * - Bank Deposit (Cash -> Bank) moves money cleanly from Cash to Bank without counting as an expense.
+ * - Reinvested profit never double-counts into Cash or Bank because the money is already in business accounts.
  */
 export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): {
   gallaCashInHand: number;
   totalBankBalance: number;
   investmentBucketBalance: number;
   cashFlowBankBalance: number;
-  jazzCashBalance: number;
-  easypaisaBalance: number;
-  digitalWalletBalance: number;
+  businessReserveFundBalance: number;
   lenaHaiCustomerUdhaar: number;
   denaHaiSupplierUdhaar: number;
   denaHaiOwnerQarz: number;
@@ -950,28 +963,36 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
   const n = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : 0);
 
   const investmentBucketBalance = n(input.investmentBucketBalance);
+  const businessReserveFundBalance = n(input.businessReserveFundBalance ?? input.investmentBucketBalance);
 
   const cashFlowBankIn =
     n(input.bankTransfersFromGalla) +
     n(input.onlineBankOrdersCollected) +
     n(input.bankChannelSales) +
-    n(input.bankVasooli);
+    n(input.bankVasooli) +
+    n(input.bankCapitalIn) +
+    n(input.bankOwnerLoansIn);
   const cashFlowBankOut =
     n(input.bankMandiPaid) +
     n(input.bankSupplierPayments) +
     n(input.bankExpenses) +
     n(input.bankStaffSalaries) +
     n(input.bankPeshgi) +
+    n(input.bankPartnerAndOwnerPayouts) +
+    n(input.bankCapitalOut) +
+    n(input.bankPartnerWithdrawals) +
+    n(input.bankOwnerLoanRepayments) +
     n(input.fridayTransferredFromBank);
   const cashFlowBankBalance = cashFlowBankIn - cashFlowBankOut;
 
   const totalBankBalance = investmentBucketBalance + cashFlowBankBalance;
 
-  const jazzCashBalance = n(input.jazzCashNet);
-  const easypaisaBalance = n(input.easypaisaNet);
-  const digitalWalletBalance = jazzCashBalance + easypaisaBalance;
-
-  const gallaIn = n(input.cashOrdersCollected) + n(input.cashChannelSales) + n(input.cashVasooli);
+  const gallaIn =
+    n(input.cashOrdersCollected) +
+    n(input.cashChannelSales) +
+    n(input.cashVasooli) +
+    n(input.cashCapitalIn) +
+    n(input.cashOwnerLoansIn);
   const gallaOut =
     n(input.cashMandiPaid) +
     n(input.cashSupplierPayments) +
@@ -979,6 +1000,9 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
     n(input.cashStaffSalaries) +
     n(input.cashPeshgi) +
     n(input.cashPartnerAndOwnerPayouts) +
+    n(input.cashCapitalOut) +
+    n(input.cashPartnerWithdrawals) +
+    n(input.cashOwnerLoanRepayments) +
     n(input.bankTransfersFromGalla) +
     n(input.fridayTransferredFromGalla) +
     n(input.sadqahGivenCash);
@@ -993,9 +1017,7 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
     totalBankBalance,
     investmentBucketBalance,
     cashFlowBankBalance,
-    jazzCashBalance,
-    easypaisaBalance,
-    digitalWalletBalance,
+    businessReserveFundBalance,
     lenaHaiCustomerUdhaar,
     denaHaiSupplierUdhaar,
     denaHaiOwnerQarz,
@@ -1374,16 +1396,16 @@ export interface PartyChatLedgerEntry {
   id: string;
   dateKey: string;
   createdAt?: string;
-  /** 'gave' = MAINE DIYE (Red: Udhaar diya / Payment given to supplier) | 'got' = MAINE LIYE (Green: Wusooli / Maal received on udhaar) */
+  /** 'gave' = Credit Given / Payment Given to Supplier | 'got' = Payment Received / Stock Received on Credit */
   side: 'gave' | 'got';
   amount: number;
-  paymentMode?: 'cash' | 'bank' | 'jazzcash' | 'easypaisa';
+  paymentMode?: PaymentChannel;
   note: string;
   receiptImage: string;
   /**
    * Running balance after this entry:
-   * - For Customers: positive = Maine Lene Hain (customer owes Tokra)
-   * - For Suppliers: negative = Maine Dene Hain (Tokra owes supplier), positive = advance paid
+   * - For Customers: positive = Customer owes Tokra
+   * - For Suppliers: negative = Tokra owes supplier, positive = advance paid
    */
   runningBalance: number;
 }
@@ -1403,10 +1425,11 @@ export function buildPartyChatLedger(
   }>,
   partyType: 'customer' | 'supplier'
 ): PartyChatLedgerEntry[] {
-  const normalizeMode = (raw?: string): 'cash' | 'bank' | 'jazzcash' | 'easypaisa' | undefined => {
+  const normalizeMode = (raw?: string): PaymentChannel | undefined => {
     if (!raw) return undefined;
     const v = String(raw).trim().toLowerCase();
-    if (v === 'bank' || v === 'jazzcash' || v === 'easypaisa' || v === 'cash') return v;
+    if (v === 'bank' || v === 'online_bank' || v === 'jazzcash' || v === 'easypaisa') return 'bank';
+    if (v === 'cash') return 'cash';
     return undefined;
   };
 
@@ -1467,14 +1490,13 @@ export function isPuranaUdhaar(
 }
 
 /**
- * Builds a polite 1-tap WhatsApp reminder URL (https://wa.me/<phone>?text=...) for DigiKhata Parties.
+ * Builds a polite 1-tap WhatsApp reminder URL (https://wa.me/<phone>?text=...) for Parties.
  */
 export function buildWhatsAppUdhaarReminderUrl(params: {
   phone: string;
   customerName: string;
   pendingAmount: number;
   businessName?: string;
-  lang?: 'en' | 'ur';
 }): string {
   const rawDigits = String(params.phone || '').replace(/\D/g, '');
   let waPhone = rawDigits;
@@ -1489,10 +1511,7 @@ export function buildWhatsAppUdhaarReminderUrl(params: {
   const amt = Math.max(0, Math.round(Math.abs(params.pendingAmount)));
   const formattedAmt = `Rs ${amt.toLocaleString('en-PK')}`;
 
-  const text =
-    params.lang === 'ur'
-      ? `السلام علیکم ${name}،\n${biz} کی طرف سے یاد دہانی: آپ کے کھاتے میں ${formattedAmt} بقایا ہیں۔ براہ کرم سہولت کے مطابق ادائیگی کر دیں۔ شکریہ!\n\nAssalam-o-Alaikum ${name}, gentle reminder from ${biz}: your pending balance is ${formattedAmt}. Thank you!`
-      : `Assalam-o-Alaikum ${name},\nGentle reminder from ${biz}: your pending khata balance is ${formattedAmt}. Please clear it at your earliest convenience. Shukriya!\n\n${biz} کی طرف سے یاد دہانی: آپ کے ذمے ${formattedAmt} بقایا ہیں۔ شکریہ!`;
+  const text = `Hello ${name},\nFriendly reminder from ${biz}: your pending balance is ${formattedAmt}. Please clear it at your earliest convenience. Thank you!`;
 
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
 }
@@ -1746,5 +1765,277 @@ export function computeChannelComparison(input: {
       sharePercent: Math.round(shareRatio * 1000) / 10,
     };
   });
+}
+
+// ============================================================================
+// Investment Capital, Partner Running Carry-Forward Ledger & Owner Qarz Math
+// ============================================================================
+
+/**
+ * Computes Total Invested Capital and per-person capital totals across all
+ * capital_transactions ('in' = Fresh Investment, 'reinvest' = Reinvested Profit, 'out' = Capital Withdrawal).
+ */
+export function computeCapitalSummary(
+  transactions: ReadonlyArray<Pick<CapitalTransaction, 'personId' | 'personName' | 'role' | 'txType' | 'amount'>>
+): {
+  totalInvestedCapital: number;
+  byPerson: PersonCapitalSummary[];
+} {
+  const byKey = new Map<string, PersonCapitalSummary>();
+
+  for (const tx of transactions || []) {
+    const amt = Math.max(0, Math.round(Number(tx.amount) || 0));
+    if (amt <= 0) continue;
+    const pid = (tx.personId || '').trim() || `name:${(tx.personName || 'Owner').trim().toLowerCase()}`;
+    const pname = (tx.personName || 'Owner').trim() || 'Owner';
+    const role: TeamRole = tx.role === 'partner' ? 'partner' : 'owner';
+
+    const existing = byKey.get(pid) ?? {
+      personId: pid,
+      personName: pname,
+      role,
+      totalAdded: 0,
+      totalReinvested: 0,
+      totalWithdrawn: 0,
+      netInvestedCapital: 0,
+    };
+
+    if (tx.txType === 'in') {
+      existing.totalAdded += amt;
+      existing.netInvestedCapital += amt;
+    } else if (tx.txType === 'reinvest') {
+      existing.totalReinvested += amt;
+      existing.netInvestedCapital += amt;
+    } else if (tx.txType === 'out') {
+      existing.totalWithdrawn += amt;
+      existing.netInvestedCapital -= amt;
+    }
+    byKey.set(pid, existing);
+  }
+
+  const byPerson = Array.from(byKey.values()).sort((a, b) => {
+    if (a.role === 'owner' && b.role !== 'owner') return -1;
+    if (b.role === 'owner' && a.role !== 'owner') return 1;
+    return b.netInvestedCapital - a.netInvestedCapital;
+  });
+
+  const totalInvestedCapital = byPerson.reduce((sum, p) => sum + p.netInvestedCapital, 0);
+  return { totalInvestedCapital, byPerson };
+}
+
+/**
+ * Builds an exact chronological running ledger for a single Owner or Partner account.
+ * - 'profit_share' increases balance (+amount)
+ * - 'withdrawal', 'reinvest', 'qarz_deduction', 'payout' decrease balance (-amount)
+ */
+export function buildPartnerRunningLedger(
+  entries: ReadonlyArray<PartnerLedgerEntry>
+): {
+  rows: PartnerRunningLedgerRow[];
+  balance: number;
+  totalProfitEarned: number;
+  totalWithdrawn: number;
+  totalReinvested: number;
+  totalQarzDeducted: number;
+  totalPaidOut: number;
+} {
+  const sorted = [...(entries || [])]
+    .filter((e) => Number(e.amount) > 0)
+    .sort((a, b) => {
+      const dateCmp = a.dateKey.localeCompare(b.dateKey);
+      if (dateCmp !== 0) return dateCmp;
+      const ca = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const cb = typeof b.createdAt === 'string' ? b.createdAt : '';
+      if (ca && cb && ca !== cb) return ca.localeCompare(cb);
+      return a.id.localeCompare(b.id);
+    });
+
+  let running = 0;
+  let totalProfitEarned = 0;
+  let totalWithdrawn = 0;
+  let totalReinvested = 0;
+  let totalQarzDeducted = 0;
+  let totalPaidOut = 0;
+
+  const rows: PartnerRunningLedgerRow[] = sorted.map((entry) => {
+    const amt = Math.max(0, Math.round(Number(entry.amount) || 0));
+    let delta = 0;
+    if (entry.entryType === 'profit_share') {
+      delta = amt;
+      totalProfitEarned += amt;
+    } else if (entry.entryType === 'withdrawal') {
+      delta = -amt;
+      totalWithdrawn += amt;
+    } else if (entry.entryType === 'reinvest') {
+      delta = -amt;
+      totalReinvested += amt;
+    } else if (entry.entryType === 'qarz_deduction') {
+      delta = -amt;
+      totalQarzDeducted += amt;
+    } else if (entry.entryType === 'payout') {
+      delta = -amt;
+      totalPaidOut += amt;
+    }
+    running += delta;
+    return {
+      ...entry,
+      amount: amt,
+      delta,
+      runningBalance: running,
+    };
+  });
+
+  return {
+    rows,
+    balance: running,
+    totalProfitEarned,
+    totalWithdrawn,
+    totalReinvested,
+    totalQarzDeducted,
+    totalPaidOut,
+  };
+}
+
+export interface CarryForwardPartnerInput {
+  personId: string;
+  personName: string;
+  role: 'owner' | 'partner';
+  sharePercent: number;
+  active: boolean;
+  /** Carry-forward balance from prior settlements (negative if overdrawn in previous week, positive if left unpaid). */
+  previousCarryForward: number;
+  /** Mid-week withdrawals taken in the current open week (positive number). */
+  withdrawalsThisWeek: number;
+}
+
+export interface CarryForwardPartnerResult {
+  personId: string;
+  personName: string;
+  role: 'owner' | 'partner';
+  sharePercent: number;
+  active: boolean;
+  previousCarryForward: number;
+  weeklyProfitShare: number;
+  withdrawalsThisWeek: number;
+  /** Exact formula: previousCarryForward + weeklyProfitShare - withdrawalsThisWeek */
+  netBalanceBeforePayout: number;
+  /** Maximum payable this Friday (always >= 0; 0 whenever overdrawn) */
+  payableThisWeek: number;
+  /** Negative carry-forward balance rolling into next week if overdrawn (<= 0) */
+  negativeCarryForward: number;
+  /** Owner-only Qarz deduction applied out of positive owner payableThisWeek */
+  qarzDeducted: number;
+  /** Remaining positive payable after Owner Qarz deduction */
+  finalPayableAfterQarz: number;
+}
+
+/**
+ * Pure Weekly Friday Settlement calculator enforcing:
+ * 1. 10% Business Reserve Fund set aside from positive weekly net profit.
+ * 2. Remaining profit distributed across active Partners & Owner ("Me").
+ * 3. Mandatory Over-Withdrawal Carry-Forward formula:
+ *    Net Balance = Previous Carry-Forward + Weekly Profit Share - Withdrawals This Week.
+ *    If negative (e.g., -Rs 4,000), Payable = Rs 0 and -Rs 4,000 automatically carries forward to next week.
+ * 4. Optional Owner Qarz repayment deducts ONLY from Owner's positive Net Payable — never touching partners or the 10% Reserve Fund.
+ */
+export function calculatePartnerCarryForwardSettlement(input: {
+  weeklyNetProfit: number;
+  participants: ReadonlyArray<CarryForwardPartnerInput>;
+  reserveFundPercent?: number;
+  allahFundPercent?: number;
+  ownerQarzPaymentRequested?: number;
+  ownerQarzMaxRemaining?: number;
+}): {
+  weeklyNetProfit: number;
+  distributableProfit: number;
+  reserveFundAmount: number;
+  allahFundAmount: number;
+  participants: CarryForwardPartnerResult[];
+  ownerQarzApplied: number;
+} {
+  const weeklyNetProfit = Math.round(Number.isFinite(input.weeklyNetProfit) ? input.weeklyNetProfit : 0);
+  const distributableProfit = Math.max(0, weeklyNetProfit);
+
+  const reservePct = Math.max(0, Math.min(50, Number(input.reserveFundPercent ?? 10)));
+  const allahPct = Math.max(0, Math.min(50, Number(input.allahFundPercent ?? 0)));
+
+  const reserveFundAmount = Math.round((distributableProfit * reservePct) / 100);
+  const allahFundAmount = Math.round((distributableProfit * allahPct) / 100);
+  const poolForPeople = Math.max(0, distributableProfit - reserveFundAmount - allahFundAmount);
+
+  // Compute each active partner's share from distributableProfit using their configured %,
+  // and give Owner the exact remainder so 100% of profit is accounted for with zero rounding drift.
+  let assignedPartnersTotal = 0;
+  const activePartners = input.participants.filter((p) => p.role === 'partner' && p.active);
+  const partnerShareMap = new Map<string, number>();
+
+  for (const p of activePartners) {
+    const pct = Math.max(0, Math.min(100, Number(p.sharePercent) || 0));
+    const share = Math.min(Math.max(0, poolForPeople - assignedPartnersTotal), Math.round((distributableProfit * pct) / 100));
+    partnerShareMap.set(p.personId, share);
+    assignedPartnersTotal += share;
+  }
+
+  const ownerShare = Math.max(0, poolForPeople - assignedPartnersTotal);
+
+  const requestedQarz = Math.max(0, Math.round(Number(input.ownerQarzPaymentRequested) || 0));
+  const maxQarzLoan =
+    input.ownerQarzMaxRemaining !== undefined
+      ? Math.max(0, Math.round(Number(input.ownerQarzMaxRemaining) || 0))
+      : requestedQarz;
+
+  let ownerQarzApplied = 0;
+
+  const participants: CarryForwardPartnerResult[] = input.participants.map((p) => {
+    const prevCarry = Math.round(Number(p.previousCarryForward) || 0);
+    const withdrawals = Math.max(0, Math.round(Number(p.withdrawalsThisWeek) || 0));
+    const weeklyProfitShare =
+      p.role === 'owner'
+        ? ownerShare
+        : p.active
+        ? partnerShareMap.get(p.personId) ?? 0
+        : 0;
+
+    const netBalanceBeforePayout = prevCarry + weeklyProfitShare - withdrawals;
+    const payableThisWeek = Math.max(0, netBalanceBeforePayout);
+    const negativeCarryForward = Math.min(0, netBalanceBeforePayout);
+
+    let qarzDeducted = 0;
+    if (p.role === 'owner' && requestedQarz > 0 && payableThisWeek > 0) {
+      qarzDeducted = Math.min(requestedQarz, maxQarzLoan, payableThisWeek);
+      ownerQarzApplied = qarzDeducted;
+    }
+
+    const finalPayableAfterQarz = Math.max(0, payableThisWeek - qarzDeducted);
+
+    return {
+      personId: p.personId,
+      personName: p.personName,
+      role: p.role,
+      sharePercent: p.role === 'owner'
+        ? Math.max(0, Math.round((100 - reservePct - allahPct - activePartners.reduce((s, x) => s + Math.max(0, x.sharePercent), 0)) * 100) / 100)
+        : p.active
+        ? Math.max(0, p.sharePercent)
+        : 0,
+      active: p.active,
+      previousCarryForward: prevCarry,
+      weeklyProfitShare,
+      withdrawalsThisWeek: withdrawals,
+      netBalanceBeforePayout,
+      payableThisWeek,
+      negativeCarryForward,
+      qarzDeducted,
+      finalPayableAfterQarz,
+    };
+  });
+
+  return {
+    weeklyNetProfit,
+    distributableProfit,
+    reserveFundAmount,
+    allahFundAmount,
+    participants,
+    ownerQarzApplied,
+  };
 }
 

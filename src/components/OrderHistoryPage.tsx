@@ -27,7 +27,7 @@ import {
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../utils/calculations';
-import { getOrderStatusLabel } from '../utils/i18n';
+import { getOrderStatusLabel } from '../utils/labels';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 
 interface OrderHistoryPageProps {
@@ -200,7 +200,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           {combinedOrders.map((ord) => {
             const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
             const isPaymentExpanded = Boolean(expandedPaymentIds[ord.id]);
-            const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod, 'en');
+            const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod);
             const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
             const dayBadge =
               ord.dateKey === todayKey
@@ -233,7 +233,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       <Clock className="w-3.5 h-3.5 shrink-0 text-gray-400" />
                       <span>{ord.deliveryDate || ord.dateKey}</span>
                       <span>·</span>
-                      <span>{getDeliverySlotDisplayLabel(ord.deliverySlot, 'en')}</span>
+                      <span>{getDeliverySlotDisplayLabel(ord.deliverySlot)}</span>
                     </div>
 
                     {(houseAddress || (ord.lat != null && ord.lng != null)) && (
@@ -253,7 +253,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                         STATUS_BADGE_STYLES[ord.status] ?? 'bg-gray-100 text-gray-700'
                       }`}
                     >
-                      {getOrderStatusLabel(ord.status, 'en')}
+                      {getOrderStatusLabel(ord.status)}
                     </span>
                     <span className="text-base font-extrabold text-[#1B7F4B] tabular-nums">
                       {formatRs(ord.total)}
@@ -270,14 +270,9 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                         className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs sm:text-sm"
                       >
                         <span className="text-gray-900 font-medium min-w-0 truncate">
-                          {item.nameEn}
-                          {item.nameUr ? (
-                            <span className="font-urdu text-gray-500 font-normal ms-1.5" dir="rtl">
-                              {item.nameUr}
-                            </span>
-                          ) : null}{' '}
+                          {item.nameEn}{' '}
                           <span className="text-gray-500 font-normal">
-                            ({formatQtyLabel(item.qty, item.unit, 'en')})
+                            ({formatQtyLabel(item.qty, item.unit)})
                           </span>
                         </span>
                         <span className="font-semibold text-gray-900 tabular-nums shrink-0">

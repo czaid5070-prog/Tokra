@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { Banknote, Calendar, Plus, Trash2, UserPlus, Wallet, X } from 'lucide-react';
-import type { Language } from '../../../contexts/LanguageContext';
 import type {
   EquityPayout,
   PaymentChannel,
@@ -11,6 +10,7 @@ import type {
   StaffPayCycle,
 } from '../../../types';
 import { calculateStaffEarnedSummary, getTodayDateKey } from '../../../utils/calculations';
+import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
 import {
   addPeshgiAdvance,
   deletePeshgiAdvance,
@@ -18,22 +18,18 @@ import {
   saveStaffAttendance,
   saveStaffPartner,
 } from '../../../lib/apiService';
-import { formatRs, formatShortDate, KHATA_TEXT, paymentModeLabel } from './khataI18n';
 
 interface KhataStaffBookTabProps {
   staffMembers: StaffPartner[];
   peshgiAdvances: PeshgiAdvance[];
   equityPayouts: EquityPayout[];
   attendanceRecords: StaffAttendance[];
-  lang: Language;
   onRefresh: () => Promise<void>;
 }
 
-const PAYMENT_MODES: { value: PaymentChannel; en: string; ur: string }[] = [
-  { value: 'cash', en: 'Cash', ur: 'نقد کیش' },
-  { value: 'bank', en: 'Bank', ur: 'بینک' },
-  { value: 'jazzcash', en: 'JazzCash', ur: 'جاز کیش' },
-  { value: 'easypaisa', en: 'Easypaisa', ur: 'ایزی پیسہ' },
+const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank', label: 'Bank' },
 ];
 
 export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
@@ -41,10 +37,8 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   peshgiAdvances,
   equityPayouts,
   attendanceRecords,
-  lang,
   onRefresh,
 }) => {
-  const t = KHATA_TEXT[lang];
   const today = getTodayDateKey();
   const [attendanceDate, setAttendanceDate] = useState(today);
   const [markingId, setMarkingId] = useState<string | null>(null);
@@ -73,7 +67,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     [staffMembers]
   );
 
-  // Current month window for monthly attendance counting
   const monthPrefix = attendanceDate.slice(0, 7);
 
   const staffCards = useMemo(() => {
@@ -148,7 +141,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     e.preventDefault();
     const sal = Math.round(Number(staffSalary));
     if (!staffName.trim() || !Number.isFinite(sal) || sal <= 0) {
-      setStaffErr('Enter name and positive salary amount.');
+      setStaffErr('Enter a name and positive salary amount.');
       return;
     }
     setSavingStaff(true);
@@ -168,7 +161,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       setShowAddStaff(false);
       await onRefresh();
     } catch (err) {
-      setStaffErr(err instanceof Error ? err.message : 'Failed to save staff.');
+      setStaffErr(err instanceof Error ? err.message : 'Failed to save staff member.');
     } finally {
       setSavingStaff(false);
     }
@@ -203,7 +196,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           amount: amt,
           paymentMethod: payMode,
           dateKey: actionDate,
-          note: noteInput.trim() || 'Staff Peshgi',
+          note: noteInput.trim() || 'Staff Peshgi Advance',
         });
       } else {
         await payStaffSalaryWithPeshgi({
@@ -236,19 +229,19 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl border border-red-200 bg-white p-4">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {lang === 'ur' ? 'قابل ادائیگی تنخواہ' : 'Net Payable'}
+            Net Payable Salary
           </p>
           <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#DC2626] tabular-nums">
             {formatRs(totalNetPayable)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            {employees.length} {lang === 'ur' ? 'عملہ ممبرز' : 'staff members'}
+            {employees.length} {employees.length === 1 ? 'staff member' : 'staff members'}
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {lang === 'ur' ? 'کل کھلی پیشگی' : 'Open Peshgi'}
+            Open Staff Peshgi
           </p>
           <p className="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
             {formatRs(totalOpenPeshgi)}
@@ -261,7 +254,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <label className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
           <Calendar className="h-4 w-4 text-[#16A34A]" />
-          <span>{lang === 'ur' ? 'حاضری تاریخ:' : 'Attendance:'}</span>
+          <span>Attendance:</span>
           <input
             type="date"
             value={attendanceDate}
@@ -279,16 +272,14 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
         >
           <UserPlus className="h-4 w-4" />
-          {t.addStaff}
+          Add Staff / Rider
         </button>
       </div>
 
-      {/* Staff Cards (Mobile-First, Zero Horizontal Tables) */}
+      {/* Staff Cards */}
       {staffCards.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-          <p className="text-sm font-semibold text-slate-700">
-            {lang === 'ur' ? 'کوئی عملہ شامل نہیں' : 'No staff or riders added yet'}
-          </p>
+          <p className="text-sm font-semibold text-slate-700">No staff or riders added yet</p>
           <p className="mt-1 text-xs text-slate-400">
             Add staff members to track daily attendance, Peshgi advances, and auto-synced salaries.
           </p>
@@ -307,7 +298,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                 key={member.id}
                 className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5"
               >
-                {/* Header Row */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="truncate text-base font-extrabold text-slate-900">
@@ -332,7 +322,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                       {formatRs(Math.abs(summary.netPayable))}
                     </p>
                     <p className="text-[10px] font-semibold text-slate-400">
-                      {summary.netPayable >= 0 ? 'Net Payable' : 'Overpaid / Advance'}
+                      {summary.netPayable >= 0 ? 'Net Payable' : 'Advance Balance'}
                     </p>
                   </div>
                 </div>
@@ -346,9 +336,9 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     {(
                       [
-                        { id: 'present', label: t.present, active: 'bg-[#16A34A] text-white border-[#16A34A]' },
-                        { id: 'half_day', label: t.halfDay, active: 'bg-amber-500 text-white border-amber-500' },
-                        { id: 'absent', label: t.absent, active: 'bg-[#DC2626] text-white border-[#DC2626]' },
+                        { id: 'present', label: 'Present', active: 'bg-[#16A34A] text-white border-[#16A34A]' },
+                        { id: 'half_day', label: 'Half Day', active: 'bg-amber-500 text-white border-amber-500' },
+                        { id: 'absent', label: 'Absent', active: 'bg-[#DC2626] text-white border-[#DC2626]' },
                       ] as const
                     ).map((st) => (
                       <button
@@ -368,7 +358,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   </div>
                 </div>
 
-                {/* Earned vs Peshgi Metrics */}
+                {/* Earned vs Peshgi */}
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl bg-slate-50 px-3 py-2">
                     <span className="text-slate-500 block text-[11px]">Earned ({monthPrefix})</span>
@@ -384,7 +374,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   </div>
                 </div>
 
-                {/* Open Peshgi Inline Items (with delete if mistyped) */}
                 {openPeshgiList.length > 0 && (
                   <div className="space-y-1">
                     {openPeshgiList.map((p) => (
@@ -393,7 +382,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                         className="flex items-center justify-between text-[11px] text-slate-500 px-1"
                       >
                         <span className="truncate">
-                          Peshgi · {formatShortDate(p.dateKey)} ({paymentModeLabel(p.paymentMethod, lang)})
+                          Peshgi · {formatShortDate(p.dateKey)} ({getPaymentMethodLabel(p.paymentMethod)})
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="font-bold text-[#DC2626] tabular-nums">
@@ -406,7 +395,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                               await onRefresh();
                             }}
                             className="p-1 text-slate-300 hover:text-[#DC2626]"
-                            aria-label="Delete peshgi"
+                            aria-label={`Delete peshgi for ${member.personName}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -416,7 +405,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   </div>
                 )}
 
-                {/* Action Buttons: Give Peshgi & Pay Salary (Auto-Sync Cashbook) */}
+                {/* Give Peshgi & Pay Salary */}
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
                   <button
                     type="button"
@@ -424,7 +413,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
                   >
                     <Wallet className="h-4 w-4 text-[#DC2626]" />
-                    {t.givePeshgi}
+                    Give Peshgi
                   </button>
                   <button
                     type="button"
@@ -438,7 +427,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-3 py-2 text-xs font-bold text-white hover:bg-green-700"
                   >
                     <Banknote className="h-4 w-4" />
-                    {t.paySalary}
+                    Pay Salary
                   </button>
                 </div>
               </div>
@@ -452,7 +441,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
           <div className="border-b border-slate-100 px-4 py-3">
             <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Recent Salary Payments (Auto-Synced to Cashbook)
+              Recent Salary Payments (Auto-Synced to Daily Activity)
             </h4>
           </div>
           <div className="divide-y divide-slate-100">
@@ -461,7 +450,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                 <div className="min-w-0">
                   <p className="font-bold text-slate-900">{ep.personName}</p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    {formatShortDate(ep.dateKey)} · {paymentModeLabel(ep.paymentMethod, lang)}
+                    {formatShortDate(ep.dateKey)} · {getPaymentMethodLabel(ep.paymentMethod)}
                     {ep.note ? ` · ${ep.note}` : ''}
                   </p>
                 </div>
@@ -482,11 +471,12 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h4 className="text-base font-extrabold text-slate-900">{t.addStaff}</h4>
+              <h4 className="text-base font-extrabold text-slate-900">Add Staff / Rider</h4>
               <button
                 type="button"
                 onClick={() => setShowAddStaff(false)}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+                aria-label="Close"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -501,7 +491,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                 required
                 value={staffName}
                 onChange={(e) => setStaffName(e.target.value)}
-                placeholder="e.g. Bilal Rider / Chotu Helper"
+                placeholder="e.g. Bilal Rider / Shop Helper"
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
               />
             </div>
@@ -552,13 +542,13 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               className="flex w-full min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] py-3 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
-              {savingStaff ? t.saving : t.addStaff}
+              {savingStaff ? 'Saving...' : 'Add Staff Member'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Peshgi / Pay Salary Modal (Auto-Syncs to Cashbook) */}
+      {/* Peshgi / Pay Salary Modal (Cash or Bank ONLY) */}
       {modalMode && activeMember && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
           <form
@@ -568,16 +558,17 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-base font-extrabold text-slate-900">
-                  {modalMode === 'peshgi' ? t.givePeshgi : t.paySalary} · {activeMember.personName}
+                  {modalMode === 'peshgi' ? 'Give Staff Peshgi' : 'Pay Salary'} · {activeMember.personName}
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Automatically logs Cash Out in Cashbook ({paymentModeLabel(payMode, lang)})
+                  Deducts from {payMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} &amp; appears in Daily Activity
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalMode(null)}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+                aria-label="Close"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -589,7 +580,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
-                {modalMode === 'peshgi' ? 'Peshgi Amount (Rs)' : 'Gross Salary Amount (Rs)'}
+                {modalMode === 'peshgi' ? 'Peshgi Advance Amount (Rs)' : 'Gross Salary Amount (Rs)'}
               </label>
               <input
                 type="number"
@@ -605,20 +596,20 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             </div>
 
             <div>
-              <p className="text-xs font-semibold text-slate-600 mb-1.5">Payment Mode</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <p className="text-xs font-semibold text-slate-600 mb-1.5">Account / Mode</p>
+              <div className="grid grid-cols-2 gap-2">
                 {PAYMENT_MODES.map((m) => (
                   <button
                     key={m.value}
                     type="button"
                     onClick={() => setPayMode(m.value)}
-                    className={`min-h-[38px] rounded-xl border px-2 py-1.5 text-xs font-bold ${
+                    className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold ${
                       payMode === m.value
                         ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-200 text-slate-600'
                     }`}
                   >
-                    {lang === 'ur' ? m.ur : m.en}
+                    {m.label}
                   </button>
                 ))}
               </div>
@@ -645,7 +636,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               disabled={savingAction}
               className="w-full min-h-[46px] rounded-xl bg-[#16A34A] py-3 text-sm font-extrabold text-white hover:bg-green-700 disabled:opacity-60"
             >
-              {savingAction ? t.saving : t.saveEntry}
+              {savingAction ? 'Saving...' : 'Save Entry'}
             </button>
           </form>
         </div>

@@ -19,7 +19,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useLanguage } from '../contexts/LanguageContext';
 import {
   fetchRiderAssignedOrders,
   riderCompleteDelivery,
@@ -33,7 +32,7 @@ import {
   isOnlinePaymentMethod,
   splitHouseAndLandmark,
 } from '../utils/calculations';
-import { getOrderStatusLabel } from '../utils/i18n';
+import { getOrderStatusLabel } from '../utils/labels';
 import {
   getAlertsMuted,
   getBrowserNotificationPermission,
@@ -47,7 +46,6 @@ import {
 
 export const RiderPanel: React.FC = () => {
   const { user, riderProfile, signOut } = useAuth();
-  const { lang, t } = useLanguage();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -160,18 +158,18 @@ export const RiderPanel: React.FC = () => {
             if (!played && !getAlertsMuted()) {
               pendingSoundUrgentRef.current = hasUrgent;
             }
-            freshlyAssigned.forEach((o) => triggerOrderBrowserNotification(o, lang));
+            freshlyAssigned.forEach((o) => triggerOrderBrowserNotification(o));
           }
         }
       } catch {
-        setErrorMsg(lang === 'ur' ? 'ڈیلیوری لسٹ لوڈ نہیں ہو سکی۔' : 'Could not load assigned deliveries.');
+        setErrorMsg('Could not load assigned deliveries.');
       } finally {
         inFlightRef.current = false;
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [userUid, lang]
+    [userUid]
   );
 
   useEffect(() => {
@@ -218,19 +216,19 @@ export const RiderPanel: React.FC = () => {
     if (activeDeliveries.length > 0) {
       res.push({
         key: 'active',
-        title: lang === 'ur' ? 'فعال ڈیلیوریز' : 'Active Deliveries',
+        title: 'Active Deliveries',
         list: activeDeliveries,
       });
     }
     if (completedDeliveries.length > 0) {
       res.push({
         key: 'completed',
-        title: lang === 'ur' ? 'مکمل شدہ ڈیلیوریز' : 'Delivered Orders',
+        title: 'Delivered Orders',
         list: completedDeliveries,
       });
     }
     return res;
-  }, [activeDeliveries, completedDeliveries, lang]);
+  }, [activeDeliveries, completedDeliveries]);
 
   const handleCompleteDelivery = async (
     orderId: string,
@@ -286,14 +284,14 @@ export const RiderPanel: React.FC = () => {
     }
     if (order.paymentCollectedMethod === 'online_bank') {
       return {
-        label: `Bank Account Mein Aaya · ${formatRs(order.total)}`,
+        label: `Bank Transfer Received · ${formatRs(order.total)}`,
         className: 'bg-sky-50 text-sky-900 border-sky-300',
         isOnlineVerified: true,
       };
     }
     if (order.paymentCollectedMethod === 'cash') {
       return {
-        label: `Naqad Cash Collected · ${formatRs(order.total)}`,
+        label: `Cash Collected · ${formatRs(order.total)}`,
         className: 'bg-emerald-50 text-[#15803d] border-emerald-300',
         isOnlineVerified: false,
       };
@@ -301,21 +299,21 @@ export const RiderPanel: React.FC = () => {
     const isOnline = isOnlinePaymentMethod(order.paymentMethod);
     if (isOnline && order.paymentStatus === 'paid') {
       return {
-        label: t.onlineVerifiedRiderNote,
+        label: 'Bank Payment Verified',
         className: 'bg-emerald-50 text-[#15803d] border-emerald-300',
         isOnlineVerified: true,
       };
     }
     if (order.paymentMethod === 'online_on_delivery') {
       return {
-        label: `${t.onlineOnDeliveryRiderNote} (${formatRs(order.total)})`,
+        label: `Online Bank Payment on Delivery (${formatRs(order.total)})`,
         className: 'bg-blue-50 text-blue-900 border-blue-300',
         isOnlineVerified: false,
       };
     }
     if (order.paymentStatus === 'paid') {
       return {
-        label: t.cashPaidRiderNote,
+        label: 'Paid',
         className: 'bg-emerald-50 text-[#15803d] border-emerald-200',
         isOnlineVerified: false,
       };
@@ -342,10 +340,10 @@ export const RiderPanel: React.FC = () => {
             className="w-10 h-10 object-contain shrink-0 select-none"
           />
           <div>
-            <h1 className="text-lg font-extrabold text-[#1A201C]">{t.riderPanel}</h1>
+            <h1 className="text-lg font-extrabold text-[#1A201C]">Rider Panel</h1>
             <p className="text-xs text-[#5C665F]">
               {riderProfile?.name ?? (user?.username ? `@${user.username}` : user?.email)} · {pendingCount}{' '}
-              {lang === 'ur' ? 'باقی ڈیلیوریز' : 'pending'}
+              pending
             </p>
           </div>
         </div>
@@ -358,7 +356,7 @@ export const RiderPanel: React.FC = () => {
               className="min-h-[42px] px-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 flex items-center gap-1.5 hover:bg-amber-100"
             >
               <Bell className="w-4 h-4" />
-              <span>{lang === 'ur' ? 'الرٹ آن کریں' : 'Alerts'}</span>
+              <span>Alerts</span>
             </button>
           )}
           <button
@@ -374,19 +372,7 @@ export const RiderPanel: React.FC = () => {
             }`}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span>
-              {muted
-                ? lang === 'ur'
-                  ? 'خاموش'
-                  : 'Muted'
-                : !audioReady
-                ? lang === 'ur'
-                  ? 'آواز چالو کریں'
-                  : 'Tap for Sound'
-                : lang === 'ur'
-                ? 'آواز آن'
-                : 'Sound On'}
-            </span>
+            <span>{muted ? 'Muted' : !audioReady ? 'Tap for Sound' : 'Sound On'}</span>
           </button>
           <button
             type="button"
@@ -395,7 +381,7 @@ export const RiderPanel: React.FC = () => {
             className="min-h-[42px] px-3 rounded-xl border border-stone-200 text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-50 disabled:opacity-60"
           >
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>{lang === 'ur' ? 'تازہ' : 'Refresh'}</span>
+            <span>Refresh</span>
           </button>
           <button
             type="button"
@@ -403,7 +389,7 @@ export const RiderPanel: React.FC = () => {
             className="min-h-[42px] px-3 rounded-xl bg-stone-100 text-xs font-semibold text-[#1A201C] flex items-center gap-1.5 hover:bg-stone-200"
           >
             <LogOut className="w-4 h-4" />
-            <span>{t.signOut}</span>
+            <span>Sign Out</span>
           </button>
         </div>
       </div>
@@ -414,18 +400,14 @@ export const RiderPanel: React.FC = () => {
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1.5">
               <BellRing className="w-4 h-4 text-[#15803d]" />
-              <span>
-                {lang === 'ur'
-                  ? `نئی تفویض کردہ ڈیلیوریز (${newOrderAlerts.length})`
-                  : `New Assigned Deliveries (${newOrderAlerts.length})`}
-              </span>
+              <span>New Assigned Deliveries ({newOrderAlerts.length})</span>
             </span>
             <button
               type="button"
               onClick={() => setNewOrderAlerts([])}
               className="text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
             >
-              {lang === 'ur' ? 'سب بند کریں' : 'Dismiss All'}
+              Dismiss All
             </button>
           </div>
           {newOrderAlerts.map((ord) => (
@@ -444,7 +426,7 @@ export const RiderPanel: React.FC = () => {
                   }`}
                 >
                   {ord.isUrgent && <Zap className="w-3 h-3" />}
-                  <span>{ord.isUrgent ? t.urgentBadge : t.normalBadge}</span>
+                  <span>{ord.isUrgent ? 'Urgent' : 'Standard'}</span>
                 </span>
                 <span className="font-mono font-bold">{ord.orderNumber}</span>
                 <span>·</span>
@@ -495,13 +477,9 @@ export const RiderPanel: React.FC = () => {
       ) : sections.length === 0 ? (
         <div className="bg-white rounded-3xl border border-stone-200 p-10 text-center space-y-2">
           <Truck className="w-9 h-9 text-stone-300 mx-auto" />
-          <p className="font-bold text-[#1A201C]">
-            {lang === 'ur' ? 'ابھی کوئی ڈیلیوری تفویض نہیں ہوئی' : 'No deliveries assigned yet'}
-          </p>
+          <p className="font-bold text-[#1A201C]">No deliveries assigned yet</p>
           <p className="text-xs text-[#5C665F]">
-            {lang === 'ur'
-              ? 'جب ایڈمن آپ کو آرڈر تفویض کرے گا تو وہ یہاں نظر آئے گا۔'
-              : 'Orders assigned to you by admin will appear here.'}
+            Orders assigned to you by admin will appear here.
           </p>
         </div>
       ) : (
@@ -534,19 +512,19 @@ export const RiderPanel: React.FC = () => {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C665F] font-mono">
                             <span>
-                              {order.orderNumber} · {getOrderStatusLabel(order.status, lang)}
+                              {order.orderNumber} · {getOrderStatusLabel(order.status)}
                             </span>
                             {order.isUrgent && (
                               <span className="inline-flex items-center gap-1 rounded-md bg-red-600 text-white px-2 py-0.5 text-[11px] font-sans font-extrabold">
                                 <Zap className="w-3 h-3" />
-                                <span>{t.urgentBadge}</span>
+                                <span>Urgent</span>
                               </span>
                             )}
                           </div>
                           <h3 className="text-base font-extrabold text-[#1A201C] mt-1">{order.customerName}</h3>
                           <p className="text-xs text-[#5C665F]">
                             {order.deliveryDate || order.dateKey} ·{' '}
-                            {getDeliverySlotDisplayLabel(order.deliverySlot, lang)}
+                            {getDeliverySlotDisplayLabel(order.deliverySlot)}
                           </p>
                         </div>
                         <div className="text-end shrink-0 space-y-1 max-w-[55%]">
@@ -562,32 +540,26 @@ export const RiderPanel: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Written Address, Landmark & GPS Pin Status */}
                       <div className="rounded-xl border border-stone-200 bg-[#FAF9F6] p-3 space-y-1.5 text-xs">
                         <div className="flex items-start gap-2">
                           <MapPin className="w-4 h-4 text-[#15803d] shrink-0 mt-0.5" />
                           <div className="space-y-1 min-w-0">
                             <p className="text-sm font-bold text-[#1A201C] leading-snug break-words">
-                              {houseAddress ||
-                                (hasPin
-                                  ? lang === 'ur'
-                                    ? 'GPS پن مقام'
-                                    : 'Pinned Map Location'
-                                  : '—')}
+                              {houseAddress || (hasPin ? 'Pinned Map Location' : '—')}
                             </p>
                             {landmark && (
                               <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">
-                                {t.landmarkBadgeLabel} {landmark}
+                                Landmark: {landmark}
                               </p>
                             )}
                             <p className={`text-[11px] font-semibold ${hasPin ? 'text-[#15803d]' : 'text-amber-800'}`}>
-                              {hasPin ? t.gpsPinShared : t.gpsPinNotShared}
+                              {hasPin ? 'GPS pin shared' : 'No GPS pin'}
                             </p>
                           </div>
                         </div>
                         {order.note && (
                           <p className="pt-1.5 border-t border-stone-200 text-xs text-[#1A201C]">
-                            <span className="font-bold text-[#5C665F]">{t.deliveryNoteLabel}</span> {order.note}
+                            <span className="font-bold text-[#5C665F]">Delivery Note:</span> {order.note}
                           </p>
                         )}
                       </div>
@@ -595,15 +567,15 @@ export const RiderPanel: React.FC = () => {
                       <div className="bg-[#FAF9F6] rounded-xl p-3 text-xs text-[#1A201C] space-y-1">
                         {order.items.map((item) => (
                           <div key={item.productId} className="flex justify-between">
-                            <span>{lang === 'ur' ? item.nameUr : item.nameEn}</span>
+                            <span>{item.nameEn}</span>
                             <span className="font-semibold tabular-nums">
-                              {formatQtyLabel(item.qty, item.unit, lang)}
+                              {formatQtyLabel(item.qty, item.unit)}
                             </span>
                           </div>
                         ))}
                         {order.isUrgent && order.urgentFee > 0 && (
                           <div className="pt-1 border-t border-stone-200 flex justify-between font-semibold text-amber-800">
-                            <span>{t.urgentFeeLabel}</span>
+                            <span>Urgent Fee</span>
                             <span className="tabular-nums">+{formatRs(order.urgentFee)}</span>
                           </div>
                         )}
@@ -681,7 +653,7 @@ export const RiderPanel: React.FC = () => {
                                     maxLength={120}
                                     value={collectionNote}
                                     onChange={(e) => setCollectionNote(e.target.value)}
-                                    placeholder="Optional note (e.g. Easypaisa / JazzCash / Bank ref)"
+                                    placeholder="Optional bank transfer reference"
                                     className="w-full min-h-[38px] rounded-lg border border-sky-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
                                   />
                                 )}

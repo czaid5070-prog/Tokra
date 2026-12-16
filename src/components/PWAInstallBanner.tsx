@@ -1,7 +1,6 @@
-// v3 - PWA install support with 1-tap install prompt, iOS guide, and non-intrusive first-visit helper banner
+// v4 - English-only PWA install support
 import React, { useEffect, useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
-import { useLanguage } from '../contexts/LanguageContext';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,7 +9,6 @@ interface BeforeInstallPromptEvent extends Event {
 
 const BANNER_DISMISSED_KEY = 'tokra_pwa_banner_dismissed_v1';
 
-// Module-level shared listener so header button and storefront banner stay synced without double event listeners
 let latestDeferredPrompt: BeforeInstallPromptEvent | null = null;
 const promptSubscribers = new Set<(ev: BeforeInstallPromptEvent | null) => void>();
 let listenerAttached = false;
@@ -91,18 +89,15 @@ export function usePWAInstall() {
 }
 
 const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
-  const { lang } = useLanguage();
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[#1A201C]">
-            {lang === 'ur' ? 'آئی فون پر انسٹال کریں' : 'Install on iPhone / iPad'}
-          </h3>
+          <h3 className="text-base font-bold text-[#1A201C]">Install on iPhone / iPad</h3>
           <button
             type="button"
-            aria-label={lang === 'ur' ? 'بند کریں' : 'Close'}
+            aria-label="Close"
             onClick={onClose}
             className="p-2 rounded-lg text-stone-500 hover:bg-stone-100"
           >
@@ -110,16 +105,14 @@ const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </button>
         </div>
         <p className="text-sm text-[#5C665F] leading-relaxed">
-          {lang === 'ur'
-            ? '1. سفاری براؤزر میں شیئر (Share) بٹن دبائیں۔ 2. نیچے جا کر "Add to Home Screen" منتخب کریں۔'
-            : '1. Tap the Share button in Safari. 2. Scroll down and tap "Add to Home Screen".'}
+          1. Tap the Share button in Safari. 2. Scroll down and tap &quot;Add to Home Screen&quot;.
         </p>
         <button
           type="button"
           onClick={onClose}
           className="w-full rounded-xl bg-[#1B7F4B] py-2.5 text-sm font-semibold text-white hover:bg-[#15663C]"
         >
-          {lang === 'ur' ? 'ٹھیک ہے' : 'OK'}
+          OK
         </button>
       </div>
     </div>
@@ -128,7 +121,6 @@ const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = (
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const { t } = useLanguage();
   const [showIOSModal, setShowIOSModal] = useState(false);
 
   if (isInstalled) return null;
@@ -141,7 +133,7 @@ export const PWAInstallButton: React.FC = () => {
         className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B7F4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#15663C] transition whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" />
-        <span>{t.installApp}</span>
+        <span>Install App</span>
       </button>
     );
   }
@@ -155,7 +147,7 @@ export const PWAInstallButton: React.FC = () => {
           className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-[#1A201C] hover:bg-stone-50 transition whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 text-[#1B7F4B]" />
-          <span>{t.installApp}</span>
+          <span>Install App</span>
         </button>
         <IOSInstallGuideModal open={showIOSModal} onClose={() => setShowIOSModal(false)} />
       </>
@@ -167,7 +159,6 @@ export const PWAInstallButton: React.FC = () => {
 
 export const PWAInstallBanner: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const { lang, t } = useLanguage();
   const [showIOSModal, setShowIOSModal] = useState(false);
   const [dismissed, setDismissed] = useState<boolean>(() => {
     try {
@@ -196,21 +187,13 @@ export const PWAInstallBanner: React.FC = () => {
             <Smartphone className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-[#1A201C]">
-              {lang === 'ur' ? 'ٹوکرہ موبائل ایپ انسٹال کریں' : 'Install Tokra App'}
-            </p>
+            <p className="text-xs sm:text-sm font-bold text-[#1A201C]">Install Tokra App</p>
             <p className="text-[11px] sm:text-xs text-[#5C665F]">
               {isInstallable
-                ? lang === 'ur'
-                  ? 'ایک کلک میں ہوم اسکرین پر محفوظ کریں اور تیز آرڈر کریں۔'
-                  : 'Save to your home screen for 1-tap fresh mandi ordering.'
+                ? 'Save to your home screen for 1-tap fresh produce ordering.'
                 : isIOS
-                ? lang === 'ur'
-                  ? 'آئی فون پر ہوم اسکرین میں شامل کرنے کے لیے نیچے دیکھیں۔'
-                  : 'Add to your iPhone Home Screen for fast 1-tap ordering.'
-                : lang === 'ur'
-                ? 'اگر انسٹال بٹن نظر نہ آئے تو براؤزر مینو (⋮) سے "Install app" یا "Add to Home screen" منتخب کریں۔'
-                : 'Tip: If the prompt is hidden, open your browser menu (⋮) and tap "Install app" or "Add to Home screen".'}
+                ? 'Add to your iPhone Home Screen for fast 1-tap ordering.'
+                : 'Tip: Open your browser menu (⋮) and tap "Install app" or "Add to Home screen".'}
             </p>
           </div>
         </div>
@@ -223,7 +206,7 @@ export const PWAInstallBanner: React.FC = () => {
               className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{t.installApp}</span>
+              <span>Install App</span>
             </button>
           )}
           {!isInstallable && isIOS && (
@@ -233,13 +216,13 @@ export const PWAInstallBanner: React.FC = () => {
               className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{t.installApp}</span>
+              <span>Install App</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label={lang === 'ur' ? 'بند کریں' : 'Dismiss'}
+            aria-label="Dismiss"
             className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-white/80 hover:text-[#1A201C]"
           >
             <X className="w-4 h-4" />

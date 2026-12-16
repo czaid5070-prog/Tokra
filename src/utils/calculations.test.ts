@@ -8,6 +8,7 @@ import {
   buildDailySummaryPayload,
   buildDateRangeKeys,
   buildGoogleMapsUrl,
+  buildPartnerRunningLedger,
   buildPartyChatLedger,
   buildWhatsAppContactUrl,
   buildWhatsAppOrderUrl,
@@ -19,11 +20,13 @@ import {
   calculateLineTotal,
   calculateLiveWalletSnapshot,
   calculateMandiDailyResult,
+  calculatePartnerCarryForwardSettlement,
   calculateRemainingUdhaar,
   calculateSalesProfitOverview,
   calculateStaffEarnedSummary,
   calculateTijoriSummary,
   calculateTodayHisabKitab,
+  computeCapitalSummary,
   computeChannelComparison,
   computeItemWiseProfit,
   computeReviewSummary,
@@ -166,9 +169,9 @@ test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV wo
   assert.equal(sanitizePhone('0300-1234567'), '923001234567');
   assert.equal(sanitizePhone('+92 321 7654321'), '923217654321');
   assert.equal(getYesterdayDateKey(new Date('2026-12-11T12:00:00Z')), '2026-12-10');
-  assert.equal(getDeliverySlotDisplayLabel('urgent', 'en'), 'Urgent (45 – 60 mins)');
-  assert.equal(getDeliverySlotDisplayLabel('morning', 'en'), 'Morning (9:00 AM – 1:00 PM)');
-  assert.equal(getDeliverySlotDisplayLabel('evening', 'en'), 'Evening (3:00 PM – 6:00 PM)');
+  assert.equal(getDeliverySlotDisplayLabel('urgent'), 'Urgent (45 – 60 mins)');
+  assert.equal(getDeliverySlotDisplayLabel('morning'), 'Morning (9:00 AM – 1:00 PM)');
+  assert.equal(getDeliverySlotDisplayLabel('evening'), 'Evening (3:00 PM – 6:00 PM)');
 
   const oid = generateUnguessableOrderId();
   assert.ok(oid.length >= 24);
@@ -223,7 +226,7 @@ test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV wo
   assert.equal(buildWhatsAppContactUrl(''), null);
   const contactUrl = buildWhatsAppContactUrl('03001234567');
   assert.ok(contactUrl?.startsWith('https://wa.me/923001234567?text='));
-  assert.ok(decodeURIComponent(contactUrl!).includes('Assalam-o-Alaikum'));
+  assert.ok(decodeURIComponent(contactUrl!).includes('Tokra'));
 
   const csv = toCsvString(['Name', 'Note'], [['Ali', 'Line, 1']]);
   assert.equal(csv, 'Name,Note\nAli,"Line, 1"');
@@ -233,8 +236,8 @@ test('Online payment helpers support Personal/Business configs, 2 payment method
   assert.equal(isOnlinePaymentMethod('cod'), false);
   assert.equal(isOnlinePaymentMethod('online_on_delivery'), true);
 
-  assert.equal(getPaymentMethodDisplayLabel('online_on_delivery', 'en'), 'Online Payment on Delivery');
-  assert.equal(getPaymentMethodDisplayLabel('cod', 'en'), 'Cash on Delivery');
+  assert.equal(getPaymentMethodDisplayLabel('online_on_delivery'), 'Online Payment on Delivery');
+  assert.equal(getPaymentMethodDisplayLabel('cod'), 'Cash on Delivery');
 
   const personalCfg = getActiveOnlinePaymentConfig({
     ...DEFAULT_SETTINGS,
@@ -359,7 +362,7 @@ test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 
   const m2 = resolveDeliverySlotSchedule('morning', afterLunch);
   assert.equal(m2.deliveryDate, '2026-12-12');
   assert.equal(m2.isTomorrow, true);
-  assert.equal(m2.badgeEn, 'Kal subah (Tomorrow Morning)');
+  assert.equal(m2.badgeEn, 'Tomorrow Morning');
 
   const e2 = resolveDeliverySlotSchedule('evening', afterLunch);
   assert.equal(e2.deliveryDate, '2026-12-11');
@@ -374,7 +377,7 @@ test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 
   const e3 = resolveDeliverySlotSchedule('evening', nightPkt);
   assert.equal(e3.deliveryDate, '2026-12-12');
   assert.equal(e3.isTomorrow, true);
-  assert.equal(e3.badgeEn, 'Kal shaam (Tomorrow Evening)');
+  assert.equal(e3.badgeEn, 'Tomorrow Evening');
 
   const u3 = resolveDeliverySlotSchedule('urgent', nightPkt);
   assert.equal(u3.deliveryDate, '2026-12-11');
@@ -944,6 +947,140 @@ test('DigiKhata helpers: party chat running balance, 15+ day Purana Udhaar, What
   assert.equal(channels[1].estimatedNetProfit, 1200);
   assert.equal(channels[2].estimatedNetProfit, 400);
 });
+
+test('Tijori Capital Summary, Partner Running Carry-Forward Ledger, and Owner-Only Qarz Friday Deduction', () => {
+  // 1. Capital summary across Fresh Investment, Reinvested Profit, and Withdrawal
+  const cap = computeCapitalSummary([
+    { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'in', amount: 50000 },
+    { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'reinvest', amount: 15000 },
+    { personId: 'owner', personName: 'Me (Owner)', role: 'owner', txType: 'out', amount: 10000 },
+    { personId: 'p1', personName: 'Usman', role: 'partner', txType: 'in', amount: 25000 },
+  ]);
+  assert.equal(cap.totalInvestedCapital, 80000);
+  assert.equal(cap.byPerson.length, 2);
+  assert.equal(cap.byPerson[0].personId, 'owner');
+  assert.equal(cap.byPerson[0].netInvestedCapital, 55000);
+  assert.equal(cap.byPerson[1].netInvestedCapital, 25000);
+
+  // 2. Partner Over-Withdrawal Carry-Forward across 2 weeks:
+  // Week 1: Net Profit = Rs 30,000 -> 10% Reserve = 3,000, Partner (20%) = 6,000, Owner (70%) = 21,000.
+  // Partner withdrew Rs 10,000 mid-week -> Week 1 Payable = Rs 0, Negative Carry-Forward = -Rs 4,000!
+  const week1 = calculatePartnerCarryForwardSettlement({
+    weeklyNetProfit: 30000,
+    reserveFundPercent: 10,
+    participants: [
+      {
+        personId: 'p1',
+        personName: 'Usman',
+        role: 'partner',
+        sharePercent: 20,
+        active: true,
+        previousCarryForward: 0,
+        withdrawalsThisWeek: 10000,
+      },
+      {
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        sharePercent: 70,
+        active: true,
+        previousCarryForward: 0,
+        withdrawalsThisWeek: 2000,
+      },
+    ],
+    ownerQarzPaymentRequested: 5000,
+    ownerQarzMaxRemaining: 12000,
+  });
+
+  assert.equal(week1.reserveFundAmount, 3000);
+  const p1Week1 = week1.participants.find((p) => p.personId === 'p1')!;
+  const ownerWeek1 = week1.participants.find((p) => p.personId === 'owner')!;
+  assert.equal(p1Week1.weeklyProfitShare, 6000);
+  assert.equal(p1Week1.payableThisWeek, 0);
+  assert.equal(p1Week1.negativeCarryForward, -4000);
+  assert.equal(p1Week1.qarzDeducted, 0); // Qarz NEVER touches partners!
+
+  // Owner: 21,000 - 2,000 withdrawal = 19,000 payable -> pays 5,000 Qarz -> 14,000 final take-home
+  assert.equal(ownerWeek1.payableThisWeek, 19000);
+  assert.equal(ownerWeek1.qarzDeducted, 5000);
+  assert.equal(ownerWeek1.finalPayableAfterQarz, 14000);
+
+  // Week 2: Net Profit = Rs 35,000 -> Partner (20%) = 7,000 + (-4,000 carry-forward) - 0 withdrawals = Rs 3,000 payable!
+  const week2 = calculatePartnerCarryForwardSettlement({
+    weeklyNetProfit: 35000,
+    reserveFundPercent: 10,
+    participants: [
+      {
+        personId: 'p1',
+        personName: 'Usman',
+        role: 'partner',
+        sharePercent: 20,
+        active: true,
+        previousCarryForward: p1Week1.negativeCarryForward,
+        withdrawalsThisWeek: 0,
+      },
+      {
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        sharePercent: 70,
+        active: true,
+        previousCarryForward: 0,
+        withdrawalsThisWeek: 0,
+      },
+    ],
+  });
+  const p1Week2 = week2.participants.find((p) => p.personId === 'p1')!;
+  assert.equal(p1Week2.weeklyProfitShare, 7000);
+  assert.equal(p1Week2.netBalanceBeforePayout, 3000);
+  assert.equal(p1Week2.payableThisWeek, 3000);
+  assert.equal(p1Week2.negativeCarryForward, 0);
+
+  // 3. Running Ledger builds chronological balance cleanly
+  const ledger = buildPartnerRunningLedger([
+    {
+      id: 'l1',
+      personId: 'p1',
+      personName: 'Usman',
+      role: 'partner',
+      entryType: 'withdrawal',
+      amount: 10000,
+      paymentMethod: 'cash',
+      settlementId: '',
+      dateKey: '2026-12-09',
+      note: 'Mid-week withdrawal',
+    },
+    {
+      id: 'l2',
+      personId: 'p1',
+      personName: 'Usman',
+      role: 'partner',
+      entryType: 'profit_share',
+      amount: 6000,
+      paymentMethod: 'cash',
+      settlementId: 'fs_1',
+      dateKey: '2026-12-11',
+      note: 'Week 1 Share',
+    },
+    {
+      id: 'l3',
+      personId: 'p1',
+      personName: 'Usman',
+      role: 'partner',
+      entryType: 'profit_share',
+      amount: 7000,
+      paymentMethod: 'cash',
+      settlementId: 'fs_2',
+      dateKey: '2026-12-18',
+      note: 'Week 2 Share',
+    },
+  ]);
+  assert.equal(ledger.rows[0].runningBalance, -10000);
+  assert.equal(ledger.rows[1].runningBalance, -4000);
+  assert.equal(ledger.rows[2].runningBalance, 3000);
+  assert.equal(ledger.balance, 3000);
+});
+
 
 
 

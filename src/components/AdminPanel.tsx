@@ -14,7 +14,6 @@ import {
   triggerOrderBrowserNotification,
   unlockOrderAlertAudio,
 } from '../utils/notifications';
-import { useLanguage } from '../contexts/LanguageContext';
 
 const AdminOrders = lazy(() =>
   import('./admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
@@ -74,7 +73,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onRefreshPublic,
   onSettingsUpdated,
 }) => {
-  const { lang } = useLanguage();
   const { role, refreshAuthRole } = useAuth();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -87,8 +85,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const initializedRef = useRef<boolean>(false);
   const lastSinceRef = useRef<string | null>(null);
   const pollingBusyRef = useRef<boolean>(false);
-  const langRef = useRef(lang);
-  langRef.current = lang;
 
   // Unlock Web Audio automatically on first admin interaction so alert sound is always ready
   useEffect(() => {
@@ -181,7 +177,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           const hasUrgent = newlyArrived.some((o) => o.isUrgent);
           void playOrderAlertSound(hasUrgent, true);
           for (const ord of newlyArrived) {
-            triggerOrderBrowserNotification(ord, langRef.current);
+            triggerOrderBrowserNotification(ord);
           }
         }
       }

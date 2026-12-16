@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Home, Pencil, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { deleteProduct, saveProduct } from '../../lib/apiService';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
-import { getCategoryLabel } from '../../utils/i18n';
+import { getCategoryLabel } from '../../utils/labels';
 import { compressImageFile } from '../../utils/imageCompress';
 
 interface AdminProductsProps {
@@ -28,7 +28,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
     return products.filter(
       (p) =>
         p.nameEn.toLowerCase().includes(q) ||
-        p.nameUr.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q)
     );
   }, [products, search]);
@@ -62,7 +61,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
     try {
       await saveProduct(editing.id, {
         nameEn: editing.nameEn.trim(),
-        nameUr: (editing.nameUr || editing.nameEn).trim(),
+        nameUr: '',
         category: editing.category || 'everyday',
         pricePerUnit: Number(editing.pricePerUnit) || 0,
         unit: editing.unit || 'kg',
@@ -182,7 +181,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search items by English name, Urdu name, or category..."
+          placeholder="Search items by name or category..."
           aria-label="Search items"
           className="w-full min-h-[42px] ps-10 pe-3.5 rounded-xl bg-gray-50 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#1B7F4B]/30"
         />
@@ -212,7 +211,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                English Name *
+                Product Name *
               </label>
               <input
                 type="text"
@@ -221,20 +220,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                 onChange={(e) => setEditing({ ...editing, nameEn: e.target.value })}
                 placeholder="e.g. Fresh Tomatoes"
                 className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Urdu Name (اردو نام) *
-              </label>
-              <input
-                type="text"
-                required
-                dir="rtl"
-                value={editing.nameUr || ''}
-                onChange={(e) => setEditing({ ...editing, nameUr: e.target.value })}
-                placeholder="مثلاً ٹماٹر"
-                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm font-urdu focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
             </div>
 
@@ -247,7 +232,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {getCategoryLabel(c, 'en')}
+                    {getCategoryLabel(c)}
                   </option>
                 ))}
               </select>
@@ -375,16 +360,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-baseline gap-x-2">
-                      <h3 className="text-sm font-bold text-gray-900 truncate">{p.nameEn}</h3>
-                      {p.nameUr && (
-                        <span className="text-xs text-gray-500 font-urdu leading-relaxed" dir="rtl">
-                          {p.nameUr}
-                        </span>
-                      )}
-                    </div>
+                    <h3 className="text-sm font-bold text-gray-900 truncate">{p.nameEn}</h3>
                     <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600">
-                      {getCategoryLabel(p.category, 'en')}
+                      {getCategoryLabel(p.category)}
                     </span>
                   </div>
 

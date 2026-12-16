@@ -1,8 +1,7 @@
 import React from 'react';
 import { Printer, X } from 'lucide-react';
-import type { Language } from '../../../contexts/LanguageContext';
 import type { PartyChatEntry } from '../../../utils/calculations';
-import { formatRs, formatShortDate, paymentModeLabel } from './khataI18n';
+import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
 
 interface KhataStatementModalProps {
   partyName: string;
@@ -10,7 +9,6 @@ interface KhataStatementModalProps {
   partyRole: 'customer' | 'supplier';
   entries: PartyChatEntry[];
   closingBalance: number;
-  lang: Language;
   onClose: () => void;
 }
 
@@ -20,7 +18,6 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
   partyRole,
   entries,
   closingBalance,
-  lang,
   onClose,
 }) => {
   const totalGave = entries.filter((e) => e.side === 'gave').reduce((s, e) => s + e.amount, 0);
@@ -39,9 +36,7 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl print:max-h-none print:shadow-none print:rounded-none">
         {/* Top Controls (Hidden on Print) */}
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 print:hidden">
-          <h3 className="text-sm font-bold text-slate-900">
-            {lang === 'ur' ? 'کھاتہ سٹیٹمنٹ / PDF' : 'Account Statement (PDF / Print)'}
-          </h3>
+          <h3 className="text-sm font-bold text-slate-900">Account Statement (PDF / Print)</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -49,7 +44,7 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-green-700"
             >
               <Printer className="h-4 w-4" />
-              {lang === 'ur' ? 'پرنٹ / PDF محفوظ کریں' : 'Print / Save PDF'}
+              Print / Save PDF
             </button>
             <button
               type="button"
@@ -64,17 +59,14 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
 
         {/* Printable Statement Body */}
         <div className="p-5 sm:p-7 space-y-5">
-          {/* Header */}
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
             <div className="flex items-center gap-3">
-              <img
-                src="/tokra-icon.png"
-                alt="Tokra"
-                className="h-11 w-11 object-contain"
-              />
+              <img src="/tokra-icon.png" alt="Tokra" className="h-11 w-11 object-contain" />
               <div>
                 <p className="text-base font-extrabold tracking-tight text-slate-900">TOKRA</p>
-                <p className="text-[11px] font-medium text-slate-500">Fresh & Clean · Digital Khata Statement</p>
+                <p className="text-[11px] font-medium text-slate-500">
+                  Fresh &amp; Clean · Digital Account Statement
+                </p>
               </div>
             </div>
             <div className="text-right">
@@ -88,11 +80,10 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
             </div>
           </div>
 
-          {/* 3-Metric Summary Strip */}
           <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70">
             <div className="p-3 text-center">
               <p className="text-[11px] font-medium text-slate-500">
-                {partyRole === 'customer' ? 'Total Udhaar' : 'Total Paid'}
+                {partyRole === 'customer' ? 'Total Credit' : 'Total Paid'}
               </p>
               <p className="mt-0.5 text-sm sm:text-base font-bold text-[#DC2626] tabular-nums">
                 {formatRs(totalGave)}
@@ -100,7 +91,7 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
             </div>
             <div className="p-3 text-center">
               <p className="text-[11px] font-medium text-slate-500">
-                {partyRole === 'customer' ? 'Total Vasooli' : 'Total Maal Bill'}
+                {partyRole === 'customer' ? 'Total Received' : 'Total Stock Bills'}
               </p>
               <p className="mt-0.5 text-sm sm:text-base font-bold text-[#16A34A] tabular-nums">
                 {formatRs(totalGot)}
@@ -120,21 +111,20 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
                 {formatRs(Math.abs(closingBalance))}
               </p>
               <p className="text-[10px] font-medium text-slate-500">
-                {closingBalance === 0
-                  ? 'Settled'
-                  : isReceivable
-                  ? 'Maine Lene Hain'
-                  : 'Maine Dene Hain'}
+                {closingBalance === 0 ? 'Settled' : isReceivable ? 'To Receive' : 'To Pay'}
               </p>
             </div>
           </div>
 
-          {/* Itemized Entries (Clean Mobile-Safe Stacked / Grid Rows) */}
           <div className="divide-y divide-slate-100 border-t border-b border-slate-200">
             <div className="grid grid-cols-12 gap-2 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              <div className="col-span-5">Date & Details</div>
-              <div className="col-span-2 text-right">Gave</div>
-              <div className="col-span-2 text-right">Got</div>
+              <div className="col-span-5">Date &amp; Details</div>
+              <div className="col-span-2 text-right">
+                {partyRole === 'customer' ? 'Credit' : 'Paid'}
+              </div>
+              <div className="col-span-2 text-right">
+                {partyRole === 'customer' ? 'Received' : 'Bill'}
+              </div>
               <div className="col-span-3 text-right">Balance</div>
             </div>
             {entries.length === 0 ? (
@@ -147,7 +137,7 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
                     {entry.note && <p className="text-[11px] text-slate-500 truncate">{entry.note}</p>}
                     {entry.paymentMode && (
                       <p className="text-[10px] font-medium text-slate-400">
-                        {paymentModeLabel(entry.paymentMode, lang)}
+                        {getPaymentMethodLabel(entry.paymentMode)}
                       </p>
                     )}
                   </div>

@@ -61,7 +61,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {product.imageUrl ? (
             <img
               src={product.imageUrl}
-              alt={`${product.nameEn} ${product.nameUr}`}
+              alt={product.nameEn}
               loading="lazy"
               decoding="async"
               width={400}
@@ -91,11 +91,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1">
             {product.nameEn}
           </h3>
-          {product.nameUr && (
-            <p className="text-xs sm:text-[13px] text-gray-500 font-urdu leading-relaxed truncate" dir="rtl">
-              {product.nameUr}
-            </p>
-          )}
           <div className="pt-0.5 flex items-baseline gap-1 flex-wrap">
             <span className="text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums">
               Rs. {Math.round(product.pricePerUnit).toLocaleString('en-PK')}
@@ -203,7 +198,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
                 <div className="text-center min-w-0 px-0.5">
                   <div className="text-[11px] font-bold text-[#1B7F4B] tabular-nums truncate leading-tight">
-                    {formatQtyLabel(cartQty, product.unit, 'en')}
+                    {formatQtyLabel(cartQty, product.unit)}
                   </div>
                   <div className="text-[10px] font-semibold text-emerald-900 tabular-nums truncate leading-tight">
                     {formatRs(Math.round(cartQty * product.pricePerUnit))}

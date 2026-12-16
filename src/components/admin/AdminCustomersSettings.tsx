@@ -124,7 +124,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   // ---------- Store Settings State ----------
   const [form, setForm] = useState<Omit<BusinessSettings, 'updatedAt'>>({
     businessNameEn: settings.businessNameEn || 'Tokra',
-    businessNameUr: settings.businessNameUr || 'ٹوکرا',
+    businessNameUr: settings.businessNameUr || '',
     whatsappNumber: settings.whatsappNumber || '',
     facebookUrl: settings.facebookUrl || '',
     tiktokUrl: settings.tiktokUrl || '',
@@ -148,7 +148,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   useEffect(() => {
     setForm({
       businessNameEn: settings.businessNameEn || 'Tokra',
-      businessNameUr: settings.businessNameUr || 'ٹوکرا',
+      businessNameUr: settings.businessNameUr || '',
       whatsappNumber: settings.whatsappNumber || '',
       facebookUrl: settings.facebookUrl || '',
       tiktokUrl: settings.tiktokUrl || '',
@@ -845,7 +845,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     const payload: Omit<BusinessSettings, 'updatedAt'> = {
       ...form,
       businessNameEn: form.businessNameEn.trim() || 'Tokra',
-      businessNameUr: form.businessNameUr.trim() || 'ٹوکرا',
+      businessNameUr: '',
       whatsappNumber: form.whatsappNumber.trim(),
       facebookUrl: form.facebookUrl.trim(),
       tiktokUrl: form.tiktokUrl.trim(),
@@ -1188,7 +1188,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                       onlinePaymentEnabled: true,
                     }))
                   }
-                  placeholder="e.g. Muhammad Usman (JazzCash / EasyPaisa)"
+                  placeholder="e.g. Muhammad Usman (Meezan / HBL Bank)"
                   className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
               </div>

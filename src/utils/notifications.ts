@@ -1,4 +1,4 @@
-import type { Language, Order } from '../types';
+import type { Order } from '../types';
 import { formatRs } from './calculations';
 
 const MUTE_STORAGE_KEY = 'tokra_alerts_muted_v1';
@@ -131,24 +131,14 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
   }
 }
 
-export function triggerOrderBrowserNotification(order: Order, lang: Language = 'en'): void {
+export function triggerOrderBrowserNotification(order: Order): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const speedLabel = order.isUrgent
-    ? lang === 'ur'
-      ? 'ارجنٹ آرڈر'
-      : 'URGENT Order'
-    : lang === 'ur'
-    ? 'نارمل آرڈر'
-    : 'Normal Order';
-
+  const speedLabel = order.isUrgent ? 'URGENT Order' : 'Normal Order';
   const title = `${speedLabel} · ${order.orderNumber}`;
   const addressSnippet = order.houseNo ? order.houseNo.slice(0, 42) : '';
-  const body =
-    lang === 'ur'
-      ? `${order.customerName}${addressSnippet ? ` (${addressSnippet})` : ''} — کل: ${formatRs(order.total)}`
-      : `${order.customerName}${addressSnippet ? ` · ${addressSnippet}` : ''} · ${formatRs(order.total)}`;
+  const body = `${order.customerName}${addressSnippet ? ` · ${addressSnippet}` : ''} · ${formatRs(order.total)}`;
 
   const options: NotificationOptions = {
     body,

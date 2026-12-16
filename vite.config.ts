@@ -21,7 +21,9 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'og-tokra.jpg',
-          'og-tokra.png',
+          'banner-en.webp',
+          'category-fruits.webp',
+          'category-vegetables.webp',
         ],
         manifest: {
           id: '/',

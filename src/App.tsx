@@ -7,7 +7,6 @@ import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
-import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import {
   fetchBusinessSettings,
   fetchProducts,
@@ -72,7 +71,6 @@ function PanelSkeleton() {
 }
 
 function AppContent() {
-  const { t } = useLanguage();
   const { user, role, loading: authLoading, signOut } = useAuth();
   const { items } = useCart();
 
@@ -247,7 +245,7 @@ function AppContent() {
               setSearchOpen(false);
               openStorefrontCategory('home');
             }}
-            aria-label={`${brandName} — ${t.freshAndClean}`}
+            aria-label={`${brandName} — FRESH & CLEAN`}
             className="inline-flex flex-col items-center justify-center min-w-0 mx-auto group focus-visible:outline-none"
           >
             <img
@@ -258,7 +256,7 @@ function AppContent() {
               className="h-[54px] w-[54px] object-contain shrink-0 select-none"
             />
             <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#1B7F4B] whitespace-nowrap leading-none">
-              {t.freshAndClean}
+              FRESH &amp; CLEAN
             </span>
           </a>
 
@@ -297,8 +295,8 @@ function AppContent() {
                   maxLength={80}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t.searchPlaceholder}
-                  aria-label={t.searchPlaceholder}
+                  placeholder="Search vegetables & fruits..."
+                  aria-label="Search vegetables & fruits"
                   className="w-full min-h-[44px] ps-10 pe-10 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-sm text-[#1A201C] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent"
                 />
                 {searchQuery && (
@@ -342,7 +340,7 @@ function AppContent() {
                     {isAdminScreen ? `${brandName} Admin` : brandName}
                   </p>
                   <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#1B7F4B] leading-none">
-                    {isAdminScreen ? 'ADMIN MENU' : t.freshAndClean}
+                    {isAdminScreen ? 'ADMIN MENU' : 'FRESH & CLEAN'}
                   </p>
                 </div>
               </div>
@@ -390,7 +388,7 @@ function AppContent() {
                   }}
                   className="w-full text-start px-5 py-4 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
                 >
-                  {t.logout}
+                  Log Out
                 </button>
               </nav>
             ) : (
@@ -400,7 +398,7 @@ function AppContent() {
                   onClick={() => openStorefrontCategory('vegetables')}
                   className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
                 >
-                  {t.vegetablesTab}
+                  Vegetables
                 </button>
 
                 <button
@@ -408,7 +406,7 @@ function AppContent() {
                   onClick={() => openStorefrontCategory('fruits')}
                   className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
                 >
-                  {t.fruitsTab}
+                  Fruits
                 </button>
 
                 {isCustomerLoggedIn && (
@@ -420,7 +418,7 @@ function AppContent() {
                     }}
                     className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
                   >
-                    {t.yourOrders}
+                    Your Orders
                   </button>
                 )}
 
@@ -449,7 +447,7 @@ function AppContent() {
                     }}
                     className="w-full text-start px-5 py-4 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
                   >
-                    {t.logout}
+                    Log Out
                   </button>
                 ) : (
                   <button
@@ -461,7 +459,7 @@ function AppContent() {
                     }}
                     className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
                   >
-                    {t.staffLogin}
+                    Login
                   </button>
                 )}
               </nav>
@@ -620,13 +618,11 @@ function AppContent() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <LanguageProvider>
-        <AuthProvider>
-          <CartProvider>
-            <AppContent />
-          </CartProvider>
-        </AuthProvider>
-      </LanguageProvider>
+      <AuthProvider>
+        <CartProvider>
+          <AppContent />
+        </CartProvider>
+      </AuthProvider>
     </ErrorBoundary>
   );
 }

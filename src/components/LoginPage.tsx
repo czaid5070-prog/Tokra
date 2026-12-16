@@ -1,4 +1,4 @@
-// v6 - Clean Login Page: no top tabs, no role hints, password eye toggle, Sign Up below Sign In, unified Forgot Password flow
+// v7 - English-only Clean Login Page
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -11,7 +11,6 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useLanguage } from '../contexts/LanguageContext';
 import { resetAdminPassword, resetCustomerPassword } from '../lib/apiService';
 
 interface LoginPageProps {
@@ -37,8 +36,6 @@ interface PasswordFieldProps {
   required?: boolean;
   minLength?: number;
   placeholder?: string;
-  showLabel: string;
-  hideLabel: string;
 }
 
 const PasswordField: React.FC<PasswordFieldProps> = ({
@@ -50,8 +47,6 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
   required,
   minLength,
   placeholder,
-  showLabel,
-  hideLabel,
 }) => {
   const [visible, setVisible] = useState(false);
 
@@ -75,7 +70,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
         <button
           type="button"
           onClick={() => setVisible((prev) => !prev)}
-          aria-label={visible ? hideLabel : showLabel}
+          aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}
           className="absolute end-1.5 w-9 h-9 rounded-lg flex items-center justify-center text-stone-500 hover:text-[#1A201C] hover:bg-stone-100 transition-colors"
         >
@@ -87,7 +82,6 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
 };
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
-  const { t, lang } = useLanguage();
   const {
     adminConfigured,
     defaultAdminUsername,
@@ -104,33 +98,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   }, [ensureAuthStatusChecked]);
 
   const [mode, setMode] = useState<AuthMode>('login');
-
-  // Login state
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-
-  // First-time Admin setup state
   const [setupUsername, setSetupUsername] = useState('admintokra');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Customer Signup state
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  // Unified Forgot Password Step 1 state
   const [identifyUsername, setIdentifyUsername] = useState('');
-
-  // Customer Reset / Forgot Username state
   const [resetUsername, setResetUsername] = useState('');
   const [resetEmail, setResetEmail] = useState('');
   const [resetPhone, setResetPhone] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [recoveredUsername, setRecoveredUsername] = useState<string | null>(null);
 
-  // Admin High-Security Recovery state (reached silently via Forgot password -> admintokra)
   const [adminResetUsername, setAdminResetUsername] = useState('admintokra');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoverySecret, setRecoverySecret] = useState('');
@@ -150,9 +135,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setAdminResetUsername(defaultAdminUsername);
     }
   }, [adminConfigured, defaultAdminUsername]);
-
-  const showPassLabel = lang === 'ur' ? 'پاس ورڈ دکھائیں' : 'Show password';
-  const hidePassLabel = lang === 'ur' ? 'پاس ورڈ چھپائیں' : 'Hide password';
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -180,11 +162,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     dismissSessionExpiredNotice();
     const normalized = username.trim().toLowerCase();
     if (!normalized || !password) {
-      setErrorMsg(
-        lang === 'ur'
-          ? 'یوزر نیم اور پاس ورڈ دونوں درج کریں۔'
-          : 'Please enter both username and password.'
-      );
+      setErrorMsg('Please enter both username and password.');
       return;
     }
     setBusy(true);
@@ -194,17 +172,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       const msg = err instanceof Error ? err.message : '';
       const lower = msg.toLowerCase();
       if (lower.includes('invalid username or password') || lower.includes('invalid email or password')) {
-        setErrorMsg(lang === 'ur' ? 'یوزر نیم یا پاس ورڈ غلط ہے۔' : 'Invalid username or password.');
+        setErrorMsg('Invalid username or password.');
       } else if (lower.includes('too many failed login attempts')) {
-        setErrorMsg(
-          lang === 'ur'
-            ? 'اس اکاؤنٹ پر بہت زیادہ ناکام کوششیں کی گئیں۔ براہِ کرم 15 منٹ بعد دوبارہ کوشش کریں۔'
-            : 'Too many failed login attempts. Please wait 15 minutes.'
-        );
-      } else if (lower.includes('disabled by admin')) {
-        setErrorMsg(lang === 'ur' ? 'آپ کا اکاؤنٹ ایڈمن کی جانب سے معطل کر دیا گیا ہے۔' : msg);
+        setErrorMsg('Too many failed login attempts. Please wait 15 minutes.');
       } else {
-        setErrorMsg(msg || (lang === 'ur' ? 'لاگ ان نہیں ہو سکا۔' : 'Sign-in failed.'));
+        setErrorMsg(msg || 'Sign-in failed.');
       }
     } finally {
       setBusy(false);
@@ -217,17 +189,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setSuccessMsg(null);
     const normalized = regUsername.trim().toLowerCase();
     if (!USERNAME_PATTERN.test(normalized)) {
-      setErrorMsg(
-        lang === 'ur'
-          ? 'یوزر نیم 3 سے 50 حروف پر مشتمل ہونا چاہیے (انگریزی حروف، اعداد، _ . -)۔'
-          : 'Username must be 3-50 characters (lowercase letters, numbers, _ . -).'
-      );
+      setErrorMsg('Username must be 3-50 characters (lowercase letters, numbers, _ . -).');
       return;
     }
     if (regPassword.length < 6) {
-      setErrorMsg(
-        lang === 'ur' ? 'پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'Password must be at least 6 characters.'
-      );
+      setErrorMsg('Password must be at least 6 characters.');
       return;
     }
     setBusy(true);
@@ -240,13 +206,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         password: regPassword,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'اکاؤنٹ نہیں بن سکا۔'
-          : 'Could not create account.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setBusy(false);
     }
@@ -258,7 +218,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setSuccessMsg(null);
     const normalized = identifyUsername.trim().toLowerCase();
     if (!normalized) {
-      setErrorMsg(lang === 'ur' ? 'اپنا یوزر نیم درج کریں۔' : 'Please enter your username.');
+      setErrorMsg('Please enter your username.');
       return;
     }
 
@@ -284,9 +244,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setErrorMsg(null);
     setSuccessMsg(null);
     if (resetNewPassword.length < 6) {
-      setErrorMsg(
-        lang === 'ur' ? 'نیا پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'New password must be at least 6 characters.'
-      );
+      setErrorMsg('New password must be at least 6 characters.');
       return;
     }
     setBusy(true);
@@ -298,22 +256,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         newPassword: resetNewPassword,
       });
       const resolvedUser = res.username || resetUsername.trim().toLowerCase();
-      setSuccessMsg(
-        lang === 'ur'
-          ? 'پاس ورڈ کامیابی سے تبدیل ہو گیا! اب اپنے نئے پاس ورڈ کے ساتھ لاگ ان کریں۔'
-          : 'Password reset successfully! You can now sign in with your new password.'
-      );
+      setSuccessMsg('Password reset successfully! You can now sign in with your new password.');
       setUsername(resolvedUser);
       setPassword('');
       setResetNewPassword('');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'معلومات درست نہیں ہیں۔ یوزر نیم، ای میل اور فون نمبر دوبارہ چیک کریں۔'
-          : 'Details did not match our records.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Details did not match our records.');
     } finally {
       setBusy(false);
     }
@@ -324,9 +272,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setErrorMsg(null);
     setSuccessMsg(null);
     if (resetNewPassword.length < 6) {
-      setErrorMsg(
-        lang === 'ur' ? 'نیا پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'New password must be at least 6 characters.'
-      );
+      setErrorMsg('New password must be at least 6 characters.');
       return;
     }
     setBusy(true);
@@ -339,23 +285,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       });
       const foundUsername = res.username || '';
       setRecoveredUsername(foundUsername || null);
-      if (foundUsername) {
-        setUsername(foundUsername);
-      }
+      if (foundUsername) setUsername(foundUsername);
       setPassword('');
       setResetNewPassword('');
-      setSuccessMsg(
-        lang === 'ur'
-          ? 'آپ کا اکاؤنٹ مل گیا اور نیا پاس ورڈ سیٹ ہو گیا ہے۔'
-          : 'Account verified and password updated! Use your username below to sign in.'
-      );
+      setSuccessMsg('Account verified and password updated! Use your username below to sign in.');
     } catch (err) {
       setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'ای میل یا فون نمبر درست نہیں ہے۔'
-          : 'Email and phone number did not match any customer account.'
+        err instanceof Error ? err.message : 'Email and phone number did not match any customer account.'
       );
     } finally {
       setBusy(false);
@@ -367,9 +303,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setErrorMsg(null);
     setSuccessMsg(null);
     if (adminNewPassword.length < 6) {
-      setErrorMsg(
-        lang === 'ur' ? 'نیا پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'New password must be at least 6 characters.'
-      );
+      setErrorMsg('New password must be at least 6 characters.');
       return;
     }
     setBusy(true);
@@ -384,19 +318,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setRecoveryCode('');
       setRecoverySecret('');
       setAdminNewPassword('');
-      setSuccessMsg(
-        lang === 'ur'
-          ? 'ایڈمن پاس ورڈ تبدیل ہو گیا! نیچے دیے گئے 8 نئے ریکوری کوڈز محفوظ کر لیں۔'
-          : 'Admin password reset! Save your 8 new one-time recovery codes below before signing in.'
-      );
+      setSuccessMsg('Admin password reset! Save your 8 new one-time recovery codes below before signing in.');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'ایڈمن پاس ورڈ ری سیٹ نہیں ہو سکا۔'
-          : 'Admin password reset failed.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Admin password reset failed.');
     } finally {
       setBusy(false);
     }
@@ -407,34 +331,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setErrorMsg(null);
     const normalized = setupUsername.trim().toLowerCase();
     if (!USERNAME_PATTERN.test(normalized)) {
-      setErrorMsg(
-        lang === 'ur'
-          ? 'درست یوزر نیم درج کریں (کم از کم 3 حروف: انگریزی حروف، اعداد، _ . -)۔'
-          : 'Please enter a valid username (3-50 lowercase letters, numbers, or _ . -).'
-      );
+      setErrorMsg('Please enter a valid username (3-50 lowercase letters, numbers, or _ . -).');
       return;
     }
     if (password.length < 6) {
-      setErrorMsg(
-        lang === 'ur' ? 'پاس ورڈ کم از کم 6 حروف کا ہونا چاہیے۔' : 'Password must be at least 6 characters.'
-      );
+      setErrorMsg('Password must be at least 6 characters.');
       return;
     }
     if (password !== confirmPassword) {
-      setErrorMsg(lang === 'ur' ? 'پاس ورڈ آپس میں مطابقت نہیں رکھتے۔' : 'Passwords do not match.');
+      setErrorMsg('Passwords do not match.');
       return;
     }
     setBusy(true);
     try {
       await claimAdmin(normalized, password);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : lang === 'ur'
-          ? 'ایڈمن اکاؤنٹ سیٹ اپ نہیں ہو سکا۔'
-          : 'Could not set up admin account.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Could not set up admin account.');
     } finally {
       setBusy(false);
     }
@@ -448,7 +360,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         className="inline-flex items-center gap-2 text-sm font-semibold text-[#5C665F] hover:text-[#1A201C] mb-5 min-h-[40px]"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>{t.backToShop}</span>
+        <span>Back to Shop</span>
       </button>
 
       <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6">
@@ -470,20 +382,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </span>
                 </div>
               </div>
-              <h1 className="text-2xl font-extrabold text-[#1A201C]">
-                {lang === 'ur' ? 'مین ایڈمن اکاؤنٹ سیٹ اپ' : 'First-Time Main Admin Setup'}
-              </h1>
+              <h1 className="text-2xl font-extrabold text-[#1A201C]">First-Time Main Admin Setup</h1>
               <p className="text-sm text-[#5C665F]">
-                {lang === 'ur'
-                  ? 'ڈیٹا بیس محفوظ کرنے کے لیے اپنا مین ایڈمن یوزر نیم اور پاس ورڈ سیٹ کریں۔'
-                  : 'Create the primary Main Admin username & password for your D1 database.'}
+                Create the primary Main Admin username &amp; password for your database.
               </p>
             </div>
 
             <form onSubmit={handleClaimAdmin} className="space-y-4">
               <div>
                 <label htmlFor="setup-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                  {t.username}
+                  Username
                 </label>
                 <input
                   id="setup-username"
@@ -501,26 +409,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
               <PasswordField
                 id="setup-password"
-                label={`${t.password} ${lang === 'ur' ? '(کم از کم 6 حروف)' : '(6+ chars)'}`}
+                label="Password (6+ chars)"
                 value={password}
                 onChange={setPassword}
                 autoComplete="new-password"
                 required
                 minLength={6}
-                showLabel={showPassLabel}
-                hideLabel={hidePassLabel}
               />
 
               <PasswordField
                 id="setup-confirm"
-                label={lang === 'ur' ? 'پاس ورڈ کی تصدیق کریں' : 'Confirm Password'}
+                label="Confirm Password"
                 value={confirmPassword}
                 onChange={setConfirmPassword}
                 autoComplete="new-password"
                 required
                 minLength={6}
-                showLabel={showPassLabel}
-                hideLabel={hidePassLabel}
               />
 
               {errorMsg && (
@@ -532,13 +436,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                 disabled={busy}
                 className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
               >
-                {busy
-                  ? lang === 'ur'
-                    ? 'سیٹ اپ ہو رہا ہے...'
-                    : 'Saving Main Admin...'
-                  : lang === 'ur'
-                  ? 'مین ایڈمن اکاؤنٹ بنائیں'
-                  : 'Create Main Admin Account'}
+                {busy ? 'Saving Main Admin...' : 'Create Main Admin Account'}
               </button>
             </form>
           </>
@@ -562,21 +460,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       </span>
                     </div>
                   </div>
-                  <h1 className="text-2xl font-extrabold text-[#1A201C]">{t.loginTitle}</h1>
+                  <h1 className="text-2xl font-extrabold text-[#1A201C]">Sign In</h1>
                 </div>
 
                 {sessionExpiredNotice && (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-medium text-amber-900">
-                    {lang === 'ur'
-                      ? '1 گھنٹہ غیر فعال رہنے کی وجہ سے آپ کا سیشن ختم ہو گیا ہے۔ براہِ کرم دوبارہ لاگ ان کریں۔'
-                      : 'Your session expired after 1 hour of inactivity. Please sign in again.'}
+                    Your session expired after 1 hour of inactivity. Please sign in again.
                   </div>
                 )}
 
                 <form onSubmit={handleLogin} className="space-y-4">
                   <div>
                     <label htmlFor="login-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.username}
+                      Username
                     </label>
                     <input
                       id="login-username"
@@ -585,7 +481,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       autoCapitalize="none"
                       autoCorrect="off"
                       required
-                      placeholder={lang === 'ur' ? 'اپنا یوزر نیم لکھیں' : 'Enter your username'}
+                      placeholder="Enter your username"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
@@ -594,14 +490,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="login-password"
-                    label={t.password}
+                    label="Password"
                     value={password}
                     onChange={setPassword}
                     autoComplete="current-password"
                     required
-                    placeholder={lang === 'ur' ? 'پاس ورڈ درج کریں' : 'Enter your password'}
-                    showLabel={showPassLabel}
-                    hideLabel={hidePassLabel}
+                    placeholder="Enter your password"
                   />
 
                   <div className="flex justify-end -mt-1">
@@ -613,7 +507,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       }}
                       className="text-xs font-semibold text-[#15803d] hover:underline"
                     >
-                      {t.forgotPassword}
+                      Forgot password?
                     </button>
                   </div>
 
@@ -628,17 +522,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     disabled={busy}
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    {busy ? (lang === 'ur' ? 'لاگ ان ہو رہا ہے...' : 'Signing In...') : t.signIn}
+                    {busy ? 'Signing In...' : 'Sign In'}
                   </button>
 
                   <div className="pt-3 border-t border-stone-100 text-center text-sm text-[#5C665F]">
-                    <span>{t.dontHaveAccount} </span>
+                    <span>Don&apos;t have an account? </span>
                     <button
                       type="button"
                       onClick={() => switchMode('register')}
                       className="font-bold text-[#15803d] hover:underline"
                     >
-                      {t.signUp}
+                      Sign Up
                     </button>
                   </div>
                 </form>
@@ -651,20 +545,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
                     <UserPlus className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'نیا اکاؤنٹ بنائیں' : 'Create Account'}
-                  </h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Create Account</h1>
                   <p className="text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'آپ کے آرڈرز محفوظ رہیں گے اور دوبارہ آرڈر کرنا مزید آسان ہو جائے گا۔'
-                      : 'Save your order history across devices and reorder faster.'}
+                    Save your order history across devices and reorder faster.
                   </p>
                 </div>
 
                 <form onSubmit={handleRegister} className="space-y-3.5">
                   <div>
                     <label htmlFor="reg-name" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.customerName} *
+                      Full Name *
                     </label>
                     <input
                       id="reg-name"
@@ -677,7 +567,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <div>
                     <label htmlFor="reg-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.username} *
+                      Username *
                     </label>
                     <input
                       id="reg-username"
@@ -693,7 +583,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <div>
                     <label htmlFor="reg-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.email} *
+                      Email *
                     </label>
                     <input
                       id="reg-email"
@@ -707,7 +597,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <div>
                     <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.customerPhone} *
+                      Phone Number *
                     </label>
                     <input
                       id="reg-phone"
@@ -722,14 +612,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="reg-pass"
-                    label={`${t.password} *`}
+                    label="Password *"
                     value={regPassword}
                     onChange={setRegPassword}
                     autoComplete="new-password"
                     required
                     minLength={6}
-                    showLabel={showPassLabel}
-                    hideLabel={hidePassLabel}
                   />
 
                   {errorMsg && (
@@ -743,13 +631,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     disabled={busy}
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    {busy
-                      ? lang === 'ur'
-                        ? 'اکاؤنٹ بن رہا ہے...'
-                        : 'Creating Account...'
-                      : lang === 'ur'
-                      ? 'اکاؤنٹ بنائیں'
-                      : 'Create Account'}
+                    {busy ? 'Creating Account...' : 'Create Account'}
                   </button>
 
                   <div className="pt-3 border-t border-stone-100 text-center text-sm text-[#5C665F]">
@@ -758,7 +640,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       onClick={() => switchMode('login')}
                       className="font-bold text-[#15803d] hover:underline"
                     >
-                      {t.backToSignIn}
+                      Back to Sign In
                     </button>
                   </div>
                 </form>
@@ -771,20 +653,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'پاس ورڈ ری سیٹ کریں' : 'Reset Password'}
-                  </h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'آگے بڑھنے کے لیے اپنا یوزر نیم درج کریں۔'
-                      : 'Enter your username to continue to account recovery.'}
+                    Enter your username to continue to account recovery.
                   </p>
                 </div>
 
                 <form onSubmit={handleIdentifySubmit} className="space-y-4">
                   <div>
                     <label htmlFor="forgot-username-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.username}
+                      Username
                     </label>
                     <input
                       id="forgot-username-input"
@@ -792,7 +670,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       autoCapitalize="none"
                       autoCorrect="off"
                       required
-                      placeholder={lang === 'ur' ? 'اپنا یوزر نیم لکھیں' : 'Enter your username'}
+                      placeholder="Enter your username"
                       value={identifyUsername}
                       onChange={(e) => setIdentifyUsername(e.target.value)}
                       className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
@@ -809,7 +687,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     type="submit"
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition"
                   >
-                    {lang === 'ur' ? 'جاری رکھیں' : 'Continue'}
+                    Continue
                   </button>
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
@@ -823,14 +701,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       }}
                       className="font-semibold text-[#15803d] hover:underline"
                     >
-                      {t.forgotUsername}
+                      Forgot username?
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
                       className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
                     >
-                      {t.backToSignIn}
+                      Back to Sign In
                     </button>
                   </div>
                 </form>
@@ -843,20 +721,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'پاس ورڈ ری سیٹ کریں' : 'Verify & Reset Password'}
-                  </h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Verify &amp; Reset Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'اپنا رجسٹرڈ ای میل اور فون نمبر درج کر کے نیا پاس ورڈ سیٹ کریں۔'
-                      : 'Verify your registered email and phone number to set a new password.'}
+                    Verify your registered email and phone number to set a new password.
                   </p>
                 </div>
 
                 <form onSubmit={handleCustomerReset} className="space-y-3.5">
                   <div>
                     <label htmlFor="cr-user" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.username} *
+                      Username *
                     </label>
                     <input
                       id="cr-user"
@@ -871,7 +745,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <div>
                     <label htmlFor="cr-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.email} *
+                      Email *
                     </label>
                     <input
                       id="cr-email"
@@ -884,7 +758,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <div>
                     <label htmlFor="cr-phone" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      {t.customerPhone} *
+                      Phone Number *
                     </label>
                     <input
                       id="cr-phone"
@@ -899,14 +773,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="cr-pass"
-                    label={lang === 'ur' ? 'نیا پاس ورڈ *' : 'New Password *'}
+                    label="New Password *"
                     value={resetNewPassword}
                     onChange={setResetNewPassword}
                     autoComplete="new-password"
                     required
                     minLength={6}
-                    showLabel={showPassLabel}
-                    hideLabel={hidePassLabel}
                   />
 
                   {errorMsg && (
@@ -925,13 +797,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     disabled={busy}
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    {busy
-                      ? lang === 'ur'
-                        ? 'تبدیل ہو رہا ہے...'
-                        : 'Resetting...'
-                      : lang === 'ur'
-                      ? 'پاس ورڈ تبدیل کریں'
-                      : 'Reset Password'}
+                    {busy ? 'Resetting...' : 'Reset Password'}
                   </button>
 
                   <div className="pt-3 border-t border-stone-100 text-center text-xs">
@@ -940,7 +806,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       onClick={() => switchMode('login')}
                       className="font-semibold text-[#15803d] hover:underline"
                     >
-                      {t.backToSignIn}
+                      Back to Sign In
                     </button>
                   </div>
                 </form>
@@ -953,13 +819,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'یوزر نیم اور پاس ورڈ ریکوری' : 'Recover Username & Password'}
-                  </h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Recover Username &amp; Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'اپنا رجسٹرڈ ای میل اور موبائل نمبر درج کریں تاکہ آپ کا یوزر نیم دکھایا جائے اور نیا پاس ورڈ سیٹ ہو سکے۔'
-                      : 'Enter your registered email and phone number to recover your username and set a new password.'}
+                    Enter your registered email and phone number to recover your username and set a new password.
                   </p>
                 </div>
 
@@ -968,7 +830,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-center">
                       <p className="text-xs font-semibold text-[#15803d]">{successMsg}</p>
                       <div className="rounded-xl bg-white border border-emerald-200 px-4 py-2.5">
-                        <span className="text-[11px] text-[#5C665F] block">{t.username}</span>
+                        <span className="text-[11px] text-[#5C665F] block">Username</span>
                         <span className="text-base font-extrabold font-mono text-[#1A201C]">
                           {recoveredUsername}
                         </span>
@@ -979,14 +841,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       onClick={() => switchMode('login')}
                       className="w-full min-h-[46px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition"
                     >
-                      {lang === 'ur' ? 'لاگ ان پر جائیں' : 'Proceed to Sign In'}
+                      Proceed to Sign In
                     </button>
                   </div>
                 ) : (
                   <form onSubmit={handleForgotUsernameReset} className="space-y-3.5">
                     <div>
                       <label htmlFor="fu-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        {t.email} *
+                        Email *
                       </label>
                       <input
                         id="fu-email"
@@ -1000,7 +862,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     </div>
                     <div>
                       <label htmlFor="fu-phone" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        {t.customerPhone} *
+                        Phone Number *
                       </label>
                       <input
                         id="fu-phone"
@@ -1015,14 +877,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                     <PasswordField
                       id="fu-pass"
-                      label={lang === 'ur' ? 'نیا پاس ورڈ *' : 'New Password *'}
+                      label="New Password *"
                       value={resetNewPassword}
                       onChange={setResetNewPassword}
                       autoComplete="new-password"
                       required
                       minLength={6}
-                      showLabel={showPassLabel}
-                      hideLabel={hidePassLabel}
                     />
 
                     {errorMsg && (
@@ -1036,13 +896,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       disabled={busy}
                       className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                     >
-                      {busy
-                        ? lang === 'ur'
-                          ? 'تصدیق ہو رہی ہے...'
-                          : 'Verifying...'
-                        : lang === 'ur'
-                        ? 'یوزر نیم تلاش کریں اور پاس ورڈ تبدیل کریں'
-                        : 'Recover Username & Reset Password'}
+                      {busy ? 'Verifying...' : 'Recover Username & Reset Password'}
                     </button>
 
                     <div className="pt-3 border-t border-stone-100 text-center text-xs">
@@ -1051,7 +905,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                         onClick={() => switchMode('login')}
                         className="font-semibold text-[#15803d] hover:underline"
                       >
-                        {t.backToSignIn}
+                        Back to Sign In
                       </button>
                     </div>
                   </form>
@@ -1065,13 +919,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-700 flex items-center justify-center mb-3">
                     <ShieldAlert className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">
-                    {lang === 'ur' ? 'ایڈمن ہائی سیکیورٹی ریکوری' : 'Admin High-Security Recovery'}
-                  </h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Admin High-Security Recovery</h1>
                   <p className="text-xs text-[#5C665F]">
-                    {lang === 'ur'
-                      ? 'اپنے ایک مرتبہ استعمال ہونے والے 8 ریکوری کوڈز میں سے کوئی ایک غیر استعمال شدہ کوڈ درج کریں۔'
-                      : 'Enter one unused one-time recovery code (plus recovery secret if configured) to set a new admin password.'}
+                    Enter one unused one-time recovery code (plus recovery secret if configured) to set a new admin password.
                   </p>
                 </div>
 
@@ -1095,9 +945,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                         className="w-full min-h-[42px] rounded-xl bg-[#15803d] text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#166534]"
                       >
                         {copiedCodes ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                        <span>
-                          {copiedCodes ? t.copied : lang === 'ur' ? 'تمام 8 کوڈز کاپی کریں' : 'Copy All 8 Codes'}
-                        </span>
+                        <span>{copiedCodes ? 'Copied' : 'Copy All 8 Codes'}</span>
                       </button>
                     </div>
                     <button
@@ -1105,14 +953,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       onClick={() => switchMode('login')}
                       className="w-full min-h-[44px] rounded-xl border border-stone-300 text-sm font-bold text-[#1A201C]"
                     >
-                      {lang === 'ur' ? 'لاگ ان پر جائیں' : 'Proceed to Sign In'}
+                      Proceed to Sign In
                     </button>
                   </div>
                 ) : (
                   <form onSubmit={handleAdminReset} className="space-y-3.5">
                     <div>
                       <label htmlFor="ar-user" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        {t.username} *
+                        Username *
                       </label>
                       <input
                         id="ar-user"
@@ -1125,7 +973,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     </div>
                     <div>
                       <label htmlFor="ar-code" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        {lang === 'ur' ? 'ایک مرتبہ استعمال ہونے والا ریکوری کوڈ *' : 'One-Time Recovery Code *'}
+                        One-Time Recovery Code *
                       </label>
                       <input
                         id="ar-code"
@@ -1140,28 +988,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                     <PasswordField
                       id="ar-secret"
-                      label={
-                        lang === 'ur'
-                          ? 'ایڈمن ریکوری سیکرٹ (اگر سیٹ ہو)'
-                          : 'Admin Recovery Secret (if configured)'
-                      }
+                      label="Admin Recovery Secret (if configured)"
                       value={recoverySecret}
                       onChange={setRecoverySecret}
                       autoComplete="off"
-                      showLabel={showPassLabel}
-                      hideLabel={hidePassLabel}
                     />
 
                     <PasswordField
                       id="ar-pass"
-                      label={lang === 'ur' ? 'نیا ایڈمن پاس ورڈ *' : 'New Admin Password *'}
+                      label="New Admin Password *"
                       value={adminNewPassword}
                       onChange={setAdminNewPassword}
                       autoComplete="new-password"
                       required
                       minLength={6}
-                      showLabel={showPassLabel}
-                      hideLabel={hidePassLabel}
                     />
 
                     {errorMsg && (
@@ -1175,13 +1015,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       disabled={busy}
                       className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                     >
-                      {busy
-                        ? lang === 'ur'
-                          ? 'تصدیق ہو رہی ہے...'
-                          : 'Verifying...'
-                        : lang === 'ur'
-                        ? 'ایڈمن پاس ورڈ ری سیٹ کریں'
-                        : 'Reset Admin Password'}
+                      {busy ? 'Verifying...' : 'Reset Admin Password'}
                     </button>
 
                     <div className="pt-3 border-t border-stone-100 text-center text-xs">
@@ -1190,7 +1024,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                         onClick={() => switchMode('login')}
                         className="font-semibold text-[#15803d] hover:underline"
                       >
-                        {t.backToSignIn}
+                        Back to Sign In
                       </button>
                     </div>
                   </form>

@@ -9,6 +9,8 @@ import type {
   CapitalEntryType,
   CapitalLoan,
   CapitalRepayment,
+  CapitalTransaction,
+  CapitalTxType,
   CashbookDirection,
   CashbookEntry,
   ChannelSale,
@@ -26,7 +28,12 @@ import type {
   LiveWalletSnapshot,
   Order,
   OrderStatus,
+  OwnerLoan,
+  OwnerLoanDepositMode,
+  OwnerLoanRepayment,
+  OwnerLoanRepaymentSource,
   OwnerSettlementDisposition,
+  PartnerLedgerEntry,
   PartnerSlot,
   PartnerStatus,
   PaymentChannel,
@@ -48,6 +55,7 @@ import type {
   TeamPayType,
   TeamRole,
   TijoriSummary,
+  TijoriWorkspaceSnapshot,
 } from '../types';
 
 const CACHE_KEYS = {
@@ -1258,7 +1266,93 @@ export async function saveStaffAttendance(data: {
   });
 }
 
-// ---------- FRIDAY HISAB (WEEKLY SETTLEMENT & 100% PROFIT SPLIT) ----------
+// ---------- TIJORI WORKSPACE (CAPITAL, PARTNERS RUNNING LEDGER, OWNER LOANS / QARZ) ----------
+
+export async function fetchTijoriWorkspace(endDate?: string): Promise<TijoriWorkspaceSnapshot> {
+  const q = endDate ? `?endDate=${encodeURIComponent(endDate)}` : '';
+  return apiRequest(`/api/admin/tijori-workspace${q}`);
+}
+
+export async function createCapitalTransaction(data: {
+  personId?: string;
+  personName: string;
+  role: 'owner' | 'partner';
+  txType: CapitalTxType;
+  amount: number;
+  paymentMethod: PaymentChannel;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; transaction: CapitalTransaction }> {
+  return apiRequest('/api/admin/capital-transactions', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCapitalTransaction(id: string): Promise<void> {
+  await apiRequest(`/api/admin/capital-transactions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createPartnerWithdrawal(data: {
+  personId: string;
+  personName: string;
+  role: 'owner' | 'partner';
+  amount: number;
+  paymentMethod: PaymentChannel;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; entry: PartnerLedgerEntry }> {
+  return apiRequest('/api/admin/partner-withdrawals', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deletePartnerWithdrawal(id: string): Promise<void> {
+  await apiRequest(`/api/admin/partner-withdrawals/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createOwnerLoan(data: {
+  lenderName: string;
+  phone?: string;
+  totalAmount: number;
+  depositMode: OwnerLoanDepositMode;
+  dateKey: string;
+  note?: string;
+}): Promise<{ ok: boolean; loan: OwnerLoan }> {
+  return apiRequest('/api/admin/owner-loans', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function repayOwnerLoan(
+  loanId: string,
+  data: {
+    amount: number;
+    source: OwnerLoanRepaymentSource;
+    paymentMethod?: PaymentChannel;
+    dateKey: string;
+    note?: string;
+  }
+): Promise<{ ok: boolean; repayment: OwnerLoanRepayment; loan: OwnerLoan }> {
+  return apiRequest(`/api/admin/owner-loans/${encodeURIComponent(loanId)}/repay`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteOwnerLoan(loanId: string): Promise<void> {
+  await apiRequest(`/api/admin/owner-loans/${encodeURIComponent(loanId)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------- FRIDAY HISAB (WEEKLY SETTLEMENT & RUNNING CARRY-FORWARD) ----------
 
 export async function fetchFridayHisab(endDate?: string): Promise<FridayHisabSummary> {
   const q = endDate ? `?endDate=${encodeURIComponent(endDate)}` : '';
@@ -1270,6 +1364,10 @@ export async function settleFridayHisab(data: {
   ownerDisposition?: OwnerSettlementDisposition;
   ownerTakeHome?: number;
   ownerQarzRepayment?: number;
+  ownerQarzLoanId?: string;
+  ownerQarzPayMode?: PaymentChannel;
+  payoutMethod?: PaymentChannel;
+  partnerDispositions?: Record<string, 'payout' | 'reinvest' | 'carry_forward'>;
   note?: string;
 }): Promise<{
   ok: boolean;
@@ -1282,6 +1380,7 @@ export async function settleFridayHisab(data: {
   partner1CarryForward?: number;
   partner2CarryForward?: number;
   summary: FridayHisabSummary;
+  workspace?: TijoriWorkspaceSnapshot;
 }> {
   return apiRequest('/api/admin/friday-hisab/settle', {
     method: 'POST',
