@@ -101,6 +101,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [setupUsername, setSetupUsername] = useState('admintokra');
+  const [setupSecret, setSetupSecret] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [regName, setRegName] = useState('');
@@ -116,7 +117,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [recoveredUsername, setRecoveredUsername] = useState<string | null>(null);
 
-  const [adminResetUsername, setAdminResetUsername] = useState('admintokra');
+  const [adminResetUsername, setAdminResetUsername] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoverySecret, setRecoverySecret] = useState('');
   const [adminNewPassword, setAdminNewPassword] = useState('');
@@ -130,9 +131,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   useEffect(() => {
     if (!adminConfigured && defaultAdminUsername) {
       setSetupUsername(defaultAdminUsername);
-    }
-    if (defaultAdminUsername) {
-      setAdminResetUsername(defaultAdminUsername);
     }
   }, [adminConfigured, defaultAdminUsername]);
 
@@ -302,8 +300,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    if (adminNewPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (adminNewPassword.length < 12) {
+      setErrorMsg('Admin password must be at least 12 characters.');
       return;
     }
     setBusy(true);
@@ -334,8 +332,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter a valid username (3-50 lowercase letters, numbers, or _ . -).');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (password.length < 12) {
+      setErrorMsg('Admin password must be at least 12 characters.');
       return;
     }
     if (password !== confirmPassword) {
@@ -344,7 +342,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     }
     setBusy(true);
     try {
-      await claimAdmin(normalized, password);
+      await claimAdmin(normalized, password, setupSecret.trim() || undefined);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not set up admin account.');
     } finally {
@@ -409,12 +407,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
               <PasswordField
                 id="setup-password"
-                label="Password (6+ chars)"
+                label="Password (12+ chars)"
                 value={password}
                 onChange={setPassword}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={12}
+                placeholder="At least 12 characters"
               />
 
               <PasswordField
@@ -424,7 +423,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                 onChange={setConfirmPassword}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={12}
+              />
+
+              <PasswordField
+                id="setup-secret"
+                label="Setup Secret (required in production)"
+                value={setupSecret}
+                onChange={setSetupSecret}
+                autoComplete="off"
+                placeholder="Enter SETUP_SECRET if configured"
               />
 
               {errorMsg && (
@@ -996,12 +1004,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                     <PasswordField
                       id="ar-pass"
-                      label="New Admin Password *"
+                      label="New Admin Password (12+ chars) *"
                       value={adminNewPassword}
                       onChange={setAdminNewPassword}
                       autoComplete="new-password"
                       required
-                      minLength={6}
+                      minLength={12}
+                      placeholder="At least 12 characters"
                     />
 
                     {errorMsg && (

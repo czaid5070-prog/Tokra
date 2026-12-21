@@ -186,7 +186,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             {!heroImgError ? (
               <img
                 src="/banner-en.webp"
-                alt="Ab Arifwala Mai Fresh Vegetables aur Fruits Ab Aap Ke Darwaze Par"
+                alt="Fresh vegetables and fruits delivered to your doorstep in Arifwala by Tokra"
                 width={1600}
                 height={900}
                 loading="eager"

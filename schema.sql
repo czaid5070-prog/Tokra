@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS products (
   price_per_unit REAL NOT NULL,
   unit TEXT NOT NULL DEFAULT 'kg',
   in_stock INTEGER NOT NULL DEFAULT 1,
+  stock_qty REAL DEFAULT NULL,
   show_on_home INTEGER NOT NULL DEFAULT 1,
   image_url TEXT NOT NULL DEFAULT '', -- Supports 200-300KB+ base64 WebP/JPEG data URLs
   sort_order INTEGER NOT NULL DEFAULT 10,
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS riders (
   email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
+  token_version INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS customers (
   username TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL DEFAULT '',
+  token_version INTEGER NOT NULL DEFAULT 1,
   last_house_no TEXT NOT NULL DEFAULT '',
   last_lat REAL,
   last_lng REAL,
@@ -226,6 +229,7 @@ CREATE TABLE IF NOT EXISTS admin_credentials (
   username TEXT NOT NULL UNIQUE,
   email TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
+  token_version INTEGER NOT NULL DEFAULT 1,
   recovery_codes_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -524,3 +528,45 @@ CREATE TABLE IF NOT EXISTS owner_loan_repayments (
 
 CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_loan ON owner_loan_repayments(loan_id, date_key DESC);
 CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_date ON owner_loan_repayments(date_key DESC, created_at DESC);
+
+-- Revoked Session Tokens (Server-side immediate logout revocation)
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  revoked_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(expires_at);
+
+-- Admin Activity / Audit Log
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_entity ON audit_log(entity_type, entity_id);
+
+-- Customer Refunds & Returns (Deducts from Cash/Bank or Customer Udhaar without corrupting sales totals)
+CREATE TABLE IF NOT EXISTS refunds (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL DEFAULT '',
+  order_number TEXT NOT NULL DEFAULT '',
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '',
+  amount REAL NOT NULL DEFAULT 0,
+  refund_mode TEXT NOT NULL DEFAULT 'cash', -- 'cash' | 'bank' | 'customer_credit'
+  reason TEXT NOT NULL DEFAULT '',
+  date_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_refunds_date ON refunds(date_key DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(order_id);
+

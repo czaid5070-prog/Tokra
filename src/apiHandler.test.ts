@@ -3369,6 +3369,447 @@ test('Tijori Workspace: Strict Bank-Only Capital (in/purchase/reinvest/out), 10%
   assert.equal(p1Week2.netPayableThisWeek, 3000);
 });
 
+test('Worker enforces central security headers on every response and serves /robots.txt & /llms.txt as text/plain', async () => {
+  const { default: worker } = await import('./worker');
+  const { env } = createTestContext();
+  const mockAssets = {
+    async fetch(req: Request): Promise<Response> {
+      const u = new URL(req.url);
+      if (u.pathname === '/') {
+        return new Response('<!doctype html><html><body>Tokra</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      return new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    },
+  };
+  const workerEnv = { ...env, ASSETS: mockAssets };
+
+  const htmlRes = await worker.fetch(new Request('https://tokra.arifwala.workers.dev/'), workerEnv);
+  assert.equal(htmlRes.status, 200);
+  assert.ok((htmlRes.headers.get('Strict-Transport-Security') || '').includes('max-age='));
+  assert.equal(htmlRes.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(htmlRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(htmlRes.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.ok((htmlRes.headers.get('Permissions-Policy') || '').includes('camera=()'));
+  assert.ok((htmlRes.headers.get('Content-Security-Policy') || '').includes("frame-ancestors 'none'"));
+
+  const apiRes = await worker.fetch(new Request('https://tokra.arifwala.workers.dev/api/products'), workerEnv);
+  assert.equal(apiRes.status, 200);
+  assert.equal(apiRes.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(apiRes.headers.get('X-Content-Type-Options'), 'nosniff');
+
+  const robotsRes = await worker.fetch(new Request('https://tokra.arifwala.workers.dev/robots.txt'), workerEnv);
+  assert.equal(robotsRes.status, 200);
+  assert.match(robotsRes.headers.get('Content-Type') || '', /^text\/plain/i);
+  const robotsText = await robotsRes.text();
+  assert.ok(robotsText.includes('User-agent: *'));
+  assert.ok(robotsText.includes('Disallow: /admin'));
+
+  const llmsRes = await worker.fetch(new Request('https://tokra.arifwala.workers.dev/llms.txt'), workerEnv);
+  assert.equal(llmsRes.status, 200);
+  assert.match(llmsRes.headers.get('Content-Type') || '', /^text\/plain/i);
+  const llmsText = await llmsRes.text();
+  assert.ok(llmsText.includes('Tokra'));
+  assert.ok(llmsText.includes('Arifwala'));
+});
+
+test('Security Hardening: auth status omits admin username, production locks SESSION_SECRET & setup-admin, 12-char admin passwords, real logout revocation & token_version invalidation', async () => {
+  const { env: baseEnv } = createTestContext();
+  const statusRes = await handleApiRequest(new Request('https://tokra.test/api/auth/status'), baseEnv);
+  assert.equal(statusRes.status, 200);
+  const statusJson = (await statusRes.json()) as Record<string, unknown>;
+  assert.equal('defaultUsername' in statusJson, false);
+
+  const { env: noSecretProdEnv } = createTestContext({
+    ENVIRONMENT: 'production',
+    SESSION_SECRET: '',
+  });
+  const prodNoSecretLogin = await loginAs(
+    noSecretProdEnv,
+    'admintokra',
+    'StrongAdminPassword123!',
+    '198.51.100.200'
+  );
+  assert.equal(prodNoSecretLogin.status, 503);
+
+  const { env: freshProdEnv } = createTestContext({
+    ENVIRONMENT: 'production',
+    ADMIN_PASSWORD: '',
+    SETUP_SECRET: '',
+    SESSION_SECRET: 'prod-session-secret-0123456789abcdef',
+  });
+  const blockedSetupRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/setup-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.201' },
+      body: JSON.stringify({ username: 'owneradmin', password: 'VeryStrongPassword123!' }),
+    }),
+    freshProdEnv
+  );
+  assert.equal(blockedSetupRes.status, 403);
+
+  const prodWithSetupSecret: WorkerEnv = { ...freshProdEnv, SETUP_SECRET: 'OWNER-SETUP-KEY-999' };
+  const wrongSecretRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/setup-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.202' },
+      body: JSON.stringify({
+        username: 'owneradmin',
+        password: 'VeryStrongPassword123!',
+        setupSecret: 'WRONG-SECRET',
+      }),
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(wrongSecretRes.status, 403);
+
+  const shortPwdSetupRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/setup-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.203' },
+      body: JSON.stringify({
+        username: 'owneradmin',
+        password: 'Short123',
+        setupSecret: 'OWNER-SETUP-KEY-999',
+      }),
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(shortPwdSetupRes.status, 400);
+
+  const okSetupRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/setup-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.204' },
+      body: JSON.stringify({
+        username: 'owneradmin',
+        password: 'VeryStrongPassword123!',
+        setupSecret: 'OWNER-SETUP-KEY-999',
+      }),
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(okSetupRes.status, 200);
+  const setupData = (await okSetupRes.json()) as { token: string };
+
+  const logoutRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${setupData.token}` },
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(logoutRes.status, 200);
+
+  const afterLogoutMe = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${setupData.token}` },
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(afterLogoutMe.status, 401);
+
+  const loginA = await loginAs(prodWithSetupSecret, 'owneradmin', 'VeryStrongPassword123!', '198.51.100.205');
+  const loginB = await loginAs(prodWithSetupSecret, 'owneradmin', 'VeryStrongPassword123!', '198.51.100.206');
+  assert.equal(loginA.status, 200);
+  assert.equal(loginB.status, 200);
+  const tokenA = loginA.data.token!;
+  const tokenB = loginB.data.token!;
+
+  const weakChangeRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        currentPassword: 'VeryStrongPassword123!',
+        newPassword: 'shortpass',
+      }),
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(weakChangeRes.status, 400);
+
+  const strongChangeRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        currentPassword: 'VeryStrongPassword123!',
+        newPassword: 'BrandNewStrongPassword99!',
+      }),
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(strongChangeRes.status, 200);
+  const changeJson = (await strongChangeRes.json()) as { token: string };
+
+  const staleSessionRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/audit-log', {
+      headers: { Authorization: `Bearer ${tokenB}` },
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(staleSessionRes.status, 401);
+
+  const freshSessionRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/audit-log', {
+      headers: { Authorization: `Bearer ${changeJson.token}` },
+    }),
+    prodWithSetupSecret
+  );
+  assert.equal(freshSessionRes.status, 200);
+});
+
+test('HTTPS-only product images, optional Turnstile hook, product stock_qty lifecycle, refunds & admin audit log', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.210');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+  const adminHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` };
+
+  const httpImgRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/tomato', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        nameEn: 'Tomato',
+        nameUr: 'Tomato',
+        category: 'everyday',
+        pricePerUnit: 140,
+        unit: 'kg',
+        inStock: true,
+        showOnHome: true,
+        imageUrl: 'http://insecure.example.com/tomato.jpg',
+        sortOrder: 1,
+        stockQty: 2,
+      }),
+    }),
+    env
+  );
+  assert.equal(httpImgRes.status, 400);
+
+  const httpsImgRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/tomato', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        nameEn: 'Tomato',
+        nameUr: '',
+        category: 'everyday',
+        pricePerUnit: 140,
+        unit: 'kg',
+        inStock: true,
+        showOnHome: true,
+        imageUrl: 'https://cdn.example.com/tomato.webp',
+        sortOrder: 1,
+        stockQty: 2,
+      }),
+    }),
+    env
+  );
+  assert.equal(httpsImgRes.status, 200);
+
+  const turnstileEnv: WorkerEnv = { ...env, TURNSTILE_SECRET_KEY: 'test-turnstile-secret' };
+  const blockedTurnstileOrder = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.211' },
+      body: JSON.stringify(makeOrderPayload({ id: 'ord_TurnstileBlocked0001', customerPhone: '03097776651' })),
+    }),
+    turnstileEnv
+  );
+  assert.equal(blockedTurnstileOrder.status, 400);
+
+  const oversellRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.212' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_OversellReject00001',
+          customerPhone: '03097776652',
+          items: [
+            {
+              productId: 'tomato',
+              nameEn: 'Tomato',
+              nameUr: 'Tomato',
+              unit: 'kg',
+              qty: 3,
+              pricePerUnit: 140,
+              lineTotal: 420,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(oversellRes.status, 400);
+
+  const exactStockOrderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.213' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_ExactStockOrder0001',
+          orderNumber: 'TK-STK-001',
+          customerPhone: '03097776653',
+          items: [
+            {
+              productId: 'tomato',
+              nameEn: 'Tomato',
+              nameUr: 'Tomato',
+              unit: 'kg',
+              qty: 2,
+              pricePerUnit: 140,
+              lineTotal: 280,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(exactStockOrderRes.status, 201);
+
+  const prodAfterOrder = await handleApiRequest(new Request('https://tokra.test/api/products'), env);
+  const prodJson1 = (await prodAfterOrder.json()) as {
+    products: Array<{ id: string; stockQty?: number | null; inStock: boolean }>;
+  };
+  const tomato1 = prodJson1.products.find((p) => p.id === 'tomato')!;
+  assert.equal(tomato1.stockQty, 0);
+  assert.equal(tomato1.inStock, false);
+
+  const cancelRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders/ord_ExactStockOrder0001', {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'cancelled' }),
+    }),
+    env
+  );
+  assert.equal(cancelRes.status, 200);
+
+  const prodAfterCancel = await handleApiRequest(new Request('https://tokra.test/api/products'), env);
+  const prodJson2 = (await prodAfterCancel.json()) as {
+    products: Array<{ id: string; stockQty?: number | null; inStock: boolean }>;
+  };
+  const tomato2 = prodJson2.products.find((p) => p.id === 'tomato')!;
+  assert.equal(tomato2.stockQty, 2);
+  assert.equal(tomato2.inStock, true);
+
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ channel: 'offline_dukaan', amount: 5000, paymentMethod: 'cash', dateKey: today }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credits/cc_refund_cust_1', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        customerName: 'Nadeem Buyer',
+        customerPhone: '03005551234',
+        channel: 'offline_dukaan',
+        amountDue: 1000,
+        amountPaid: 0,
+        balance: 1000,
+        note: 'Counter udhaar',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+
+  const cashRefundRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/refunds', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        customerName: 'Ali Raza',
+        customerPhone: '03001234567',
+        amount: 300,
+        refundMode: 'cash',
+        reason: 'Damaged tomatoes',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(cashRefundRes.status, 201);
+  const cashRefundJson = (await cashRefundRes.json()) as { refund: { id: string } };
+
+  const creditRefundRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/refunds', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        customerName: 'Nadeem Buyer',
+        customerPhone: '03005551234',
+        amount: 400,
+        refundMode: 'customer_credit',
+        reason: 'Returned onions',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(creditRefundRes.status, 201);
+
+  const creditsAfterRefund = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/credits', { headers: adminHeaders }),
+    env
+  );
+  const creditsJson = (await creditsAfterRefund.json()) as {
+    credits: Array<{ id: string; balance: number }>;
+  };
+  assert.equal(creditsJson.credits.find((c) => c.id === 'cc_refund_cust_1')?.balance, 600);
+
+  const refundsListRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/refunds', { headers: adminHeaders }),
+    env
+  );
+  assert.equal(refundsListRes.status, 200);
+  const refundsListJson = (await refundsListRes.json()) as { refunds: Array<{ id: string }> };
+  assert.equal(refundsListJson.refunds.length, 2);
+
+  const delRefundRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/refunds/${encodeURIComponent(cashRefundJson.refund.id)}`, {
+      method: 'DELETE',
+      headers: adminHeaders,
+    }),
+    env
+  );
+  assert.equal(delRefundRes.status, 200);
+
+  const unauthAudit = await handleApiRequest(new Request('https://tokra.test/api/admin/audit-log'), env);
+  assert.equal(unauthAudit.status, 401);
+
+  const auditRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/audit-log?limit=50', { headers: adminHeaders }),
+    env
+  );
+  assert.equal(auditRes.status, 200);
+  const auditJson = (await auditRes.json()) as {
+    logs: Array<{ action: string; entityType: string; actorRole: string }>;
+  };
+  assert.ok(auditJson.logs.length >= 4);
+  assert.ok(auditJson.logs.some((e) => e.entityType === 'product'));
+  assert.ok(auditJson.logs.some((e) => e.entityType === 'order'));
+  assert.ok(auditJson.logs.some((e) => e.entityType === 'refund' && e.action === 'refund_create'));
+  assert.ok(auditJson.logs.some((e) => e.entityType === 'refund' && e.action === 'refund_delete'));
+});
+
 
 
 

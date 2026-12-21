@@ -41,6 +41,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       pricePerUnit: 100,
       unit: 'kg',
       inStock: true,
+      stockQty: null,
       showOnHome: false,
       imageUrl: '',
       sortOrder: products.length + 1,
@@ -59,13 +60,18 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
     if (!editing || !editing.id || !editing.nameEn?.trim()) return;
     setSaving(true);
     try {
+      const normalizedStock =
+        editing.stockQty === null || editing.stockQty === undefined || String(editing.stockQty).trim() === ''
+          ? null
+          : Math.max(0, Number(editing.stockQty));
       await saveProduct(editing.id, {
         nameEn: editing.nameEn.trim(),
-        nameUr: '',
+        nameUr: editing.nameUr?.trim() || editing.nameEn.trim(),
         category: editing.category || 'everyday',
         pricePerUnit: Number(editing.pricePerUnit) || 0,
         unit: editing.unit || 'kg',
-        inStock: editing.inStock !== false,
+        inStock: normalizedStock !== null && normalizedStock <= 0 ? false : editing.inStock !== false,
+        stockQty: normalizedStock,
         showOnHome: Boolean(editing.showOnHome),
         imageUrl: editing.imageUrl || '',
         sortOrder: Number(editing.sortOrder) || 10,
@@ -83,11 +89,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   ) => {
     await saveProduct(product.id, {
       nameEn: product.nameEn,
-      nameUr: product.nameUr,
+      nameUr: product.nameUr || product.nameEn,
       category: product.category,
       pricePerUnit: product.pricePerUnit,
       unit: product.unit,
       inStock: product.inStock,
+      stockQty: product.stockQty ?? null,
       showOnHome: product.showOnHome,
       imageUrl: product.imageUrl,
       sortOrder: product.sortOrder,
@@ -277,14 +284,41 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               </label>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Sort Order</label>
-              <input
-                type="number"
-                value={editing.sortOrder ?? 10}
-                onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })}
-                className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm tabular-nums"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="admin-item-stock-qty" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Available Stock ({editing.unit || 'kg'})
+                </label>
+                <input
+                  id="admin-item-stock-qty"
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Unlimited"
+                  value={editing.stockQty == null ? '' : String(editing.stockQty)}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    setEditing({
+                      ...editing,
+                      stockQty: raw === '' ? null : Math.max(0, Number(raw)),
+                    });
+                  }}
+                  className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm tabular-nums"
+                />
+                <p className="text-[10px] text-gray-400 mt-0.5">Leave blank for unlimited</p>
+              </div>
+              <div>
+                <label htmlFor="admin-item-sort-order" className="block text-xs font-semibold text-gray-700 mb-1">
+                  Sort Order
+                </label>
+                <input
+                  id="admin-item-sort-order"
+                  type="number"
+                  value={editing.sortOrder ?? 10}
+                  onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })}
+                  className="w-full min-h-[40px] rounded-xl bg-white border border-gray-200 px-3 text-sm tabular-nums"
+                />
+              </div>
             </div>
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
@@ -361,9 +395,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
                   <div className="flex-1 min-w-0">
                     <h3 className="text-sm font-bold text-gray-900 truncate">{p.nameEn}</h3>
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600">
-                      {getCategoryLabel(p.category)}
-                    </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600">
+                        {getCategoryLabel(p.category)}
+                      </span>
+                      {p.stockQty != null && (
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+                            p.stockQty <= 0
+                              ? 'bg-red-50 text-red-700'
+                              : p.stockQty <= 5
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-emerald-50 text-[#1B7F4B]'
+                          }`}
+                        >
+                          {p.stockQty} {p.unit} left
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -389,6 +438,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
+                          aria-label={`Cancel deleting ${p.nameEn}`}
                           className="w-7 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-500"
                         >
                           <X className="w-3.5 h-3.5" />

@@ -128,6 +128,8 @@ export function cashbookCategoryLabel(category: string): string {
       return 'Qarz Repaid';
     case 'transfer':
       return 'Cash to Bank Transfer';
+    case 'refund':
+      return 'Customer Refund / Return';
     default:
       return 'Business Activity';
   }

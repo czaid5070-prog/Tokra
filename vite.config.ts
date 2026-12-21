@@ -24,6 +24,8 @@ export default defineConfig(() => {
           'banner-en.webp',
           'category-fruits.webp',
           'category-vegetables.webp',
+          'robots.txt',
+          'llms.txt',
         ],
         manifest: {
           id: '/',
@@ -65,7 +67,7 @@ export default defineConfig(() => {
         workbox: {
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/llms\.txt$/],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
           runtimeCaching: [

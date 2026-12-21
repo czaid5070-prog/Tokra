@@ -1,0 +1,18 @@
+# Tokra — Fresh & Clean (Arifwala)
+
+> Tokra is a daily fresh vegetables and fruits doorstep delivery service in Arifwala, Punjab, Pakistan.
+
+## About Tokra
+- **Service:** Handpicked fresh seasonal vegetables, leafy greens, root produce, herbs, and fresh fruits sourced daily from Sabzi Mandi and delivered straight to homes in Arifwala.
+- **Location:** Arifwala, District Pakpattan, Punjab, Pakistan.
+- **Delivery Slots:**
+  - Morning Slot: 9:00 AM – 1:00 PM
+  - Evening Slot: 3:00 PM – 6:00 PM
+  - Urgent Express Delivery: 45 – 60 minutes
+- **Payment Options:** Cash on Delivery (COD) and Bank Transfer on Delivery (when enabled).
+- **Ordering:** Browse fresh items by weight (250g, 500g, 750g, 1kg, custom grams, dozen, or bunch), drop a delivery map pin or enter a house address and nearby landmark, and track orders online.
+
+## Public Pages
+- `/` — Tokra Fresh Vegetables & Fruits Storefront
+- `/reviews` — Verified Customer Reviews & Ratings
+- `/history` — Customer Order History & Live Order Tracking

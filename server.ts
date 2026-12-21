@@ -85,6 +85,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (!prodColNames.has('show_on_home')) {
       safeAlter('ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1;');
     }
+    if (!prodColNames.has('stock_qty')) {
+      safeAlter('ALTER TABLE products ADD COLUMN stock_qty REAL DEFAULT NULL;');
+    }
   }
 
   const hasOrdersTable = Boolean(
@@ -135,6 +138,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     }
     if (!custColNames.has('password_hash')) {
       safeAlter("ALTER TABLE customers ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';");
+    }
+    if (!custColNames.has('token_version')) {
+      safeAlter('ALTER TABLE customers ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;');
     }
     safeAlter('CREATE INDEX IF NOT EXISTS idx_customers_username ON customers(username);');
   }
@@ -199,6 +205,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
         "UPDATE riders SET username = LOWER(CASE WHEN INSTR(email, '@') > 0 THEN SUBSTR(email, 1, INSTR(email, '@') - 1) ELSE email END) WHERE username = '';"
       );
     }
+    if (!riderColNames.has('token_version')) {
+      safeAlter('ALTER TABLE riders ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;');
+    }
     safeAlter('CREATE INDEX IF NOT EXISTS idx_riders_username ON riders(username);');
   }
 
@@ -219,6 +228,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     }
     if (!adminColNames.has('recovery_codes_json')) {
       safeAlter("ALTER TABLE admin_credentials ADD COLUMN recovery_codes_json TEXT NOT NULL DEFAULT '[]';");
+    }
+    if (!adminColNames.has('token_version')) {
+      safeAlter('ALTER TABLE admin_credentials ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;');
     }
     safeAlter('CREATE INDEX IF NOT EXISTS idx_admin_credentials_username ON admin_credentials(username);');
   }
@@ -242,6 +254,10 @@ async function startServer() {
     ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
     SESSION_SECRET: process.env.SESSION_SECRET,
     ADMIN_RECOVERY_SECRET: process.env.ADMIN_RECOVERY_SECRET,
+    SETUP_SECRET: process.env.SETUP_SECRET,
+    TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+    ENVIRONMENT: process.env.ENVIRONMENT,
+    NODE_ENV: process.env.NODE_ENV,
   };
 
   const app = express();

@@ -42,6 +42,7 @@ import {
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
   isOnlinePaymentMethod,
+  joinHouseAndLandmark,
   resolveDeliverySlotSchedule,
   splitHouseAndLandmark,
 } from '../utils/calculations';
@@ -90,9 +91,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Billing details state (First Name only, Street/House Address, Satellite Pin, Phone, Delivery Slot, Email optional)
-  const [firstName, setFirstName] = useState('');
+  // Billing details state (Full Name, Street/House Address, optional Nearby Landmark, Satellite Pin, Phone, Delivery Slot, Email optional)
+  const [fullName, setFullName] = useState('');
   const [houseNo, setHouseNo] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [email, setEmail] = useState('');
   const [deliverySlot, setDeliverySlot] = useState<DeliverySlot>('morning');
@@ -154,8 +156,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     if (role === 'customer' && customerProfile) {
       const parsedAddr = splitHouseAndLandmark(customerProfile.lastHouseNo || '');
-      setFirstName(customerProfile.name || '');
+      setFullName(customerProfile.name || '');
       setHouseNo(parsedAddr.houseAddress || '');
+      setLandmark(parsedAddr.landmark || '');
       setCustomerPhone(customerProfile.phone || '');
       setEmail(customerProfile.email || '');
       setLat(customerProfile.lastLat ?? null);
@@ -167,8 +170,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       }
     } else if (savedProfile) {
       const parsedAddr = splitHouseAndLandmark(savedProfile.houseNo || '');
-      setFirstName(savedProfile.name || '');
+      setFullName(savedProfile.name || '');
       setHouseNo(parsedAddr.houseAddress || '');
+      setLandmark(parsedAddr.landmark || '');
       setCustomerPhone(savedProfile.phone || '');
       setEmail(savedProfile.email || '');
       setLat(savedProfile.lat ?? null);
@@ -318,13 +322,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       return;
     }
 
-    const cleanFirstName = firstName.trim();
-    if (cleanFirstName.length < 2) {
-      setErrorMsg('Please enter your First Name.');
+    const cleanFullName = fullName.trim();
+    if (cleanFullName.length < 2) {
+      setErrorMsg('Please enter your Full Name.');
       return;
     }
 
     const cleanHouseNo = houseNo.trim();
+    const combinedAddress = joinHouseAndLandmark(cleanHouseNo, landmark);
     if (!hasMapPin && cleanHouseNo.length === 0) {
       setErrorMsg('Please enter your Street / House Address OR drop a pin on the satellite map.');
       return;
@@ -372,12 +377,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       ? `Ship To: ${shipName.trim() ? `${shipName.trim()} — ` : ''}${shipAddress.trim()}${
           shipPhone.trim() ? ` (${shipPhone.trim()})` : ''
         }`.slice(0, 200)
-      : cleanHouseNo;
+      : combinedAddress;
 
     const noteParts: string[] = [];
     if (note.trim()) noteParts.push(note.trim());
-    if (shipDifferent && cleanHouseNo) {
-      noteParts.push(`Billing Address: ${cleanHouseNo}`);
+    if (shipDifferent && combinedAddress) {
+      noteParts.push(`Billing Address: ${combinedAddress}`);
     }
     if (scheduleNow.isTomorrow && scheduleNow.badgeEn) {
       noteParts.push(`Scheduled: ${scheduleNow.badgeEn}`);
@@ -390,12 +395,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       // 1. Optional customer account creation (Username + Password only; no email required)
       if (!user && createAccount) {
         await signUpCustomer({
-          name: cleanFirstName,
+          name: cleanFullName,
           username: newUsername.trim().toLowerCase(),
           email: cleanEmail || undefined,
           phone: phoneClean,
           password: newPassword,
-          houseNo: cleanHouseNo,
+          houseNo: combinedAddress,
           lat,
           lng,
         });
@@ -404,7 +409,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       // 2. Submit order to backend D1
       await createOrder(orderId, {
         orderNumber,
-        customerName: cleanFirstName,
+        customerName: cleanFullName,
         customerPhone: phoneClean,
         houseNo: effectiveHouseNo,
         deliverySlot,
@@ -432,10 +437,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (role === 'customer' && user) {
         try {
           await updateCustomerProfile({
-            name: cleanFirstName,
+            name: cleanFullName,
             phone: phoneClean,
             email: cleanEmail,
-            houseNo: cleanHouseNo,
+            houseNo: combinedAddress,
             lat,
             lng,
           });
@@ -448,7 +453,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       const localRecord: LocalOrderRecord = {
         id: orderId,
         orderNumber,
-        customerName: cleanFirstName,
+        customerName: cleanFullName,
         customerPhone: phoneClean,
         houseNo: effectiveHouseNo,
         deliverySlot,
@@ -472,10 +477,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       };
 
       saveCustomerProfile({
-        name: cleanFirstName,
+        name: cleanFullName,
         phone: phoneClean,
         email: cleanEmail || undefined,
-        houseNo: cleanHouseNo,
+        houseNo: combinedAddress,
         deliverySlot,
         lat,
         lng,
@@ -683,17 +688,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label htmlFor="checkout-first-name" className="block text-xs font-semibold text-[#1A201C] mb-1">
-                          First Name <span className="text-red-500">*</span>
+                        <label htmlFor="checkout-full-name" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                          Full Name <span className="text-red-500">*</span>
                         </label>
                         <input
-                          id="checkout-first-name"
+                          id="checkout-full-name"
                           type="text"
                           required
-                          autoComplete="given-name"
-                          placeholder="Enter your first name"
-                          value={firstName}
-                          onChange={(e) => setFirstName(e.target.value)}
+                          autoComplete="name"
+                          placeholder="Enter your full name"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
                           className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
                         />
                       </div>
@@ -837,26 +842,44 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       )}
                     </div>
 
-                    <div>
-                      <label htmlFor="checkout-street" className="block text-xs font-semibold text-[#1A201C] mb-1">
-                        House / Street Address{' '}
-                        {hasMapPin ? (
-                          <span className="text-[11px] font-medium text-[#1B7F4B]">
-                            (Optional — pin set)
-                          </span>
-                        ) : (
-                          <span className="text-red-500">*</span>
-                        )}
-                      </label>
-                      <input
-                        id="checkout-street"
-                        type="text"
-                        maxLength={200}
-                        placeholder="House no., street name & mohalla"
-                        value={houseNo}
-                        onChange={(e) => setHouseNo(e.target.value)}
-                        className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="checkout-street" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                          House / Street Address{' '}
+                          {hasMapPin ? (
+                            <span className="text-[11px] font-medium text-[#1B7F4B]">
+                              (Optional — pin set)
+                            </span>
+                          ) : (
+                            <span className="text-red-500">*</span>
+                          )}
+                        </label>
+                        <input
+                          id="checkout-street"
+                          type="text"
+                          maxLength={140}
+                          placeholder="House no., street & area"
+                          value={houseNo}
+                          onChange={(e) => setHouseNo(e.target.value)}
+                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="checkout-landmark" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                          Nearby Landmark{' '}
+                          <span className="text-[11px] font-normal text-[#5C665F]">(optional)</span>
+                        </label>
+                        <input
+                          id="checkout-landmark"
+                          type="text"
+                          maxLength={95}
+                          placeholder="e.g. Near Masjid, School, or Chowk"
+                          value={landmark}
+                          onChange={(e) => setLandmark(e.target.value)}
+                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                        />
+                      </div>
                     </div>
 
                     <div className="rounded-lg border border-stone-200 bg-[#FAF9F6] p-2.5 space-y-2">

@@ -2050,3 +2050,30 @@ export function calculatePartnerCarryForwardSettlement(input: {
   };
 }
 
+/**
+ * Determines whether a profit margin percentage is meaningful to display.
+ * Hides extreme negative margin percentages (e.g. -567%) when viewing a single day
+ * or very low revenue where bulk mandi purchases distort the ratio — callers show
+ * the clean Rs loss/net amount instead.
+ */
+export function shouldShowMarginPercent(
+  sales: number,
+  netProfit: number,
+  daysCount = 1
+): boolean {
+  const safeSales = Number(sales || 0);
+  const safeProfit = Number(netProfit || 0);
+  if (!Number.isFinite(safeSales) || !Number.isFinite(safeProfit) || safeSales <= 0) {
+    return false;
+  }
+  const marginPct = (safeProfit / safeSales) * 100;
+  // On 1-day views or low revenue periods (< Rs 5,000), hide negative margin %
+  if (safeProfit < 0 && (daysCount <= 1 || safeSales < 5000)) {
+    return false;
+  }
+  // Never display extreme negative margins below -100%
+  if (marginPct < -100) {
+    return false;
+  }
+  return true;
+}

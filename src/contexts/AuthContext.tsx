@@ -43,7 +43,7 @@ interface AuthContextValue {
     lat?: number | null;
     lng?: number | null;
   }) => Promise<AuthUser>;
-  claimAdmin: (username: string, password: string) => Promise<{ recoveryCodes?: string[] }>;
+  claimAdmin: (username: string, password: string, setupSecret?: string) => Promise<{ recoveryCodes?: string[] }>;
   updateSessionFromAuth: (data: { token: string; user: AuthUser }) => void;
   signOut: () => Promise<void>;
   refreshAuthRole: () => Promise<void>;
@@ -88,9 +88,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const status = await fetchAuthStatus();
       authStatusCheckedRef.current = true;
       setAdminConfigured(status.adminConfigured);
-      if (status.defaultUsername) {
-        setDefaultAdminUsername(status.defaultUsername);
-      }
     } catch {
       // keep default
     }
@@ -337,8 +334,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   };
 
-  const claimAdmin = async (username: string, password: string): Promise<{ recoveryCodes?: string[] }> => {
-    const res = await setupFirstAdmin(username.trim(), password);
+  const claimAdmin = async (
+    username: string,
+    password: string,
+    setupSecret?: string
+  ): Promise<{ recoveryCodes?: string[] }> => {
+    const res = await setupFirstAdmin(username.trim(), password, setupSecret);
     const now = Date.now();
     setApiAuthSession({ token: res.token, user: res.user, riderProfile: null, customerProfile: null }, now);
     lastTouchWriteRef.current = now;

@@ -7,6 +7,11 @@
     "not_found_handling": "single-page-application",
     "binding": "ASSETS"
   },
+  // NOTE: Keep live D1 binding ("DB") and existing database_name ("tazasabzi-db") / database_id intact
+  // so the deployed Cloudflare D1 database stays connected. To migrate to a new D1 database name safely:
+  // 1. Create the new D1 DB (`npx wrangler d1 create tokra-db`) & apply schema.sql.
+  // 2. Export data (`npx wrangler d1 export tazasabzi-db --remote --output=backup.sql`) and import into the new DB.
+  // 3. Only after verifying row counts, swap database_name & database_id here and redeploy.
   "d1_databases": [
     {
       "binding": "DB",

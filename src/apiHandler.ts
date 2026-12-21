@@ -84,6 +84,17 @@ import {
   normalizeCustomerKhataKey,
   sanitizePhone,
 } from './utils/calculations';
+import {
+  isAuthTokenRevoked,
+  isProductionRuntime,
+  isSafeImageUrl,
+  resolveClientIp,
+  revokeAuthToken,
+  validateAdminPassword,
+  verifyTurnstileIfConfigured,
+} from './api/security';
+import { listAuditLogs, recordAuditLog } from './api/audit';
+import { handleAdminRefundRoutes } from './api/routes/refunds';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -112,6 +123,10 @@ export interface WorkerEnv {
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
   ADMIN_RECOVERY_SECRET?: string;
+  SETUP_SECRET?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  ENVIRONMENT?: string;
+  NODE_ENV?: string;
 }
 
 export interface AuthTokenPayload {
@@ -120,6 +135,8 @@ export interface AuthTokenPayload {
   email: string;
   role: 'admin' | 'rider' | 'customer';
   exp: number;
+  tv?: number;
+  jti?: string;
 }
 
 interface HashedRecoveryCode {
@@ -159,10 +176,8 @@ interface CompactArchivedOrder {
   ca?: string; // createdAt
 }
 
-// Ephemeral fallback signing key only if no env vars AND no claimed admin exist yet
+// Ephemeral fallback signing key used ONLY in local development / unit tests when SESSION_SECRET is unset
 let ephemeralSecretHex: string | null = null;
-let cachedEnvSecretHex: string | null = null;
-let cachedDbSecretKey: { sourceHash: string; derivedHex: string } | null = null;
 
 // Per-database migration tracking (WeakSet so fresh test DBs always run migrations cleanly)
 const migratedDbs = new WeakMap<D1DatabaseLike, SchemaCapabilities>();
@@ -784,8 +799,56 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_loan ON owner_loan_repayments(loan_id, date_key DESC)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_owner_loan_repayments_date ON owner_loan_repayments(date_key DESC, created_at DESC)');
 
+  // 1d. Security & Operations Tables (revoked tokens, audit log, refunds)
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS revoked_tokens (
+      token_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL,
+      revoked_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(expires_at)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS audit_log (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT NOT NULL,
+      actor_role TEXT NOT NULL DEFAULT 'admin',
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_audit_log_entity ON audit_log(entity_type, created_at DESC)');
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS refunds (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL DEFAULT '',
+      order_number TEXT NOT NULL DEFAULT '',
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL DEFAULT 0,
+      refund_mode TEXT NOT NULL DEFAULT 'cash',
+      reason TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_refunds_date ON refunds(date_key DESC, created_at DESC)');
+
   // 2. Idempotent column additions for existing D1 tables (never drops tables or data)
   await safeRun(db, 'ALTER TABLE products ADD COLUMN show_on_home INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE products ADD COLUMN stock_qty REAL DEFAULT NULL');
+  await safeRun(db, 'ALTER TABLE admin_credentials ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE riders ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE customers ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN channel TEXT NOT NULL DEFAULT 'offline_dukaan'");
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN order_id TEXT NOT NULL DEFAULT ''");
   await safeRun(db, "ALTER TABLE customer_credit ADD COLUMN receipt_image TEXT NOT NULL DEFAULT ''");
@@ -1415,17 +1478,6 @@ function checkDuplicateOrderFingerprint(fingerprint: string): boolean {
   return true;
 }
 
-function getClientIp(request: Request): string {
-  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
-  if (cfIp) return cfIp;
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return '127.0.0.1';
-}
-
 function parseBoundedInt(raw: string | null, fallback: number, min: number, max: number): number {
   if (!raw) return fallback;
   const n = Number(raw);
@@ -1462,33 +1514,16 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function getSigningSecret(env: WorkerEnv): Promise<string> {
+async function getSigningSecret(request: Request, env: WorkerEnv): Promise<string> {
   const configured = env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
 
-  try {
-    const adminRow = await env.DB.prepare(
-      "SELECT password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-    ).first<{ password_hash: string }>();
-    if (adminRow?.password_hash) {
-      if (cachedDbSecretKey && cachedDbSecretKey.sourceHash === adminRow.password_hash) {
-        return cachedDbSecretKey.derivedHex;
-      }
-      const derivedHex = await sha256Hex(`tokra-d1-session::${adminRow.password_hash}`);
-      cachedDbSecretKey = { sourceHash: adminRow.password_hash, derivedHex };
-      return derivedHex;
-    }
-  } catch {
-    // Fallback below
-  }
-
-  if (env.ADMIN_PASSWORD) {
-    if (!cachedEnvSecretHex) {
-      cachedEnvSecretHex = await sha256Hex(
-        `tokra-env-session::${getEnvAdminUsername(env)}::${env.ADMIN_PASSWORD}`
-      );
-    }
-    return cachedEnvSecretHex;
+  // Never derive session signing keys from password hashes or weak defaults in production
+  if (isProductionRuntime(request, env)) {
+    throw new RequestValidationError(
+      'Server security configuration incomplete: SESSION_SECRET must be configured.',
+      503
+    );
   }
 
   if (!ephemeralSecretHex) {
@@ -1760,28 +1795,42 @@ async function authenticateRequest(request: Request, env: WorkerEnv): Promise<Au
   if (!authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
-  const secret = await getSigningSecret(env);
+  const secret = await getSigningSecret(request, env);
   const payload = await verifyAuthToken(token, secret);
   if (!payload) return null;
 
   await ensureSchemaMigrations(env.DB);
 
+  if (await isAuthTokenRevoked(env.DB, token)) {
+    return null;
+  }
+
+  const tokenVersion = typeof payload.tv === 'number' && Number.isFinite(payload.tv) ? payload.tv : 1;
+
   if (payload.role === 'admin') {
     if (payload.uid !== 'admin') return null;
+    const adminRow = await env.DB.prepare(
+      "SELECT token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+    ).first<{ token_version?: number }>();
+    if (adminRow && Number(adminRow.token_version ?? 1) !== tokenVersion) {
+      return null;
+    }
   }
   if (payload.role === 'rider') {
-    const rider = await env.DB.prepare('SELECT uid, active FROM riders WHERE uid = ?')
+    const rider = await env.DB.prepare('SELECT uid, active, token_version FROM riders WHERE uid = ?')
       .bind(payload.uid)
-      .first<{ uid: string; active: number }>();
+      .first<{ uid: string; active: number; token_version?: number }>();
     if (!rider || !rider.active) return null;
+    if (Number(rider.token_version ?? 1) !== tokenVersion) return null;
   }
   if (payload.role === 'customer') {
     const customer = await env.DB.prepare(
-      "SELECT id FROM customers WHERE id = ? AND password_hash != '' LIMIT 1"
+      "SELECT id, token_version FROM customers WHERE id = ? AND password_hash != '' LIMIT 1"
     )
       .bind(payload.uid)
-      .first<{ id: string }>();
+      .first<{ id: string; token_version?: number }>();
     if (!customer) return null;
+    if (Number(customer.token_version ?? 1) !== tokenVersion) return null;
   }
   return payload;
 }
@@ -1838,19 +1887,6 @@ async function isUsernameTakenAnywhere(
   return false;
 }
 
-function isSafeImageUrl(url: string): boolean {
-  if (!url) return true;
-  const trimmed = url.trim();
-  if (!trimmed) return true;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
-    return true;
-  }
-  if (/^\/(?!\/)/.test(trimmed)) {
-    return true;
-  }
-  return trimmed.startsWith('https://') || trimmed.startsWith('http://');
-}
-
 async function readJsonBody<T = Record<string, unknown>>(
   request: Request,
   maxBytes = PUBLIC_JSON_MAX_BYTES
@@ -1882,6 +1918,13 @@ async function readJsonBody<T = Record<string, unknown>>(
 }
 
 function mapProductRow(row: Record<string, unknown>): Product {
+  const stockRaw = row.stock_qty;
+  const stockQty =
+    stockRaw === null || stockRaw === undefined || stockRaw === ''
+      ? null
+      : Number.isFinite(Number(stockRaw))
+      ? Number(stockRaw)
+      : null;
   return {
     id: String(row.id),
     nameEn: String(row.name_en),
@@ -1890,6 +1933,7 @@ function mapProductRow(row: Record<string, unknown>): Product {
     pricePerUnit: Number(row.price_per_unit),
     unit: String(row.unit) as ProductUnit,
     inStock: Boolean(row.in_stock),
+    stockQty,
     showOnHome: row.show_on_home == null ? true : Boolean(row.show_on_home),
     imageUrl: String(row.image_url ?? ''),
     sortOrder: Number(row.sort_order ?? 10),
@@ -3388,28 +3432,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     // ---------- AUTHENTICATION ----------
 
     if (path === '/api/auth/status' && method === 'GET') {
-      const row = await env.DB.prepare('SELECT username, email FROM admin_credentials WHERE id = ? LIMIT 1')
+      const row = await env.DB.prepare('SELECT 1 AS ok FROM admin_credentials WHERE id = ? LIMIT 1')
         .bind('primary')
-        .first<{ username?: string; email?: string }>();
+        .first<{ ok?: number }>();
       if (row) {
         return jsonResponse({
           adminConfigured: true,
           mode: 'claimed',
-          defaultUsername: normalizeUsername(row.username || row.email) || 'admintokra',
         });
       }
       if (env.ADMIN_PASSWORD) {
         return jsonResponse({
           adminConfigured: true,
           mode: 'env',
-          defaultUsername: getEnvAdminUsername(env),
         });
       }
-      return jsonResponse({ adminConfigured: false, mode: 'unclaimed', defaultUsername: 'admintokra' });
+      return jsonResponse({ adminConfigured: false, mode: 'unclaimed' });
     }
 
     if (path === '/api/auth/setup-admin' && method === 'POST') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`setup:${clientIp}`)) {
         return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
       }
@@ -3421,17 +3463,47 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Admin account is already claimed.', 409);
       }
 
-      const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
-        request,
-        AUTH_JSON_MAX_BYTES
-      );
+      const body = await readJsonBody<{
+        username?: string;
+        email?: string;
+        password?: string;
+        setupSecret?: string;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      // Lock down first-run admin setup in production unless SETUP_SECRET is configured and verified
+      const configuredSetupSecret = env.SETUP_SECRET?.trim() || '';
+      if (isProductionRuntime(request, env)) {
+        if (!configuredSetupSecret) {
+          return errorResponse(
+            'Admin setup is locked in production. Configure ADMIN_PASSWORD or SETUP_SECRET in Cloudflare Secrets.',
+            403
+          );
+        }
+        const providedSetupSecret =
+          (typeof body?.setupSecret === 'string' && body.setupSecret.trim()) ||
+          request.headers.get('x-setup-secret')?.trim() ||
+          '';
+        if (!providedSetupSecret || !(await timingSafeCompareStrings(providedSetupSecret, configuredSetupSecret))) {
+          return errorResponse('Invalid or missing setup secret.', 403);
+        }
+      } else if (configuredSetupSecret) {
+        const providedSetupSecret =
+          (typeof body?.setupSecret === 'string' && body.setupSecret.trim()) ||
+          request.headers.get('x-setup-secret')?.trim() ||
+          '';
+        if (!providedSetupSecret || !(await timingSafeCompareStrings(providedSetupSecret, configuredSetupSecret))) {
+          return errorResponse('Invalid or missing setup secret.', 403);
+        }
+      }
+
       const username = normalizeUsername(body?.username ?? body?.email ?? 'admintokra');
       const password = typeof body?.password === 'string' ? body.password : '';
       if (!username || !USERNAME_REGEX.test(username)) {
         return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.');
       }
-      if (password.length < 6 || password.length > 128) {
-        return errorResponse('Password must be between 6 and 128 characters.');
+      const adminPwErr = validateAdminPassword(password);
+      if (adminPwErr) {
+        return errorResponse(adminPwErr, 400);
       }
       if (await isUsernameTakenAnywhere(env, username, { role: 'admin' })) {
         return errorResponse('This username is already used by another account.', 409);
@@ -3442,7 +3514,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const serializedCodes = JSON.stringify(hashedEntries);
 
       const res = await env.DB.prepare(
-        "INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at) SELECT 'primary', ?, ?, ?, ?, datetime('now'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
+        "INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at) SELECT 'primary', ?, ?, ?, ?, 1, datetime('now'), datetime('now') WHERE NOT EXISTS (SELECT 1 FROM admin_credentials)"
       )
         .bind(username, username, passwordHash, serializedCodes)
         .run();
@@ -3452,10 +3524,26 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       await persistAdminRecoveryCodes(env.DB, hashedEntries);
+      await recordAuditLog(env.DB, {
+        actorId: username,
+        actorRole: 'admin',
+        action: 'admin_setup',
+        entityType: 'admin_account',
+        entityId: 'primary',
+        details: { username },
+      });
 
       const token = await signAuthToken(
-        { uid: 'admin', username, email: username, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-        await getSigningSecret(env)
+        {
+          uid: 'admin',
+          username,
+          email: username,
+          role: 'admin',
+          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          tv: 1,
+          jti: crypto.randomUUID(),
+        },
+        await getSigningSecret(request, env)
       );
       return jsonResponse({
         token,
@@ -3466,7 +3554,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     // Unified Auto-Role Login (/api/login and /api/auth/login alias)
     if ((path === '/api/login' || path === '/api/auth/login') && method === 'POST') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
         request,
         AUTH_JSON_MAX_BYTES
@@ -3485,8 +3573,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       // 1. Check Main Admin (D1 admin_credentials takes precedence once claimed/updated; otherwise env bootstrap)
       const adminRow = await env.DB.prepare(
-        "SELECT username, email, password_hash FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username: string; email: string; password_hash: string }>();
+        "SELECT username, email, password_hash, token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username: string; email: string; password_hash: string; token_version?: number }>();
 
       if (adminRow) {
         const adminUsername = normalizeUsername(adminRow.username || adminRow.email);
@@ -3499,8 +3587,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           }
           authAccountLimiter.reset(accountKey);
           const token = await signAuthToken(
-            { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-            await getSigningSecret(env)
+            {
+              uid: 'admin',
+              username: adminUsername,
+              email: adminUsername,
+              role: 'admin',
+              exp: Date.now() + SESSION_TOKEN_TTL_MS,
+              tv: Number(adminRow.token_version ?? 1),
+              jti: crypto.randomUUID(),
+            },
+            await getSigningSecret(request, env)
           );
           return jsonResponse({
             token,
@@ -3518,8 +3614,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           }
           authAccountLimiter.reset(accountKey);
           const token = await signAuthToken(
-            { uid: 'admin', username: envAdminUsername, email: envAdminUsername, role: 'admin', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-            await getSigningSecret(env)
+            {
+              uid: 'admin',
+              username: envAdminUsername,
+              email: envAdminUsername,
+              role: 'admin',
+              exp: Date.now() + SESSION_TOKEN_TTL_MS,
+              tv: 1,
+              jti: crypto.randomUUID(),
+            },
+            await getSigningSecret(request, env)
           );
           return jsonResponse({
             token,
@@ -3530,7 +3634,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       // 2. Check Riders table (any rider username created by admin)
       const riderRow = await env.DB.prepare(
-        'SELECT id, uid, name, username, email, phone, password_hash, active, created_at FROM riders WHERE LOWER(username) = LOWER(?)'
+        'SELECT id, uid, name, username, email, phone, password_hash, active, token_version, created_at FROM riders WHERE LOWER(username) = LOWER(?)'
       )
         .bind(username)
         .first<{
@@ -3542,6 +3646,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           phone: string;
           password_hash: string;
           active: number;
+          token_version?: number;
           created_at: string;
         }>();
 
@@ -3558,8 +3663,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         authAccountLimiter.reset(accountKey);
         const riderUsername = normalizeUsername(riderRow.username || riderRow.email);
         const token = await signAuthToken(
-          { uid: riderRow.uid, username: riderUsername, email: riderUsername, role: 'rider', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-          await getSigningSecret(env)
+          {
+            uid: riderRow.uid,
+            username: riderUsername,
+            email: riderUsername,
+            role: 'rider',
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: Number(riderRow.token_version ?? 1),
+            jti: crypto.randomUUID(),
+          },
+          await getSigningSecret(request, env)
         );
         return jsonResponse({
           token,
@@ -3587,8 +3700,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         const custEmail = String(customerRow.email ?? custUsername);
         const custId = String(customerRow.id);
         const token = await signAuthToken(
-          { uid: custId, username: custUsername, email: custEmail, role: 'customer', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-          await getSigningSecret(env)
+          {
+            uid: custId,
+            username: custUsername,
+            email: custEmail,
+            role: 'customer',
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: Number(customerRow.token_version ?? 1),
+            jti: crypto.randomUUID(),
+          },
+          await getSigningSecret(request, env)
         );
         return jsonResponse({
           token,
@@ -3604,7 +3725,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     // Customer Registration (prevents admintokra or any rider username)
     if ((path === '/api/auth/register' || path === '/api/register') && method === 'POST') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`register:${clientIp}`)) {
         return errorResponse('Too many registration attempts. Please wait 15 minutes.', 429);
       }
@@ -3704,8 +3825,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         .first<Record<string, unknown>>();
 
       const token = await signAuthToken(
-        { uid: customerId, username, email: email || username, role: 'customer', exp: Date.now() + SESSION_TOKEN_TTL_MS },
-        await getSigningSecret(env)
+        {
+          uid: customerId,
+          username,
+          email: email || username,
+          role: 'customer',
+          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          tv: Number(createdRow?.token_version ?? 1),
+          jti: crypto.randomUUID(),
+        },
+        await getSigningSecret(request, env)
       );
 
       return jsonResponse(
@@ -3720,7 +3849,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     // Customer Forgot Password (verifies username + email + phone, or forgotUsername via email + phone)
     if (path === '/api/auth/customer-reset-password' && method === 'POST') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`custreset:${clientIp}`)) {
         return errorResponse('Too many password reset attempts. Please wait 15 minutes.', 429);
       }
@@ -3806,7 +3935,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       authAccountLimiter.reset(accountKey);
       const nextHash = await hashPassword(newPassword);
       await env.DB.prepare(
-        "UPDATE customers SET password_hash = ?, updated_at = datetime('now') WHERE id = ?"
+        "UPDATE customers SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now') WHERE id = ?"
       )
         .bind(nextHash, customerRow.id)
         .run();
@@ -3816,7 +3945,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
     // Admin High-Security Password Reset (username + unused 1-time recovery code + optional ADMIN_RECOVERY_SECRET)
     if (path === '/api/auth/admin-reset-password' && method === 'POST') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`adminreset:${clientIp}`)) {
         return errorResponse('Too many recovery attempts. Please wait 15 minutes.', 429);
       }
@@ -3836,8 +3965,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       if (!username || !recoveryCodeInput) {
         return errorResponse('Admin username and a valid recovery code are required.', 400);
       }
-      if (newPassword.length < 6 || newPassword.length > 128) {
-        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      const adminPwErr = validateAdminPassword(newPassword);
+      if (adminPwErr) {
+        return errorResponse(adminPwErr, 400);
       }
 
       const accountKey = `adminreset:${clientIp}::${username}`;
@@ -3902,19 +4032,28 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const freshSerialized = JSON.stringify(freshHashedEntries);
 
       await env.DB.prepare(
-        `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at)
-         VALUES ('primary', ?, ?, ?, ?, datetime('now'), datetime('now'))
+        `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
+         VALUES ('primary', ?, ?, ?, ?, 2, datetime('now'), datetime('now'))
          ON CONFLICT(id) DO UPDATE SET
            username = excluded.username,
            email = excluded.email,
            password_hash = excluded.password_hash,
            recovery_codes_json = excluded.recovery_codes_json,
+           token_version = COALESCE(admin_credentials.token_version, 1) + 1,
            updated_at = datetime('now')`
       )
         .bind(activeAdminUsername, activeAdminUsername, nextPasswordHash, freshSerialized)
         .run();
 
       await persistAdminRecoveryCodes(env.DB, freshHashedEntries);
+      await recordAuditLog(env.DB, {
+        actorId: activeAdminUsername,
+        actorRole: 'admin',
+        action: 'admin_password_reset',
+        entityType: 'admin_account',
+        entityId: 'primary',
+        details: { username: activeAdminUsername },
+      });
       authAccountLimiter.reset(accountKey);
 
       return jsonResponse({
@@ -3930,7 +4069,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       if (authUser.role === 'rider') {
         const riderRow = await env.DB.prepare(
-          'SELECT id, uid, name, username, email, phone, active, created_at FROM riders WHERE uid = ? AND active = 1'
+          'SELECT id, uid, name, username, email, phone, active, token_version, created_at FROM riders WHERE uid = ? AND active = 1'
         )
           .bind(authUser.uid)
           .first();
@@ -3943,8 +4082,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             email: mappedRider.username,
             role: authUser.role,
             exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: Number((riderRow as { token_version?: number }).token_version ?? 1),
+            jti: crypto.randomUUID(),
           },
-          await getSigningSecret(env)
+          await getSigningSecret(request, env)
         );
         return jsonResponse({
           token: refreshedToken,
@@ -3971,8 +4112,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             email: custEmail,
             role: 'customer',
             exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: Number(customerRow.token_version ?? 1),
+            jti: crypto.randomUUID(),
           },
-          await getSigningSecret(env)
+          await getSigningSecret(request, env)
         );
         return jsonResponse({
           token: refreshedToken,
@@ -3983,8 +4126,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       const adminRow = await env.DB.prepare(
-        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username?: string; email?: string }>();
+        "SELECT username, email, token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string; token_version?: number }>();
       const currentAdminUsername = adminRow
         ? normalizeUsername(adminRow.username || adminRow.email)
         : authUser.username;
@@ -3995,8 +4138,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           email: currentAdminUsername,
           role: authUser.role,
           exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          tv: Number(adminRow?.token_version ?? 1),
+          jti: crypto.randomUUID(),
         },
-        await getSigningSecret(env)
+        await getSigningSecret(request, env)
       );
       return jsonResponse({
         token: refreshedToken,
@@ -4007,6 +4152,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
+      const authHeader = request.headers.get('Authorization') || '';
+      if (authHeader.startsWith('Bearer ')) {
+        const rawToken = authHeader.slice(7).trim();
+        if (rawToken) {
+          let exp = Date.now() + SESSION_TOKEN_TTL_MS;
+          try {
+            const payloadPart = rawToken.split('.')[0];
+            if (payloadPart) {
+              const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadPart))) as { exp?: number };
+              if (typeof decoded?.exp === 'number' && Number.isFinite(decoded.exp)) {
+                exp = decoded.exp;
+              }
+            }
+          } catch {
+            // Keep default TTL if token payload is malformed
+          }
+          await revokeAuthToken(env.DB, rawToken, exp);
+        }
+      }
       return jsonResponse({ ok: true });
     }
 
@@ -4370,15 +4534,20 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Only customer accounts can submit store reviews.', 403);
       }
 
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!reviewSubmitLimiter.allow(`rev:${authUser.uid}`) || !reviewSubmitLimiter.allow(`rev_ip:${clientIp}`)) {
         return errorResponse('You have submitted several reviews recently. Please try again later.', 429);
       }
 
-      const body = await readJsonBody<{ rating?: unknown; comment?: unknown }>(
+      const body = await readJsonBody<{ rating?: unknown; comment?: unknown; turnstileToken?: unknown }>(
         request,
         AUTH_JSON_MAX_BYTES
       );
+      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+      if (!turnstileCheck.ok) {
+        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      }
+
       const ratingNum = Number(body?.rating);
       const rawComment = typeof body?.comment === 'string' ? body.comment : '';
       const comment = sanitizePlainText(rawComment, 1001, { preserveNewlines: true });
@@ -4459,11 +4628,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path === '/api/orders' && method === 'POST') {
-      const clientIp = getClientIp(request);
-      const body = await readJsonBody<{ id?: string } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>>(
-        request,
-        PUBLIC_JSON_MAX_BYTES
-      );
+      const clientIp = resolveClientIp(request, env);
+      const body = await readJsonBody<
+        { id?: string; turnstileToken?: unknown } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>
+      >(request, PUBLIC_JSON_MAX_BYTES);
+      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+      if (!turnstileCheck.ok) {
+        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      }
       if (!body || typeof body.id !== 'string' || !ORDER_ID_REGEX.test(body.id)) {
         return errorResponse('Valid unguessable order ID is required.');
       }
@@ -4560,7 +4732,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       const placeholders = productIds.map(() => '?').join(', ');
       const [productsRes, settingsRow] = await Promise.all([
         env.DB.prepare(
-          `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock FROM products WHERE id IN (${placeholders})`
+          `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock, stock_qty FROM products WHERE id IN (${placeholders})`
         )
           .bind(...productIds)
           .all<{
@@ -4570,6 +4742,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             price_per_unit: number;
             unit: string;
             in_stock: number;
+            stock_qty?: number | null;
           }>(),
         env.DB.prepare(
           `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled
@@ -4587,17 +4760,47 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       const dbProductMap = new Map<
         string,
-        { id: string; name_en: string; name_ur: string; price_per_unit: number; unit: string; in_stock: number }
+        {
+          id: string;
+          name_en: string;
+          name_ur: string;
+          price_per_unit: number;
+          unit: string;
+          in_stock: number;
+          stock_qty?: number | null;
+        }
       >();
       for (const row of productsRes.results ?? []) {
         dbProductMap.set(String(row.id), row);
       }
 
       const cleanItems: OrderItem[] = [];
+      const stockUpdateStmts: D1PreparedStatementLike[] = [];
       for (const [pid, qty] of requestedQtyByProduct.entries()) {
         const dbProd = dbProductMap.get(pid);
         if (!dbProd || !dbProd.in_stock || !(Number(dbProd.price_per_unit) > 0)) {
           return errorResponse('One or more items in your basket are unavailable or out of stock. Please refresh.', 400);
+        }
+        if (dbProd.stock_qty !== null && dbProd.stock_qty !== undefined) {
+          const available = Number(dbProd.stock_qty);
+          if (!Number.isFinite(available) || available <= 0) {
+            return errorResponse(`${dbProd.name_en} is currently out of stock.`, 400);
+          }
+          if (qty > available + 0.0001) {
+            return errorResponse(
+              `Only ${available} ${dbProd.unit} of ${dbProd.name_en} available in stock.`,
+              400
+            );
+          }
+          stockUpdateStmts.push(
+            env.DB.prepare(
+              `UPDATE products
+               SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
+                   in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
+                   updated_at = datetime('now')
+               WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
+            ).bind(qty, qty, dbProd.id, qty - 0.0001)
+          );
         }
         const pricePerUnit = Number(dbProd.price_per_unit);
         const lineTotal = Math.round(pricePerUnit * qty);
@@ -4774,7 +4977,9 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                   last_order_at = datetime('now'),
                   updated_at = datetime('now')`
               ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total);
-          await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
+          await env.DB.batch([orderInsertStmt, customerUpsertStmt, ...stockUpdateStmts]);
+        } else if (stockUpdateStmts.length > 0) {
+          await env.DB.batch([orderInsertStmt, ...stockUpdateStmts]);
         } else {
           await orderInsertStmt.run();
         }
@@ -4784,6 +4989,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           return errorResponse('An order with this ID already exists.', 409);
         }
         throw insertErr;
+      }
+
+      if (stockUpdateStmts.length > 0) {
+        await invalidateProductsCache(env.DB, url.origin);
       }
 
       // Periodically compress orders older than 2 days in the background
@@ -4807,7 +5016,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
     }
 
     if (path.startsWith('/api/orders/') && method === 'GET') {
-      const clientIp = getClientIp(request);
+      const clientIp = resolveClientIp(request, env);
       if (!orderLookupIpLimiter.allow(`lookup:${clientIp}`)) {
         return errorResponse('Too many lookup requests. Please wait a moment.', 429);
       }
@@ -5122,6 +5331,33 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Admin access required', 403);
       }
 
+      // Read-only Admin Activity / Audit Log viewer
+      if (path === '/api/admin/audit-log' && method === 'GET') {
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 80, 1, 200);
+        const entityType = url.searchParams.get('entityType')?.trim() || '';
+        const logs = await listAuditLogs(env.DB, { limit: limitVal, entityType });
+        return jsonResponse({ logs });
+      }
+
+      // Refunds & Returns (modular Khata-integrated route handler)
+      if (path === '/api/admin/refunds' || path.startsWith('/api/admin/refunds/')) {
+        const refundRes = await handleAdminRefundRoutes(path, method, request, {
+          db: env.DB,
+          user,
+          readJsonBody,
+          jsonResponse,
+          errorResponse,
+          isValidDateKey,
+          buildUpsertCashbookStmt,
+          buildDeleteCashbookStmt,
+          sanitizePlainText,
+          adminJsonMaxBytes: ADMIN_JSON_MAX_BYTES,
+        });
+        if (refundRes) return refundRes;
+      }
+
+      let explicitAuditRecorded = false;
+      const adminResponse = await (async (): Promise<Response> => {
       // Products CRUD
       if (path.startsWith('/api/admin/products/')) {
         const id = decodeURIComponent(path.slice('/api/admin/products/'.length)).trim();
@@ -5130,12 +5366,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (method === 'PUT') {
           const body = await readJsonBody<Omit<Product, 'id' | 'updatedAt'>>(request, ADMIN_JSON_MAX_BYTES);
           const price = Number(body?.pricePerUnit);
+          const nameEnClean = body?.nameEn?.trim() || '';
+          const nameUrClean = body?.nameUr?.trim() || nameEnClean;
           if (
             !body ||
-            !body.nameEn?.trim() ||
-            !body.nameUr?.trim() ||
-            body.nameEn.trim().length > 120 ||
-            body.nameUr.trim().length > 120 ||
+            !nameEnClean ||
+            nameEnClean.length > 120 ||
+            nameUrClean.length > 120 ||
             !Number.isFinite(price) ||
             price <= 0 ||
             price > 1_000_000
@@ -5148,16 +5385,25 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             ? Math.min(10000, Math.max(0, Math.round(Number(body.sortOrder))))
             : 10;
           const showOnHome = body.showOnHome === false ? 0 : 1;
+          let stockQty: number | null = null;
+          if (body.stockQty !== undefined && body.stockQty !== null && String(body.stockQty).trim() !== '') {
+            const parsedStock = Number(body.stockQty);
+            if (!Number.isFinite(parsedStock) || parsedStock < 0 || parsedStock > 1_000_000) {
+              return errorResponse('Available stock must be 0 or a positive number (leave blank for unlimited).', 400);
+            }
+            stockQty = Number(parsedStock.toFixed(3));
+          }
+          const effectiveInStock = stockQty !== null && stockQty <= 0 ? 0 : body.inStock ? 1 : 0;
           const img = String(body.imageUrl ?? '').trim();
           if (img.length > MAX_IMAGE_DATA_LEN) {
             return errorResponse('Product image is too large.');
           }
           if (!isSafeImageUrl(img)) {
-            return errorResponse('Invalid image URL format');
+            return errorResponse('Invalid image URL format (external URLs must use https://)');
           }
           await env.DB.prepare(
-            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, show_on_home, image_url, sort_order, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, image_url, sort_order, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
              ON CONFLICT(id) DO UPDATE SET
                name_en = excluded.name_en,
                name_ur = excluded.name_ur,
@@ -5165,6 +5411,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                price_per_unit = excluded.price_per_unit,
                unit = excluded.unit,
                in_stock = excluded.in_stock,
+               stock_qty = excluded.stock_qty,
                show_on_home = excluded.show_on_home,
                image_url = excluded.image_url,
                sort_order = excluded.sort_order,
@@ -5172,24 +5419,48 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           )
             .bind(
               id,
-              body.nameEn.trim(),
-              body.nameUr.trim(),
+              nameEnClean,
+              nameUrClean,
               category,
               price,
               unit,
-              body.inStock ? 1 : 0,
+              effectiveInStock,
+              stockQty,
               showOnHome,
               img,
               sortOrder
             )
             .run();
           await invalidateProductsCache(env.DB, url.origin);
+          await recordAuditLog(env.DB, {
+            actorId: user.username || user.uid,
+            actorRole: user.role,
+            action: 'product_upsert',
+            entityType: 'product',
+            entityId: id,
+            details: {
+              name: nameEnClean,
+              pricePerUnit: price,
+              unit,
+              inStock: Boolean(effectiveInStock),
+              stockQty,
+            },
+          });
+          explicitAuditRecorded = true;
           return jsonResponse({ ok: true });
         }
 
         if (method === 'DELETE') {
           await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
           await invalidateProductsCache(env.DB, url.origin);
+          await recordAuditLog(env.DB, {
+            actorId: user.username || user.uid,
+            actorRole: user.role,
+            action: 'product_delete',
+            entityType: 'product',
+            entityId: id,
+          });
+          explicitAuditRecorded = true;
           return jsonResponse({ ok: true });
         }
       }
@@ -5464,7 +5735,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         if (!body) return errorResponse('Invalid update payload');
 
         const existingOrderForStats = await env.DB.prepare(
-          'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, total, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
+          'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, total, items_json, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
         )
           .bind(orderId)
           .first<{
@@ -5476,6 +5747,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             customer_id?: string;
             customer_phone: string;
             total: number;
+            items_json?: string;
             payment_method: string;
             payment_status: string;
             payment_collected_method?: string;
@@ -5617,7 +5889,71 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                 .run();
             }
           }
+
+          // Restore or re-decrement bounded product stock when order is cancelled / un-cancelled
+          let parsedOrderItems: OrderItem[] = [];
+          try {
+            const raw = JSON.parse(existingOrderForStats.items_json || '[]');
+            if (Array.isArray(raw)) parsedOrderItems = raw as OrderItem[];
+          } catch {
+            parsedOrderItems = [];
+          }
+          if (parsedOrderItems.length > 0) {
+            const stockAdjustStmts: D1PreparedStatementLike[] = [];
+            if (existingOrderForStats.status !== 'cancelled' && body.status === 'cancelled') {
+              for (const item of parsedOrderItems) {
+                const qty = Number(item?.qty ?? 0);
+                if (item?.productId && Number.isFinite(qty) && qty > 0) {
+                  stockAdjustStmts.push(
+                    env.DB.prepare(
+                      `UPDATE products
+                       SET stock_qty = ROUND(stock_qty + ?, 3),
+                           in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                           updated_at = datetime('now')
+                       WHERE id = ? AND stock_qty IS NOT NULL`
+                    ).bind(qty, qty, item.productId)
+                  );
+                }
+              }
+            } else if (existingOrderForStats.status === 'cancelled' && body.status !== 'cancelled') {
+              for (const item of parsedOrderItems) {
+                const qty = Number(item?.qty ?? 0);
+                if (item?.productId && Number.isFinite(qty) && qty > 0) {
+                  stockAdjustStmts.push(
+                    env.DB.prepare(
+                      `UPDATE products
+                       SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
+                           in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
+                           updated_at = datetime('now')
+                       WHERE id = ? AND stock_qty IS NOT NULL`
+                    ).bind(qty, qty, item.productId)
+                  );
+                }
+              }
+            }
+            if (stockAdjustStmts.length > 0) {
+              await env.DB.batch(stockAdjustStmts);
+              await invalidateProductsCache(env.DB, url.origin);
+            }
+          }
         }
+
+        await recordAuditLog(env.DB, {
+          actorId: user.username || user.uid,
+          actorRole: user.role,
+          action: 'order_update',
+          entityType: 'order',
+          entityId: orderId,
+          details: {
+            orderNumber: orderNum,
+            prevStatus: existingOrderForStats.status,
+            nextStatus,
+            prevPaymentStatus: existingOrderForStats.payment_status,
+            nextPaymentStatus,
+            total: orderTotal,
+          },
+        });
+        explicitAuditRecorded = true;
 
         return jsonResponse({ ok: true });
       }
@@ -5662,8 +5998,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         }
 
         const adminRow = await env.DB.prepare(
-          "SELECT username, email, password_hash, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-        ).first<{ username: string; email: string; password_hash: string; recovery_codes_json?: string }>();
+          "SELECT username, email, password_hash, recovery_codes_json, token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+        ).first<{
+          username: string;
+          email: string;
+          password_hash: string;
+          recovery_codes_json?: string;
+          token_version?: number;
+        }>();
 
         let currentUsername = '';
         let currentHash = '';
@@ -5694,8 +6036,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
         const requestedPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
         const wantsRegenerateCodes = Boolean(body?.regenerateRecoveryCodes);
-        if (requestedPassword && (requestedPassword.length < 6 || requestedPassword.length > 128)) {
-          return errorResponse('New password must be between 6 and 128 characters.', 400);
+        if (requestedPassword) {
+          const adminPwErr = validateAdminPassword(requestedPassword);
+          if (adminPwErr) {
+            return errorResponse(adminPwErr, 400);
+          }
         }
 
         if (requestedUsername === currentUsername && !requestedPassword && !wantsRegenerateCodes) {
@@ -5723,22 +6068,47 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           nextRecoveryCodesJson = JSON.stringify(generated.hashedEntries);
         }
 
+        const currentTv = Number(adminRow?.token_version ?? 1);
+        const nextTokenVersion = requestedPassword ? currentTv + 1 : currentTv;
+
         await env.DB.prepare(
-          `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, updated_at, created_at)
-           VALUES ('primary', ?, ?, ?, ?, datetime('now'), datetime('now'))
+          `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
+           VALUES ('primary', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              username = excluded.username,
              email = excluded.email,
              password_hash = excluded.password_hash,
              recovery_codes_json = excluded.recovery_codes_json,
+             token_version = excluded.token_version,
              updated_at = datetime('now')`
         )
-          .bind(requestedUsername, requestedUsername, nextPasswordHash, nextRecoveryCodesJson)
+          .bind(requestedUsername, requestedUsername, nextPasswordHash, nextRecoveryCodesJson, nextTokenVersion)
           .run();
 
         if (recoveryCodesOnce) {
           await persistAdminRecoveryCodes(env.DB, parseHashedRecoveryCodes(nextRecoveryCodesJson));
         }
+
+        if (requestedPassword) {
+          const oldAuthHeader = request.headers.get('Authorization') || '';
+          if (oldAuthHeader.startsWith('Bearer ')) {
+            await revokeAuthToken(env.DB, oldAuthHeader.slice(7).trim(), user.exp);
+          }
+        }
+
+        await recordAuditLog(env.DB, {
+          actorId: requestedUsername,
+          actorRole: 'admin',
+          action: 'admin_account_update',
+          entityType: 'admin_account',
+          entityId: 'primary',
+          details: {
+            usernameChanged: requestedUsername !== currentUsername,
+            passwordChanged: Boolean(requestedPassword),
+            recoveryCodesRegenerated: Boolean(recoveryCodesOnce),
+          },
+        });
+        explicitAuditRecorded = true;
 
         const nextToken = await signAuthToken(
           {
@@ -5747,8 +6117,10 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             email: requestedUsername,
             role: 'admin',
             exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: nextTokenVersion,
+            jti: crypto.randomUUID(),
           },
-          await getSigningSecret(env)
+          await getSigningSecret(request, env)
         );
 
         return jsonResponse({
@@ -5866,13 +6238,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             return errorResponse('Password must be between 6 and 128 characters.', 400);
           }
           const passwordHash = await hashPassword(newPass);
-          sets.push('password_hash = ?');
+          sets.push('password_hash = ?', 'token_version = COALESCE(token_version, 1) + 1');
           vals.push(passwordHash);
         }
 
         if (body.active !== undefined) {
           sets.push('active = ?');
           vals.push(body.active ? 1 : 0);
+          if (!body.active) {
+            sets.push('token_version = COALESCE(token_version, 1) + 1');
+          }
         }
 
         if (sets.length === 0) {
@@ -9166,6 +9541,28 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
       }
 
       return errorResponse('Admin endpoint not found', 404);
+      })();
+
+      if (
+        !explicitAuditRecorded &&
+        method !== 'GET' &&
+        adminResponse.status >= 200 &&
+        adminResponse.status < 300
+      ) {
+        const segments = path.slice('/api/admin/'.length).split('/').filter(Boolean);
+        const entityType = segments[0] || 'admin';
+        const entityId = segments.length > 1 ? segments.slice(1).join('/') : '';
+        await recordAuditLog(env.DB, {
+          actorId: user.username || user.uid,
+          actorRole: user.role,
+          action: `${entityType}_${method.toLowerCase()}`,
+          entityType,
+          entityId,
+          details: { method, path },
+        });
+      }
+
+      return adminResponse;
     }
 
     return errorResponse('API route not found', 404);

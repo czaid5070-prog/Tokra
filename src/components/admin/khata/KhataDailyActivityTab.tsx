@@ -5,13 +5,17 @@ import {
   Calendar,
   Camera,
   Receipt,
+  RotateCcw,
   Store,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
   CashbookEntry,
   ExpenseCategory,
   PaymentChannel,
+  RefundMode,
+  RefundRecord,
   SalesChannel,
 } from '../../../types';
 import { getTodayDateKey } from '../../../utils/calculations';
@@ -25,7 +29,14 @@ import {
   paymentModeTextClass,
 } from '../../../utils/labels';
 import { compressImageFile } from '../../../utils/imageCompress';
-import { addChannelSale, addExpense, fetchCashbook } from '../../../lib/apiService';
+import {
+  addChannelSale,
+  addExpense,
+  createRefund,
+  deleteRefund,
+  fetchCashbook,
+  fetchRefunds,
+} from '../../../lib/apiService';
 
 interface KhataDailyActivityTabProps {
   refreshSignal: number;
@@ -49,12 +60,19 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [loading, setLoading] = useState(true);
   const [zoomImg, setZoomImg] = useState<string | null>(null);
 
-  // Modal state: ONLY 2 actions — Add Expense OR Add Offline / Mandi Sale
-  const [activeModal, setActiveModal] = useState<'expense' | 'sale' | null>(null);
+  const [refunds, setRefunds] = useState<RefundRecord[]>([]);
+  const [deletingRefundId, setDeletingRefundId] = useState<string | null>(null);
+
+  // Modal state: Add Expense, Add Offline / Mandi Sale, OR Record Refund / Return
+  const [activeModal, setActiveModal] = useState<'expense' | 'sale' | 'refund' | null>(null);
   const [amount, setAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentChannel>('cash');
   const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('mazdoori');
   const [saleChannel, setSaleChannel] = useState<SalesChannel>('offline_dukaan');
+  const [refundMode, setRefundMode] = useState<RefundMode>('cash');
+  const [refundOrderNumber, setRefundOrderNumber] = useState('');
+  const [refundCustomerName, setRefundCustomerName] = useState('');
+  const [refundCustomerPhone, setRefundCustomerPhone] = useState('');
   const [entryDate, setEntryDate] = useState(getTodayDateKey());
   const [note, setNote] = useState('');
   const [receiptImage, setReceiptImage] = useState('');
@@ -64,13 +82,17 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const loadFeed = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchCashbook({
-        dateKey,
-        paymentMode: modeFilter || undefined,
-      });
+      const [res, refundsList] = await Promise.all([
+        fetchCashbook({
+          dateKey,
+          paymentMode: modeFilter || undefined,
+        }),
+        fetchRefunds().catch(() => [] as RefundRecord[]),
+      ]);
       setEntries(res.entries || []);
       setCashIn(res.cashIn || 0);
       setCashOut(res.cashOut || 0);
+      setRefunds(refundsList);
     } catch {
       // keep previous list on transient error
     } finally {
@@ -82,16 +104,31 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     void loadFeed();
   }, [loadFeed, refreshSignal]);
 
-  const openModal = (kind: 'expense' | 'sale') => {
+  const openModal = (kind: 'expense' | 'sale' | 'refund') => {
     setActiveModal(kind);
     setAmount('');
     setPaymentMode('cash');
     setExpenseCategory('mazdoori');
     setSaleChannel('offline_dukaan');
+    setRefundMode('cash');
+    setRefundOrderNumber('');
+    setRefundCustomerName('');
+    setRefundCustomerPhone('');
     setEntryDate(dateKey);
     setNote('');
     setReceiptImage('');
     setErrorMsg('');
+  };
+
+  const handleDeleteRefund = async (id: string) => {
+    setDeletingRefundId(id);
+    try {
+      await deleteRefund(id);
+      await onMutated();
+      await loadFeed();
+    } finally {
+      setDeletingRefundId(null);
+    }
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -115,6 +152,11 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       return;
     }
 
+    if (activeModal === 'refund' && !refundCustomerName.trim() && !refundOrderNumber.trim()) {
+      setErrorMsg('Enter the customer name or order number for this refund.');
+      return;
+    }
+
     setSaving(true);
     setErrorMsg('');
     try {
@@ -128,7 +170,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           note: note.trim(),
           receiptImage,
         });
-      } else {
+      } else if (activeModal === 'sale') {
         await addChannelSale({
           channel: saleChannel,
           amount: amt,
@@ -136,6 +178,16 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           dateKey: entryDate,
           note: note.trim(),
           receiptImage,
+        });
+      } else {
+        await createRefund({
+          orderNumber: refundOrderNumber.trim() || undefined,
+          customerName: refundCustomerName.trim(),
+          customerPhone: refundCustomerPhone.trim() || undefined,
+          amount: amt,
+          refundMode,
+          reason: note.trim() || undefined,
+          dateKey: entryDate,
         });
       }
       setActiveModal(null);
@@ -152,8 +204,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
   return (
     <div className="bg-white">
-      {/* Exactly 2 Primary Actions ONLY */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 px-4 sm:px-6 py-4 border-b border-gray-100">
+      {/* Primary Daily Actions */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 px-4 sm:px-6 py-4 border-b border-gray-100">
         <button
           type="button"
           onClick={() => openModal('expense')}
@@ -169,6 +221,15 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         >
           <Store className="h-4 w-4 shrink-0" />
           + Add Offline / Mandi Sale
+        </button>
+        <button
+          type="button"
+          onClick={() => openModal('refund')}
+          data-testid="record-refund-btn"
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-amber-700 transition"
+        >
+          <RotateCcw className="h-4 w-4 shrink-0" />
+          Record Refund / Return
         </button>
       </div>
 
@@ -340,7 +401,71 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         )}
       </div>
 
-      {/* Add Expense / Add Offline or Mandi Sale Modal */}
+      {/* Recent Refunds & Returns History (shown when refunds exist) */}
+      {refunds.length > 0 && (
+        <>
+          <div className="h-1.5 bg-gray-100" />
+          <div>
+            <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 sm:px-6 py-3">
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Recent Refunds &amp; Returns
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Deducted cleanly from Cash, Bank, or Customer Udhaar without altering sales totals
+                </p>
+              </div>
+              <span className="text-xs font-bold text-slate-500 tabular-nums shrink-0">
+                {refunds.length}
+              </span>
+            </div>
+            <div className="divide-y divide-gray-100">
+              {refunds.slice(0, 10).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3 hover:bg-gray-50/70"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {r.customerName}
+                      {r.orderNumber ? (
+                        <span className="ml-1.5 text-xs font-semibold text-slate-500">
+                          · Order #{r.orderNumber}
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {r.refundMode === 'customer_credit'
+                        ? 'Adjusted Customer Udhaar'
+                        : r.refundMode === 'bank'
+                        ? 'Refunded via Bank'
+                        : 'Refunded via Cash'}
+                      {r.reason ? ` — ${r.reason}` : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{formatShortDate(r.dateKey)}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-extrabold text-amber-700 tabular-nums">
+                      -{formatRs(r.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={deletingRefundId === r.id}
+                      onClick={() => void handleDeleteRefund(r.id)}
+                      aria-label={`Delete refund for ${r.customerName}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Add Expense / Add Offline or Mandi Sale / Record Refund Modal */}
       {activeModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
           <form
@@ -350,10 +475,18 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-base font-extrabold text-slate-900">
-                  {activeModal === 'expense' ? 'Add Daily Expense' : 'Add Offline / Mandi Sale'}
+                  {activeModal === 'expense'
+                    ? 'Add Daily Expense'
+                    : activeModal === 'sale'
+                    ? 'Add Offline / Mandi Sale'
+                    : 'Record Refund / Return'}
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Updates {paymentMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} automatically
+                  {activeModal === 'refund'
+                    ? refundMode === 'customer_credit'
+                      ? 'Reduces open customer Udhaar balance cleanly'
+                      : `Deducts from ${refundMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} without changing sales totals`
+                    : `Updates ${paymentMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} automatically`}
                 </p>
               </div>
               <button
@@ -389,7 +522,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   ))}
                 </select>
               </div>
-            ) : (
+            ) : activeModal === 'sale' ? (
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">
                   Sales Channel
@@ -419,6 +552,50 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   </button>
                 </div>
               </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="refund-customer-name" className="block text-xs font-semibold text-slate-600 mb-1">
+                      Customer Name *
+                    </label>
+                    <input
+                      id="refund-customer-name"
+                      type="text"
+                      value={refundCustomerName}
+                      onChange={(e) => setRefundCustomerName(e.target.value)}
+                      placeholder="e.g. Bilal Ahmed"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="refund-order-number" className="block text-xs font-semibold text-slate-600 mb-1">
+                      Order # (optional)
+                    </label>
+                    <input
+                      id="refund-order-number"
+                      type="text"
+                      value={refundOrderNumber}
+                      onChange={(e) => setRefundOrderNumber(e.target.value)}
+                      placeholder="e.g. TK-1234"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="refund-customer-phone" className="block text-xs font-semibold text-slate-600 mb-1">
+                    Customer Phone (optional)
+                  </label>
+                  <input
+                    id="refund-customer-phone"
+                    type="tel"
+                    value={refundCustomerPhone}
+                    onChange={(e) => setRefundCustomerPhone(e.target.value)}
+                    placeholder="03001234567"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
             )}
 
             <div>
@@ -428,7 +605,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                 inputMode="numeric"
                 min={1}
                 required
-                autoFocus
+                autoFocus={activeModal !== 'refund'}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0"
@@ -436,27 +613,57 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Account / Payment Mode
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {PAYMENT_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setPaymentMode(m.value)}
-                    className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                      paymentMode === m.value
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+            {activeModal === 'refund' ? (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Refund Method / Account
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { value: 'cash', label: 'Cash' },
+                      { value: 'bank', label: 'Bank' },
+                      { value: 'customer_credit', label: 'Udhaar Credit' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setRefundMode(m.value)}
+                      className={`min-h-[42px] rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                        refundMode === m.value
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Account / Payment Mode
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENT_MODES.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setPaymentMode(m.value)}
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        paymentMode === m.value
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -469,46 +676,50 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Note</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  {activeModal === 'refund' ? 'Reason' : 'Note'}
+                </label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Optional details..."
+                  placeholder={activeModal === 'refund' ? 'e.g. Damaged produce / return' : 'Optional details...'}
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
-                <Camera className="h-4 w-4 text-slate-500" />
-                {receiptImage ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-              </label>
-              {receiptImage && (
-                <div className="mt-2 flex items-center gap-3">
-                  <img
-                    src={receiptImage}
-                    alt="Receipt preview"
-                    className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+            {activeModal !== 'refund' && (
+              <div>
+                <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+                  <Camera className="h-4 w-4 text-slate-500" />
+                  {receiptImage ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setReceiptImage('')}
-                    className="text-xs font-semibold text-[#DC2626] hover:underline"
-                  >
-                    Remove Photo
-                  </button>
-                </div>
-              )}
-            </div>
+                </label>
+                {receiptImage && (
+                  <div className="mt-2 flex items-center gap-3">
+                    <img
+                      src={receiptImage}
+                      alt="Receipt preview"
+                      className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setReceiptImage('')}
+                      className="text-xs font-semibold text-[#DC2626] hover:underline"
+                    >
+                      Remove Photo
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"
@@ -516,6 +727,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               className={`w-full min-h-[46px] rounded-xl py-3 text-sm font-extrabold text-white transition disabled:opacity-60 ${
                 activeModal === 'expense'
                   ? 'bg-[#DC2626] hover:bg-red-700'
+                  : activeModal === 'refund'
+                  ? 'bg-amber-600 hover:bg-amber-700'
                   : 'bg-[#16A34A] hover:bg-green-700'
               }`}
             >
@@ -523,6 +736,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                 ? 'Saving...'
                 : activeModal === 'expense'
                 ? 'Save Expense'
+                : activeModal === 'refund'
+                ? 'Save Refund / Return'
                 : 'Save Offline / Mandi Sale'}
             </button>
           </form>

@@ -50,6 +50,7 @@ export interface Product {
   pricePerUnit: number;
   unit: ProductUnit;
   inStock: boolean;
+  stockQty?: number | null;
   showOnHome: boolean;
   imageUrl: string;
   sortOrder: number;
@@ -755,5 +756,32 @@ export interface TijoriWorkspaceSnapshot {
   fridayHisab: FridayHisabSummary;
   liveWallet: LiveWalletSnapshot;
 }
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string;
+  createdAt: string;
+}
+
+export type RefundMode = 'cash' | 'bank' | 'customer_credit';
+
+export interface RefundRecord {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerPhone: string;
+  amount: number;
+  refundMode: RefundMode;
+  reason: string;
+  dateKey: string;
+  createdAt: string;
+}
+
 
 

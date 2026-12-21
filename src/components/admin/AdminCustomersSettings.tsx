@@ -36,6 +36,7 @@ import {
   batchDeleteCollection,
   exportCollectionDocs,
   fetchArchivedOrders,
+  fetchAuditLogs,
   fetchBackupWebhookConfig,
   fetchCustomers,
   fetchMainAdminAccount,
@@ -50,6 +51,7 @@ import {
 } from '../../lib/apiService';
 import type {
   ArchivedOrdersDay,
+  AuditLogEntry,
   BusinessSettings,
   Customer,
   OnlinePaymentMode,
@@ -523,8 +525,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       setSecurityError('Please enter your current admin password.');
       return;
     }
-    if (newPassword.length < 6) {
-      setSecurityError('New password must be at least 6 characters.');
+    if (newPassword.length < 12) {
+      setSecurityError('Admin password must be at least 12 characters.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -610,6 +612,27 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   const [sendingWebhookBackup, setSendingWebhookBackup] = useState(false);
   const [webhookSuccess, setWebhookSuccess] = useState('');
   const [webhookError, setWebhookError] = useState('');
+
+  // ---------- Activity / Audit Log Viewer ----------
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditFilter, setAuditFilter] = useState<string>('');
+  const [loadingAudit, setLoadingAudit] = useState(false);
+
+  const loadAuditLogs = useCallback(async (entityType?: string) => {
+    setLoadingAudit(true);
+    try {
+      const rows = await fetchAuditLogs({ limit: 50, entityType: entityType || undefined });
+      setAuditLogs(rows);
+    } catch {
+      // keep existing rows on transient error
+    } finally {
+      setLoadingAudit(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAuditLogs(auditFilter);
+  }, [loadAuditLogs, auditFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1621,15 +1644,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="admin-sec-new-pw" className="block text-xs font-semibold text-gray-700 mb-1">
-                New Password (min 6 chars)
+                New Password (min 12 chars)
               </label>
               <div className="relative">
                 <input
                   id="admin-sec-new-pw"
                   type={showNewPw ? 'text' : 'password'}
+                  minLength={12}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password"
+                  placeholder="At least 12 characters"
                   autoComplete="new-password"
                   className="w-full px-3 py-2.5 pr-10 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white"
                 />
@@ -1695,6 +1719,82 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </button>
           </div>
         </form>
+      </section>
+
+      {/* ================================================================== */}
+      {/* 6b. ACTIVITY / AUDIT LOG (READ-ONLY)                               */}
+      {/* ================================================================== */}
+      <section className="py-5 space-y-3" data-testid="admin-audit-log-section">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-gray-900">Activity / Audit Log</h3>
+              <p className="text-[11px] text-gray-500">
+                Read-only record of price, stock, order, refund, and Khata changes
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filter activity log by type"
+              value={auditFilter}
+              onChange={(e) => setAuditFilter(e.target.value)}
+              className="min-h-[34px] rounded-lg bg-gray-100 px-2.5 text-xs font-semibold text-gray-700"
+            >
+              <option value="">All Activity</option>
+              <option value="product">Products</option>
+              <option value="order">Orders</option>
+              <option value="refund">Refunds</option>
+              <option value="admin_account">Admin Account</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadAuditLogs(auditFilter)}
+              disabled={loadingAudit}
+              aria-label="Refresh activity log"
+              className="w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {loadingAudit && auditLogs.length === 0 ? (
+          <p className="py-6 text-center text-xs text-gray-400">Loading recent activity...</p>
+        ) : auditLogs.length === 0 ? (
+          <p className="py-6 text-center text-xs text-gray-400">
+            No admin activity recorded yet. Edits to prices, stock, orders, refunds, and Khata appear here automatically.
+          </p>
+        ) : (
+          <div className="divide-y divide-gray-100 max-h-72 overflow-y-auto border-t border-b border-gray-100">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-bold text-gray-900">{log.action.replace(/_/g, ' ')}</span>
+                    <span className="text-[11px] font-semibold text-[#1B7F4B]">
+                      {log.entityType}
+                      {log.entityId ? ` · ${log.entityId.slice(0, 24)}` : ''}
+                    </span>
+                  </div>
+                  {log.details && (
+                    <p className="mt-0.5 text-[11px] text-gray-500 break-words line-clamp-2 font-mono">
+                      {log.details}
+                    </p>
+                  )}
+                </div>
+                <div className="text-right shrink-0 text-[11px] text-gray-400 tabular-nums">
+                  <p className="font-semibold text-gray-600">{log.actorId}</p>
+                  <p>{log.createdAt.slice(0, 16).replace('T', ' ')}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* ================================================================== */}

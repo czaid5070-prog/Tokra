@@ -1,0 +1,336 @@
+// Cohesive Refunds & Returns Route Handler (Khata-integrated, zero sales corruption)
+import type { AuthTokenPayload, D1DatabaseLike, D1PreparedStatementLike } from '../../apiHandler';
+import type { PaymentChannel, RefundMode, RefundRecord } from '../../types';
+import { getTodayDateKey } from '../../utils/calculations';
+import { recordAuditLog } from '../audit';
+
+export interface RefundRouteDeps {
+  db: D1DatabaseLike;
+  user: AuthTokenPayload;
+  readJsonBody: <T>(request: Request, maxBytes?: number) => Promise<T | null>;
+  jsonResponse: (data: unknown, status?: number) => Response;
+  errorResponse: (message: string, status?: number) => Response;
+  isValidDateKey: (dk: string) => boolean;
+  buildUpsertCashbookStmt: (
+    db: D1DatabaseLike,
+    entry: {
+      refId: string;
+      dateKey: string;
+      direction: 'in' | 'out';
+      amount: number;
+      paymentMode: PaymentChannel;
+      category: string;
+      sourceType: string;
+      sourceId: string;
+      partyName?: string;
+      note?: string;
+      receiptImage?: string;
+    }
+  ) => D1PreparedStatementLike;
+  buildDeleteCashbookStmt: (db: D1DatabaseLike, refId: string) => D1PreparedStatementLike;
+  sanitizePlainText: (val: unknown, maxLen: number) => string;
+  adminJsonMaxBytes: number;
+}
+
+function mapRefundRow(row: Record<string, unknown>): RefundRecord {
+  const modeRaw = String(row.refund_mode ?? 'cash');
+  const refundMode: RefundMode =
+    modeRaw === 'bank' || modeRaw === 'customer_credit' ? modeRaw : 'cash';
+  return {
+    id: String(row.id ?? ''),
+    orderId: String(row.order_id ?? ''),
+    orderNumber: String(row.order_number ?? ''),
+    customerName: String(row.customer_name ?? ''),
+    customerPhone: String(row.customer_phone ?? ''),
+    amount: Number(row.amount ?? 0),
+    refundMode,
+    reason: String(row.reason ?? ''),
+    dateKey: String(row.date_key ?? ''),
+    createdAt: String(row.created_at ?? ''),
+  };
+}
+
+function buildCustomerKey(phone: string, name: string): string {
+  const digits = phone.replace(/\D/g, '').slice(-10);
+  return digits || name.trim().toLowerCase();
+}
+
+export async function handleAdminRefundRoutes(
+  path: string,
+  method: string,
+  request: Request,
+  deps: RefundRouteDeps
+): Promise<Response | null> {
+  const {
+    db,
+    user,
+    readJsonBody,
+    jsonResponse,
+    errorResponse,
+    isValidDateKey,
+    buildUpsertCashbookStmt,
+    buildDeleteCashbookStmt,
+    sanitizePlainText,
+    adminJsonMaxBytes,
+  } = deps;
+
+  if (path === '/api/admin/refunds' && method === 'GET') {
+    const res = await db
+      .prepare('SELECT * FROM refunds ORDER BY date_key DESC, created_at DESC LIMIT 200')
+      .all();
+    return jsonResponse({ refunds: (res.results ?? []).map(mapRefundRow) });
+  }
+
+  if (path === '/api/admin/refunds' && method === 'POST') {
+    const body = await readJsonBody<{
+      orderId?: string;
+      orderNumber?: string;
+      customerName?: string;
+      customerPhone?: string;
+      amount?: number;
+      refundMode?: RefundMode;
+      reason?: string;
+      dateKey?: string;
+    }>(request, adminJsonMaxBytes);
+
+    const amount = Math.round(Number(body?.amount ?? 0));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+      return errorResponse('Valid positive refund amount is required.', 400);
+    }
+
+    const refundMode: RefundMode =
+      body?.refundMode === 'bank' || body?.refundMode === 'customer_credit'
+        ? body.refundMode
+        : 'cash';
+
+    const dateKey =
+      typeof body?.dateKey === 'string' && isValidDateKey(body.dateKey.trim())
+        ? body.dateKey.trim()
+        : getTodayDateKey();
+
+    let orderId = sanitizePlainText(body?.orderId ?? '', 80);
+    let orderNumber = sanitizePlainText(body?.orderNumber ?? '', 60);
+    let customerName = sanitizePlainText(body?.customerName ?? '', 100);
+    let customerPhone = sanitizePlainText(body?.customerPhone ?? '', 32);
+    const reason = sanitizePlainText(body?.reason ?? '', 300);
+
+    // If orderId or orderNumber provided, hydrate order info safely when available
+    if (orderId || orderNumber) {
+      const ordRow = orderId
+        ? await db
+            .prepare('SELECT id, order_number, customer_name, customer_phone FROM orders WHERE id = ? LIMIT 1')
+            .bind(orderId)
+            .first<{ id: string; order_number: string; customer_name: string; customer_phone: string }>()
+        : await db
+            .prepare('SELECT id, order_number, customer_name, customer_phone FROM orders WHERE order_number = ? LIMIT 1')
+            .bind(orderNumber)
+            .first<{ id: string; order_number: string; customer_name: string; customer_phone: string }>();
+      if (ordRow) {
+        orderId = ordRow.id;
+        orderNumber = ordRow.order_number;
+        if (!customerName) customerName = sanitizePlainText(ordRow.customer_name, 100);
+        if (!customerPhone) customerPhone = sanitizePlainText(ordRow.customer_phone, 32);
+      }
+    }
+
+    if (!customerName) {
+      return errorResponse('Customer name (or valid order) is required to record a refund.', 400);
+    }
+
+    const id = `ref_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
+    const stmts: D1PreparedStatementLike[] = [
+      db
+        .prepare(
+          `INSERT INTO refunds (
+             id, order_id, order_number, customer_name, customer_phone,
+             amount, refund_mode, reason, date_key, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+        )
+        .bind(id, orderId, orderNumber, customerName, customerPhone, amount, refundMode, reason, dateKey),
+    ];
+
+    const labelSuffix = [orderNumber ? `Order #${orderNumber}` : '', reason].filter(Boolean).join(' · ');
+
+    if (refundMode === 'cash' || refundMode === 'bank') {
+      // Deducts cleanly from Cash or Bank without corrupting sales totals
+      stmts.push(
+        buildUpsertCashbookStmt(db, {
+          refId: `refund_${id}`,
+          dateKey,
+          direction: 'out',
+          amount,
+          paymentMode: refundMode,
+          category: 'refund',
+          sourceType: 'refund',
+          sourceId: id,
+          partyName: customerName,
+          note: labelSuffix ? `Refund · ${labelSuffix}` : 'Customer Refund / Return',
+        })
+      );
+    } else if (refundMode === 'customer_credit') {
+      // Reduces open customer udhaar balance cleanly without moving physical Cash or Bank
+      const openCreditsRes = await db
+        .prepare(
+          `SELECT id, amount_due, amount_paid, balance, customer_name, customer_phone
+           FROM customer_credit
+           WHERE balance > 0
+             AND (
+               (? != '' AND REPLACE(REPLACE(customer_phone, '-', ''), ' ', '') LIKE '%' || ?)
+               OR LOWER(TRIM(customer_name)) = LOWER(TRIM(?))
+             )
+           ORDER BY date_key ASC, updated_at ASC`
+        )
+        .bind(
+          customerPhone.replace(/\D/g, '').slice(-10),
+          customerPhone.replace(/\D/g, '').slice(-10),
+          customerName
+        )
+        .all<{
+          id: string;
+          amount_due: number;
+          amount_paid: number;
+          balance: number;
+          customer_name: string;
+          customer_phone: string;
+        }>();
+
+      let remaining = amount;
+      let primaryCreditId = '';
+      for (const row of openCreditsRes.results ?? []) {
+        if (remaining <= 0) break;
+        const rowBal = Math.max(0, Number(row.balance ?? 0));
+        if (rowBal <= 0) continue;
+        const applyAmt = Math.min(rowBal, remaining);
+        if (!primaryCreditId) primaryCreditId = row.id;
+        const nextPaid = Number(row.amount_paid ?? 0) + applyAmt;
+        const nextBal = Math.max(0, Number(row.amount_due ?? 0) - nextPaid);
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE customer_credit
+               SET amount_paid = ?, balance = ?, updated_at = datetime('now')
+               WHERE id = ?`
+            )
+            .bind(nextPaid, nextBal, row.id)
+        );
+        remaining -= applyAmt;
+      }
+
+      const payId = `ccp_${id}`;
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO customer_credit_payments (
+               id, credit_id, customer_key, customer_name, customer_phone,
+               amount, date_key, note, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          )
+          .bind(
+            payId,
+            primaryCreditId,
+            buildCustomerKey(customerPhone, customerName),
+            customerName,
+            customerPhone,
+            amount,
+            dateKey,
+            labelSuffix ? `Refund Credit Adjustment · ${labelSuffix}` : 'Refund Credit Adjustment'
+          )
+      );
+    }
+
+    await db.batch(stmts);
+
+    await recordAuditLog(db, {
+      actorId: user.username || user.uid,
+      actorRole: user.role,
+      action: 'refund_create',
+      entityType: 'refund',
+      entityId: id,
+      details: {
+        orderId,
+        orderNumber,
+        customerName,
+        amount,
+        refundMode,
+        reason,
+        dateKey,
+      },
+    });
+
+    return jsonResponse(
+      {
+        ok: true,
+        refund: {
+          id,
+          orderId,
+          orderNumber,
+          customerName,
+          customerPhone,
+          amount,
+          refundMode,
+          reason,
+          dateKey,
+          createdAt: new Date().toISOString(),
+        } satisfies RefundRecord,
+      },
+      201
+    );
+  }
+
+  if (path.startsWith('/api/admin/refunds/') && method === 'DELETE') {
+    const id = decodeURIComponent(path.slice('/api/admin/refunds/'.length)).trim();
+    if (!id || id.length > 100) return errorResponse('Valid refund ID is required.', 400);
+
+    const existing = await db
+      .prepare('SELECT * FROM refunds WHERE id = ? LIMIT 1')
+      .bind(id)
+      .first<Record<string, unknown>>();
+    if (!existing) return errorResponse('Refund record not found.', 404);
+
+    const stmts: D1PreparedStatementLike[] = [
+      db.prepare('DELETE FROM refunds WHERE id = ?').bind(id),
+      buildDeleteCashbookStmt(db, `refund_${id}`),
+    ];
+
+    if (String(existing.refund_mode) === 'customer_credit') {
+      const payId = `ccp_${id}`;
+      const payRow = await db
+        .prepare('SELECT credit_id, amount FROM customer_credit_payments WHERE id = ? LIMIT 1')
+        .bind(payId)
+        .first<{ credit_id?: string; amount?: number }>();
+      stmts.push(db.prepare('DELETE FROM customer_credit_payments WHERE id = ?').bind(payId));
+      if (payRow?.credit_id) {
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE customer_credit
+               SET amount_paid = MAX(0, amount_paid - ?),
+                   balance = MIN(amount_due, balance + ?),
+                   updated_at = datetime('now')
+               WHERE id = ?`
+            )
+            .bind(Number(payRow.amount ?? 0), Number(payRow.amount ?? 0), payRow.credit_id)
+        );
+      }
+    }
+
+    await db.batch(stmts);
+
+    await recordAuditLog(db, {
+      actorId: user.username || user.uid,
+      actorRole: user.role,
+      action: 'refund_delete',
+      entityType: 'refund',
+      entityId: id,
+      details: {
+        customerName: String(existing.customer_name ?? ''),
+        amount: Number(existing.amount ?? 0),
+        refundMode: String(existing.refund_mode ?? 'cash'),
+      },
+    });
+
+    return jsonResponse({ ok: true });
+  }
+
+  return null;
+}

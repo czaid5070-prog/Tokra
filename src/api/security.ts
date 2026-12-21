@@ -1,0 +1,244 @@
+// Cohesive Security Helpers for Tokra Worker & API Handler
+import type { D1DatabaseLike, WorkerEnv } from '../apiHandler';
+
+export const MIN_ADMIN_PASSWORD_LENGTH = 12;
+export const MAX_PASSWORD_LENGTH = 128;
+
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com https://*.basemaps.cartocdn.com https:",
+  "connect-src 'self' https://challenges.cloudflare.com https://script.google.com https://script.googleusercontent.com https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com",
+  "frame-src 'self' https://challenges.cloudflare.com",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+export const BASE_SECURITY_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
+  'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+};
+
+export function applySecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(BASE_SECURITY_HEADERS)) {
+    if (!headers.has(key)) {
+      headers.set(key, value);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+export function isLocalOrTestHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.test')
+  );
+}
+
+export function isProductionRuntime(request: Request, env: WorkerEnv): boolean {
+  const envFlag = (env.ENVIRONMENT || env.NODE_ENV || '').trim().toLowerCase();
+  if (envFlag === 'production' || envFlag === 'prod') return true;
+  if (envFlag === 'test' || envFlag === 'development' || envFlag === 'dev') return false;
+  if (request.headers.get('cf-ray')) return true;
+  try {
+    const host = new URL(request.url).hostname;
+    return !isLocalOrTestHost(host);
+  } catch {
+    return false;
+  }
+}
+
+function quickStableHash(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Resolves the client IP for rate limiting without collapsing all production
+ * traffic into a single shared 127.0.0.1 bucket if cf-connecting-ip is absent.
+ */
+export function resolveClientIp(request: Request, env?: WorkerEnv): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+
+  const trueClientIp = request.headers.get('true-client-ip')?.trim();
+  if (trueClientIp) return trueClientIp;
+
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+
+  const prod = env ? isProductionRuntime(request, env) : false;
+  if (prod) {
+    const ray = request.headers.get('cf-ray')?.trim();
+    const ua = request.headers.get('user-agent')?.slice(0, 120) || '';
+    const lang = request.headers.get('accept-language')?.slice(0, 40) || '';
+    const seed = ray || `${ua}|${lang}|${crypto.randomUUID().slice(0, 8)}`;
+    return `unidentified:${quickStableHash(seed)}`;
+  }
+
+  return '127.0.0.1';
+}
+
+/**
+ * Validates product & receipt image URLs:
+ * - Allows empty string
+ * - Allows validated raster base64 data URLs (png/jpeg/jpg/webp/gif — never SVG)
+ * - Allows own-domain relative paths (/...) while blocking protocol-relative (//...)
+ * - Allows external HTTPS URLs ONLY (rejects plain http://, javascript:, etc.)
+ */
+export function isSafeImageUrl(url: string): boolean {
+  if (!url) return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return true;
+  }
+  if (/^\/(?!\/)/.test(trimmed)) {
+    return true;
+  }
+  if (trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function validateAdminPassword(password: string): string | null {
+  if (password.length < MIN_ADMIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+    return `Admin password must be between ${MIN_ADMIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
+export async function sha256HexString(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function revokeAuthToken(
+  db: D1DatabaseLike,
+  rawToken: string,
+  expiresAtMs: number
+): Promise<void> {
+  const tokenHash = await sha256HexString(rawToken);
+  const exp = Number.isFinite(expiresAtMs) && expiresAtMs > 0 ? Math.floor(expiresAtMs) : Date.now() + 3_600_000;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO revoked_tokens (token_hash, expires_at, revoked_at)
+         VALUES (?, ?, datetime('now'))
+         ON CONFLICT(token_hash) DO UPDATE SET expires_at = excluded.expires_at`
+      )
+      .bind(tokenHash, exp)
+      .run();
+    // Opportunistically clean up already-expired entries
+    await db.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').bind(Date.now()).run();
+  } catch {
+    // Do not crash logout if table is unavailable during transient error
+  }
+}
+
+export async function isAuthTokenRevoked(db: D1DatabaseLike, rawToken: string): Promise<boolean> {
+  try {
+    const tokenHash = await sha256HexString(rawToken);
+    const row = await db
+      .prepare('SELECT token_hash FROM revoked_tokens WHERE token_hash = ? LIMIT 1')
+      .bind(tokenHash)
+      .first<{ token_hash: string }>();
+    return Boolean(row?.token_hash);
+  } catch {
+    return false;
+  }
+}
+
+export interface TurnstileVerificationResult {
+  ok: boolean;
+  skipped?: boolean;
+  error?: string;
+}
+
+/**
+ * Optional Cloudflare Turnstile verification hook.
+ * Enforced automatically whenever TURNSTILE_SECRET_KEY is configured in env;
+ * safely skipped in local development and tests when unset.
+ */
+export async function verifyTurnstileIfConfigured(
+  request: Request,
+  bodyToken: unknown,
+  clientIp: string,
+  env: WorkerEnv
+): Promise<TurnstileVerificationResult> {
+  const secret = env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) {
+    return { ok: true, skipped: true };
+  }
+
+  const candidate =
+    (typeof bodyToken === 'string' && bodyToken.trim()) ||
+    request.headers.get('cf-turnstile-response')?.trim() ||
+    '';
+
+  if (!candidate) {
+    return { ok: false, error: 'Security verification (Turnstile) is required. Please try again.' };
+  }
+
+  try {
+    const form = new URLSearchParams();
+    form.set('secret', secret);
+    form.set('response', candidate);
+    if (clientIp && !clientIp.startsWith('unidentified:') && clientIp !== '127.0.0.1') {
+      form.set('remoteip', clientIp);
+    }
+
+    const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+
+    if (!verifyRes.ok) {
+      return { ok: false, error: 'Security verification service unavailable. Please retry.' };
+    }
+
+    const data = (await verifyRes.json()) as { success?: boolean };
+    if (!data?.success) {
+      return { ok: false, error: 'Security verification failed. Please refresh and try again.' };
+    }
+
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not verify security challenge. Please try again.' };
+  }
+}

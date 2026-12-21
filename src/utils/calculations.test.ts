@@ -45,6 +45,7 @@ import {
   resolveDeliverySlotSchedule,
   resolveFridayWeekRange,
   sanitizePhone,
+  shouldShowMarginPercent,
   splitHouseAndLandmark,
   toCsvString,
 } from './calculations';
@@ -1128,6 +1129,15 @@ test('Tijori Capital Summary (with Asset Purchase), 100% Split with 10% Allah Sh
   assert.equal(ledger.rows[1].runningBalance, -4000);
   assert.equal(ledger.rows[2].runningBalance, 3000);
   assert.equal(ledger.balance, 3000);
+});
+
+test('shouldShowMarginPercent hides extreme negative margins on 1-day or low-revenue loss periods while preserving valid margins', () => {
+  assert.equal(shouldShowMarginPercent(500, -2835, 1), false);
+  assert.equal(shouldShowMarginPercent(1500, -800, 7), false);
+  assert.equal(shouldShowMarginPercent(4000, -5000, 7), false);
+  assert.equal(shouldShowMarginPercent(0, 0, 7), false);
+  assert.equal(shouldShowMarginPercent(500, 120, 1), true);
+  assert.equal(shouldShowMarginPercent(10000, -1000, 7), true);
 });
 
 

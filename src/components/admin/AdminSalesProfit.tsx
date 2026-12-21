@@ -20,7 +20,11 @@ import type {
   SalesProfitOverview,
 } from '../../types';
 import { fetchAnalyticsRange } from '../../lib/apiService';
-import { getTodayDateKey, resolveFridayWeekRange } from '../../utils/calculations';
+import {
+  getTodayDateKey,
+  resolveFridayWeekRange,
+  shouldShowMarginPercent,
+} from '../../utils/calculations';
 import { formatRs, formatShortDate } from '../../utils/labels';
 
 type DatePreset = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom';
@@ -131,6 +135,13 @@ export const AdminSalesProfit: React.FC = () => {
     const reservePreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
     return { sales, cogs, expenses, netProfit, marginPercent, reservePreview };
   }, [overview, channelFilter, channelComparison]);
+
+  const effectiveDaysCount = useMemo(() => {
+    if (dateRange.start === dateRange.end) return 1;
+    return Math.max(days.length, 2);
+  }, [dateRange.start, dateRange.end, days.length]);
+
+  const showOverallMargin = shouldShowMarginPercent(pnl.sales, pnl.netProfit, effectiveDaysCount);
 
   const sortedItems: ItemProfitRow[] = useMemo(() => {
     const raw = overview?.itemWiseProfit ?? [];
@@ -289,7 +300,11 @@ export const AdminSalesProfit: React.FC = () => {
                 ) : (
                   <TrendingDown className="h-4 w-4" />
                 )}
-                Margin {pnl.marginPercent}%
+                {showOverallMargin
+                  ? `Margin ${pnl.marginPercent}%`
+                  : pnl.netProfit >= 0
+                  ? `Net ${formatRs(pnl.netProfit)}`
+                  : `Loss ${formatRs(Math.abs(pnl.netProfit))}`}
               </span>
             </div>
 
@@ -486,8 +501,9 @@ export const AdminSalesProfit: React.FC = () => {
                   </div>
                   <div className="divide-y divide-gray-100">
                     {sortedItems.map((item) => {
-                      const isLowMargin = item.marginPercent < 10;
-                      const isTopMargin = item.marginPercent >= 25 && item.netProfit > 0;
+                      const showItemMargin = shouldShowMarginPercent(item.revenue, item.netProfit, effectiveDaysCount);
+                      const isLowMargin = showItemMargin && item.marginPercent < 10;
+                      const isTopMargin = showItemMargin && item.marginPercent >= 25 && item.netProfit > 0;
                       return (
                         <div
                           key={item.key}
@@ -523,9 +539,11 @@ export const AdminSalesProfit: React.FC = () => {
                             >
                               {formatRs(item.netProfit)}
                             </p>
-                            <p className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                              {item.marginPercent}%
-                            </p>
+                            {showItemMargin && (
+                              <p className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                                {item.marginPercent}%
+                              </p>
+                            )}
                           </div>
                         </div>
                       );
@@ -536,8 +554,9 @@ export const AdminSalesProfit: React.FC = () => {
                 {/* Mobile Stacked Rows (<md — Zero Horizontal Scroll) */}
                 <div className="divide-y divide-gray-100 md:hidden">
                   {sortedItems.map((item) => {
-                    const isLowMargin = item.marginPercent < 10;
-                    const isTopMargin = item.marginPercent >= 25 && item.netProfit > 0;
+                    const showItemMargin = shouldShowMarginPercent(item.revenue, item.netProfit, effectiveDaysCount);
+                    const isLowMargin = showItemMargin && item.marginPercent < 10;
+                    const isTopMargin = showItemMargin && item.marginPercent >= 25 && item.netProfit > 0;
                     return (
                       <div key={item.key} className="px-4 py-3.5 space-y-2">
                         <div className="flex items-start justify-between gap-2">
@@ -556,9 +575,11 @@ export const AdminSalesProfit: React.FC = () => {
                             >
                               {formatRs(item.netProfit)}
                             </p>
-                            <p className="text-[11px] font-semibold text-slate-400 tabular-nums">
-                              {item.marginPercent}% margin
-                            </p>
+                            {showItemMargin && (
+                              <p className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                                {item.marginPercent}% margin
+                              </p>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums">

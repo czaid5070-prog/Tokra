@@ -4,6 +4,7 @@ import type {
   AdminReview,
   AllahFundEntry,
   ArchivedOrdersDay,
+  AuditLogEntry,
   BankTransfer,
   BusinessSettings,
   CapitalEntryType,
@@ -42,6 +43,8 @@ import type {
   Product,
   Purchase,
   QarzFundingSource,
+  RefundMode,
+  RefundRecord,
   ReviewsResponse,
   Rider,
   SalesChannel,
@@ -393,18 +396,22 @@ export function getCachedSettings(): BusinessSettings {
 export async function fetchAuthStatus(): Promise<{
   adminConfigured: boolean;
   mode: string;
-  defaultUsername?: string;
 }> {
   return apiRequest('/api/auth/status');
 }
 
 export async function setupFirstAdmin(
   username: string,
-  password: string
+  password: string,
+  setupSecret?: string
 ): Promise<{ token: string; user: AuthUser; recoveryCodes?: string[] }> {
   return apiRequest('/api/auth/setup-admin', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({
+      username,
+      password,
+      ...(setupSecret?.trim() ? { setupSecret: setupSecret.trim() } : {}),
+    }),
   });
 }
 
@@ -605,7 +612,7 @@ export async function fetchBusinessSettings(forceFresh = false): Promise<Busines
 
 export async function createOrder(
   orderId: string,
-  payload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>
+  payload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> & { turnstileToken?: string }
 ): Promise<void> {
   await apiRequest('/api/orders', {
     method: 'POST',
@@ -1509,6 +1516,7 @@ export async function fetchPublicReviews(): Promise<ReviewsResponse<CustomerRevi
 export async function submitCustomerReview(data: {
   rating: number;
   comment: string;
+  turnstileToken?: string;
 }): Promise<{ review: CustomerReview }> {
   return apiRequest<{ review: CustomerReview }>('/api/reviews', {
     method: 'POST',
@@ -1539,4 +1547,46 @@ export async function deleteAdminReview(reviewId: string): Promise<{ ok: boolean
   });
 }
 
+// ---------- REFUNDS & RETURNS (KHATA) ----------
+
+export async function fetchRefunds(): Promise<RefundRecord[]> {
+  const res = await apiRequest<{ refunds: RefundRecord[] }>('/api/admin/refunds');
+  return res.refunds ?? [];
+}
+
+export async function createRefund(data: {
+  orderId?: string;
+  orderNumber?: string;
+  customerName: string;
+  customerPhone?: string;
+  amount: number;
+  refundMode: RefundMode;
+  reason?: string;
+  dateKey?: string;
+}): Promise<{ ok: boolean; refund: RefundRecord }> {
+  return apiRequest('/api/admin/refunds', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteRefund(id: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/admin/refunds/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------- ADMIN ACTIVITY / AUDIT LOG ----------
+
+export async function fetchAuditLogs(opts?: {
+  limit?: number;
+  entityType?: string;
+}): Promise<AuditLogEntry[]> {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.entityType) params.set('entityType', opts.entityType);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiRequest<{ logs: AuditLogEntry[] }>(`/api/admin/audit-log${qs}`);
+  return res.logs ?? [];
+}
 

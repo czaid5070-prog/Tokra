@@ -1,4 +1,5 @@
 import { handleApiRequest, type D1DatabaseLike, type WorkerEnv } from './apiHandler';
+import { applySecurityHeaders } from './api/security';
 
 interface FetcherLike {
   fetch(request: Request): Promise<Response>;
@@ -12,6 +13,9 @@ interface CloudflareEnv extends WorkerEnv {
   ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
   ADMIN_RECOVERY_SECRET?: string;
+  SETUP_SECRET?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  ENVIRONMENT?: string;
 }
 
 const SOCIAL_CRAWLER_RE = /WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot/i;
@@ -24,7 +28,22 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
 };
+
+const FALLBACK_ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin\n';
+const FALLBACK_LLMS_TXT = [
+  '# Tokra — Fresh & Clean (Arifwala)',
+  '',
+  '> Tokra is a daily fresh vegetables and fruits doorstep delivery service in Arifwala, Punjab, Pakistan.',
+  '',
+  '## About Tokra',
+  '- Fresh seasonal vegetables and fruits sourced daily from Sabzi Mandi and delivered across Arifwala.',
+  '- Delivery Slots: Morning (9:00 AM – 1:00 PM), Evening (3:00 PM – 6:00 PM), and Urgent Express (45 – 60 minutes).',
+  '- Payment Options: Cash on Delivery (COD) and Bank Transfer on Delivery.',
+  '- Public Routes: / (Storefront), /reviews (Customer Reviews), /history (Order Tracking).',
+  '',
+].join('\n');
 
 function getStaticContentType(pathname: string): string | null {
   const lower = pathname.toLowerCase();
@@ -36,14 +55,59 @@ function getStaticContentType(pathname: string): string | null {
   return null;
 }
 
+async function servePlainTextAsset(
+  url: URL,
+  method: 'GET' | 'HEAD',
+  fallbackBody: string,
+  assets?: FetcherLike
+): Promise<Response> {
+  let bodyText = fallbackBody;
+  if (assets) {
+    try {
+      const assetRes = await assets.fetch(new Request(new URL(url.pathname, url.origin).toString(), { method: 'GET' }));
+      const ct = (assetRes.headers.get('Content-Type') || '').toLowerCase();
+      // Never allow SPA index.html fallback to leak as robots.txt or llms.txt
+      if (assetRes.status === 200 && !ct.includes('text/html')) {
+        const text = await assetRes.text();
+        if (text.trim() && !text.trim().toLowerCase().startsWith('<!doctype html')) {
+          bodyText = text;
+        }
+      }
+    } catch {
+      // Use embedded plain-text fallback
+    }
+  }
+
+  return new Response(method === 'HEAD' ? null : bodyText, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+}
+
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
     const url = new URL(request.url);
+    const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+
     if (url.pathname.startsWith('/api/')) {
-      return handleApiRequest(request, env);
+      const apiRes = await handleApiRequest(request, env);
+      return applySecurityHeaders(apiRes);
     }
+
+    // Serve /robots.txt and /llms.txt explicitly as text/plain (never falling back to index.html)
+    if (url.pathname === '/robots.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const txtRes = await servePlainTextAsset(url, method, FALLBACK_ROBOTS_TXT, env.ASSETS);
+      return applySecurityHeaders(txtRes);
+    }
+    if (url.pathname === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const txtRes = await servePlainTextAsset(url, method, FALLBACK_LLMS_TXT, env.ASSETS);
+      return applySecurityHeaders(txtRes);
+    }
+
     if (env.ASSETS) {
-      const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
       const userAgent = request.headers.get('user-agent') || '';
       const isSocialCrawler = SOCIAL_CRAWLER_RE.test(userAgent);
       const staticContentType = getStaticContentType(url.pathname);
@@ -81,19 +145,14 @@ export default {
         headers.set('Cache-Control', isSocialCrawler ? 'public, max-age=300' : 'public, max-age=0, must-revalidate');
       }
 
-      if (!headers.has('X-Content-Type-Options')) {
-        headers.set('X-Content-Type-Options', 'nosniff');
-      }
-      if (!headers.has('Referrer-Policy')) {
-        headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-      }
-
-      return new Response(method === 'HEAD' ? null : assetRes.body, {
+      const outRes = new Response(method === 'HEAD' ? null : assetRes.body, {
         status: assetRes.status,
         statusText: assetRes.statusText,
         headers,
       });
+      return applySecurityHeaders(outRes);
     }
-    return new Response('Not Found', { status: 404 });
+
+    return applySecurityHeaders(new Response('Not Found', { status: 404 }));
   },
 };
