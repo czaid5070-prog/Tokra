@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
-import { ApiError, createOrder, updateCustomerProfile } from '../lib/apiService';
+import { ApiError, createOrder, fetchProducts, updateCustomerProfile } from '../lib/apiService';
+import { TurnstileWidget, getTurnstileSiteKey } from './TurnstileWidget';
 import type {
   BusinessSettings,
   DeliverySlot,
@@ -75,10 +76,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     addOrUpdateItem,
     removeItem,
     clearCart,
+    syncCartWithProducts,
     savedProfile,
     saveCustomerProfile,
     addOrderToHistory,
   } = useCart();
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetchProducts(true)
+      .then((res) => {
+        if (!cancelled && res.fromServer && res.products.length > 0) {
+          syncCartWithProducts(res.products);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, syncCartWithProducts]);
 
   // Two-step flow: 'cart' (Slide-over Cart Drawer) -> 'checkout' (Full Checkout View)
   const [step, setStep] = useState<'cart' | 'checkout'>('cart');
@@ -90,6 +107,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // Billing details state (Full Name, Street/House Address, optional Nearby Landmark, Satellite Pin, Phone, Delivery Slot, Email optional)
   const [fullName, setFullName] = useState('');
@@ -407,7 +426,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       }
 
       // 2. Submit order to backend D1
-      await createOrder(orderId, {
+      const serverOrder = await createOrder(orderId, {
         orderNumber,
         customerName: cleanFullName,
         customerPhone: phoneClean,
@@ -431,6 +450,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         riderId: '',
         riderName: '',
         dateKey,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
 
       // 3. Persist updated details back to logged-in customer profile (if customer)
@@ -456,21 +476,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         customerName: cleanFullName,
         customerPhone: phoneClean,
         houseNo: effectiveHouseNo,
-        deliverySlot,
-        deliveryDate: effectiveDeliveryDate,
+        deliverySlot: serverOrder.deliverySlot ?? deliverySlot,
+        deliveryDate: serverOrder.deliveryDate ?? effectiveDeliveryDate,
         note: finalNote,
         lat,
         lng,
-        items: summary.items,
-        subtotal: summary.subtotal,
-        deliveryFee: summary.deliveryFee,
-        total: summary.total,
+        items: serverOrder.items && serverOrder.items.length > 0 ? serverOrder.items : summary.items,
+        subtotal: Number.isFinite(serverOrder.subtotal) ? serverOrder.subtotal : summary.subtotal,
+        deliveryFee: Number.isFinite(serverOrder.deliveryFee) ? serverOrder.deliveryFee : summary.deliveryFee,
+        total: Number.isFinite(serverOrder.total) ? serverOrder.total : summary.total,
         paymentMethod: activeMethod,
         paymentStatus,
         transactionId: '',
         senderNumber: '',
-        isUrgent,
-        urgentFee: summary.urgentFee,
+        isUrgent: serverOrder.isUrgent ?? isUrgent,
+        urgentFee: Number.isFinite(serverOrder.urgentFee) ? serverOrder.urgentFee : summary.urgentFee,
         status: 'pending',
         dateKey,
         createdAtIso: new Date().toISOString(),
@@ -490,6 +510,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       onOrderSuccess(localRecord);
     } catch (err) {
       console.error(err);
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       if (err instanceof ApiError && err.message) {
         setErrorMsg(err.message);
       } else {
@@ -1309,6 +1331,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         </div>
                       )}
                     </div>
+
+                    <TurnstileWidget
+                      onToken={setTurnstileToken}
+                      resetKey={turnstileResetKey}
+                      className="flex justify-center"
+                    />
 
                     {errorMsg && (
                       <div

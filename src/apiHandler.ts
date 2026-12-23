@@ -125,6 +125,9 @@ export interface WorkerEnv {
   ADMIN_RECOVERY_SECRET?: string;
   SETUP_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
+  BREVO_API_KEY?: string;
+  BREVO_FROM_EMAIL?: string;
+  BREVO_FROM_NAME?: string;
   ENVIRONMENT?: string;
   NODE_ENV?: string;
 }
@@ -167,6 +170,7 @@ interface CompactArchivedOrder {
   uf: number; // urgentFee
   t: number; // total
   pm: PaymentMethod; // paymentMethod
+  pcm?: PaymentCollectedMethod; // paymentCollectedMethod
   ps: PaymentStatus; // paymentStatus
   u: 0 | 1; // isUrgent
   st: OrderStatus; // status
@@ -978,6 +982,7 @@ function compactOrderForArchive(order: Order): CompactArchivedOrder {
     dk: order.dateKey,
   };
   if (order.customerId) out.cid = order.customerId;
+  if (order.paymentCollectedMethod) out.pcm = order.paymentCollectedMethod;
   if (order.note) out.nt = order.note;
   if (order.riderId) out.rid = order.riderId;
   if (order.riderName) out.rn = order.riderName;
@@ -1003,6 +1008,7 @@ function expandArchivedOrder(c: CompactArchivedOrder): Order {
     deliveryFee: Number(c.df ?? 0),
     total: Number(c.t ?? 0),
     paymentMethod: normalizeLegacyPaymentMethod(c.pm),
+    paymentCollectedMethod: c.pcm,
     paymentStatus: (c.ps as PaymentStatus) || 'pending',
     transactionId: '',
     senderNumber: '',
@@ -1438,6 +1444,8 @@ const authLoginIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 30);
 const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
 const reviewSubmitLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
+const forgotIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
+const forgotEmailLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const orderFingerprintCache = new Map<string, number>();
 
 function mapPublicReviewRow(row: Record<string, unknown>): CustomerReview {
@@ -2534,6 +2542,7 @@ async function computeLiveWalletSnapshot(
 
   const [
     ordersAllRow,
+    archivedOrdersRes,
     ordersTodayRow,
     channelAllRow,
     channelTodayRow,
@@ -2578,6 +2587,7 @@ async function computeLiveWalletSnapshot(
          WHERE status != 'cancelled'`
       )
       .first<{ bank_paid: number; cash_paid: number }>(),
+    db.prepare('SELECT compressed_payload FROM archived_orders').all<{ compressed_payload: string }>(),
     db
       .prepare(
         `SELECT
@@ -2609,7 +2619,7 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa', 'refund_credit', 'credit_adjustment') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM customer_credit_payments`
       )
       .first<{ bank_amt: number; cash_amt: number }>(),
@@ -2617,7 +2627,7 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
-           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
+           COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa', 'refund_credit', 'credit_adjustment') THEN amount ELSE 0 END), 0) AS cash_amt
          FROM customer_credit_payments WHERE date_key = ?`
       )
       .bind(today)
@@ -2921,6 +2931,34 @@ async function computeLiveWalletSnapshot(
   const totalOwnerQarzRemaining =
     tijori.summary.remainingLoansPayable + Number(ownerLoansAllRow?.remaining_bal ?? 0);
 
+  let archivedBankPaid = 0;
+  let archivedCashPaid = 0;
+  for (const r of archivedOrdersRes.results ?? []) {
+    if (!r.compressed_payload) continue;
+    try {
+      const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
+      if (!Array.isArray(parsed)) continue;
+      for (const item of parsed) {
+        if (item.st === 'cancelled' || item.ps !== 'paid') continue;
+        const amt = Number(item.t || 0);
+        const pcm = String(item.pcm ?? '');
+        const pm = String(item.pm ?? '');
+        const isBank =
+          pcm === 'online_bank' ||
+          pcm === 'jazzcash' ||
+          pcm === 'easypaisa' ||
+          (!pcm && pm === 'online_on_delivery');
+        if (isBank) {
+          archivedBankPaid += amt;
+        } else if (pcm !== 'udhaar') {
+          archivedCashPaid += amt;
+        }
+      }
+    } catch {
+      // ignore malformed archive payload
+    }
+  }
+
   return calculateLiveWalletSnapshot({
     todayDateKey: today,
     investmentBucketBalance: tijori.summary.investmentFundBalance,
@@ -2929,7 +2967,7 @@ async function computeLiveWalletSnapshot(
     lenaHaiCustomerUdhaar: Number(custUdhaarRow?.total_bal ?? 0),
     denaHaiSupplierUdhaar: Number(suppUdhaarRow?.total_bal ?? 0),
     denaHaiOwnerQarz: totalOwnerQarzRemaining,
-    cashOrdersCollected: Number(ordersAllRow?.cash_paid ?? 0),
+    cashOrdersCollected: Number(ordersAllRow?.cash_paid ?? 0) + archivedCashPaid,
     cashChannelSales: Number(channelAllRow?.cash_amt ?? 0) + Number(manualCbAllRow?.in_cash ?? 0),
     cashVasooli: Number(vasooliAllRow?.cash_amt ?? 0),
     cashCapitalIn: Number(capitalTxAllRow?.in_cash ?? 0),
@@ -2946,7 +2984,7 @@ async function computeLiveWalletSnapshot(
     bankTransfersFromGalla: Number(bankTransferAllRow?.total_amt ?? 0),
     fridayTransferredFromGalla: Number(fridayTransferAllRow?.from_galla ?? 0),
     sadqahGivenCash: Number(sadqahAllRow?.cash_amt ?? 0),
-    onlineBankOrdersCollected: Number(ordersAllRow?.bank_paid ?? 0),
+    onlineBankOrdersCollected: Number(ordersAllRow?.bank_paid ?? 0) + archivedBankPaid,
     bankChannelSales: Number(channelAllRow?.bank_amt ?? 0) + Number(manualCbAllRow?.in_bank ?? 0),
     bankVasooli: Number(vasooliAllRow?.bank_amt ?? 0),
     bankCapitalIn: Number(capitalTxAllRow?.in_bank ?? 0),
@@ -3046,9 +3084,10 @@ async function computeFridayHisabSnapshot(
   let mandiPurchases = 0;
   let dailyExpenses = 0;
   let staffSalaries = 0;
+  let totalRefunds = 0;
 
   if (hasUnsettledPeriod) {
-    const [ordRow, archRows, chRows, manualCreditRow, purRow, expRow, salRow] = await Promise.all([
+    const [ordRow, archRows, chRows, manualCreditRow, purRow, expRow, salRow, refRow] = await Promise.all([
       db
         .prepare(
           `SELECT COALESCE(SUM(total), 0) AS total_sales
@@ -3106,6 +3145,14 @@ async function computeFridayHisabSnapshot(
         )
         .bind(periodStart, periodEnd)
         .first<{ total_sal: number }>(),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount), 0) AS total_ref
+           FROM refunds
+           WHERE date_key >= ? AND date_key <= ?`
+        )
+        .bind(periodStart, periodEnd)
+        .first<{ total_ref: number }>(),
     ]);
 
     onlineOrdersTotal = Math.round(Number(ordRow?.total_sales ?? 0));
@@ -3136,9 +3183,10 @@ async function computeFridayHisabSnapshot(
     mandiPurchases = Math.round(Number(purRow?.total_pur ?? 0));
     dailyExpenses = Math.round(Number(expRow?.total_exp ?? 0));
     staffSalaries = Math.round(Number(salRow?.total_sal ?? 0));
+    totalRefunds = Math.round(Number(refRow?.total_ref ?? 0));
   }
 
-  const combinedSales = onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales;
+  const combinedSales = Math.max(0, onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales - totalRefunds);
   const netProfit = combinedSales - mandiPurchases - dailyExpenses - staffSalaries;
 
   const split = calculateFridaySplit({
@@ -3739,7 +3787,13 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         houseNo?: string;
         lat?: number | null;
         lng?: number | null;
+        turnstileToken?: unknown;
       }>(request, AUTH_JSON_MAX_BYTES);
+
+      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+      if (!turnstileCheck.ok) {
+        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      }
 
       const name = sanitizePlainText(body?.name, 100);
       const username = normalizeUsername(body?.username);
@@ -4190,12 +4244,11 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         .first<{ id: string; phone: string }>();
       if (!custRow) return errorResponse('Customer profile not found', 404);
 
-      const cleanPhone = String(custRow.phone ?? '').replace(/\D/g, '');
       const cutoffDateKey = getYesterdayDateKey(); // Strictly show last 2 days (Today + Yesterday)
       const activeRes = await env.DB.prepare(
-        'SELECT * FROM orders WHERE (customer_id = ? OR customer_phone = ?) AND date_key >= ? ORDER BY created_at DESC LIMIT 100'
+        'SELECT * FROM orders WHERE customer_id = ? AND date_key >= ? ORDER BY created_at DESC LIMIT 100'
       )
-        .bind(custRow.id, cleanPhone, cutoffDateKey)
+        .bind(custRow.id, cutoffDateKey)
         .all();
 
       const activeOrders = (activeRes.results ?? []).map(mapOrderRow);
@@ -4266,6 +4319,16 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         return errorResponse('Please enter a valid email address or leave it blank.', 400);
       }
 
+      const sanitizedPhoneId = sanitizePhone(phoneClean) || phoneClean;
+      const phoneOwner = await env.DB.prepare(
+        "SELECT id FROM customers WHERE (phone = ? OR id = ?) AND id != ? AND COALESCE(password_hash, '') != '' LIMIT 1"
+      )
+        .bind(phoneClean, sanitizedPhoneId, authUser.uid)
+        .first<{ id: string }>();
+      if (phoneOwner) {
+        return errorResponse('This phone number is already registered to another account.', 409);
+      }
+
       await env.DB.prepare(
         `UPDATE customers
          SET name = ?, phone = ?, email = ?, last_house_no = ?, last_lat = ?, last_lng = ?, updated_at = datetime('now')
@@ -4282,6 +4345,76 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
         ok: true,
         customerProfile: updatedRow ? mapCustomerRow(updatedRow) : null,
       });
+    }
+
+    if (path === '/api/customer/change-password' && method === 'POST') {
+      const authUser = await authenticateRequest(request, env);
+      if (!authUser) {
+        return unauthorizedResponse('Customer authentication required');
+      }
+      if (authUser.role !== 'customer') {
+        return errorResponse('Customer access required', 403);
+      }
+
+      const body = await readJsonBody<{ currentPassword?: string; newPassword?: string }>(
+        request,
+        AUTH_JSON_MAX_BYTES
+      );
+      const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+      const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+
+      if (!currentPassword || !newPassword) {
+        return errorResponse('Current password and new password are required.', 400);
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      }
+      if (currentPassword === newPassword) {
+        return errorResponse('New password must be different from your current password.', 400);
+      }
+
+      const custRow = await env.DB.prepare(
+        'SELECT id, username, email, password_hash, token_version FROM customers WHERE id = ? LIMIT 1'
+      )
+        .bind(authUser.uid)
+        .first<{
+          id: string;
+          username: string;
+          email: string;
+          password_hash: string;
+          token_version?: number;
+        }>();
+      if (!custRow || !custRow.password_hash) {
+        return errorResponse('Customer account not found.', 404);
+      }
+
+      const valid = await verifyPassword(currentPassword, custRow.password_hash);
+      if (!valid) {
+        return errorResponse('Current password is incorrect.', 401);
+      }
+
+      const nextHash = await hashPassword(newPassword);
+      const nextTv = Number(custRow.token_version ?? 1) + 1;
+      await env.DB.prepare(
+        "UPDATE customers SET password_hash = ?, token_version = ?, updated_at = datetime('now') WHERE id = ?"
+      )
+        .bind(nextHash, nextTv, custRow.id)
+        .run();
+
+      const freshToken = await signAuthToken(
+        {
+          uid: custRow.id,
+          username: custRow.username,
+          email: custRow.email || custRow.username,
+          role: 'customer',
+          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          tv: nextTv,
+          jti: crypto.randomUUID(),
+        },
+        await getSigningSecret(request, env)
+      );
+
+      return jsonResponse({ ok: true, token: freshToken });
     }
 
     // ---------- PUBLIC CATALOG & ORDERING ----------
@@ -4776,6 +4909,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
 
       const cleanItems: OrderItem[] = [];
       const stockUpdateStmts: D1PreparedStatementLike[] = [];
+      const stockDeductedList: Array<{ productId: string; qty: number }> = [];
       for (const [pid, qty] of requestedQtyByProduct.entries()) {
         const dbProd = dbProductMap.get(pid);
         if (!dbProd || !dbProd.in_stock || !(Number(dbProd.price_per_unit) > 0)) {
@@ -4792,6 +4926,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               400
             );
           }
+          stockDeductedList.push({ productId: dbProd.id, qty });
           stockUpdateStmts.push(
             env.DB.prepare(
               `UPDATE products
@@ -4942,6 +5077,38 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             dateKey
           );
 
+      const rollbackStockDeductions = async (itemsToRestore: Array<{ productId: string; qty: number }>) => {
+        if (itemsToRestore.length === 0) return;
+        const restoreStmts = itemsToRestore.map((it) =>
+          env.DB.prepare(
+            `UPDATE products
+             SET stock_qty = ROUND(stock_qty + ?, 3),
+                 in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                 updated_at = datetime('now')
+             WHERE id = ? AND stock_qty IS NOT NULL`
+          ).bind(it.qty, it.qty, it.productId)
+        );
+        await env.DB.batch(restoreStmts);
+      };
+
+      const appliedDeductions: Array<{ productId: string; qty: number }> = [];
+      if (stockUpdateStmts.length > 0) {
+        const stockResults = await env.DB.batch(stockUpdateStmts);
+        let stockFailed = false;
+        for (let i = 0; i < stockResults.length; i++) {
+          const changes = Number(stockResults[i]?.meta?.changes ?? 0);
+          if (changes > 0) {
+            appliedDeductions.push(stockDeductedList[i]);
+          } else {
+            stockFailed = true;
+          }
+        }
+        if (stockFailed) {
+          await rollbackStockDeductions(appliedDeductions);
+          return errorResponse('One or more items just ran out of stock. Please refresh your basket.', 409);
+        }
+      }
+
       try {
         if (cleanCustomerId.length >= 7) {
           const customerUpsertStmt = schemaCaps.customersHasLegacyColonyCol
@@ -4977,13 +5144,12 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                   last_order_at = datetime('now'),
                   updated_at = datetime('now')`
               ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total);
-          await env.DB.batch([orderInsertStmt, customerUpsertStmt, ...stockUpdateStmts]);
-        } else if (stockUpdateStmts.length > 0) {
-          await env.DB.batch([orderInsertStmt, ...stockUpdateStmts]);
+          await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
         } else {
           await orderInsertStmt.run();
         }
       } catch (insertErr) {
+        await rollbackStockDeductions(appliedDeductions);
         const msg = insertErr instanceof Error ? insertErr.message : '';
         if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('constraint')) {
           return errorResponse('An order with this ID already exists.', 409);
@@ -5010,6 +5176,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           isUrgent,
           deliverySlot,
           deliveryDate,
+          items: cleanItems,
         },
         201
       );
@@ -5793,8 +5960,110 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           vals.push(body.paymentStatus);
         }
 
-        vals.push(orderId);
-        await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+        let parsedOrderItems: OrderItem[] = [];
+        try {
+          const raw = JSON.parse(existingOrderForStats.items_json || '[]');
+          if (Array.isArray(raw)) parsedOrderItems = raw as OrderItem[];
+        } catch {
+          parsedOrderItems = [];
+        }
+
+        const isStatusChanging = body.status !== undefined && existingOrderForStats.status !== body.status;
+        const isUncancelling =
+          isStatusChanging && existingOrderForStats.status === 'cancelled' && body.status !== 'cancelled';
+
+        // Enforce stock availability check BEFORE un-cancelling an order
+        const uncancellingDeductions: Array<{ productId: string; qty: number }> = [];
+        if (isUncancelling && parsedOrderItems.length > 0) {
+          const deductStmts: D1PreparedStatementLike[] = [];
+          const deductMeta: Array<{ productId: string; qty: number; nameEn: string }> = [];
+          for (const item of parsedOrderItems) {
+            const qty = Number(item?.qty ?? 0);
+            if (item?.productId && Number.isFinite(qty) && qty > 0) {
+              const prod = await env.DB.prepare('SELECT id, name_en, in_stock, stock_qty FROM products WHERE id = ?')
+                .bind(item.productId)
+                .first<{ id: string; name_en: string; in_stock: number; stock_qty?: number | null }>();
+              if (!prod) continue;
+              if (prod.stock_qty !== null && prod.stock_qty !== undefined) {
+                const avail = Number(prod.stock_qty);
+                if (!prod.in_stock || !Number.isFinite(avail) || avail < qty - 0.0001) {
+                  return errorResponse(
+                    `Insufficient stock to un-cancel order (${prod.name_en}: ${avail} available, ${qty} needed).`,
+                    409
+                  );
+                }
+                deductMeta.push({ productId: prod.id, qty, nameEn: prod.name_en });
+                deductStmts.push(
+                  env.DB.prepare(
+                    `UPDATE products
+                     SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
+                         in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
+                         updated_at = datetime('now')
+                     WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
+                  ).bind(qty, qty, prod.id, qty - 0.0001)
+                );
+              }
+            }
+          }
+          if (deductStmts.length > 0) {
+            const res = await env.DB.batch(deductStmts);
+            let failedName = '';
+            for (let i = 0; i < res.length; i++) {
+              if (Number(res[i]?.meta?.changes ?? 0) > 0) {
+                uncancellingDeductions.push({ productId: deductMeta[i].productId, qty: deductMeta[i].qty });
+              } else if (!failedName) {
+                failedName = deductMeta[i].nameEn;
+              }
+            }
+            if (failedName) {
+              if (uncancellingDeductions.length > 0) {
+                await env.DB.batch(
+                  uncancellingDeductions.map((d) =>
+                    env.DB.prepare(
+                      `UPDATE products
+                       SET stock_qty = ROUND(stock_qty + ?, 3),
+                           in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                           updated_at = datetime('now')
+                       WHERE id = ? AND stock_qty IS NOT NULL`
+                    ).bind(d.qty, d.qty, d.productId)
+                  )
+                );
+              }
+              return errorResponse(`Insufficient stock to un-cancel order (${failedName}).`, 409);
+            }
+          }
+        }
+
+        if (isStatusChanging) {
+          vals.push(orderId, existingOrderForStats.status);
+          const updateRes = await env.DB.prepare(
+            `UPDATE orders SET ${sets.join(', ')} WHERE id = ? AND status = ?`
+          )
+            .bind(...vals)
+            .run();
+          if (Number(updateRes.meta?.changes ?? 0) === 0) {
+            if (uncancellingDeductions.length > 0) {
+              await env.DB.batch(
+                uncancellingDeductions.map((d) =>
+                  env.DB.prepare(
+                    `UPDATE products
+                     SET stock_qty = ROUND(stock_qty + ?, 3),
+                         in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                         updated_at = datetime('now')
+                     WHERE id = ? AND stock_qty IS NOT NULL`
+                  ).bind(d.qty, d.qty, d.productId)
+                )
+              );
+            }
+            if (body.status === 'cancelled') {
+              return jsonResponse({ ok: true });
+            }
+            return errorResponse('Order status was updated concurrently. Please refresh.', 409);
+          }
+        } else {
+          vals.push(orderId);
+          await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+        }
 
         // Idempotent Cashbook & Customer Udhaar Auto-Sync (Zero Double-Entry)
         const nextStatus = body.status ?? existingOrderForStats.status;
@@ -5861,7 +6130,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           }).run();
         }
 
-        if (body.status !== undefined && existingOrderForStats.status !== body.status) {
+        if (isStatusChanging) {
           const customerId =
             existingOrderForStats.customer_id ||
             sanitizePhone(existingOrderForStats.customer_phone) ||
@@ -5890,51 +6159,28 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
             }
           }
 
-          // Restore or re-decrement bounded product stock when order is cancelled / un-cancelled
-          let parsedOrderItems: OrderItem[] = [];
-          try {
-            const raw = JSON.parse(existingOrderForStats.items_json || '[]');
-            if (Array.isArray(raw)) parsedOrderItems = raw as OrderItem[];
-          } catch {
-            parsedOrderItems = [];
-          }
-          if (parsedOrderItems.length > 0) {
+          if (existingOrderForStats.status !== 'cancelled' && body.status === 'cancelled' && parsedOrderItems.length > 0) {
             const stockAdjustStmts: D1PreparedStatementLike[] = [];
-            if (existingOrderForStats.status !== 'cancelled' && body.status === 'cancelled') {
-              for (const item of parsedOrderItems) {
-                const qty = Number(item?.qty ?? 0);
-                if (item?.productId && Number.isFinite(qty) && qty > 0) {
-                  stockAdjustStmts.push(
-                    env.DB.prepare(
-                      `UPDATE products
-                       SET stock_qty = ROUND(stock_qty + ?, 3),
-                           in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
-                           updated_at = datetime('now')
-                       WHERE id = ? AND stock_qty IS NOT NULL`
-                    ).bind(qty, qty, item.productId)
-                  );
-                }
-              }
-            } else if (existingOrderForStats.status === 'cancelled' && body.status !== 'cancelled') {
-              for (const item of parsedOrderItems) {
-                const qty = Number(item?.qty ?? 0);
-                if (item?.productId && Number.isFinite(qty) && qty > 0) {
-                  stockAdjustStmts.push(
-                    env.DB.prepare(
-                      `UPDATE products
-                       SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
-                           in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
-                           updated_at = datetime('now')
-                       WHERE id = ? AND stock_qty IS NOT NULL`
-                    ).bind(qty, qty, item.productId)
-                  );
-                }
+            for (const item of parsedOrderItems) {
+              const qty = Number(item?.qty ?? 0);
+              if (item?.productId && Number.isFinite(qty) && qty > 0) {
+                stockAdjustStmts.push(
+                  env.DB.prepare(
+                    `UPDATE products
+                     SET stock_qty = ROUND(stock_qty + ?, 3),
+                         in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                         updated_at = datetime('now')
+                     WHERE id = ? AND stock_qty IS NOT NULL`
+                  ).bind(qty, qty, item.productId)
+                );
               }
             }
             if (stockAdjustStmts.length > 0) {
               await env.DB.batch(stockAdjustStmts);
               await invalidateProductsCache(env.DB, url.origin);
             }
+          } else if (uncancellingDeductions.length > 0) {
+            await invalidateProductsCache(env.DB, url.origin);
           }
         }
 
@@ -8879,6 +9125,7 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           peshgiInRangeRow,
           orderItemsRes,
           purchaseDetailRes,
+          refundRows,
           tijoriSnap,
         ] = await Promise.all([
           env.DB.prepare(
@@ -8886,8 +9133,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                date_key,
                COUNT(*) AS orders_count,
                COALESCE(SUM(total), 0) AS total_sales,
-               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_cash_sales,
-               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method = 'online_bank' OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_cash_sales,
+               COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
              FROM orders
              WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'
@@ -8932,7 +9179,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           env.DB.prepare(
             `SELECT COALESCE(SUM(amount), 0) AS total_vasooli
              FROM customer_credit_payments
-             WHERE date_key >= ? AND date_key <= ?`
+             WHERE date_key >= ? AND date_key <= ?
+               AND COALESCE(payment_method, 'cash') NOT IN ('refund_credit', 'credit_adjustment')`
           )
             .bind(startDate, endDate)
             .first<{ total_vasooli: number }>(),
@@ -9015,6 +9263,14 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
               rate_per_kg: number;
               total_amount: number;
             }>(),
+          env.DB.prepare(
+            `SELECT date_key, refund_mode, COALESCE(SUM(amount), 0) AS total_refund
+             FROM refunds
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY date_key, refund_mode`
+          )
+            .bind(startDate, endDate)
+            .all<{ date_key: string; refund_mode: string; total_refund: number }>(),
           computeTijoriSnapshot(env.DB),
         ]);
 
@@ -9061,7 +9317,8 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           const day = ensureDay(String(r.date_key));
           let activeCount = 0;
           let activeSales = 0;
-          let activePaid = 0;
+          let activePaidCash = 0;
+          let activePaidBank = 0;
           let activeCredit = 0;
           if (r.compressed_payload) {
             try {
@@ -9072,7 +9329,17 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
                     const amt = Number(item.t || 0);
                     activeCount += 1;
                     activeSales += amt;
-                    if (item.ps === 'paid') activePaid += amt;
+                    if (item.ps === 'paid') {
+                      const pcm = String(item.pcm ?? '');
+                      const pm = String(item.pm ?? '');
+                      const isBank =
+                        pcm === 'online_bank' ||
+                        pcm === 'jazzcash' ||
+                        pcm === 'easypaisa' ||
+                        (!pcm && pm === 'online_on_delivery');
+                      if (isBank) activePaidBank += amt;
+                      else if (pcm !== 'udhaar') activePaidCash += amt;
+                    }
                     if (item.ps === 'credit') activeCredit += amt;
                   }
                 }
@@ -9089,8 +9356,22 @@ export async function handleApiRequest(request: Request, env: WorkerEnv): Promis
           day.totalSales += activeSales;
           onlineOrdersCount += activeCount;
           onlineOrdersTotal += activeSales;
-          onlinePaidCash += activePaid;
+          onlinePaidCash += activePaidCash;
+          onlinePaidBank += activePaidBank;
           onlineCreditTotal += activeCredit;
+        }
+
+        for (const rf of refundRows.results ?? []) {
+          const refAmt = Number(rf.total_refund || 0);
+          if (refAmt <= 0) continue;
+          const day = ensureDay(String(rf.date_key));
+          day.totalSales = Math.max(0, day.totalSales - refAmt);
+          onlineOrdersTotal = Math.max(0, onlineOrdersTotal - refAmt);
+          if (String(rf.refund_mode) === 'cash') {
+            onlinePaidCash = Math.max(0, onlinePaidCash - refAmt);
+          } else if (String(rf.refund_mode) === 'bank') {
+            onlinePaidBank = Math.max(0, onlinePaidBank - refAmt);
+          }
         }
 
         let dukaanNaqad = 0;

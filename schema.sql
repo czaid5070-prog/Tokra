@@ -570,3 +570,17 @@ CREATE TABLE IF NOT EXISTS refunds (
 CREATE INDEX IF NOT EXISTS idx_refunds_date ON refunds(date_key DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(order_id);
 
+-- Email OTP Password Resets (Brevo)
+CREATE TABLE IF NOT EXISTS password_resets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  otp_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email, created_at DESC);
+

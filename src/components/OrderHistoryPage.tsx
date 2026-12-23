@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Clock,
   CreditCard,
+  Lock,
   MapPin,
   RotateCcw,
   ShoppingBag,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
-import { fetchCustomerOrders, fetchOrderById } from '../lib/apiService';
+import { changeCustomerPassword, fetchCustomerOrders, fetchOrderById } from '../lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
 import {
   formatQtyLabel,
@@ -84,10 +85,17 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   onRepeatToCart,
   onBackToShop,
 }) => {
-  const { role } = useAuth();
+  const { role, user, updateSessionFromAuth } = useAuth();
   const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
   const [serverOrders, setServerOrders] = useState<LocalOrderRecord[]>([]);
   const [expandedPaymentIds, setExpandedPaymentIds] = useState<Record<string, boolean>>({});
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
 
   const todayKey = getTodayDateKey();
   const yesterdayKey = getYesterdayDateKey();
@@ -347,6 +355,133 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
             );
           })}
         </div>
+      )}
+
+      {role === 'customer' && (
+        <section className="pt-4 border-t border-gray-100">
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-[#1A201C]">Account Security</h2>
+                  <p className="text-xs text-[#5C665F]">Update your customer account password.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowChangePassword((prev) => !prev);
+                  setPwError(null);
+                  setPwSuccess(null);
+                }}
+                className="text-xs font-semibold text-[#1B7F4B] hover:underline"
+              >
+                {showChangePassword ? 'Close' : 'Change Password'}
+              </button>
+            </div>
+
+            {showChangePassword && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPwError(null);
+                  setPwSuccess(null);
+                  if (newPassword.length < 6) {
+                    setPwError('New password must be at least 6 characters.');
+                    return;
+                  }
+                  if (newPassword !== confirmNewPassword) {
+                    setPwError('New passwords do not match.');
+                    return;
+                  }
+                  setPwBusy(true);
+                  try {
+                    const res = await changeCustomerPassword({ currentPassword, newPassword });
+                    if (res.token && user) {
+                      updateSessionFromAuth({ token: res.token, user });
+                    }
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setConfirmNewPassword('');
+                    setPwSuccess('Password updated successfully.');
+                  } catch (err) {
+                    setPwError(err instanceof Error ? err.message : 'Could not update password.');
+                  } finally {
+                    setPwBusy(false);
+                  }
+                }}
+                className="space-y-3 pt-2 border-t border-gray-100"
+              >
+                <div>
+                  <label htmlFor="cp-current" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                    Current Password
+                  </label>
+                  <input
+                    id="cp-current"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cp-new" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      New Password
+                    </label>
+                    <input
+                      id="cp-new"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cp-confirm" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Confirm New Password
+                    </label>
+                    <input
+                      id="cp-confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                    />
+                  </div>
+                </div>
+                {pwError && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700">
+                    {pwError}
+                  </div>
+                )}
+                {pwSuccess && (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-[#1B7F4B]">
+                    {pwSuccess}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={pwBusy}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-semibold transition disabled:opacity-60"
+                >
+                  {pwBusy ? 'Updating...' : 'Update Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

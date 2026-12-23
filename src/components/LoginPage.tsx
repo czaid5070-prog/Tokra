@@ -7,22 +7,25 @@ import {
   Eye,
   EyeOff,
   Lock,
+  MessageCircle,
   ShieldAlert,
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { resetAdminPassword, resetCustomerPassword } from '../lib/apiService';
+import { forgotPassword, resetAdminPassword, resetPasswordWithOtp } from '../lib/apiService';
+import { buildWhatsAppContactUrl } from '../utils/calculations';
+import { TurnstileWidget, getTurnstileSiteKey } from './TurnstileWidget';
 
 interface LoginPageProps {
   onBackToShop: () => void;
+  whatsappNumber?: string;
 }
 
 type AuthMode =
   | 'login'
   | 'register'
-  | 'forgot_identify'
-  | 'customer_reset'
-  | 'customer_forgot_username'
+  | 'forgot_email'
+  | 'forgot_otp'
   | 'admin_reset';
 
 const USERNAME_PATTERN = /^[a-z0-9_.-]{3,50}$/;
@@ -81,7 +84,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
   );
 };
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumber = '' }) => {
   const {
     adminConfigured,
     defaultAdminUsername,
@@ -110,12 +113,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  const [identifyUsername, setIdentifyUsername] = useState('');
-  const [resetUsername, setResetUsername] = useState('');
   const [resetEmail, setResetEmail] = useState('');
-  const [resetPhone, setResetPhone] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
-  const [recoveredUsername, setRecoveredUsername] = useState<string | null>(null);
 
   const [adminResetUsername, setAdminResetUsername] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -123,6 +123,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [adminNewPassword, setAdminNewPassword] = useState('');
   const [rotatedCodes, setRotatedCodes] = useState<string[] | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
+
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -140,7 +143,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     setSuccessMsg(null);
     setRotatedCodes(null);
     setCopiedCodes(false);
-    setRecoveredUsername(null);
+    setTurnstileToken('');
+    setTurnstileResetKey((k) => k + 1);
   };
 
   const handleCopyCodes = async (codes: string[]) => {
@@ -163,10 +167,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter both username and password.');
       return;
     }
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification check.');
+      return;
+    }
     setBusy(true);
     try {
-      await signIn(normalized, password);
+      await signIn(normalized, password, turnstileToken || undefined);
     } catch (err) {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       const msg = err instanceof Error ? err.message : '';
       const lower = msg.toLowerCase();
       if (lower.includes('invalid username or password') || lower.includes('invalid email or password')) {
@@ -194,6 +204,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Password must be at least 6 characters.');
       return;
     }
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification check.');
+      return;
+    }
     setBusy(true);
     try {
       await signUpCustomer({
@@ -202,95 +216,75 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         email: regEmail.trim().toLowerCase(),
         phone: regPhone.trim(),
         password: regPassword,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
     } catch (err) {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       setErrorMsg(err instanceof Error ? err.message : 'Could not create account.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleIdentifySubmit = (e: React.FormEvent) => {
+  const handleForgotEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    const normalized = identifyUsername.trim().toLowerCase();
-    if (!normalized) {
-      setErrorMsg('Please enter your username.');
+    const emailClean = resetEmail.trim().toLowerCase();
+    if (!emailClean || !emailClean.includes('@')) {
+      setErrorMsg('Please enter your registered email address.');
       return;
     }
-
-    const adminUser = (defaultAdminUsername || 'admintokra').trim().toLowerCase();
-    if (normalized === adminUser || normalized === 'admintokra') {
-      setAdminResetUsername(normalized);
-      setRecoveryCode('');
-      setRecoverySecret('');
-      setAdminNewPassword('');
-      switchMode('admin_reset');
-      return;
-    }
-
-    setResetUsername(normalized);
-    setResetEmail('');
-    setResetPhone('');
-    setResetNewPassword('');
-    switchMode('customer_reset');
-  };
-
-  const handleCustomerReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    if (resetNewPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification check.');
       return;
     }
     setBusy(true);
     try {
-      const res = await resetCustomerPassword({
-        username: resetUsername.trim().toLowerCase(),
-        email: resetEmail.trim().toLowerCase(),
-        phone: resetPhone.trim(),
-        newPassword: resetNewPassword,
-      });
-      const resolvedUser = res.username || resetUsername.trim().toLowerCase();
-      setSuccessMsg('Password reset successfully! You can now sign in with your new password.');
-      setUsername(resolvedUser);
-      setPassword('');
+      const res = await forgotPassword(emailClean, turnstileToken || undefined);
+      setResetOtp('');
       setResetNewPassword('');
+      setMode('forgot_otp');
+      setSuccessMsg(
+        res.message || 'If an account with that email exists, a 6-digit verification code has been sent.'
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Details did not match our records.');
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
+      setErrorMsg(err instanceof Error ? err.message : 'Could not send reset code.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleForgotUsernameReset = async (e: React.FormEvent) => {
+  const handleOtpResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    const otpClean = resetOtp.replace(/\D/g, '').trim();
+    if (!/^\d{6}$/.test(otpClean)) {
+      setErrorMsg('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
     if (resetNewPassword.length < 6) {
       setErrorMsg('New password must be at least 6 characters.');
       return;
     }
     setBusy(true);
     try {
-      const res = await resetCustomerPassword({
-        forgotUsername: true,
+      await resetPasswordWithOtp({
         email: resetEmail.trim().toLowerCase(),
-        phone: resetPhone.trim(),
+        otp: otpClean,
         newPassword: resetNewPassword,
       });
-      const foundUsername = res.username || '';
-      setRecoveredUsername(foundUsername || null);
-      if (foundUsername) setUsername(foundUsername);
-      setPassword('');
+      setResetOtp('');
       setResetNewPassword('');
-      setSuccessMsg('Account verified and password updated! Use your username below to sign in.');
+      setPassword('');
+      setMode('login');
+      setSuccessMsg('Password reset successfully! You can now sign in with your new password.');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Email and phone number did not match any customer account.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired verification code.');
     } finally {
       setBusy(false);
     }
@@ -510,8 +504,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        setIdentifyUsername(username.trim().toLowerCase());
-                        switchMode('forgot_identify');
+                        setResetEmail('');
+                        switchMode('forgot_email');
                       }}
                       className="text-xs font-semibold text-[#15803d] hover:underline"
                     >
@@ -519,9 +513,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     </button>
                   </div>
 
+                  <TurnstileWidget
+                    onToken={setTurnstileToken}
+                    resetKey={turnstileResetKey}
+                    className="flex justify-center"
+                  />
+
                   {errorMsg && (
                     <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
                       {errorMsg}
+                    </div>
+                  )}
+                  {successMsg && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-[#15803d]">
+                      {successMsg}
                     </div>
                   )}
 
@@ -628,6 +633,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     minLength={6}
                   />
 
+                  <TurnstileWidget
+                    onToken={setTurnstileToken}
+                    resetKey={turnstileResetKey}
+                    className="flex justify-center"
+                  />
+
                   {errorMsg && (
                     <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
                       {errorMsg}
@@ -655,7 +666,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               </>
             )}
 
-            {mode === 'forgot_identify' && (
+            {mode === 'forgot_email' && (
               <>
                 <div className="space-y-1.5">
                   <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
@@ -663,27 +674,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
                   <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    Enter your username to continue to account recovery.
+                    Enter your registered email address to receive a 6-digit verification code.
                   </p>
                 </div>
 
-                <form onSubmit={handleIdentifySubmit} className="space-y-4">
+                <form onSubmit={handleForgotEmailSubmit} className="space-y-4">
                   <div>
-                    <label htmlFor="forgot-username-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Username
+                    <label htmlFor="forgot-email-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Registered Email
                     </label>
                     <input
-                      id="forgot-username-input"
-                      type="text"
-                      autoCapitalize="none"
-                      autoCorrect="off"
+                      id="forgot-email-input"
+                      type="email"
+                      autoComplete="email"
                       required
-                      placeholder="Enter your username"
-                      value={identifyUsername}
-                      onChange={(e) => setIdentifyUsername(e.target.value)}
+                      placeholder="name@example.com"
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
                       className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                     />
                   </div>
+
+                  <TurnstileWidget
+                    onToken={setTurnstileToken}
+                    resetKey={turnstileResetKey}
+                    className="flex justify-center"
+                  />
 
                   {errorMsg && (
                     <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
@@ -693,28 +709,59 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <button
                     type="submit"
-                    className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition"
+                    disabled={busy}
+                    className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    Continue
+                    {busy ? 'Sending Code...' : 'Send 6-Digit Code'}
                   </button>
+
+                  {(() => {
+                    const waBase = buildWhatsAppContactUrl(whatsappNumber);
+                    const waHref = waBase
+                      ? `${waBase}?text=${encodeURIComponent('Hi Tokra, I need help resetting my password (no email on my account).')}`
+                      : null;
+                    return (
+                      <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-2">
+                        <p className="text-[11px] text-[#5C665F]">
+                          Signed up with phone number only (no email)?
+                        </p>
+                        {waHref ? (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 w-full min-h-[40px] rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-bold transition-colors"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>Contact Tokra on WhatsApp to reset password</span>
+                          </a>
+                        ) : (
+                          <p className="text-xs font-semibold text-[#1A201C]">
+                            Please contact Tokra on WhatsApp to reset your password.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
                     <button
                       type="button"
                       onClick={() => {
-                        setResetEmail('');
-                        setResetPhone('');
-                        setResetNewPassword('');
-                        switchMode('customer_forgot_username');
+                        setAdminResetUsername(defaultAdminUsername || 'admintokra');
+                        setRecoveryCode('');
+                        setRecoverySecret('');
+                        setAdminNewPassword('');
+                        switchMode('admin_reset');
                       }}
-                      className="font-semibold text-[#15803d] hover:underline"
+                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
                     >
-                      Forgot username?
+                      Admin recovery?
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#15803d] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -723,64 +770,39 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               </>
             )}
 
-            {mode === 'customer_reset' && (
+            {mode === 'forgot_otp' && (
               <>
                 <div className="space-y-1.5">
-                  <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Verify &amp; Reset Password</h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Enter Verification Code</h1>
                   <p className="text-xs text-[#5C665F]">
-                    Verify your registered email and phone number to set a new password.
+                    Enter the 6-digit code sent to <span className="font-semibold text-[#1A201C]">{resetEmail}</span> and choose a new password.
                   </p>
                 </div>
 
-                <form onSubmit={handleCustomerReset} className="space-y-3.5">
+                <form onSubmit={handleOtpResetSubmit} className="space-y-4">
                   <div>
-                    <label htmlFor="cr-user" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Username *
+                    <label htmlFor="otp-code-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      6-Digit Verification Code *
                     </label>
                     <input
-                      id="cr-user"
+                      id="otp-code-input"
                       type="text"
-                      autoCapitalize="none"
-                      autoCorrect="off"
+                      inputMode="numeric"
+                      pattern="\d{6}"
+                      maxLength={6}
                       required
-                      value={resetUsername}
-                      onChange={(e) => setResetUsername(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cr-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Email *
-                    </label>
-                    <input
-                      id="cr-email"
-                      type="email"
-                      required
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cr-phone" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Phone Number *
-                    </label>
-                    <input
-                      id="cr-phone"
-                      type="tel"
-                      required
-                      placeholder="03001234567"
-                      value={resetPhone}
-                      onChange={(e) => setResetPhone(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                      placeholder="123456"
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm font-mono tracking-[0.25em] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                     />
                   </div>
 
                   <PasswordField
-                    id="cr-pass"
+                    id="otp-new-pass"
                     label="New Password *"
                     value={resetNewPassword}
                     onChange={setResetNewPassword}
@@ -805,119 +827,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     disabled={busy}
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    {busy ? 'Resetting...' : 'Reset Password'}
+                    {busy ? 'Resetting Password...' : 'Reset Password'}
                   </button>
 
-                  <div className="pt-3 border-t border-stone-100 text-center text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot_email')}
+                      className="font-semibold text-[#15803d] hover:underline"
+                    >
+                      Resend / Change Email
+                    </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#15803d] hover:underline"
+                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
                     >
                       Back to Sign In
                     </button>
                   </div>
                 </form>
-              </>
-            )}
-
-            {mode === 'customer_forgot_username' && (
-              <>
-                <div className="space-y-1.5">
-                  <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
-                    <Lock className="w-5 h-5" />
-                  </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Recover Username &amp; Password</h1>
-                  <p className="text-xs text-[#5C665F]">
-                    Enter your registered email and phone number to recover your username and set a new password.
-                  </p>
-                </div>
-
-                {recoveredUsername ? (
-                  <div className="space-y-4">
-                    <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-center">
-                      <p className="text-xs font-semibold text-[#15803d]">{successMsg}</p>
-                      <div className="rounded-xl bg-white border border-emerald-200 px-4 py-2.5">
-                        <span className="text-[11px] text-[#5C665F] block">Username</span>
-                        <span className="text-base font-extrabold font-mono text-[#1A201C]">
-                          {recoveredUsername}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => switchMode('login')}
-                      className="w-full min-h-[46px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition"
-                    >
-                      Proceed to Sign In
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleForgotUsernameReset} className="space-y-3.5">
-                    <div>
-                      <label htmlFor="fu-email" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        Email *
-                      </label>
-                      <input
-                        id="fu-email"
-                        type="email"
-                        required
-                        placeholder="name@example.com"
-                        value={resetEmail}
-                        onChange={(e) => setResetEmail(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="fu-phone" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                        Phone Number *
-                      </label>
-                      <input
-                        id="fu-phone"
-                        type="tel"
-                        required
-                        placeholder="03001234567"
-                        value={resetPhone}
-                        onChange={(e) => setResetPhone(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
-                      />
-                    </div>
-
-                    <PasswordField
-                      id="fu-pass"
-                      label="New Password *"
-                      value={resetNewPassword}
-                      onChange={setResetNewPassword}
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                    />
-
-                    {errorMsg && (
-                      <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-                        {errorMsg}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
-                    >
-                      {busy ? 'Verifying...' : 'Recover Username & Reset Password'}
-                    </button>
-
-                    <div className="pt-3 border-t border-stone-100 text-center text-xs">
-                      <button
-                        type="button"
-                        onClick={() => switchMode('login')}
-                        className="font-semibold text-[#15803d] hover:underline"
-                      >
-                        Back to Sign In
-                      </button>
-                    </div>
-                  </form>
-                )}
               </>
             )}
 

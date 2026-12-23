@@ -195,13 +195,13 @@ export async function handleAdminRefundRoutes(
         }>();
 
       let remaining = amount;
-      let primaryCreditId = '';
+      let idx = 0;
+      const creditPaymentsToInsert: Array<{ creditId: string; applied: number; suffix: string }> = [];
       for (const row of openCreditsRes.results ?? []) {
         if (remaining <= 0) break;
         const rowBal = Math.max(0, Number(row.balance ?? 0));
         if (rowBal <= 0) continue;
         const applyAmt = Math.min(rowBal, remaining);
-        if (!primaryCreditId) primaryCreditId = row.id;
         const nextPaid = Number(row.amount_paid ?? 0) + applyAmt;
         const nextBal = Math.max(0, Number(row.amount_due ?? 0) - nextPaid);
         stmts.push(
@@ -213,29 +213,44 @@ export async function handleAdminRefundRoutes(
             )
             .bind(nextPaid, nextBal, row.id)
         );
+        creditPaymentsToInsert.push({
+          creditId: row.id,
+          applied: applyAmt,
+          suffix: idx === 0 ? '' : `_${idx}`,
+        });
+        idx += 1;
         remaining -= applyAmt;
       }
 
-      const payId = `ccp_${id}`;
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO customer_credit_payments (
-               id, credit_id, customer_key, customer_name, customer_phone,
-               amount, date_key, note, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-          )
-          .bind(
-            payId,
-            primaryCreditId,
-            buildCustomerKey(customerPhone, customerName),
-            customerName,
-            customerPhone,
-            amount,
-            dateKey,
-            labelSuffix ? `Refund Credit Adjustment · ${labelSuffix}` : 'Refund Credit Adjustment'
-          )
-      );
+      if (creditPaymentsToInsert.length === 0) {
+        creditPaymentsToInsert.push({ creditId: '', applied: amount, suffix: '' });
+      } else if (remaining > 0) {
+        creditPaymentsToInsert.push({ creditId: '', applied: remaining, suffix: `_${idx}` });
+      }
+
+      for (const cp of creditPaymentsToInsert) {
+        const payId = `ccp_${id}${cp.suffix}`;
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO customer_credit_payments (
+                 id, credit_id, customer_key, customer_name, customer_phone,
+                 amount, payment_method, date_key, note, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+            )
+            .bind(
+              payId,
+              cp.creditId,
+              buildCustomerKey(customerPhone, customerName),
+              customerName,
+              customerPhone,
+              cp.applied,
+              'refund_credit',
+              dateKey,
+              labelSuffix ? `Refund Credit Adjustment · ${labelSuffix}` : 'Refund Credit Adjustment'
+            )
+        );
+      }
     }
 
     await db.batch(stmts);
@@ -294,23 +309,30 @@ export async function handleAdminRefundRoutes(
 
     if (String(existing.refund_mode) === 'customer_credit') {
       const payId = `ccp_${id}`;
-      const payRow = await db
-        .prepare('SELECT credit_id, amount FROM customer_credit_payments WHERE id = ? LIMIT 1')
-        .bind(payId)
-        .first<{ credit_id?: string; amount?: number }>();
-      stmts.push(db.prepare('DELETE FROM customer_credit_payments WHERE id = ?').bind(payId));
-      if (payRow?.credit_id) {
-        stmts.push(
-          db
-            .prepare(
-              `UPDATE customer_credit
-               SET amount_paid = MAX(0, amount_paid - ?),
-                   balance = MIN(amount_due, balance + ?),
-                   updated_at = datetime('now')
-               WHERE id = ?`
-            )
-            .bind(Number(payRow.amount ?? 0), Number(payRow.amount ?? 0), payRow.credit_id)
-        );
+      const payRows = await db
+        .prepare('SELECT id, credit_id, amount FROM customer_credit_payments WHERE id = ? OR id LIKE ?')
+        .bind(payId, `${payId}_%`)
+        .all<{ id: string; credit_id?: string; amount?: number }>();
+      stmts.push(
+        db
+          .prepare('DELETE FROM customer_credit_payments WHERE id = ? OR id LIKE ?')
+          .bind(payId, `${payId}_%`)
+      );
+      for (const payRow of payRows.results ?? []) {
+        const amt = Number(payRow.amount ?? 0);
+        if (payRow.credit_id && amt > 0) {
+          stmts.push(
+            db
+              .prepare(
+                `UPDATE customer_credit
+                 SET amount_paid = MAX(0, amount_paid - ?),
+                     balance = MIN(amount_due, balance + ?),
+                     updated_at = datetime('now')
+                 WHERE id = ?`
+              )
+              .bind(amt, amt, payRow.credit_id)
+          );
+        }
       }
     }
 

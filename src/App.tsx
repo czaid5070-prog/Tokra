@@ -143,6 +143,8 @@ function AppContent() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menuOpen]);
 
+  const { syncCartWithProducts } = useCart();
+
   const loadPublicCatalog = useCallback(async (forceFresh = false) => {
     try {
       const [prodRes, setRes] = await Promise.all([
@@ -151,11 +153,14 @@ function AppContent() {
       ]);
 
       setProducts(prodRes.products);
+      if (prodRes.products.length > 0) {
+        syncCartWithProducts(prodRes.products);
+      }
       setSettings(setRes);
     } finally {
       setLoadingProducts(false);
     }
-  }, []);
+  }, [syncCartWithProducts]);
 
   useEffect(() => {
     void loadPublicCatalog(false);
@@ -551,7 +556,7 @@ function AppContent() {
 
         {route.name === 'login' && (
           <Suspense fallback={<PanelSkeleton />}>
-            <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
+            <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} whatsappNumber={settings.whatsappNumber} />
           </Suspense>
         )}
 
@@ -570,7 +575,7 @@ function AppContent() {
             </Suspense>
           ) : (
             <Suspense fallback={<PanelSkeleton />}>
-              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
+              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} whatsappNumber={settings.whatsappNumber} />
             </Suspense>
           ))}
 
@@ -583,7 +588,7 @@ function AppContent() {
             </Suspense>
           ) : (
             <Suspense fallback={<PanelSkeleton />}>
-              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} />
+              <LazyLoginPage onBackToShop={() => openStorefrontCategory('home')} whatsappNumber={settings.whatsappNumber} />
             </Suspense>
           ))}
       </main>

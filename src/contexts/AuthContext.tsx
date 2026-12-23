@@ -32,7 +32,7 @@ interface AuthContextValue {
   defaultAdminUsername: string;
   sessionExpiredNotice: boolean;
   dismissSessionExpiredNotice: () => void;
-  signIn: (username: string, password: string) => Promise<AuthUser>;
+  signIn: (username: string, password: string, turnstileToken?: string) => Promise<AuthUser>;
   signUpCustomer: (data: {
     name: string;
     username: string;
@@ -42,6 +42,7 @@ interface AuthContextValue {
     houseNo?: string;
     lat?: number | null;
     lng?: number | null;
+    turnstileToken?: string;
   }) => Promise<AuthUser>;
   claimAdmin: (username: string, password: string, setupSecret?: string) => Promise<{ recoveryCodes?: string[] }>;
   updateSessionFromAuth: (data: { token: string; user: AuthUser }) => void;
@@ -280,8 +281,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [userUid, clearSessionState]);
 
-  const signIn = async (username: string, password: string): Promise<AuthUser> => {
-    const res = await loginAccount(username.trim(), password);
+  const signIn = async (username: string, password: string, turnstileToken?: string): Promise<AuthUser> => {
+    const res = await loginAccount(username.trim(), password, turnstileToken);
     const now = Date.now();
     setApiAuthSession(
       {
@@ -312,6 +313,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     houseNo?: string;
     lat?: number | null;
     lng?: number | null;
+    turnstileToken?: string;
   }): Promise<AuthUser> => {
     const res = await registerCustomer(data);
     const now = Date.now();

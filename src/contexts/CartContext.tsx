@@ -1,5 +1,5 @@
 // v2
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { CartItem, LocalOrderRecord, Product, SavedCustomerProfile } from '../types';
 
 const CART_KEY = 'tokra_cart_v1';
@@ -11,6 +11,7 @@ interface CartContextValue {
   addOrUpdateItem: (product: Product, qty: number) => void;
   removeItem: (productId: string) => void;
   clearCart: () => void;
+  syncCartWithProducts: (products: Product[]) => void;
   loadRepeatOrder: (order: LocalOrderRecord, products: Product[]) => void;
   savedProfile: SavedCustomerProfile | null;
   saveCustomerProfile: (profile: SavedCustomerProfile) => void;
@@ -75,6 +76,41 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const clearCart = () => setItems([]);
+
+  const syncCartWithProducts = useCallback((products: Product[]) => {
+    if (!Array.isArray(products) || products.length === 0) return;
+    const byId = new Map<string, Product>();
+    for (const p of products) {
+      if (p?.id) byId.set(p.id, p);
+    }
+    setItems((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next: CartItem[] = [];
+      for (const item of prev) {
+        const live = byId.get(item.product.id);
+        if (!live) {
+          changed = true;
+          continue;
+        }
+        if (!live.inStock || !(Number(live.pricePerUnit) > 0)) {
+          changed = true;
+          continue;
+        }
+        if (
+          live.pricePerUnit !== item.product.pricePerUnit ||
+          live.nameEn !== item.product.nameEn ||
+          live.unit !== item.product.unit ||
+          live.stockQty !== item.product.stockQty ||
+          live.inStock !== item.product.inStock
+        ) {
+          changed = true;
+        }
+        next.push({ product: live, qty: item.qty });
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const loadRepeatOrder = (order: LocalOrderRecord, products: Product[]) => {
     const nextItems: CartItem[] = [];
@@ -147,6 +183,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addOrUpdateItem,
         removeItem,
         clearCart,
+        syncCartWithProducts,
         loadRepeatOrder,
         savedProfile,
         saveCustomerProfile,

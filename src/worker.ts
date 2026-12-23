@@ -15,6 +15,9 @@ interface CloudflareEnv extends WorkerEnv {
   ADMIN_RECOVERY_SECRET?: string;
   SETUP_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
+  BREVO_API_KEY?: string;
+  BREVO_FROM_EMAIL?: string;
+  BREVO_FROM_NAME?: string;
   ENVIRONMENT?: string;
 }
 

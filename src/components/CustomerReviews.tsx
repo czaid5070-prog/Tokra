@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPublicReviews, submitCustomerReview } from '../lib/apiService';
+import { TurnstileWidget, getTurnstileSiteKey } from './TurnstileWidget';
 import type { CustomerReview } from '../types';
 import { computeReviewSummary } from '../utils/calculations';
 
@@ -85,6 +86,8 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
   const [submitSuccess, setSubmitSuccess] = useState<string>('');
+  const [turnstileToken, setTurnstileToken] = useState<string>('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState<number>(0);
 
   const loadReviews = useCallback(async () => {
     setLoadError('');
@@ -118,11 +121,17 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
       return;
     }
 
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setSubmitError('Please complete the security verification check before submitting.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await submitCustomerReview({
         rating: selectedRating,
         comment: trimmed,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
       const nextList = [res.review, ...reviews];
       const nextSummary = computeReviewSummary(nextList);
@@ -131,8 +140,12 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
       setTotalReviews(nextSummary.totalReviews);
       setComment('');
       setSelectedRating(5);
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       setSubmitSuccess('Thank you! Your verified review is now live.');
     } catch (err) {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       setSubmitError(
         err instanceof Error ? err.message : 'Could not submit your review. Please try again.'
       );
@@ -332,6 +345,12 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
                 <span>{submitSuccess}</span>
               </div>
             )}
+
+            <TurnstileWidget
+              onToken={setTurnstileToken}
+              resetKey={turnstileResetKey}
+              className="pt-1"
+            />
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <span className="text-[11px] text-gray-400 tabular-nums">

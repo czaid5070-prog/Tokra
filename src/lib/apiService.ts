@@ -417,7 +417,8 @@ export async function setupFirstAdmin(
 
 export async function loginAccount(
   username: string,
-  password: string
+  password: string,
+  turnstileToken?: string
 ): Promise<{
   token: string;
   user: AuthUser;
@@ -426,7 +427,7 @@ export async function loginAccount(
 }> {
   return apiRequest('/api/login', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, ...(turnstileToken ? { turnstileToken } : {}) }),
   });
 }
 
@@ -442,6 +443,7 @@ export async function registerCustomer(data: {
   houseNo?: string;
   lat?: number | null;
   lng?: number | null;
+  turnstileToken?: string;
 }): Promise<{
   token: string;
   user: AuthUser;
@@ -461,6 +463,37 @@ export async function resetCustomerPassword(data: {
   forgotUsername?: boolean;
 }): Promise<{ ok: boolean; username?: string }> {
   return apiRequest('/api/auth/customer-reset-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function forgotPassword(
+  email: string,
+  turnstileToken?: string
+): Promise<{ ok: boolean; message: string }> {
+  return apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, ...(turnstileToken ? { turnstileToken } : {}) }),
+  });
+}
+
+export async function resetPasswordWithOtp(data: {
+  email: string;
+  otp: string;
+  newPassword: string;
+}): Promise<{ ok: boolean }> {
+  return apiRequest('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function changeCustomerPassword(data: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; token?: string }> {
+  return apiRequest('/api/customer/change-password', {
     method: 'POST',
     body: JSON.stringify(data),
   });
@@ -610,11 +643,25 @@ export async function fetchBusinessSettings(forceFresh = false): Promise<Busines
 
 // ---------- CUSTOMER ORDERING & TRACKING ----------
 
+export interface CreateOrderResult {
+  ok: boolean;
+  id: string;
+  status: string;
+  subtotal: number;
+  total: number;
+  deliveryFee: number;
+  urgentFee: number;
+  isUrgent: boolean;
+  deliverySlot: Order['deliverySlot'];
+  deliveryDate: string;
+  items?: Order['items'];
+}
+
 export async function createOrder(
   orderId: string,
   payload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> & { turnstileToken?: string }
-): Promise<void> {
-  await apiRequest('/api/orders', {
+): Promise<CreateOrderResult> {
+  return apiRequest<CreateOrderResult>('/api/orders', {
     method: 'POST',
     body: JSON.stringify({ id: orderId, ...payload }),
   });
