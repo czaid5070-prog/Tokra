@@ -21,6 +21,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   const [quickPrices, setQuickPrices] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -33,6 +34,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   }, [products, search]);
 
   const startNew = () => {
+    setActionError('');
     setEditing({
       id: `veg_${Date.now().toString(36)}`,
       nameEn: '',
@@ -51,14 +53,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editing) return;
-    const dataUrl = await compressImageFile(file, 480, 120_000);
-    setEditing({ ...editing, imageUrl: dataUrl });
+    try {
+      const dataUrl = await compressImageFile(file, 480, 120_000);
+      setEditing({ ...editing, imageUrl: dataUrl });
+      setActionError('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not process product image.');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editing.id || !editing.nameEn?.trim()) return;
     setSaving(true);
+    setActionError('');
     try {
       const normalizedStock =
         editing.stockQty === null || editing.stockQty === undefined || String(editing.stockQty).trim() === ''
@@ -78,6 +86,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       });
       setEditing(null);
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save product.');
     } finally {
       setSaving(false);
     }
@@ -106,6 +116,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
     const val = Number(quickPrices[product.id]);
     if (!Number.isFinite(val) || val < 0) return;
     setBusyId(product.id);
+    setActionError('');
     try {
       await saveUpdatedProduct(product, { pricePerUnit: val });
       setQuickPrices((prev) => {
@@ -114,6 +125,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         return next;
       });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update product price.');
     } finally {
       setBusyId(null);
     }
@@ -121,9 +134,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const handleQuickUnitChange = async (product: Product, nextUnit: ProductUnit) => {
     setBusyId(product.id);
+    setActionError('');
     try {
       await saveUpdatedProduct(product, { unit: nextUnit });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update product unit.');
     } finally {
       setBusyId(null);
     }
@@ -131,9 +147,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const handleToggleStock = async (product: Product) => {
     setBusyId(product.id);
+    setActionError('');
     try {
       await saveUpdatedProduct(product, { inStock: !product.inStock });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update stock status.');
     } finally {
       setBusyId(null);
     }
@@ -141,9 +160,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const handleToggleHome = async (product: Product) => {
     setBusyId(product.id);
+    setActionError('');
     try {
       await saveUpdatedProduct(product, { showOnHome: !product.showOnHome });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update home visibility.');
     } finally {
       setBusyId(null);
     }
@@ -151,10 +173,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const handleConfirmDelete = async (id: string) => {
     setBusyId(id);
+    setActionError('');
     try {
       await deleteProduct(id);
       setConfirmDeleteId(null);
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete product.');
     } finally {
       setBusyId(null);
     }
@@ -162,6 +187,19 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   return (
     <div className="bg-white px-4 sm:px-6 py-4 space-y-5">
+      {actionError && (
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            className="text-red-500 hover:text-red-700"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* Clean Header & Add Button */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-gray-100">
         <div className="flex items-center gap-2">

@@ -235,6 +235,34 @@ export const PWAInstallBanner: React.FC = () => {
   );
 };
 
-export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = () => {
-  return null;
+export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = ({ apiOffline = false }) => {
+  const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  );
+
+  useEffect(() => {
+    const onOffline = () => setBrowserOffline(true);
+    const onOnline = () => setBrowserOffline(false);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  if (!browserOffline && !apiOffline) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="offline-indicator"
+      className="bg-amber-600 text-white text-xs font-semibold px-4 py-2 text-center no-print"
+    >
+      {browserOffline
+        ? 'You are currently offline. Check your internet connection — cached products are shown.'
+        : 'Connection issue detected. Reconnecting to Tokra servers...'}
+    </div>
+  );
 };

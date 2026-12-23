@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   deliveryFee: 50,
   standardDeliveryFee: 50,
   freeDeliveryAbove: 0,
+  minimumOrderAmount: 0,
   urgentDeliveryFee: 100,
   onlinePaymentEnabled: false,
   onlinePaymentMode: 'personal',

@@ -591,3 +591,19 @@ CREATE TABLE IF NOT EXISTS order_sequences (
   last_seq INTEGER NOT NULL
 );
 
+-- Rider Cash Settlement Tracking
+CREATE TABLE IF NOT EXISTS rider_cash_settlements (
+  id TEXT PRIMARY KEY,
+  rider_id TEXT NOT NULL,
+  rider_name TEXT NOT NULL DEFAULT '',
+  amount REAL NOT NULL DEFAULT 0,
+  date_key TEXT NOT NULL,
+  order_ids_json TEXT NOT NULL DEFAULT '[]',
+  note TEXT NOT NULL DEFAULT '',
+  settled_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_rider_settlements_rider ON rider_cash_settlements(rider_id, created_at DESC);
+
+

@@ -119,8 +119,8 @@ function makeOrderPayload(overrides: Record<string, unknown> = {}) {
     deliverySlot: 'urgent',
     deliveryDate: getTodayDateKey(),
     note: '',
-    lat: 33.5495,
-    lng: 73.1243,
+    lat: 30.2906,
+    lng: 73.0657,
     items: [
       {
         productId: 'tomato',
@@ -300,9 +300,9 @@ test('POST /api/orders computes pricing, sets pending status, supports 2 payment
   assert.equal(res.status, 201);
   const json = (await res.json()) as { subtotal: number; deliveryFee: number; urgentFee: number; total: number; status: string };
   assert.equal(json.subtotal, 280);
-  assert.equal(json.deliveryFee, 50);
+  assert.equal(json.deliveryFee, 0);
   assert.equal(json.urgentFee, 100);
-  assert.equal(json.total, 430);
+  assert.equal(json.total, 380);
   assert.equal(json.status, 'pending');
 
   const row = sqliteDb
@@ -962,10 +962,10 @@ test('Phase 6: recovery code regeneration without password change, Mandi purchas
   };
   assert.equal(anaBody.pendingSupplierUdhaar, 1000);
   assert.equal(anaBody.days.length, 1);
-  assert.equal(anaBody.days[0].totalSales, 430);
+  assert.equal(anaBody.days[0].totalSales, 380);
   assert.equal(anaBody.days[0].totalMandiPurchases, 5000);
   assert.equal(anaBody.days[0].totalOtherExpenses, 400);
-  assert.equal(anaBody.days[0].netProfit, 430 - 5000 - 400);
+  assert.equal(anaBody.days[0].netProfit, 380 - 5000 - 400);
 
   // 4. Export suppliers allowlisted for Full JSON Backup
   const supExpRes = await handleApiRequest(
@@ -2191,7 +2191,7 @@ test('Security Audit: SQL injection payloads are neutralized across login, order
     .prepare('SELECT customer_name, house_no, note, total FROM orders WHERE id = ?')
     .get(sqliOrderId) as { customer_name: string; house_no: string; note: string; total: number };
   assert.equal(savedOrder.customer_name, "Robert'); DROP TABLE orders;--");
-  assert.equal(savedOrder.total, 430);
+  assert.equal(savedOrder.total, 380);
   assert.equal(savedOrder.note.includes('\u0000'), false);
   assert.equal(savedOrder.note.includes('\u202E'), false);
   const productsCount = sqliteDb.prepare('SELECT COUNT(*) AS cnt FROM products').get() as { cnt: number };
@@ -4107,6 +4107,628 @@ test('GET /api/products strips inline base64 images to /api/products/:id/image a
   const imgAfterUpdate = await handleApiRequest(new Request(`https://tokra.test${spinach.imageUrl}`), env);
   assert.equal(imgAfterUpdate.status, 200);
 });
+
+test('3-Option Recovery Flow: custom admin routing, exact username+phone & email+phone matching, phone normalization, and Brevo diagnostics', async () => {
+  const { sqliteDb, env } = createTestContext();
+  env.BREVO_API_KEY = '  xkeysib-secret-test-key-999  ';
+  env.BREVO_FROM_EMAIL = '  noreply@tokra.pk  ';
+  env.BREVO_FROM_NAME = '  Tokra Fresh  ';
+
+  // 1. Register a customer with formatted +92 phone (must normalize to 03XXXXXXXXX)
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.70' },
+      body: JSON.stringify({
+        name: 'Fatima Khan',
+        username: 'fatima_k',
+        phone: '+92 301-8887766',
+        email: 'Fatima.Khan@example.com',
+        password: 'OldPassword!123',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const storedCust = sqliteDb
+    .prepare('SELECT phone, email, username FROM customers WHERE username = ?')
+    .get('fatima_k') as { phone: string; email: string; username: string };
+  assert.equal(storedCust.phone, '03018887766');
+  assert.equal(storedCust.email, 'fatima.khan@example.com');
+
+  // 2. Option 1: Custom admin username routes cleanly to Admin recovery
+  sqliteDb
+    .prepare(
+      `INSERT OR REPLACE INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
+       VALUES ('primary', 'zaid_boss_admin', 'zaid_boss_admin', 'hash', '[]', 1, datetime('now'), datetime('now'))`
+    )
+    .run();
+  const adminRouteRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/forgot-change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.71' },
+      body: JSON.stringify({
+        username: 'ZAID_BOSS_ADMIN',
+        oldPassword: 'any',
+        newPassword: 'any',
+      }),
+    }),
+    env
+  );
+  assert.equal(adminRouteRes.status, 200);
+  const adminRouteBody = (await adminRouteRes.json()) as { routeToAdmin?: boolean };
+  assert.equal(adminRouteBody.routeToAdmin, true);
+
+  // Intercept globalThis.fetch and console.error for Brevo verification
+  const origFetch = globalThis.fetch;
+  const origConsoleError = console.error;
+  const brevoCalls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+  const errorLogs: string[] = [];
+  let nextBrevoStatus = 201;
+  let nextBrevoBody = JSON.stringify({ messageId: '<msg-1@brevo>' });
+
+  console.error = (...args: unknown[]) => {
+    errorLogs.push(args.map((a) => String(a)).join(' '));
+  };
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const hdrs: Record<string, string> = {};
+    if (init?.headers) {
+      new Headers(init.headers).forEach((v, k) => {
+        hdrs[k.toLowerCase()] = v;
+      });
+    }
+    const bodyObj = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    brevoCalls.push({ url, headers: hdrs, body: bodyObj });
+    return new Response(nextBrevoBody, { status: nextBrevoStatus });
+  }) as typeof fetch;
+
+  try {
+    // 3. Option 2 (username + phone): mismatch must NOT send Brevo email & still return generic 200
+    const mismatchOpt2 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.72' },
+        body: JSON.stringify({
+          mode: 'username_phone',
+          username: 'fatima_k',
+          phone: '03000000001',
+        }),
+      }),
+      env
+    );
+    assert.equal(mismatchOpt2.status, 200);
+    assert.equal(brevoCalls.length, 0);
+
+    // 4. Option 2 exact match with 0092 normalized phone sends Brevo OTP with trimmed headers/sender
+    const matchOpt2 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.73' },
+        body: JSON.stringify({
+          mode: 'username_phone',
+          username: 'FATIMA_K',
+          phone: '00923018887766',
+        }),
+      }),
+      env
+    );
+    assert.equal(matchOpt2.status, 200);
+    assert.equal(brevoCalls.length, 1);
+    assert.equal(brevoCalls[0].url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(brevoCalls[0].headers['api-key'], 'xkeysib-secret-test-key-999');
+    assert.equal(brevoCalls[0].headers['content-type'], 'application/json');
+    assert.deepEqual(brevoCalls[0].body.sender, { name: 'Tokra Fresh', email: 'noreply@tokra.pk' });
+    assert.deepEqual(brevoCalls[0].body.to, [{ email: 'fatima.khan@example.com' }]);
+    assert.equal(typeof brevoCalls[0].body.subject, 'string');
+    assert.equal(typeof brevoCalls[0].body.htmlContent, 'string');
+    assert.equal(typeof brevoCalls[0].body.textContent, 'string');
+
+    const otp2Match = String(brevoCalls[0].body.textContent).match(/\b(\d{6})\b/);
+    assert.ok(otp2Match);
+    const otp2 = otp2Match[1];
+
+    const resetOpt2 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.73' },
+        body: JSON.stringify({
+          mode: 'username_phone',
+          username: 'fatima_k',
+          phone: '+92 301 8887766',
+          otp: otp2,
+          newPassword: 'ResetPassword!456',
+        }),
+      }),
+      env
+    );
+    assert.equal(resetOpt2.status, 200);
+
+    const loginAfterOpt2 = await loginAs(env, 'fatima_k', 'ResetPassword!456', '198.51.100.73');
+    assert.equal(loginAfterOpt2.status, 200);
+
+    // 5. Option 3 (email + phone): mismatch must NOT send Brevo email
+    const mismatchOpt3 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.74' },
+        body: JSON.stringify({
+          mode: 'email_phone',
+          email: 'wrong@example.com',
+          phone: '03018887766',
+        }),
+      }),
+      env
+    );
+    assert.equal(mismatchOpt3.status, 200);
+    assert.equal(brevoCalls.length, 1);
+
+    // 6. Option 3 exact match sends Brevo OTP and allows resetting BOTH username and password
+    const matchOpt3 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.75' },
+        body: JSON.stringify({
+          mode: 'email_phone',
+          email: 'FATIMA.KHAN@EXAMPLE.COM',
+          phone: '923018887766',
+        }),
+      }),
+      env
+    );
+    assert.equal(matchOpt3.status, 200);
+    assert.equal(brevoCalls.length, 2);
+
+    const otp3Match = String(brevoCalls[1].body.textContent).match(/\b(\d{6})\b/);
+    assert.ok(otp3Match);
+    const otp3 = otp3Match[1];
+
+    const resetOpt3 = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.75' },
+        body: JSON.stringify({
+          mode: 'email_phone',
+          email: 'fatima.khan@example.com',
+          phone: '+923018887766',
+          otp: otp3,
+          newUsername: 'fatima_new',
+          newPassword: 'FinalPassword!789',
+        }),
+      }),
+      env
+    );
+    assert.equal(resetOpt3.status, 200);
+
+    const loginNewUser = await loginAs(env, 'fatima_new', 'FinalPassword!789', '198.51.100.75');
+    assert.equal(loginNewUser.status, 200);
+
+    // 7. Brevo non-2xx logs status + error body cleanly WITHOUT leaking API key or OTP
+    errorLogs.length = 0;
+    nextBrevoStatus = 401;
+    nextBrevoBody = JSON.stringify({ code: 'unauthorized', message: 'Key not found' });
+    const failBrevoRes = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.76' },
+        body: JSON.stringify({
+          mode: 'username_phone',
+          username: 'fatima_new',
+          phone: '03018887766',
+        }),
+      }),
+      env
+    );
+    assert.equal(failBrevoRes.status, 200);
+    const failOtp = String(brevoCalls[2].body.textContent).match(/\b(\d{6})\b/)?.[1] || '';
+    const joinedLogs = errorLogs.join('\n');
+    assert.ok(joinedLogs.includes('401'), 'Expected Brevo HTTP status 401 in console.error diagnostic');
+    assert.ok(joinedLogs.includes('unauthorized'), 'Expected Brevo response body in console.error diagnostic');
+    assert.equal(joinedLogs.includes('xkeysib-secret-test-key-999'), false, 'Must never log Brevo API key');
+    if (failOtp) {
+      assert.equal(joinedLogs.includes(failOtp), false, 'Must never log raw OTP value');
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+    console.error = origConsoleError;
+  }
+});
+
+test('Phase 3 Checkout & Guest Tracking: Arifwala geofence, minimum order amount, POST /api/orders/track (active+archived), and archived customer history', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.80');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Out-of-area GPS coordinates (Lahore) must be rejected with 400
+  const outsideRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.81' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_OutsideArifwala00001',
+          lat: 31.5204,
+          lng: 74.3587,
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(outsideRes.status, 400);
+  const outsideErr = (await outsideRes.json()) as { error?: string };
+  assert.match(outsideErr.error || '', /Arifwala/i);
+
+  // 2. Minimum order amount configured by Admin blocks sub-minimum orders
+  const setMinRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        businessNameEn: 'Tokra',
+        whatsappNumber: '923001234567',
+        deliveryFee: 50,
+        standardDeliveryFee: 50,
+        freeDeliveryAbove: 1500,
+        minimumOrderAmount: 300,
+        urgentDeliveryFee: 100,
+      }),
+    }),
+    env
+  );
+  assert.equal(setMinRes.status, 200);
+
+  const subMinRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.82' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_SubMinimumOrder00001',
+          customerPhone: '+92 302-4445566',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(subMinRes.status, 400);
+  const subMinErr = (await subMinRes.json()) as { error?: string };
+  assert.match(subMinErr.error || '', /Minimum order amount/i);
+
+  // 3. Order >= Rs 300 succeeds and is trackable via POST /api/orders/track using +92 phone format
+  const validRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.83' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_TrackableOrder000001',
+          customerPhone: '+92 302-4445566',
+          items: [
+            {
+              productId: 'tomato',
+              nameEn: 'Tomato',
+              nameUr: 'Tomato',
+              unit: 'kg',
+              qty: 3,
+              pricePerUnit: 140,
+              lineTotal: 420,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(validRes.status, 201);
+  const validJson = (await validRes.json()) as { orderNumber: string; total: number; deliveryFee: number; urgentFee: number };
+  assert.equal(validJson.deliveryFee, 0);
+  assert.equal(validJson.urgentFee, 100);
+  assert.equal(validJson.total, 520);
+
+  const trackActive = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.84' },
+      body: JSON.stringify({ orderNumber: validJson.orderNumber, phone: '0302-4445566' }),
+    }),
+    env
+  );
+  assert.equal(trackActive.status, 200);
+  const trackActiveBody = (await trackActive.json()) as { order: { id: string }; isArchived: boolean };
+  assert.equal(trackActiveBody.order.id, 'ord_TrackableOrder000001');
+  assert.equal(trackActiveBody.isArchived, false);
+
+  // Wrong phone must NOT return the order
+  const trackWrongPhone = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.84' },
+      body: JSON.stringify({ orderNumber: validJson.orderNumber, phone: '03009999999' }),
+    }),
+    env
+  );
+  assert.equal(trackWrongPhone.status, 404);
+
+  // 4. Archived order is trackable via POST /api/orders/track AND returned on ?includeArchived=1 for its owner only
+  const regCust = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.85' },
+      body: JSON.stringify({
+        name: 'Bilal Guest',
+        username: 'bilal_arch',
+        phone: '03051112233',
+        email: 'bilal.arch@example.com',
+        password: 'StrongPassword!123',
+      }),
+    }),
+    env
+  );
+  assert.equal(regCust.status, 201);
+  const custJson = (await regCust.json()) as { token: string; user: { uid: string } };
+
+  const archivedPayload = JSON.stringify([
+    {
+      id: 'ord_ArchivedOld0000001',
+      n: 'TK-1101-0009',
+      cid: custJson.user.uid,
+      cn: 'Bilal Guest',
+      cp: '03051112233',
+      h: 'House 8, Arifwala',
+      sl: 'morning',
+      dd: '2026-11-01',
+      it: [{ productId: 'tomato', nameEn: 'Tomato', nameUr: 'Tomato', unit: 'kg', qty: 2, pricePerUnit: 140, lineTotal: 280 }],
+      sub: 280,
+      df: 50,
+      uf: 0,
+      t: 330,
+      pm: 'cod',
+      pcm: 'cash',
+      ps: 'paid',
+      u: 0,
+      st: 'delivered',
+      dk: '2026-11-01',
+      ca: '2026-11-01T08:00:00.000Z',
+    },
+  ]);
+  sqliteDb
+    .prepare(
+      `INSERT INTO archived_orders (date_key, compressed_payload, order_count, total_sales, archived_at)
+       VALUES (?, ?, 1, 330, ?)`
+    )
+    .run('2026-11-01', archivedPayload, '2026-11-05T00:00:00.000Z');
+
+  const trackArchived = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.85' },
+      body: JSON.stringify({ orderNumber: 'TK-1101-0009', phone: '+923051112233' }),
+    }),
+    env
+  );
+  assert.equal(trackArchived.status, 200);
+  const trackArchivedBody = (await trackArchived.json()) as { order: { id: string }; isArchived: boolean };
+  assert.equal(trackArchivedBody.order.id, 'ord_ArchivedOld0000001');
+  assert.equal(trackArchivedBody.isArchived, true);
+
+  const histRes = await handleApiRequest(
+    new Request('https://tokra.test/api/customer/orders?includeArchived=1', {
+      headers: { Authorization: `Bearer ${custJson.token}` },
+    }),
+    env
+  );
+  assert.equal(histRes.status, 200);
+  const histBody = (await histRes.json()) as { orders: Array<{ id: string }> };
+  assert.ok(histBody.orders.some((o) => o.id === 'ord_ArchivedOld0000001'));
+});
+
+test('Phase 3 Rider Panel & Admin Expenses: 12h rider token, failed delivery, Txn ID verification, cash settlement, and PUT /api/admin/expenses/:id', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const today = getTodayDateKey();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.90');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Create a rider and verify 12-hour session token TTL
+  const createRiderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Usman Rider',
+        username: 'usman_rider',
+        phone: '03061234567',
+        password: 'RiderPassword!123',
+      }),
+    }),
+    env
+  );
+  assert.equal(createRiderRes.status, 201);
+  const riderCreated = (await createRiderRes.json()) as { uid: string };
+  const riderUid = riderCreated.uid;
+
+  const riderLogin = await loginAs(env, 'usman_rider', 'RiderPassword!123', '198.51.100.91');
+  assert.equal(riderLogin.status, 200);
+  const riderToken = riderLogin.data.token!;
+  const payloadB64 = riderToken.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+  const tokenClaims = JSON.parse(Buffer.from(payloadB64, 'base64').toString('utf8')) as {
+    exp: number;
+  };
+  assert.ok(tokenClaims.exp - Date.now() >= 11 * 60 * 60 * 1000, 'Rider token TTL must be 12 hours');
+
+  // 2. Place 3 orders and assign all to rider
+  const makeAndAssign = async (
+    id: string,
+    paymentMethod: 'cod' | 'online_on_delivery',
+    ip: string,
+    customerPhone: string
+  ) => {
+    const oRes = await handleApiRequest(
+      new Request('https://tokra.test/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip },
+        body: JSON.stringify(
+          makeOrderPayload({ id, paymentMethod, customerPhone, dateKey: today, deliveryDate: today })
+        ),
+      }),
+      env
+    );
+    assert.equal(oRes.status, 201);
+    const assignRes = await handleApiRequest(
+      new Request(`https://tokra.test/api/admin/orders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: 'confirmed', riderId: riderUid, riderName: 'Usman Rider' }),
+      }),
+      env
+    );
+    assert.equal(assignRes.status, 200);
+  };
+
+  sqliteDb.prepare("UPDATE business_settings SET online_payment_enabled = 1 WHERE id = 'business'").run();
+
+  await makeAndAssign('ord_RiderCashOrder00001', 'cod', '198.51.100.93', '03071111111');
+  await makeAndAssign('ord_RiderOnlineOrd00002', 'online_on_delivery', '198.51.100.94', '03072222222');
+  await makeAndAssign('ord_RiderFailedOrd00003', 'cod', '198.51.100.95', '03073333333');
+
+  // 3. Complete COD order -> increases rider unsettled cash in hand
+  const compCash = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderCashOrder00001/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'cash' }),
+    }),
+    env
+  );
+  assert.equal(compCash.status, 200);
+
+  // 4. Complete Online order with verified transactionId
+  const compOnline = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderOnlineOrd00002/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'online_bank', transactionId: 'JC-99887766' }),
+    }),
+    env
+  );
+  assert.equal(compOnline.status, 200);
+  const onlineRow = sqliteDb
+    .prepare('SELECT transaction_id, payment_status FROM orders WHERE id = ?')
+    .get('ord_RiderOnlineOrd00002') as { transaction_id: string; payment_status: string };
+  assert.equal(onlineRow.transaction_id, 'JC-99887766');
+  assert.equal(onlineRow.payment_status, 'paid');
+
+  // 5. Mark 3rd order as Failed Delivery with reason
+  const failRes = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_RiderFailedOrd00003/failed-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ reason: 'Customer phone unreachable after 3 calls' }),
+    }),
+    env
+  );
+  assert.equal(failRes.status, 200);
+  const failedRow = sqliteDb
+    .prepare('SELECT status, failed_reason FROM orders WHERE id = ?')
+    .get('ord_RiderFailedOrd00003') as { status: string; failed_reason: string };
+  assert.equal(failedRow.status, 'failed');
+  assert.equal(failedRow.failed_reason, 'Customer phone unreachable after 3 calls');
+
+  // 6. Rider settlements shows Rs 380 unsettled cash in hand; Admin settles it -> drops to 0
+  const riderSettleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/settlements', {
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(riderSettleRes.status, 200);
+  const riderSettleData = (await riderSettleRes.json()) as {
+    unsettledCashTotal: number;
+    unsettledOrders: Array<{ id: string }>;
+  };
+  assert.equal(riderSettleData.unsettledCashTotal, 380);
+  assert.equal(riderSettleData.unsettledOrders.length, 1);
+
+  const settlePost = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/rider-settlements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ riderId: riderUid, note: 'Evening cash handover' }),
+    }),
+    env
+  );
+  assert.equal(settlePost.status, 201);
+
+  const riderSettleAfter = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/settlements', {
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  const riderSettleAfterData = (await riderSettleAfter.json()) as {
+    unsettledCashTotal: number;
+    settlements: Array<{ amount: number }>;
+  };
+  assert.equal(riderSettleAfterData.unsettledCashTotal, 0);
+  assert.equal(riderSettleAfterData.settlements.length, 1);
+  assert.equal(riderSettleAfterData.settlements[0].amount, 380);
+
+  // 7. Admin PUT /api/admin/expenses/:id updates both expenses and synced cashbook_entries
+  const addExp = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_edit_test_1',
+        expense: {
+          dateKey: today,
+          category: 'petrol',
+          amount: 500,
+          paymentMethod: 'cash',
+          note: 'Initial fuel',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(addExp.status, 201);
+
+  const editExp = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses/exp_edit_test_1', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        expense: {
+          dateKey: today,
+          category: 'packing',
+          amount: 750,
+          paymentMethod: 'bank',
+          note: 'Updated poly bags',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(editExp.status, 200);
+
+  const expRow = sqliteDb
+    .prepare('SELECT category, amount, payment_method, note FROM expenses WHERE id = ?')
+    .get('exp_edit_test_1') as { category: string; amount: number; payment_method: string; note: string };
+  assert.equal(expRow.category, 'packing');
+  assert.equal(expRow.amount, 750);
+  assert.equal(expRow.payment_method, 'bank');
+  assert.equal(expRow.note, 'Updated poly bags');
+
+  const cbRow = sqliteDb
+    .prepare('SELECT category, amount, payment_mode, note FROM cashbook_entries WHERE ref_id = ?')
+    .get('expense_exp_edit_test_1') as { category: string; amount: number; payment_mode: string; note: string };
+  assert.equal(cbRow.category, 'packing');
+  assert.equal(cbRow.amount, 750);
+  assert.equal(cbRow.payment_mode, 'bank');
+  assert.equal(cbRow.note, 'Updated poly bags');
+});
+
 
 
 

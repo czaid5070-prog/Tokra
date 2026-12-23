@@ -34,6 +34,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [selectedQty, setSelectedQty] = useState<number>(defaultQty);
   const [customOpen, setCustomOpen] = useState(false);
   const [customInput, setCustomInput] = useState('');
+  const [customUnit, setCustomUnit] = useState<'g' | 'kg'>('g');
+  const [customError, setCustomError] = useState('');
 
   const activeQty = cartQty > 0 ? cartQty : selectedQty;
   const presets = isKg ? KG_PRESETS : UNIT_PRESETS;
@@ -41,13 +43,36 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     product.unit === 'kg' ? 'per kg' : product.unit === 'dozen' ? 'per dozen' : 'per bunch';
 
   const applyCustomWeight = () => {
+    setCustomError('');
     const raw = Number(customInput);
-    if (!Number.isFinite(raw) || raw <= 0) return;
-    const qtyVal = isKg ? (raw >= 50 ? raw / 1000 : raw) : raw;
+    if (!Number.isFinite(raw) || raw <= 0) {
+      setCustomError('Enter a valid amount.');
+      return;
+    }
+    let qtyVal = raw;
+    if (isKg) {
+      if (customUnit === 'g') {
+        if (raw < 50 || raw > 50000) {
+          setCustomError('Enter 50g – 50,000g (or switch to kg).');
+          return;
+        }
+        qtyVal = raw / 1000;
+      } else {
+        if (raw < 0.05 || raw > 50) {
+          setCustomError('Enter 0.05 – 50 kg.');
+          return;
+        }
+        qtyVal = raw;
+      }
+    } else if (raw < 1 || raw > 100) {
+      setCustomError('Enter 1 – 100.');
+      return;
+    }
     const normalized = Number(qtyVal.toFixed(3));
     setSelectedQty(normalized);
     onUpdateCart(product, normalized);
     setCustomOpen(false);
+    setCustomError('');
   };
 
   return (
@@ -124,6 +149,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     onClick={() => {
                       setSelectedQty(preset.qty);
                       setCustomOpen(false);
+                      setCustomError('');
                       if (cartQty > 0) onUpdateCart(product, preset.qty);
                     }}
                     className={`min-w-0 h-7 px-0.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center ${
@@ -141,7 +167,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {/* Row 2: Full-width Custom weight toggle button */}
             <button
               type="button"
-              onClick={() => setCustomOpen((v) => !v)}
+              onClick={() => {
+                setCustomOpen((v) => !v);
+                setCustomError('');
+              }}
               aria-expanded={customOpen}
               className={`w-full h-7 rounded-lg text-[11px] font-semibold transition-colors ${
                 customOpen
@@ -153,30 +182,64 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </button>
 
             {customOpen && (
-              <div className="flex items-center gap-1 min-w-0">
-                <input
-                  type="number"
-                  min={isKg ? 100 : 1}
-                  step={isKg ? 50 : 1}
-                  placeholder={isKg ? 'Grams (e.g. 600)' : 'Qty'}
-                  value={customInput}
-                  onChange={(e) => setCustomInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      applyCustomWeight();
-                    }
-                  }}
-                  className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:bg-white"
-                />
-                <button
-                  type="button"
-                  aria-label="Apply custom weight"
-                  onClick={applyCustomWeight}
-                  className="w-8 h-8 rounded-lg bg-[#1B7F4B] text-white flex items-center justify-center shrink-0 hover:bg-[#15663C]"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
+              <div className="space-y-1">
+                <div className="flex items-center gap-1 min-w-0">
+                  <input
+                    type="number"
+                    min={isKg ? (customUnit === 'g' ? 50 : 0.05) : 1}
+                    step={isKg ? (customUnit === 'g' ? 50 : 0.25) : 1}
+                    placeholder={isKg ? (customUnit === 'g' ? 'e.g. 600' : 'e.g. 2.5') : 'Qty'}
+                    value={customInput}
+                    onChange={(e) => {
+                      setCustomInput(e.target.value);
+                      if (customError) setCustomError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        applyCustomWeight();
+                      }
+                    }}
+                    className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:bg-white"
+                  />
+                  {isKg && (
+                    <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomUnit('g');
+                          setCustomError('');
+                        }}
+                        className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
+                          customUnit === 'g' ? 'bg-[#1B7F4B] text-white' : 'text-gray-600'
+                        }`}
+                      >
+                        g
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomUnit('kg');
+                          setCustomError('');
+                        }}
+                        className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
+                          customUnit === 'kg' ? 'bg-[#1B7F4B] text-white' : 'text-gray-600'
+                        }`}
+                      >
+                        kg
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Apply custom weight"
+                    onClick={applyCustomWeight}
+                    className="w-8 h-8 rounded-lg bg-[#1B7F4B] text-white flex items-center justify-center shrink-0 hover:bg-[#15663C]"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {customError && <p className="text-[10px] text-red-600 font-medium">{customError}</p>}
               </div>
             )}
 

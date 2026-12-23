@@ -5,6 +5,7 @@ import {
   fetchAuthStatus,
   fetchCurrentStaff,
   getApiAuthToken,
+  getIdleTimeoutMsForRole,
   getStaffSessionStorageKey,
   getStoredStaffSessionInfo,
   loginAccount,
@@ -13,7 +14,6 @@ import {
   registerCustomer,
   setApiAuthSession,
   setupFirstAdmin,
-  STAFF_IDLE_TIMEOUT_MS,
   syncApiAuthTokenFromStorage,
   touchStaffSessionActivity,
   type AuthUser,
@@ -32,6 +32,10 @@ interface AuthContextValue {
   defaultAdminUsername: string;
   sessionExpiredNotice: boolean;
   dismissSessionExpiredNotice: () => void;
+  initialAdminRecoveryCodes: string[] | null;
+  dismissInitialAdminRecoveryCodes: () => void;
+  adminReloginRequired: boolean;
+  triggerAdminRelogin: () => void;
   signIn: (username: string, password: string, turnstileToken?: string) => Promise<AuthUser>;
   signUpCustomer: (data: {
     name: string;
@@ -68,6 +72,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [defaultAdminUsername, setDefaultAdminUsername] = useState<string>('admintokra');
   const [loading, setLoading] = useState<boolean>(true);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<boolean>(false);
+  const [initialAdminRecoveryCodes, setInitialAdminRecoveryCodes] = useState<string[] | null>(null);
+  const [adminReloginRequired, setAdminReloginRequired] = useState<boolean>(false);
 
   const lastTouchWriteRef = useRef<number>(Date.now());
   const lastBackendRefreshRef = useRef<number>(Date.now());
@@ -79,6 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRole(null);
     setRiderProfile(null);
     setCustomerProfile(null);
+    setAdminReloginRequired(false);
     if (expired) {
       setSessionExpiredNotice(true);
     }
@@ -165,19 +172,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [checkStatus, clearSessionState]);
 
   const userUid = user?.uid ?? null;
+  const userRole = user?.role ?? role;
 
   useEffect(() => {
     if (!userUid) return;
 
+    const handleSessionExpiry = () => {
+      if (userRole === 'admin') {
+        setAdminReloginRequired(true);
+      } else {
+        clearSessionState(true);
+      }
+    };
+
     const checkIdleAndRefresh = async (fromResume = false) => {
       const stored = getStoredStaffSessionInfo();
       if (!stored) {
-        clearSessionState(false);
+        if (userRole === 'admin') {
+          setAdminReloginRequired(true);
+        } else {
+          clearSessionState(false);
+        }
         return;
       }
       const idleMs = Date.now() - stored.lastActivity;
-      if (idleMs >= STAFF_IDLE_TIMEOUT_MS) {
-        clearSessionState(true);
+      const roleTimeoutMs = getIdleTimeoutMsForRole(stored.user?.role ?? userRole);
+      if (idleMs >= roleTimeoutMs) {
+        handleSessionExpiry();
         return;
       }
 
@@ -203,10 +224,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setRole(refreshed.user.role);
             setRiderProfile(refreshed.riderProfile);
             setCustomerProfile(refreshed.customerProfile ?? null);
+            setAdminReloginRequired(false);
           }
         } catch (err) {
           if (isAuthRejection(err)) {
-            clearSessionState(true);
+            handleSessionExpiry();
           }
         }
       }
@@ -216,7 +238,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const now = Date.now();
       const stored = getStoredStaffSessionInfo();
       if (stored && stored.expired) {
-        clearSessionState(true);
+        handleSessionExpiry();
         return;
       }
       if (now - lastTouchWriteRef.current >= 5_000) {
@@ -248,9 +270,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const onFocusOrPageShow = () => {
       void checkIdleAndRefresh(true);
     };
+    const onAdmin401 = () => {
+      if (userRole === 'admin') {
+        setAdminReloginRequired(true);
+      }
+    };
     document.addEventListener('visibilitychange', onVisibilityOrResume);
     window.addEventListener('focus', onFocusOrPageShow);
     window.addEventListener('pageshow', onFocusOrPageShow);
+    window.addEventListener('tokra:auth-401', onAdmin401);
 
     const onStorageChange = (e: StorageEvent) => {
       if (e.key !== getStaffSessionStorageKey()) return;
@@ -259,7 +287,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         const nextToken = syncApiAuthTokenFromStorage();
         if (!nextToken) {
-          clearSessionState(true);
+          handleSessionExpiry();
         }
       }
     };
@@ -276,10 +304,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       document.removeEventListener('visibilitychange', onVisibilityOrResume);
       window.removeEventListener('focus', onFocusOrPageShow);
       window.removeEventListener('pageshow', onFocusOrPageShow);
+      window.removeEventListener('tokra:auth-401', onAdmin401);
       window.removeEventListener('storage', onStorageChange);
       window.clearInterval(intervalId);
     };
-  }, [userUid, clearSessionState]);
+  }, [userUid, userRole, clearSessionState]);
 
   const signIn = async (username: string, password: string, turnstileToken?: string): Promise<AuthUser> => {
     const res = await loginAccount(username.trim(), password, turnstileToken);
@@ -301,6 +330,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCustomerProfile(res.customerProfile ?? null);
     setAdminConfigured(true);
     setSessionExpiredNotice(false);
+    setAdminReloginRequired(false);
     return res.user;
   };
 
@@ -353,6 +383,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAdminConfigured(true);
     setDefaultAdminUsername(res.user.username);
     setSessionExpiredNotice(false);
+    setAdminReloginRequired(false);
+    if (Array.isArray(res.recoveryCodes) && res.recoveryCodes.length > 0) {
+      setInitialAdminRecoveryCodes(res.recoveryCodes);
+    }
     return { recoveryCodes: res.recoveryCodes };
   };
 
@@ -373,16 +407,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRole(data.user.role);
     setDefaultAdminUsername(data.user.username);
     setSessionExpiredNotice(false);
+    setAdminReloginRequired(false);
   }, []);
 
   const signOut = async () => {
     setSessionExpiredNotice(false);
+    setInitialAdminRecoveryCodes(null);
     await logoutStaff();
     clearSessionState(false);
   };
 
   const refreshAuthRole = useCallback(async () => {
     if (!getApiAuthToken()) {
+      if (role === 'admin') {
+        setAdminReloginRequired(true);
+        return;
+      }
       clearSessionState(false);
       await checkStatus();
       return;
@@ -407,12 +447,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRiderProfile(me.riderProfile);
       setCustomerProfile(me.customerProfile ?? null);
       setSessionExpiredNotice(false);
+      setAdminReloginRequired(false);
     } catch (err) {
       if (isAuthRejection(err)) {
-        clearSessionState(true);
+        if (role === 'admin') {
+          setAdminReloginRequired(true);
+        } else {
+          clearSessionState(true);
+        }
       }
     }
-  }, [checkStatus, clearSessionState]);
+  }, [checkStatus, clearSessionState, role]);
 
   return (
     <AuthContext.Provider
@@ -426,6 +471,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         defaultAdminUsername,
         sessionExpiredNotice,
         dismissSessionExpiredNotice: () => setSessionExpiredNotice(false),
+        initialAdminRecoveryCodes,
+        dismissInitialAdminRecoveryCodes: () => setInitialAdminRecoveryCodes(null),
+        adminReloginRequired,
+        triggerAdminRelogin: () => setAdminReloginRequired(true),
         signIn,
         signUpCustomer,
         claimAdmin,

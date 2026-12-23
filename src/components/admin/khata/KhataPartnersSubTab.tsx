@@ -84,6 +84,12 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
   const [repaySaving, setRepaySaving] = useState(false);
   const [repayErr, setRepayErr] = useState('');
 
+  // Inline destructive confirmations + error banner
+  const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState<string | null>(null);
+  const [confirmDeleteWithdrawalId, setConfirmDeleteWithdrawalId] = useState<string | null>(null);
+  const [deletingActionId, setDeletingActionId] = useState<string | null>(null);
+  const [partnerToastError, setPartnerToastError] = useState('');
+
   const partnerAccounts = workspace?.partnerAccounts ?? [];
   const ownerLoans = workspace?.ownerLoans ?? [];
   const ownerLoanRepayments = workspace?.ownerLoanRepayments ?? [];
@@ -242,6 +248,19 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
 
   return (
     <div className="bg-white">
+      {partnerToastError && (
+        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
+          <span>{partnerToastError}</span>
+          <button
+            type="button"
+            onClick={() => setPartnerToastError('')}
+            className="text-red-500 hover:text-red-700"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* SECTION 1: PARTNERS & MY ACCOUNT */}
       <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -464,17 +483,48 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                       Pay Loan
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteOwnerLoan(loan.id);
-                      await onRefresh();
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-red-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </button>
+                  {confirmDeleteLoanId === loan.id ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={deletingActionId === loan.id}
+                        onClick={async () => {
+                          setDeletingActionId(loan.id);
+                          setPartnerToastError('');
+                          try {
+                            await deleteOwnerLoan(loan.id);
+                            setConfirmDeleteLoanId(null);
+                            await onRefresh();
+                          } catch (err) {
+                            setPartnerToastError(
+                              err instanceof Error ? err.message : 'Failed to delete owner loan.'
+                            );
+                          } finally {
+                            setDeletingActionId(null);
+                          }
+                        }}
+                        className="inline-flex min-h-[36px] items-center rounded-lg bg-[#DC2626] px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                      >
+                        {deletingActionId === loan.id ? 'Deleting...' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteLoanId(null)}
+                        className="inline-flex min-h-[36px] items-center rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-gray-200"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteLoanId(loan.id)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  )}
                 </div>
 
                 {loanReps.length > 0 && (
@@ -751,17 +801,48 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                           </p>
                         </div>
                         {canDelete && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deletePartnerWithdrawal(row.id);
-                              await onRefresh();
-                            }}
-                            className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
-                            aria-label="Delete withdrawal"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          confirmDeleteWithdrawalId === row.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingActionId === row.id}
+                                onClick={async () => {
+                                  setDeletingActionId(row.id);
+                                  setPartnerToastError('');
+                                  try {
+                                    await deletePartnerWithdrawal(row.id);
+                                    setConfirmDeleteWithdrawalId(null);
+                                    await onRefresh();
+                                  } catch (err) {
+                                    setPartnerToastError(
+                                      err instanceof Error ? err.message : 'Failed to delete withdrawal.'
+                                    );
+                                  } finally {
+                                    setDeletingActionId(null);
+                                  }
+                                }}
+                                className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                              >
+                                {deletingActionId === row.id ? '...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteWithdrawalId(null)}
+                                className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteWithdrawalId(row.id)}
+                              className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                              aria-label="Delete withdrawal"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )
                         )}
                       </div>
                     </div>

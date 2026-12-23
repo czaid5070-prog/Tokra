@@ -43,6 +43,7 @@ const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
   { id: 'pending', label: 'Pending' },
   { id: 'confirmed', label: 'Confirmed' },
   { id: 'delivered', label: 'Delivered' },
+  { id: 'failed', label: 'Failed Delivery' },
   { id: 'cancelled', label: 'Cancelled' },
 ];
 
@@ -50,6 +51,7 @@ const STATUS_BADGE_MAP: Record<OrderStatus, string> = {
   pending: 'bg-amber-50 text-amber-800',
   confirmed: 'bg-sky-50 text-sky-800',
   delivered: 'bg-emerald-50 text-[#1B7F4B]',
+  failed: 'bg-red-50 text-red-700',
   cancelled: 'bg-red-50 text-red-700',
 };
 
@@ -73,6 +75,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [archiveLoading, setArchiveLoading] = useState<boolean>(false);
   const [archivedOrders, setArchivedOrders] = useState<Order[]>([]);
@@ -84,7 +87,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const activeRiders = useMemo(() => riders.filter((r) => r.active), [riders]);
   const isOlderDateSelected = Boolean(
-    dateFilter && dateFilter !== todayKey && dateFilter !== yesterdayKey
+    dateFilter && dateFilter < yesterdayKey
   );
 
   useEffect(() => {
@@ -123,8 +126,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             .filter((o) => o.status !== 'cancelled')
             .reduce((sum, o) => sum + o.total, 0),
         });
-      } catch {
+      } catch (err) {
         if (!cancelled) {
+          setActionError(err instanceof Error ? err.message : 'Failed to load archived orders.');
           setArchivedOrders([]);
           setArchiveMeta({ dateKey: dateFilter, isArchived: true, totalSales: 0 });
         }
@@ -140,15 +144,36 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   }, [dateFilter, isOlderDateSelected]);
 
   const matchesStatus = (o: Order) => statusFilter === 'all' || o.status === statusFilter;
+  const effectiveDeliveryDate = (o: Order) => o.deliveryDate || o.dateKey;
+
+  const upcomingDeliveryOrders = useMemo(
+    () =>
+      sortOrdersNewestFirst(
+        orders.filter(
+          (o) =>
+            effectiveDeliveryDate(o) > todayKey &&
+            (dateFilter === '' || effectiveDeliveryDate(o) === dateFilter) &&
+            matchesStatus(o)
+        )
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, todayKey, dateFilter, statusFilter]
+  );
 
   const todayOrders = useMemo(
-    () => sortOrdersNewestFirst(orders.filter((o) => o.dateKey === todayKey && matchesStatus(o))),
+    () =>
+      sortOrdersNewestFirst(
+        orders.filter((o) => effectiveDeliveryDate(o) === todayKey && matchesStatus(o))
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [orders, todayKey, statusFilter]
   );
 
   const yesterdayOrders = useMemo(
-    () => sortOrdersNewestFirst(orders.filter((o) => o.dateKey === yesterdayKey && matchesStatus(o))),
+    () =>
+      sortOrdersNewestFirst(
+        orders.filter((o) => effectiveDeliveryDate(o) === yesterdayKey && matchesStatus(o))
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [orders, yesterdayKey, statusFilter]
   );
@@ -161,9 +186,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const handleUpdateStatus = async (order: Order, nextStatus: OrderStatus) => {
     setBusyId(order.id);
     setConfirmCancelId(null);
+    setActionError(null);
     try {
       await adminUpdateOrder(order.id, { status: nextStatus });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update order status.');
     } finally {
       setBusyId(null);
     }
@@ -171,6 +199,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const handleAssignRider = async (order: Order, riderId: string) => {
     setBusyId(order.id);
+    setActionError(null);
     try {
       const selected = riders.find((r) => r.id === riderId || r.uid === riderId);
       await adminUpdateOrder(order.id, {
@@ -178,6 +207,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         riderName: selected ? selected.name : '',
       });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to assign rider.');
     } finally {
       setBusyId(null);
     }
@@ -185,9 +216,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
   const handleMarkPaymentPaid = async (order: Order) => {
     setBusyId(order.id);
+    setActionError(null);
     try {
       await adminUpdateOrder(order.id, { paymentStatus: 'paid' });
       await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to mark payment as paid.');
     } finally {
       setBusyId(null);
     }
@@ -562,12 +596,51 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
       ) : (
         <div className="space-y-8">
-          {(dateFilter === '' || dateFilter === todayKey) && (
-            <section aria-label="Today's Orders">
+          {actionError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-red-700"
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Dismiss error"
+                className="p-1 rounded hover:bg-red-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {upcomingDeliveryOrders.length > 0 && (
+            <section aria-label="Upcoming Scheduled Deliveries">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
-                    Today&apos;s Orders
+                    Upcoming Scheduled Deliveries
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-xs font-bold text-amber-800 tabular-nums">
+                    {upcomingDeliveryOrders.length}
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-gray-400">
+                  {upcomingDeliveryOrders[0]?.deliveryDate}
+                </span>
+              </div>
+
+              <div className="divide-y divide-gray-100">
+                {upcomingDeliveryOrders.map((order) => renderOrderRow(order, false))}
+              </div>
+            </section>
+          )}
+
+          {(dateFilter === '' || dateFilter === todayKey) && (
+            <section aria-label="Today's Deliveries">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+                    Today&apos;s Deliveries
                   </h2>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-xs font-bold text-[#1B7F4B] tabular-nums">
                     {todayOrders.length}
@@ -578,7 +651,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
               {todayOrders.length === 0 ? (
                 <p className="py-8 text-center text-sm text-gray-400">
-                  No orders for today yet.
+                  No deliveries scheduled for today yet.
                 </p>
               ) : (
                 <div className="divide-y divide-gray-100">
@@ -589,11 +662,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           )}
 
           {(dateFilter === '' || dateFilter === yesterdayKey) && (
-            <section aria-label="Yesterday's Orders">
+            <section aria-label="Yesterday's Deliveries">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
-                    Yesterday&apos;s Orders
+                    Yesterday&apos;s Deliveries
                   </h2>
                   <span className="px-2 py-0.5 rounded-full bg-gray-100 text-xs font-bold text-gray-600 tabular-nums">
                     {yesterdayOrders.length}
@@ -604,7 +677,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
               {yesterdayOrders.length === 0 ? (
                 <p className="py-8 text-center text-sm text-gray-400">
-                  No orders from yesterday.
+                  No deliveries from yesterday.
                 </p>
               ) : (
                 <div className="divide-y divide-gray-100">

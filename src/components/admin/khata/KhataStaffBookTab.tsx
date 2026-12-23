@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Banknote, Calendar, Plus, Trash2, UserPlus, Wallet, X } from 'lucide-react';
+import { Banknote, Calendar, Pencil, Plus, Trash2, UserPlus, Wallet, X } from 'lucide-react';
 import type {
   EquityPayout,
   PaymentChannel,
@@ -15,6 +15,7 @@ import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils
 import {
   addPeshgiAdvance,
   deletePeshgiAdvance,
+  deleteStaffPartner,
   payStaffSalaryWithPeshgi,
   saveStaffAttendance,
   saveStaffPartner,
@@ -50,14 +51,22 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [attendanceDate, setAttendanceDate] = useState(today);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
-  // Add Staff Modal
+  // Add / Edit Staff Modal
   const [showAddStaff, setShowAddStaff] = useState(false);
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
   const [staffName, setStaffName] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffCycle, setStaffCycle] = useState<StaffPayCycle>('monthly');
   const [staffSalary, setStaffSalary] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
   const [staffErr, setStaffErr] = useState('');
+
+  // Inline destructive confirmations + error banner
+  const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<string | null>(null);
+  const [deletingStaffId, setDeletingStaffId] = useState<string | null>(null);
+  const [confirmDeletePeshgiId, setConfirmDeletePeshgiId] = useState<string | null>(null);
+  const [deletingPeshgiId, setDeletingPeshgiId] = useState<string | null>(null);
+  const [actionToastError, setActionToastError] = useState('');
 
   // Peshgi / Salary Modal
   const [modalMode, setModalMode] = useState<'peshgi' | 'salary' | null>(null);
@@ -141,6 +150,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
 
   const handleMarkAttendance = async (member: StaffPartner, status: StaffAttendanceStatus) => {
     setMarkingId(`${member.id}_${status}`);
+    setActionToastError('');
     try {
       await saveStaffAttendance({
         personId: member.id,
@@ -149,8 +159,48 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         status,
       });
       await onRefresh();
+    } catch (err) {
+      setActionToastError(err instanceof Error ? err.message : 'Failed to update attendance.');
     } finally {
       setMarkingId(null);
+    }
+  };
+
+  const openEditStaff = (member: StaffPartner) => {
+    setEditingStaffId(member.id);
+    setStaffName(member.personName);
+    setStaffPhone(member.phone || '');
+    setStaffCycle(member.payCycle || 'monthly');
+    setStaffSalary(String(Math.round(member.sharePercentOrSalary)));
+    setStaffErr('');
+    setShowAddStaff(true);
+  };
+
+  const handleDeleteStaff = async (id: string) => {
+    setDeletingStaffId(id);
+    setActionToastError('');
+    try {
+      await deleteStaffPartner(id);
+      setConfirmDeleteStaffId(null);
+      await onRefresh();
+    } catch (err) {
+      setActionToastError(err instanceof Error ? err.message : 'Failed to delete staff member.');
+    } finally {
+      setDeletingStaffId(null);
+    }
+  };
+
+  const handleDeletePeshgi = async (id: string) => {
+    setDeletingPeshgiId(id);
+    setActionToastError('');
+    try {
+      await deletePeshgiAdvance(id);
+      setConfirmDeletePeshgiId(null);
+      await onRefresh();
+    } catch (err) {
+      setActionToastError(err instanceof Error ? err.message : 'Failed to delete peshgi advance.');
+    } finally {
+      setDeletingPeshgiId(null);
     }
   };
 
@@ -165,6 +215,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setStaffErr('');
     try {
       await saveStaffPartner({
+        id: editingStaffId || undefined,
         personName: staffName.trim(),
         role: 'staff',
         payType: 'fixed_salary',
@@ -172,6 +223,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         payCycle: staffCycle,
         phone: staffPhone.trim(),
       });
+      setEditingStaffId(null);
       setStaffName('');
       setStaffPhone('');
       setStaffSalary('');
@@ -309,6 +361,20 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             </div>
           </div>
 
+          {actionToastError && (
+            <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
+              <span>{actionToastError}</span>
+              <button
+                type="button"
+                onClick={() => setActionToastError('')}
+                className="text-red-500 hover:text-red-700"
+                aria-label="Dismiss error"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           {/* Attendance Date Selector + Add Staff Button */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-gray-100">
             <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
@@ -325,6 +391,11 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             <button
               type="button"
               onClick={() => {
+                setEditingStaffId(null);
+                setStaffName('');
+                setStaffPhone('');
+                setStaffCycle('monthly');
+                setStaffSalary('');
                 setShowAddStaff(true);
                 setStaffErr('');
               }}
@@ -356,9 +427,47 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   <div key={member.id} className="px-4 sm:px-6 py-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h4 className="truncate text-sm sm:text-base font-extrabold text-slate-900">
-                          {member.personName}
-                        </h4>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="truncate text-sm sm:text-base font-extrabold text-slate-900">
+                            {member.personName}
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => openEditStaff(member)}
+                            aria-label={`Edit ${member.personName}`}
+                            className="p-1 rounded text-slate-400 hover:bg-gray-100 hover:text-slate-700"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {confirmDeleteStaffId === member.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingStaffId === member.id}
+                                onClick={() => void handleDeleteStaff(member.id)}
+                                className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                              >
+                                {deletingStaffId === member.id ? '...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteStaffId(null)}
+                                className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteStaffId(member.id)}
+                              aria-label={`Delete ${member.personName}`}
+                              className="p-1 rounded text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 tabular-nums">
                           {formatRs(member.sharePercentOrSalary)}
                           {cycleLabel}
@@ -444,17 +553,34 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                               <span className="font-bold text-[#DC2626] tabular-nums">
                                 {formatRs(p.amount)}
                               </span>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await deletePeshgiAdvance(p.id);
-                                  await onRefresh();
-                                }}
-                                className="p-1 text-slate-400 hover:text-[#DC2626]"
-                                aria-label={`Delete peshgi for ${member.personName}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              {confirmDeletePeshgiId === p.id ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={deletingPeshgiId === p.id}
+                                    onClick={() => void handleDeletePeshgi(p.id)}
+                                    className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                                  >
+                                    {deletingPeshgiId === p.id ? '...' : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeletePeshgiId(null)}
+                                    className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-gray-200"
+                                  >
+                                    Cancel
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePeshgiId(p.id)}
+                                  className="p-1 text-slate-400 hover:text-[#DC2626]"
+                                  aria-label={`Delete peshgi for ${member.personName}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -522,7 +648,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         </div>
       )}
 
-      {/* Add Staff Modal */}
+      {/* Add / Edit Staff Modal */}
       {showAddStaff && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
           <form
@@ -530,10 +656,15 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h4 className="text-base font-extrabold text-slate-900">Add Staff / Rider</h4>
+              <h4 className="text-base font-extrabold text-slate-900">
+                {editingStaffId ? 'Edit Staff / Rider' : 'Add Staff / Rider'}
+              </h4>
               <button
                 type="button"
-                onClick={() => setShowAddStaff(false)}
+                onClick={() => {
+                  setEditingStaffId(null);
+                  setShowAddStaff(false);
+                }}
                 className="rounded-lg p-2 text-slate-400 hover:bg-gray-100"
                 aria-label="Close"
               >
@@ -601,7 +732,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               className="flex w-full min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#16A34A] py-2.5 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
-              {savingStaff ? 'Saving...' : 'Add Staff Member'}
+              {savingStaff ? 'Saving...' : editingStaffId ? 'Save Changes' : 'Add Staff Member'}
             </button>
           </form>
         </div>

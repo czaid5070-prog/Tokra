@@ -55,6 +55,7 @@ import type {
   Purchase,
   QarzFundingSource,
   Rider,
+  RiderCashSettlement,
   SalesChannel,
   StaffAttendance,
   StaffPartner,
@@ -81,7 +82,9 @@ import {
   getNextDateKey,
   getTodayDateKey,
   getYesterdayDateKey,
+  isWithinArifwalaDeliveryZone,
   normalizeCustomerKhataKey,
+  normalizePakistaniPhone,
   sanitizePhone,
 } from './utils/calculations';
 import {
@@ -213,7 +216,7 @@ const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
   'mobile_load',
   'other',
 ]);
-const VALID_ORDER_STATUSES = new Set<OrderStatus>(['pending', 'confirmed', 'delivered', 'cancelled']);
+const VALID_ORDER_STATUSES = new Set<OrderStatus>(['pending', 'confirmed', 'delivered', 'failed', 'cancelled']);
 const VALID_PAYMENT_METHODS = new Set<PaymentMethod>(['cod', 'online_on_delivery']);
 const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>(['pending', 'pending_verification', 'paid', 'credit']);
 const VALID_DELIVERY_SLOTS = new Set<DeliverySlot>(['morning', 'evening', 'urgent']);
@@ -306,6 +309,7 @@ function buildDeleteCashbookStmt(db: D1DatabaseLike, refId: string): D1PreparedS
 }
 
 const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
+const RIDER_SESSION_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12h shift duration for active riders
 const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
 const AUTH_JSON_MAX_BYTES = 16 * 1024;
 const ADMIN_JSON_MAX_BYTES = 1024 * 1024;
@@ -337,10 +341,59 @@ function getEnvAdminUsername(env: WorkerEnv): string {
   return raw.toLowerCase();
 }
 
+async function sendBrevoOtpEmail(
+  env: WorkerEnv,
+  targetEmail: string,
+  otp: string
+): Promise<boolean> {
+  const brevoKey = (env.BREVO_API_KEY ?? '').trim();
+  const fromEmail = (env.BREVO_FROM_EMAIL ?? '').trim();
+  const fromName = (env.BREVO_FROM_NAME ?? '').trim() || 'Tokra Fresh';
+
+  if (!brevoKey || !fromEmail) {
+    console.error(
+      `[Brevo OTP] Skipping email delivery: missing env config (hasApiKey=${Boolean(brevoKey)}, hasFromEmail=${Boolean(fromEmail)}).`
+    );
+    return false;
+  }
+
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: fromEmail },
+        to: [{ email: targetEmail }],
+        subject: 'Tokra Account Recovery Code',
+        htmlContent: `<p>Your Tokra verification code is: <strong style="font-size:20px;letter-spacing:3px;">${otp}</strong></p><p>This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>`,
+        textContent: `Your Tokra verification code is: ${otp}. It expires in 15 minutes.`,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(
+        `[Brevo OTP] Brevo API returned HTTP ${res.status}: ${errText.slice(0, 500)}`
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(
+      `[Brevo OTP] Network error calling Brevo API: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return false;
+  }
+}
+
 function normalizeLegacyOrderStatus(raw: unknown): OrderStatus {
   const s = String(raw ?? '').trim().toLowerCase();
   if (s === 'confirmed' || s === 'preparing' || s === 'out_for_delivery') return 'confirmed';
   if (s === 'delivered') return 'delivered';
+  if (s === 'failed') return 'failed';
   if (s === 'cancelled') return 'cancelled';
   return 'pending';
 }
@@ -439,7 +492,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -978,6 +1031,28 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
       month_key TEXT PRIMARY KEY,
       last_seq INTEGER NOT NULL
     )`
+  );
+
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN failed_reason TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE orders ADD COLUMN rider_settled_at TEXT');
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN minimum_order_amount REAL NOT NULL DEFAULT 0');
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS rider_cash_settlements (
+      id TEXT PRIMARY KEY,
+      rider_id TEXT NOT NULL,
+      rider_name TEXT NOT NULL DEFAULT '',
+      amount REAL NOT NULL DEFAULT 0,
+      date_key TEXT NOT NULL,
+      order_ids_json TEXT NOT NULL DEFAULT '[]',
+      note TEXT NOT NULL DEFAULT '',
+      settled_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_rider_settlements_rider ON rider_cash_settlements(rider_id, created_at DESC)'
   );
 
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
@@ -2200,6 +2275,8 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     isUrgent,
     urgentFee: Number(row.urgent_fee ?? 0),
     status: normalizeLegacyOrderStatus(row.status),
+    failedReason: String(row.failed_reason ?? ''),
+    riderSettledAt: row.rider_settled_at ? String(row.rider_settled_at) : null,
     riderId: String(row.rider_id ?? ''),
     riderName: String(row.rider_name ?? ''),
     dateKey,
@@ -3635,6 +3712,7 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
     deliveryFee: standardDeliveryFee,
     standardDeliveryFee,
     freeDeliveryAbove: Number(row.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove),
+    minimumOrderAmount: Math.max(0, Number(row.minimum_order_amount ?? DEFAULT_SETTINGS.minimumOrderAmount ?? 0)),
     urgentDeliveryFee:
       row.urgent_delivery_fee == null
         ? DEFAULT_SETTINGS.urgentDeliveryFee
@@ -3902,7 +3980,7 @@ export async function handleApiRequest(
             username: riderUsername,
             email: riderUsername,
             role: 'rider',
-            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            exp: Date.now() + RIDER_SESSION_TOKEN_TTL_MS,
             tv: Number(riderRow.token_version ?? 1),
             jti: crypto.randomUUID(),
           },
@@ -3985,7 +4063,7 @@ export async function handleApiRequest(
       const username = normalizeUsername(body?.username);
       const email = normalizeEmail(body?.email);
       const phoneRaw = typeof body?.phone === 'string' ? body.phone.trim() : '';
-      const phoneClean = phoneRaw.replace(/\D/g, '');
+      const phoneClean = normalizePakistaniPhone(phoneRaw);
       const password = typeof body?.password === 'string' ? body.password : '';
       const houseNo = sanitizePlainText(body?.houseNo, 200);
       const latVal =
@@ -4095,7 +4173,7 @@ export async function handleApiRequest(
       );
     }
 
-    // Forgot Password Step 1: Smart Username Routing + Change Password with Old Password
+    // Forgot Option 1: Smart Username Routing + Change Password with Old Password
     if (path === '/api/auth/forgot-change-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`forgotchange:${clientIp}`)) {
@@ -4119,15 +4197,16 @@ export async function handleApiRequest(
         return errorResponse('Please enter your username.', 400);
       }
 
-      // Smart routing: if entered username matches the active Admin username, route to Admin recovery
+      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
       const adminRow = await env.DB.prepare(
         "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
       ).first<{ username?: string; email?: string }>();
-      const activeAdminUsername = adminRow
-        ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
-        : getEnvAdminUsername(env);
+      const activeAdminNames = new Set<string>();
+      if (adminRow?.username) activeAdminNames.add(normalizeUsername(adminRow.username));
+      if (adminRow?.email) activeAdminNames.add(normalizeUsername(adminRow.email));
+      if (activeAdminNames.size === 0) activeAdminNames.add(getEnvAdminUsername(env));
 
-      if (username === activeAdminUsername) {
+      if (activeAdminNames.has(username)) {
         return jsonResponse({ ok: true, routeToAdmin: true });
       }
 
@@ -4170,44 +4249,116 @@ export async function handleApiRequest(
       return jsonResponse({ ok: true, updated: true, username: custRow.username });
     }
 
-    // Forgot Password & Username Recovery: Look up by registered phone (or email) and send 6-digit Brevo OTP
+    // Forgot Options 2 & 3: Exact username+phone OR email+phone lookup -> send 6-digit Brevo OTP
     if (path === '/api/auth/forgot-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
-      const body = await readJsonBody<{ phone?: string; email?: string; turnstileToken?: unknown }>(
-        request,
-        AUTH_JSON_MAX_BYTES
-      );
+      const body = await readJsonBody<{
+        mode?: 'username_phone' | 'email_phone' | string;
+        username?: string;
+        phone?: string;
+        email?: string;
+        turnstileToken?: unknown;
+      }>(request, AUTH_JSON_MAX_BYTES);
 
       const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
       if (!turnstileCheck.ok) {
         return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
       }
 
-      const phoneClean = typeof body?.phone === 'string' ? body.phone.replace(/\D/g, '') : '';
+      const modeRaw = typeof body?.mode === 'string' ? body.mode.trim().toLowerCase() : '';
+      const usernameInput = normalizeUsername(body?.username);
+      const phoneClean = typeof body?.phone === 'string' ? normalizePakistaniPhone(body.phone) : '';
       const emailInput = normalizeEmail(body?.email);
 
-      if (!phoneClean && !emailInput) {
-        return errorResponse('Please enter your registered 11-digit phone number.', 400);
-      }
-      if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
-        return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
-      }
-      if (!phoneClean && (!emailInput || emailInput.length > 120 || !EMAIL_REGEX.test(emailInput))) {
-        return errorResponse('Please enter a valid email address.', 400);
+      const mode: 'username_phone' | 'email_phone' | 'legacy' =
+        modeRaw === 'username_phone' || (!modeRaw && Boolean(usernameInput) && Boolean(phoneClean))
+          ? 'username_phone'
+          : modeRaw === 'email_phone' || (!modeRaw && Boolean(emailInput) && Boolean(phoneClean))
+          ? 'email_phone'
+          : 'legacy';
+
+      if (mode === 'username_phone') {
+        if (!usernameInput || usernameInput.length > 100) {
+          return errorResponse('Please enter your username.', 400);
+        }
+        if (!PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
+        }
+      } else if (mode === 'email_phone') {
+        if (!emailInput || emailInput.length > 120 || !EMAIL_REGEX.test(emailInput)) {
+          return errorResponse('Please enter a valid registered email address.', 400);
+        }
+        if (!PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
+        }
+      } else {
+        if (!phoneClean && !emailInput) {
+          return errorResponse('Please enter your registered 11-digit phone number.', 400);
+        }
+        if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
+        }
+        if (!phoneClean && (!emailInput || emailInput.length > 120 || !EMAIL_REGEX.test(emailInput))) {
+          return errorResponse('Please enter a valid email address.', 400);
+        }
       }
 
-      const rateSubject = phoneClean || emailInput;
+      const rateSubject =
+        mode === 'username_phone'
+          ? `u:${usernameInput}:${phoneClean}`
+          : mode === 'email_phone'
+          ? `e:${emailInput}:${phoneClean}`
+          : phoneClean || emailInput;
       if (!forgotIpLimiter.allow(`forgot_ip:${clientIp}`) || !forgotEmailLimiter.allow(`forgot_subj:${rateSubject}`)) {
         return errorResponse('Too many reset requests. Please wait 15 minutes before trying again.', 429);
       }
 
+      const sanitizedPhone92 = phoneClean ? sanitizePhone(phoneClean) || phoneClean : '';
+      const phoneNoLeadingZero = phoneClean.startsWith('0') ? phoneClean.slice(1) : phoneClean;
       let customerRow: { id: string; name?: string; username?: string; email: string } | null = null;
-      if (phoneClean) {
-        const sanitizedPhoneId = sanitizePhone(phoneClean) || phoneClean;
+
+      if (mode === 'username_phone') {
         customerRow = await env.DB.prepare(
-          "SELECT id, name, username, email FROM customers WHERE (phone = ? OR id = ?) AND COALESCE(password_hash, '') != '' AND COALESCE(email, '') != '' LIMIT 1"
+          `SELECT id, name, username, email
+           FROM customers
+           WHERE LOWER(username) = LOWER(?)
+             AND (
+               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               OR id = ?
+             )
+             AND COALESCE(password_hash, '') != ''
+             AND COALESCE(email, '') != ''
+           LIMIT 1`
         )
-          .bind(phoneClean, sanitizedPhoneId)
+          .bind(usernameInput, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
+          .first<{ id: string; name?: string; username?: string; email: string }>();
+      } else if (mode === 'email_phone') {
+        customerRow = await env.DB.prepare(
+          `SELECT id, name, username, email
+           FROM customers
+           WHERE LOWER(email) = LOWER(?)
+             AND (
+               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               OR id = ?
+             )
+             AND COALESCE(password_hash, '') != ''
+           LIMIT 1`
+        )
+          .bind(emailInput, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
+          .first<{ id: string; name?: string; username?: string; email: string }>();
+      } else if (phoneClean) {
+        customerRow = await env.DB.prepare(
+          `SELECT id, name, username, email
+           FROM customers
+           WHERE (
+             REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+             OR id = ?
+           )
+             AND COALESCE(password_hash, '') != ''
+             AND COALESCE(email, '') != ''
+           LIMIT 1`
+        )
+          .bind(phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
           .first<{ id: string; name?: string; username?: string; email: string }>();
       } else {
         customerRow = await env.DB.prepare(
@@ -4217,7 +4368,11 @@ export async function handleApiRequest(
           .first<{ id: string; name?: string; username?: string; email: string }>();
       }
 
-      if (customerRow && customerRow.email && EMAIL_REGEX.test(normalizeEmail(customerRow.email))) {
+      if (!customerRow || !customerRow.email || !EMAIL_REGEX.test(normalizeEmail(customerRow.email))) {
+        console.error(
+          `[Brevo OTP] Recovery lookup found no matching customer with valid email (mode=${mode}).`
+        );
+      } else {
         const targetEmail = normalizeEmail(customerRow.email);
         const randBuf = new Uint32Array(1);
         crypto.getRandomValues(randBuf);
@@ -4233,39 +4388,18 @@ export async function handleApiRequest(
           .bind(resetId, customerRow.id, targetEmail, otpHash, expiresAt)
           .run();
 
-        const brevoKey = env.BREVO_API_KEY?.trim();
-        const fromEmail = env.BREVO_FROM_EMAIL?.trim();
-        const fromName = env.BREVO_FROM_NAME?.trim() || 'Tokra Fresh';
-        if (brevoKey && fromEmail) {
-          try {
-            await fetch('https://api.brevo.com/v3/smtp/email', {
-              method: 'POST',
-              headers: {
-                'api-key': brevoKey,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                sender: { name: fromName, email: fromEmail },
-                to: [{ email: targetEmail, name: customerRow.name || customerRow.username || 'Customer' }],
-                subject: 'Tokra Account Recovery Code',
-                htmlContent: `<p>Your Tokra verification code is: <strong style="font-size:20px;letter-spacing:3px;">${otp}</strong></p><p>This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>`,
-                textContent: `Your Tokra verification code is: ${otp}. It expires in 15 minutes.`,
-              }),
-            });
-          } catch {
-            // Do not leak email delivery state to prevent enumeration
-          }
-        }
+        // Await Brevo delivery inside the request lifecycle so Cloudflare Workers never drops it
+        await sendBrevoOtpEmail(env, targetEmail, otp);
       }
 
-      // Generic response prevents phone/email enumeration and never leaks full email
+      // Always return a generic response so we never leak whether username/email/phone exists
       return jsonResponse({
         ok: true,
         message: 'If an account with those details exists, a 6-digit verification code has been sent to its registered email.',
       });
     }
 
-    // Verify 6-digit OTP & reset username + password
+    // Verify 6-digit OTP & reset password (Option 2) or BOTH username + password (Option 3)
     if (path === '/api/auth/reset-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       if (!authIpLimiter.allow(`resetotp:${clientIp}`)) {
@@ -4273,6 +4407,8 @@ export async function handleApiRequest(
       }
 
       const body = await readJsonBody<{
+        mode?: 'username_phone' | 'email_phone' | string;
+        username?: string;
         phone?: string;
         email?: string;
         otp?: string;
@@ -4280,19 +4416,42 @@ export async function handleApiRequest(
         newPassword?: string;
       }>(request, AUTH_JSON_MAX_BYTES);
 
-      const phoneClean = typeof body?.phone === 'string' ? body.phone.replace(/\D/g, '') : '';
+      const modeRaw = typeof body?.mode === 'string' ? body.mode.trim().toLowerCase() : '';
+      const usernameInput = normalizeUsername(body?.username);
+      const phoneClean = typeof body?.phone === 'string' ? normalizePakistaniPhone(body.phone) : '';
       const email = normalizeEmail(body?.email);
       const otp = typeof body?.otp === 'string' ? body.otp.replace(/\D/g, '').trim() : '';
       const newUsernameRaw = typeof body?.newUsername === 'string' ? body.newUsername.trim() : '';
       const newUsername = newUsernameRaw ? normalizeUsername(newUsernameRaw) : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
 
-      if (!phoneClean && (!email || !EMAIL_REGEX.test(email))) {
-        return errorResponse('Registered phone number or email is required.', 400);
+      const mode: 'username_phone' | 'email_phone' | 'legacy' =
+        modeRaw === 'username_phone' || (!modeRaw && Boolean(usernameInput) && Boolean(phoneClean))
+          ? 'username_phone'
+          : modeRaw === 'email_phone' || (!modeRaw && Boolean(email) && Boolean(phoneClean))
+          ? 'email_phone'
+          : 'legacy';
+
+      if (mode === 'username_phone') {
+        if (!usernameInput || !PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Username and valid registered 11-digit phone number are required.', 400);
+        }
+      } else if (mode === 'email_phone') {
+        if (!email || !EMAIL_REGEX.test(email) || !PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Registered email and valid 11-digit phone number are required.', 400);
+        }
+        if (!newUsername || !USERNAME_REGEX.test(newUsername)) {
+          return errorResponse('Valid new username (3-50 lowercase letters, numbers, or _ . -) is required.', 400);
+        }
+      } else {
+        if (!phoneClean && (!email || !EMAIL_REGEX.test(email))) {
+          return errorResponse('Registered phone number or email is required.', 400);
+        }
+        if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
+          return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
+        }
       }
-      if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
-        return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
-      }
+
       if (!/^\d{6}$/.test(otp)) {
         return errorResponse('Please enter the 6-digit verification code.', 400);
       }
@@ -4303,15 +4462,70 @@ export async function handleApiRequest(
         return errorResponse('New password must be between 6 and 128 characters.', 400);
       }
 
+      const sanitizedPhone92 = phoneClean ? sanitizePhone(phoneClean) || phoneClean : '';
+      const phoneNoLeadingZero = phoneClean.startsWith('0') ? phoneClean.slice(1) : phoneClean;
       let resetRow: { id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number } | null =
         null;
 
-      if (phoneClean) {
-        const sanitizedPhoneId = sanitizePhone(phoneClean) || phoneClean;
+      if (mode === 'username_phone') {
         const custRow = await env.DB.prepare(
-          "SELECT id FROM customers WHERE (phone = ? OR id = ?) AND COALESCE(password_hash, '') != '' LIMIT 1"
+          `SELECT id FROM customers
+           WHERE LOWER(username) = LOWER(?)
+             AND (
+               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               OR id = ?
+             )
+             AND COALESCE(password_hash, '') != ''
+           LIMIT 1`
         )
-          .bind(phoneClean, sanitizedPhoneId)
+          .bind(usernameInput, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
+          .first<{ id: string }>();
+        if (custRow) {
+          resetRow = await env.DB.prepare(
+            `SELECT id, user_id, otp_hash, expires_at, attempts
+             FROM password_resets
+             WHERE user_id = ? AND used_at IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`
+          )
+            .bind(custRow.id)
+            .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
+        }
+      } else if (mode === 'email_phone') {
+        const custRow = await env.DB.prepare(
+          `SELECT id FROM customers
+           WHERE LOWER(email) = LOWER(?)
+             AND (
+               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               OR id = ?
+             )
+             AND COALESCE(password_hash, '') != ''
+           LIMIT 1`
+        )
+          .bind(email, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
+          .first<{ id: string }>();
+        if (custRow) {
+          resetRow = await env.DB.prepare(
+            `SELECT id, user_id, otp_hash, expires_at, attempts
+             FROM password_resets
+             WHERE user_id = ? AND used_at IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`
+          )
+            .bind(custRow.id)
+            .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
+        }
+      } else if (phoneClean) {
+        const custRow = await env.DB.prepare(
+          `SELECT id FROM customers
+           WHERE (
+             REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+             OR id = ?
+           )
+             AND COALESCE(password_hash, '') != ''
+           LIMIT 1`
+        )
+          .bind(phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
           .first<{ id: string }>();
         if (custRow) {
           resetRow = await env.DB.prepare(
@@ -4357,7 +4571,10 @@ export async function handleApiRequest(
         return errorResponse('Invalid or expired verification code.', 400);
       }
 
-      if (newUsername) {
+      const shouldUpdateUsername = Boolean(newUsername) && mode !== 'username_phone';
+      let resolvedUsername = usernameInput;
+
+      if (shouldUpdateUsername) {
         const currentCust = await env.DB.prepare('SELECT username FROM customers WHERE id = ? LIMIT 1')
           .bind(resetRow.user_id)
           .first<{ username?: string }>();
@@ -4365,10 +4582,11 @@ export async function handleApiRequest(
         if (newUsername !== currentUname && (await isUsernameTakenAnywhere(env, newUsername))) {
           return errorResponse('This username is reserved or already taken. Please choose another.', 409);
         }
+        resolvedUsername = newUsername;
       }
 
       const nextHash = await hashPassword(newPassword);
-      const updateCustStmt = newUsername
+      const updateCustStmt = shouldUpdateUsername
         ? env.DB.prepare(
             "UPDATE customers SET username = ?, password_hash = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now') WHERE id = ?"
           ).bind(newUsername, nextHash, resetRow.user_id)
@@ -4381,7 +4599,7 @@ export async function handleApiRequest(
         env.DB.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE id = ?").bind(resetRow.id),
       ]);
 
-      return jsonResponse({ ok: true, ...(newUsername ? { username: newUsername } : {}) });
+      return jsonResponse({ ok: true, ...(resolvedUsername ? { username: resolvedUsername } : {}) });
     }
 
     // Admin High-Security Password Reset (username + unused 1-time recovery code + optional ADMIN_RECOVERY_SECRET)
@@ -4522,7 +4740,7 @@ export async function handleApiRequest(
             username: mappedRider.username,
             email: mappedRider.username,
             role: authUser.role,
-            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            exp: Date.now() + RIDER_SESSION_TOKEN_TTL_MS,
             tv: Number((riderRow as { token_version?: number }).token_version ?? 1),
             jti: crypto.randomUUID(),
           },
@@ -4599,7 +4817,8 @@ export async function handleApiRequest(
         if (rawToken) {
           const verified = await verifyAuthToken(rawToken, await getSigningSecret(request, env));
           if (verified) {
-            const boundedExp = Math.min(verified.exp, Date.now() + SESSION_TOKEN_TTL_MS);
+            const maxTtl = verified.role === 'rider' ? RIDER_SESSION_TOKEN_TTL_MS : SESSION_TOKEN_TTL_MS;
+            const boundedExp = Math.min(verified.exp, Date.now() + maxTtl);
             await revokeAuthToken(env.DB, rawToken, boundedExp);
           }
         }
@@ -4623,15 +4842,52 @@ export async function handleApiRequest(
         .first<{ id: string; phone: string }>();
       if (!custRow) return errorResponse('Customer profile not found', 404);
 
-      const cutoffDateKey = getYesterdayDateKey(); // Strictly show last 2 days (Today + Yesterday)
-      const activeRes = await env.DB.prepare(
-        'SELECT * FROM orders WHERE customer_id = ? AND date_key >= ? ORDER BY created_at DESC LIMIT 100'
-      )
-        .bind(custRow.id, cutoffDateKey)
-        .all();
+      const includeArchived = url.searchParams.get('includeArchived') === '1';
+      if (!includeArchived) {
+        const cutoffDateKey = getYesterdayDateKey(); // Strictly show last 2 days (Today + Yesterday)
+        const activeRes = await env.DB.prepare(
+          'SELECT * FROM orders WHERE customer_id = ? AND date_key >= ? ORDER BY created_at DESC LIMIT 100'
+        )
+          .bind(custRow.id, cutoffDateKey)
+          .all();
 
-      const activeOrders = (activeRes.results ?? []).map(mapOrderRow);
-      return jsonResponse({ orders: activeOrders });
+        const activeOrders = (activeRes.results ?? []).map(mapOrderRow);
+        return jsonResponse({ orders: activeOrders });
+      }
+
+      // Extended history: active orders + archived order summaries (last 60 archive days) matched strictly by customer_id
+      const [allActiveRes, archivedRes] = await Promise.all([
+        env.DB.prepare('SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 100')
+          .bind(custRow.id)
+          .all(),
+        env.DB.prepare('SELECT compressed_payload FROM archived_orders ORDER BY date_key DESC LIMIT 60').all<{
+          compressed_payload: string;
+        }>(),
+      ]);
+
+      const merged = new Map<string, Order>();
+      for (const row of allActiveRes.results ?? []) {
+        const mapped = mapOrderRow(row);
+        merged.set(mapped.id, mapped);
+      }
+      for (const aRow of archivedRes.results ?? []) {
+        if (!aRow.compressed_payload || !aRow.compressed_payload.includes(custRow.id)) continue;
+        try {
+          const compactList = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
+          for (const compact of compactList) {
+            if (compact.cid && compact.cid === custRow.id && !merged.has(compact.id)) {
+              merged.set(compact.id, expandArchivedOrder(compact));
+            }
+          }
+        } catch {
+          // ignore malformed archive row
+        }
+      }
+
+      const orders = Array.from(merged.values())
+        .sort((a, b) => String(b.createdAt ?? b.dateKey).localeCompare(String(a.createdAt ?? a.dateKey)))
+        .slice(0, 100);
+      return jsonResponse({ orders });
     }
 
     if (path === '/api/customer/profile' && method === 'PUT') {
@@ -4663,8 +4919,8 @@ export async function handleApiRequest(
           : sanitizePlainText(existing.name ?? '', 100);
       const phoneClean =
         typeof body?.phone === 'string'
-          ? body.phone.replace(/\D/g, '')
-          : String(existing.phone ?? '').replace(/\D/g, '');
+          ? normalizePakistaniPhone(body.phone)
+          : normalizePakistaniPhone(String(existing.phone ?? ''));
       const email =
         body?.email !== undefined ? normalizeEmail(body.email) : normalizeEmail(existing.email);
       const houseNo =
@@ -5249,7 +5505,7 @@ export async function handleApiRequest(
         return errorResponse('Invalid delivery date (must be within the next 14 days).');
       }
 
-      const phoneClean = customerPhoneRaw.replace(/\D/g, '');
+      const phoneClean = normalizePakistaniPhone(customerPhoneRaw);
       if (!PHONE_REGEX.test(phoneClean)) {
         return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03 (e.g. 03001234567).');
       }
@@ -5268,6 +5524,13 @@ export async function handleApiRequest(
           parsedLng > 180
         ) {
           return errorResponse('Invalid GPS coordinates.');
+        }
+        const geo = isWithinArifwalaDeliveryZone(parsedLat, parsedLng);
+        if (!geo.inside) {
+          return errorResponse(
+            `Delivery location is ${geo.distanceKm} km from Arifwala — outside our Arifwala delivery zone (15 km radius).`,
+            400
+          );
         }
         latVal = Number(parsedLat.toFixed(6));
         lngVal = Number(parsedLng.toFixed(6));
@@ -5320,7 +5583,7 @@ export async function handleApiRequest(
             stock_qty?: number | null;
           }>(),
         env.DB.prepare(
-          `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled
+          `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee, online_payment_enabled
            FROM business_settings WHERE id = ?`
         )
           .bind('business')
@@ -5328,6 +5591,7 @@ export async function handleApiRequest(
             delivery_fee?: number;
             standard_delivery_fee?: number;
             free_delivery_above?: number;
+            minimum_order_amount?: number;
             urgent_delivery_fee?: number;
             online_payment_enabled?: number;
           }>(),
@@ -5443,10 +5707,21 @@ export async function handleApiRequest(
         settingsRow?.standard_delivery_fee ?? settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.standardDeliveryFee
       );
       const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
+      const cfgMinOrder = Math.max(
+        0,
+        Number(settingsRow?.minimum_order_amount ?? DEFAULT_SETTINGS.minimumOrderAmount ?? 0)
+      );
       const cfgUrgentFee =
         settingsRow?.urgent_delivery_fee == null
           ? DEFAULT_SETTINGS.urgentDeliveryFee
           : Number(settingsRow.urgent_delivery_fee);
+
+      if (cfgMinOrder > 0 && subtotal < cfgMinOrder) {
+        return errorResponse(
+          `Minimum order amount is Rs ${Math.round(cfgMinOrder).toLocaleString('en-PK')}. Please add more items to continue.`,
+          400
+        );
+      }
 
       const rawSlot = typeof body.deliverySlot === 'string' ? body.deliverySlot.trim().toLowerCase() : 'morning';
       const deliverySlot: DeliverySlot = VALID_DELIVERY_SLOTS.has(rawSlot as DeliverySlot)
@@ -5456,7 +5731,8 @@ export async function handleApiRequest(
         : 'morning';
       const isUrgent = deliverySlot === 'urgent' || Boolean(body.isUrgent);
 
-      const deliveryFee = cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
+      // Charge urgent fee directly on urgent orders instead of stacking standard + urgent fees together.
+      const deliveryFee = isUrgent ? 0 : cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
       const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
       const total = subtotal + deliveryFee + urgentFee;
 
@@ -5668,6 +5944,58 @@ export async function handleApiRequest(
       );
     }
 
+    // Guest / Public Order Tracking by Order Number + Phone (searches both active & archived orders)
+    if (path === '/api/orders/track' && method === 'POST') {
+      const clientIp = resolveClientIp(request, env);
+      if (!orderLookupIpLimiter.allow(`track:${clientIp}`)) {
+        return errorResponse('Too many lookup requests. Please wait a moment.', 429);
+      }
+      const body = await readJsonBody<{ orderNumber?: string; phone?: string }>(request, AUTH_JSON_MAX_BYTES);
+      const orderNumRaw = String(body?.orderNumber ?? '').trim().replace(/^#/, '');
+      const phoneClean = normalizePakistaniPhone(String(body?.phone ?? ''));
+      if (!orderNumRaw || orderNumRaw.length > 40) {
+        return errorResponse('Please enter a valid order number (e.g. TK-1223-0001).', 400);
+      }
+      if (!PHONE_REGEX.test(phoneClean)) {
+        return errorResponse('Please enter the 11-digit phone number used for this order.', 400);
+      }
+      const phone92 = sanitizePhone(phoneClean) || phoneClean;
+
+      const row = await env.DB.prepare(
+        `SELECT * FROM orders
+         WHERE LOWER(REPLACE(order_number, '#', '')) = LOWER(?)
+           AND REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+', '') IN (?, ?)
+         LIMIT 1`
+      )
+        .bind(orderNumRaw, phoneClean, phone92)
+        .first<Record<string, unknown>>();
+      if (row) {
+        return jsonResponse({ order: mapOrderRow(row), isArchived: false });
+      }
+
+      const archiveRes = await env.DB.prepare(
+        'SELECT compressed_payload FROM archived_orders ORDER BY date_key DESC LIMIT 60'
+      ).all<{ compressed_payload: string }>();
+      const targetNumLower = orderNumRaw.toLowerCase();
+      for (const aRow of archiveRes.results ?? []) {
+        if (!aRow.compressed_payload.toLowerCase().includes(targetNumLower)) continue;
+        try {
+          const items = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
+          const found = items.find((o) => {
+            const num = String(o.n || '').replace(/^#/, '').toLowerCase();
+            const ph = normalizePakistaniPhone(String(o.cp || ''));
+            return num === targetNumLower && (ph === phoneClean || sanitizePhone(ph) === phone92);
+          });
+          if (found) {
+            return jsonResponse({ order: expandArchivedOrder(found), isArchived: true });
+          }
+        } catch {
+          // ignore malformed archive row
+        }
+      }
+      return errorResponse('No matching order found for that order number and phone number.', 404);
+    }
+
     if (path.startsWith('/api/orders/') && method === 'GET') {
       const clientIp = resolveClientIp(request, env);
       if (!orderLookupIpLimiter.allow(`lookup:${clientIp}`)) {
@@ -5720,19 +6048,105 @@ export async function handleApiRequest(
              SELECT * FROM (
                SELECT * FROM orders
                WHERE rider_id = ?
-                 AND status = 'delivered'
+                 AND status IN ('delivered', 'failed')
                  AND created_at >= datetime('now', '-3 days')
                  AND date_key >= date('now', '-2 days')
                ORDER BY created_at DESC
                LIMIT 40
              )
            )
-           ORDER BY CASE WHEN status = 'delivered' THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC
+           ORDER BY CASE WHEN status IN ('delivered', 'failed') THEN 1 ELSE 0 END ASC, is_urgent DESC, created_at DESC
            LIMIT 80`
         )
           .bind(user.uid, user.uid)
           .all();
         return jsonResponse({ orders: (res.results ?? []).map(mapOrderRow) });
+      }
+
+      if (path === '/api/rider/settlements' && method === 'GET') {
+        const [unsettledRes, settlementsRes] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, order_number, customer_name, total, date_key
+             FROM orders
+             WHERE rider_id = ?
+               AND status = 'delivered'
+               AND payment_collected_method = 'cash'
+               AND rider_settled_at IS NULL
+             ORDER BY created_at DESC
+             LIMIT 100`
+          )
+            .bind(user.uid)
+            .all<{ id: string; order_number: string; customer_name: string; total: number; date_key: string }>(),
+          env.DB.prepare(
+            `SELECT * FROM rider_cash_settlements WHERE rider_id = ? ORDER BY created_at DESC LIMIT 30`
+          )
+            .bind(user.uid)
+            .all<Record<string, unknown>>(),
+        ]);
+
+        const unsettledOrders = (unsettledRes.results ?? []).map((r) => ({
+          id: String(r.id),
+          orderNumber: String(r.order_number),
+          customerName: String(r.customer_name),
+          total: Number(r.total ?? 0),
+          dateKey: String(r.date_key),
+        }));
+        const unsettledCashTotal = unsettledOrders.reduce((s, o) => s + Math.round(o.total), 0);
+        const settlements: RiderCashSettlement[] = (settlementsRes.results ?? []).map((r) => {
+          let orderIds: string[] = [];
+          try {
+            orderIds = JSON.parse(String(r.order_ids_json ?? '[]')) as string[];
+          } catch {
+            orderIds = [];
+          }
+          return {
+            id: String(r.id),
+            riderId: String(r.rider_id),
+            riderName: String(r.rider_name ?? ''),
+            amount: Number(r.amount ?? 0),
+            dateKey: String(r.date_key ?? ''),
+            orderIds,
+            note: String(r.note ?? ''),
+            settledBy: String(r.settled_by ?? ''),
+            createdAt: r.created_at ? String(r.created_at) : undefined,
+          };
+        });
+
+        return jsonResponse({ unsettledCashTotal, unsettledOrders, settlements });
+      }
+
+      // Rider Failed Delivery status update
+      const failedDeliveryMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/failed-delivery$/);
+      if (failedDeliveryMatch && method === 'PATCH') {
+        const orderId = decodeURIComponent(failedDeliveryMatch[1]);
+        const body = await readJsonBody<{ reason?: string }>(request, AUTH_JSON_MAX_BYTES);
+        const reason = sanitizePlainText(body?.reason ?? '', 200);
+        if (!reason || reason.length < 3) {
+          return errorResponse('Please provide a reason for the failed delivery.', 400);
+        }
+
+        const orderRow = await env.DB.prepare(
+          "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status NOT IN ('delivered', 'cancelled') LIMIT 1"
+        )
+          .bind(orderId, user.uid)
+          .first<Record<string, unknown>>();
+        if (!orderRow) {
+          return errorResponse('Active order not found or not assigned to you.', 404);
+        }
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE orders
+             SET status = 'failed',
+                 failed_reason = ?,
+                 updated_at = datetime('now')
+             WHERE id = ? AND rider_id = ? AND status NOT IN ('delivered', 'cancelled')`
+          ).bind(reason, orderId, user.uid),
+          buildDeleteCashbookStmt(env.DB, `order_${orderId}`),
+          env.DB.prepare('DELETE FROM customer_credit WHERE id = ?').bind(`cc_ord_${orderId}`),
+        ]);
+
+        return jsonResponse({ ok: true, status: 'failed', failedReason: reason });
       }
 
       // Rider 3-Option Delivery Completion (Naqad Cash | Online/Bank Account | Udhaar)
@@ -5742,12 +6156,14 @@ export async function handleApiRequest(
         const body = await readJsonBody<{
           method?: PaymentCollectedMethod;
           note?: string;
+          transactionId?: string;
         }>(request, AUTH_JSON_MAX_BYTES);
         const collectedMethod = normalizePaymentCollectedMethod(body?.method);
         if (!collectedMethod) {
           return errorResponse('Valid payment collection method (cash, online_bank, or udhaar) is required');
         }
-        const collectedNote = String(body?.note || '').trim().slice(0, 200);
+        const collectedNote = sanitizePlainText(body?.note || '', 200);
+        const verifiedTxnId = sanitizePlainText(body?.transactionId || '', 64);
 
         const orderRow = await env.DB.prepare(
           "SELECT * FROM orders WHERE id = ? AND rider_id = ? AND status != 'cancelled' LIMIT 1"
@@ -5774,6 +6190,7 @@ export async function handleApiRequest(
                    payment_method = 'Credit / Udhaar',
                    payment_collected_method = 'udhaar',
                    payment_collected_note = ?,
+                   failed_reason = '',
                    updated_at = datetime('now')
                WHERE id = ? AND rider_id = ?`
             ).bind(collectedNote, order.id, user.uid),
@@ -5808,6 +6225,12 @@ export async function handleApiRequest(
 
         const cbMode: PaymentChannel = collectedMethod === 'online_bank' ? 'bank' : 'cash';
         const cbDateKey = isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey();
+        const finalTxnId =
+          collectedMethod === 'online_bank' ? verifiedTxnId || order.transactionId || '' : order.transactionId || '';
+        const finalNote =
+          collectedMethod === 'online_bank' && finalTxnId
+            ? [collectedNote, `Txn: ${finalTxnId}`].filter(Boolean).join(' · ')
+            : collectedNote;
 
         await env.DB.batch([
           env.DB.prepare(
@@ -5816,9 +6239,11 @@ export async function handleApiRequest(
                  payment_status = 'paid',
                  payment_collected_method = ?,
                  payment_collected_note = ?,
+                 transaction_id = ?,
+                 failed_reason = '',
                  updated_at = datetime('now')
              WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
-          ).bind(collectedMethod, collectedNote, order.id, user.uid),
+          ).bind(collectedMethod, finalNote, finalTxnId, order.id, user.uid),
           buildUpsertCashbookStmt(env.DB, {
             refId: `order_${order.id}`,
             dateKey: cbDateKey,
@@ -5829,13 +6254,13 @@ export async function handleApiRequest(
             sourceType: 'order',
             sourceId: order.id,
             partyName: order.customerName,
-            note: collectedNote
-              ? `Online Order #${order.orderNumber} · ${collectedNote}`
+            note: finalNote
+              ? `Online Order #${order.orderNumber} · ${finalNote}`
               : `Online Order #${order.orderNumber}`,
           }),
         ]);
 
-        return jsonResponse({ ok: true, paymentCollectedMethod: collectedMethod });
+        return jsonResponse({ ok: true, paymentCollectedMethod: collectedMethod, transactionId: finalTxnId });
       }
 
       const deliveredMatch = path.match(/^\/api\/rider\/orders\/([^/]+)\/delivered$/);
@@ -6155,10 +6580,10 @@ export async function handleApiRequest(
         await env.DB.prepare(
           `INSERT INTO business_settings (
              id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url,
-             delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee,
+             delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee,
              online_payment_enabled, online_payment_mode, online_account_name, online_account_number,
              online_business_name, online_qr_code, online_till_id, updated_at
-           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              business_name_en = excluded.business_name_en,
              business_name_ur = excluded.business_name_ur,
@@ -6168,6 +6593,7 @@ export async function handleApiRequest(
              delivery_fee = excluded.delivery_fee,
              standard_delivery_fee = excluded.standard_delivery_fee,
              free_delivery_above = excluded.free_delivery_above,
+             minimum_order_amount = excluded.minimum_order_amount,
              urgent_delivery_fee = excluded.urgent_delivery_fee,
              online_payment_enabled = excluded.online_payment_enabled,
              online_payment_mode = excluded.online_payment_mode,
@@ -6189,6 +6615,9 @@ export async function handleApiRequest(
             Number.isFinite(Number(body.freeDeliveryAbove))
               ? Math.max(0, Number(body.freeDeliveryAbove))
               : DEFAULT_SETTINGS.freeDeliveryAbove,
+            Number.isFinite(Number(body.minimumOrderAmount))
+              ? Math.max(0, Number(body.minimumOrderAmount))
+              : Number(DEFAULT_SETTINGS.minimumOrderAmount ?? 0),
             Number.isFinite(Number(body.urgentDeliveryFee))
               ? Math.max(0, Number(body.urgentDeliveryFee))
               : DEFAULT_SETTINGS.urgentDeliveryFee,
@@ -6203,6 +6632,156 @@ export async function handleApiRequest(
           .run();
         await invalidateSettingsCache(env.DB, url.origin);
         return jsonResponse({ ok: true });
+      }
+
+      // Admin Rider Cash Settlement Tracking
+      if (path === '/api/admin/rider-settlements' && method === 'GET') {
+        const [unsettledRes, settlementsRes] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, order_number, rider_id, rider_name, customer_name, total, date_key
+             FROM orders
+             WHERE status = 'delivered'
+               AND payment_collected_method = 'cash'
+               AND rider_settled_at IS NULL
+               AND COALESCE(rider_id, '') != ''
+             ORDER BY created_at DESC
+             LIMIT 300`
+          ).all<{
+            id: string;
+            order_number: string;
+            rider_id: string;
+            rider_name: string;
+            customer_name: string;
+            total: number;
+            date_key: string;
+          }>(),
+          env.DB.prepare('SELECT * FROM rider_cash_settlements ORDER BY created_at DESC LIMIT 60').all<
+            Record<string, unknown>
+          >(),
+        ]);
+
+        const byRider = new Map<
+          string,
+          { riderId: string; riderName: string; unsettledCashTotal: number; orderIds: string[]; orderCount: number }
+        >();
+        for (const r of unsettledRes.results ?? []) {
+          const rid = String(r.rider_id);
+          const existing = byRider.get(rid) || {
+            riderId: rid,
+            riderName: String(r.rider_name || ''),
+            unsettledCashTotal: 0,
+            orderIds: [],
+            orderCount: 0,
+          };
+          existing.unsettledCashTotal += Math.round(Number(r.total ?? 0));
+          existing.orderIds.push(String(r.id));
+          existing.orderCount += 1;
+          byRider.set(rid, existing);
+        }
+
+        const settlements: RiderCashSettlement[] = (settlementsRes.results ?? []).map((r) => {
+          let orderIds: string[] = [];
+          try {
+            orderIds = JSON.parse(String(r.order_ids_json ?? '[]')) as string[];
+          } catch {
+            orderIds = [];
+          }
+          return {
+            id: String(r.id),
+            riderId: String(r.rider_id),
+            riderName: String(r.rider_name ?? ''),
+            amount: Number(r.amount ?? 0),
+            dateKey: String(r.date_key ?? ''),
+            orderIds,
+            note: String(r.note ?? ''),
+            settledBy: String(r.settled_by ?? ''),
+            createdAt: r.created_at ? String(r.created_at) : undefined,
+          };
+        });
+
+        return jsonResponse({
+          unsettledByRider: Array.from(byRider.values()),
+          settlements,
+        });
+      }
+
+      if (path === '/api/admin/rider-settlements' && method === 'POST') {
+        const body = await readJsonBody<{ riderId?: string; note?: string }>(request, AUTH_JSON_MAX_BYTES);
+        const riderId = String(body?.riderId ?? '').trim();
+        const note = sanitizePlainText(body?.note ?? '', 200);
+        if (!riderId) {
+          return errorResponse('riderId is required.', 400);
+        }
+
+        const pendingRows = await env.DB.prepare(
+          `SELECT id, rider_name, total
+           FROM orders
+           WHERE rider_id = ?
+             AND status = 'delivered'
+             AND payment_collected_method = 'cash'
+             AND rider_settled_at IS NULL`
+        )
+          .bind(riderId)
+          .all<{ id: string; rider_name: string; total: number }>();
+
+        const rows = pendingRows.results ?? [];
+        if (rows.length === 0) {
+          return errorResponse('No unsettled cash deliveries found for this rider.', 400);
+        }
+
+        const totalAmount = rows.reduce((s, r) => s + Math.round(Number(r.total ?? 0)), 0);
+        const orderIds = rows.map((r) => String(r.id));
+        const riderName = String(rows[0].rider_name || '');
+        const settlementId = `rset_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        const dateKey = getTodayDateKey();
+
+        const stmts: D1PreparedStatementLike[] = [
+          env.DB.prepare(
+            `INSERT INTO rider_cash_settlements (id, rider_id, rider_name, amount, date_key, order_ids_json, note, settled_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+          ).bind(
+            settlementId,
+            riderId,
+            riderName,
+            totalAmount,
+            dateKey,
+            JSON.stringify(orderIds),
+            note,
+            user.username || user.uid
+          ),
+          ...orderIds.map((oid) =>
+            env.DB.prepare(
+              "UPDATE orders SET rider_settled_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND rider_settled_at IS NULL"
+            ).bind(oid)
+          ),
+        ];
+        await env.DB.batch(stmts);
+
+        await recordAuditLog(env.DB, {
+          actorId: user.username || user.uid,
+          actorRole: user.role,
+          action: 'rider_cash_settle',
+          entityType: 'rider_settlement',
+          entityId: settlementId,
+          details: { riderId, riderName, amount: totalAmount, orderCount: orderIds.length },
+        });
+
+        return jsonResponse(
+          {
+            ok: true,
+            settlement: {
+              id: settlementId,
+              riderId,
+              riderName,
+              amount: totalAmount,
+              dateKey,
+              orderIds,
+              note,
+              settledBy: user.username || user.uid,
+            },
+          },
+          201
+        );
       }
 
       // Admin-only Auto-Backup Webhook configuration & manual trigger (never exposed on public /api/settings)
@@ -7399,6 +7978,62 @@ export async function handleApiRequest(
           }),
         ]);
         return jsonResponse({ ok: true }, 201);
+      }
+
+      if (path.startsWith('/api/admin/expenses/') && method === 'PUT') {
+        const id = decodeURIComponent(path.slice('/api/admin/expenses/'.length)).trim();
+        if (!id || id.length > 100) return errorResponse('Invalid expense ID');
+        const body = await readJsonBody<{ expense?: Partial<Omit<Expense, 'id' | 'createdAt'>> }>(
+          request,
+          ADMIN_JSON_MAX_BYTES
+        );
+        const existing = await env.DB.prepare('SELECT * FROM expenses WHERE id = ? LIMIT 1')
+          .bind(id)
+          .first<Record<string, unknown>>();
+        if (!existing) return errorResponse('Expense not found', 404);
+
+        const ex = body?.expense ?? {};
+        const nextDateKey = ex.dateKey ? String(ex.dateKey).trim() : String(existing.date_key);
+        const nextAmt = ex.amount !== undefined ? Number(ex.amount) : Number(existing.amount);
+        if (!isValidDateKey(nextDateKey) || !Number.isFinite(nextAmt) || nextAmt <= 0 || nextAmt > 10_000_000) {
+          return errorResponse('Invalid expense payload');
+        }
+        const nextCategory =
+          ex.category && VALID_EXPENSE_CATEGORIES.has(ex.category)
+            ? ex.category
+            : (String(existing.category || 'other') as ExpenseCategory);
+        const nextPayMethod =
+          ex.paymentMethod !== undefined
+            ? normalizePaymentChannel(ex.paymentMethod)
+            : normalizePaymentChannel(existing.payment_method);
+        const nextNote =
+          ex.note !== undefined ? String(ex.note).trim().slice(0, 300) : String(existing.note || '').trim().slice(0, 300);
+        const nextReceipt =
+          ex.receiptImage !== undefined ? String(ex.receiptImage || '').trim() : String(existing.receipt_image || '');
+        if (nextReceipt.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (!isSafeImageUrl(nextReceipt)) return errorResponse('Invalid receipt image URL');
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE expenses
+             SET date_key = ?, category = ?, amount = ?, payment_method = ?, note = ?, receipt_image = ?
+             WHERE id = ?`
+          ).bind(nextDateKey, nextCategory, nextAmt, nextPayMethod, nextNote, nextReceipt, id),
+          buildUpsertCashbookStmt(env.DB, {
+            refId: `expense_${id}`,
+            dateKey: nextDateKey,
+            direction: 'out',
+            amount: nextAmt,
+            paymentMode: nextPayMethod,
+            category: nextCategory,
+            sourceType: 'expense',
+            sourceId: id,
+            partyName: '',
+            note: nextNote || nextCategory,
+            receiptImage: nextReceipt,
+          }),
+        ]);
+        return jsonResponse({ ok: true });
       }
 
       if (path.startsWith('/api/admin/expenses/') && method === 'DELETE') {

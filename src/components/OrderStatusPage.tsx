@@ -41,6 +41,7 @@ const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
   confirmed: 'bg-blue-50 text-blue-700 border-blue-200',
   delivered: 'bg-emerald-50 text-[#15803d] border-emerald-200',
   cancelled: 'bg-red-50 text-red-700 border-red-200',
+  failed: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
 function formatDisplayOrderNumber(num: string): string {

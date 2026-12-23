@@ -39,8 +39,10 @@ import {
   groupCustomerUdhaarKhatas,
   isOnlinePaymentMethod,
   isPuranaUdhaar,
+  isWithinArifwalaDeliveryZone,
   joinHouseAndLandmark,
   normalizeCustomerKhataKey,
+  normalizePakistaniPhone,
   resolveAnalyticsDateRange,
   resolveDeliverySlotSchedule,
   resolveFridayWeekRange,
@@ -85,12 +87,19 @@ test('calculateLineTotal computes 250g, 500g, and 1kg prices accurately', () => 
   assert.equal(calculateLineTotal(140, 1.5), 210);
 });
 
-test('calculateCartTotals applies delivery fee below threshold and waives above threshold, plus urgent fee', () => {
+test('calculateCartTotals applies delivery fee below threshold and waives above threshold, plus non-stacking urgent fee', () => {
   const below = calculateCartTotals([{ product: sampleTomato, qty: 1 }], 50, 500);
   assert.equal(below.subtotal, 140);
   assert.equal(below.deliveryFee, 50);
   assert.equal(below.urgentFee, 0);
   assert.equal(below.total, 190);
+
+  // Urgent delivery below free threshold must charge urgentFee directly without stacking standard deliveryFee
+  const urgentBelow = calculateCartTotals([{ product: sampleTomato, qty: 1 }], 50, 500, true, 100);
+  assert.equal(urgentBelow.subtotal, 140);
+  assert.equal(urgentBelow.deliveryFee, 0);
+  assert.equal(urgentBelow.urgentFee, 100);
+  assert.equal(urgentBelow.total, 240);
 
   const above = calculateCartTotals([{ product: sampleTomato, qty: 4 }], 50, 500);
   assert.equal(above.subtotal, 560);
@@ -103,6 +112,19 @@ test('calculateCartTotals applies delivery fee below threshold and waives above 
   assert.equal(urgentAbove.deliveryFee, 0);
   assert.equal(urgentAbove.urgentFee, 100);
   assert.equal(urgentAbove.total, 660);
+});
+
+test('normalizePakistaniPhone normalizes +92, 0092, 92, spaces and dashes to 03XXXXXXXXX and Arifwala geofence checks distance', () => {
+  assert.equal(normalizePakistaniPhone('+92 300-1234567'), '03001234567');
+  assert.equal(normalizePakistaniPhone('00923019876543'), '03019876543');
+  assert.equal(normalizePakistaniPhone('923215556677'), '03215556677');
+  assert.equal(normalizePakistaniPhone('3001234567'), '03001234567');
+  assert.equal(normalizePakistaniPhone('0300 123 4567'), '03001234567');
+
+  assert.equal(isWithinArifwalaDeliveryZone(30.2906, 73.0657).inside, true);
+  assert.equal(isWithinArifwalaDeliveryZone(30.31, 73.09).inside, true);
+  assert.equal(isWithinArifwalaDeliveryZone(31.5204, 74.3587).inside, false); // Lahore
+  assert.equal(isWithinArifwalaDeliveryZone(33.5495, 73.1243).inside, false); // Rawalpindi
 });
 
 test('aggregateMandiShoppingList sums required kg across pending and confirmed orders while excluding cancelled', () => {

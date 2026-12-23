@@ -47,6 +47,7 @@ import type {
   RefundRecord,
   ReviewsResponse,
   Rider,
+  RiderCashSettlement,
   SalesChannel,
   SalesProfitOverview,
   StaffAttendance,
@@ -68,6 +69,10 @@ const CACHE_KEYS = {
 };
 
 export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
+export const RIDER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 hours for active rider shifts
+export function getIdleTimeoutMsForRole(role?: string | null): number {
+  return role === 'rider' ? RIDER_IDLE_TIMEOUT_MS : STAFF_IDLE_TIMEOUT_MS;
+}
 const AUTH_SESSION_KEY = 'tokra_auth_session_v2';
 
 export class ApiError extends Error {
@@ -204,7 +209,7 @@ export function syncApiAuthTokenFromStorage(): string | null {
     authToken = null;
     return null;
   }
-  if (Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS) {
+  if (Date.now() - stored.lastActivity >= getIdleTimeoutMsForRole(stored.user?.role)) {
     authToken = null;
     writeStoredSession(null);
     return null;
@@ -216,7 +221,7 @@ export function syncApiAuthTokenFromStorage(): string | null {
 export function getApiAuthToken(): string | null {
   const stored = readStoredSession();
   if (stored) {
-    if (Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS) {
+    if (Date.now() - stored.lastActivity >= getIdleTimeoutMsForRole(stored.user?.role)) {
       authToken = null;
       writeStoredSession(null);
       return null;
@@ -237,7 +242,7 @@ export function getStoredStaffSessionInfo(): {
 } | null {
   const stored = readStoredSession();
   if (!stored) return null;
-  const expired = Date.now() - stored.lastActivity >= STAFF_IDLE_TIMEOUT_MS;
+  const expired = Date.now() - stored.lastActivity >= getIdleTimeoutMsForRole(stored.user?.role);
   return { ...stored, expired };
 }
 
@@ -329,6 +334,13 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      typeof window !== 'undefined' &&
+      normalizedPath.startsWith('/api/admin/')
+    ) {
+      window.dispatchEvent(new CustomEvent('tokra:auth-401', { detail: { path: normalizedPath } }));
+    }
     const errMsg =
       payload && typeof payload === 'object' && 'error' in payload
         ? String((payload as { error: unknown }).error)
@@ -481,7 +493,15 @@ export async function forgotChangePassword(data: {
 }
 
 export async function forgotPassword(
-  payload: string | { phone?: string; email?: string; turnstileToken?: string },
+  payload:
+    | string
+    | {
+        mode?: 'username_phone' | 'email_phone';
+        username?: string;
+        phone?: string;
+        email?: string;
+        turnstileToken?: string;
+      },
   turnstileToken?: string
 ): Promise<{ ok: boolean; message: string }> {
   const body =
@@ -495,6 +515,8 @@ export async function forgotPassword(
 }
 
 export async function resetPasswordWithOtp(data: {
+  mode?: 'username_phone' | 'email_phone';
+  username?: string;
   phone?: string;
   email?: string;
   otp: string;
@@ -577,9 +599,20 @@ export async function logoutStaff(): Promise<void> {
   }
 }
 
-export async function fetchCustomerOrders(): Promise<Order[]> {
-  const res = await apiRequest<{ orders: Order[] }>('/api/customer/orders');
+export async function fetchCustomerOrders(includeArchived = false): Promise<Order[]> {
+  const qs = includeArchived ? '?includeArchived=1' : '';
+  const res = await apiRequest<{ orders: Order[] }>(`/api/customer/orders${qs}`);
   return res.orders;
+}
+
+export async function trackOrderByNumberAndPhone(data: {
+  orderNumber: string;
+  phone: string;
+}): Promise<{ order: Order; isArchived: boolean }> {
+  return apiRequest('/api/orders/track', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }
 
 export async function updateCustomerProfile(data: {
@@ -798,11 +831,57 @@ export async function fetchRiderAssignedOrders(_riderUid?: string): Promise<Orde
 export async function riderCompleteDelivery(
   orderId: string,
   method: Exclude<PaymentCollectedMethod, ''>,
-  note?: string
-): Promise<{ ok: boolean; paymentCollectedMethod: PaymentCollectedMethod; creditId?: string }> {
+  note?: string,
+  transactionId?: string
+): Promise<{ ok: boolean; paymentCollectedMethod: PaymentCollectedMethod; creditId?: string; transactionId?: string }> {
   return apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/complete-delivery`, {
     method: 'PATCH',
-    body: JSON.stringify({ method, note: note?.trim() || '' }),
+    body: JSON.stringify({
+      method,
+      note: note?.trim() || '',
+      ...(transactionId ? { transactionId: transactionId.trim() } : {}),
+    }),
+  });
+}
+
+export async function riderMarkFailedDelivery(
+  orderId: string,
+  reason: string
+): Promise<{ ok: boolean; status: 'failed'; failedReason: string }> {
+  return apiRequest(`/api/rider/orders/${encodeURIComponent(orderId)}/failed-delivery`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reason: reason.trim() }),
+  });
+}
+
+export async function fetchRiderSettlements(): Promise<{
+  unsettledCashTotal: number;
+  unsettledOrders: Array<{ id: string; orderNumber: string; customerName: string; total: number; dateKey: string }>;
+  settlements: RiderCashSettlement[];
+}> {
+  return apiRequest('/api/rider/settlements');
+}
+
+export async function fetchAdminRiderSettlements(): Promise<{
+  unsettledByRider: Array<{
+    riderId: string;
+    riderName: string;
+    unsettledCashTotal: number;
+    orderIds: string[];
+    orderCount: number;
+  }>;
+  settlements: RiderCashSettlement[];
+}> {
+  return apiRequest('/api/admin/rider-settlements');
+}
+
+export async function settleRiderCash(
+  riderId: string,
+  note?: string
+): Promise<{ ok: boolean; settlement: RiderCashSettlement }> {
+  return apiRequest('/api/admin/rider-settlements', {
+    method: 'POST',
+    body: JSON.stringify({ riderId, note: note?.trim() || '' }),
   });
 }
 
@@ -965,6 +1044,16 @@ export async function addExpense(expenseId: string, expense: Omit<Expense, 'id' 
   await apiRequest('/api/admin/expenses', {
     method: 'POST',
     body: JSON.stringify({ id: expenseId, expense }),
+  });
+}
+
+export async function updateExpense(
+  expenseId: string,
+  expense: Partial<Omit<Expense, 'id' | 'createdAt'>>
+): Promise<void> {
+  await apiRequest(`/api/admin/expenses/${encodeURIComponent(expenseId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ expense }),
   });
 }
 

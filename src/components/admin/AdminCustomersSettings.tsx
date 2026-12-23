@@ -133,6 +133,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     deliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
     standardDeliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
     freeDeliveryAbove: settings.freeDeliveryAbove ?? 1500,
+    minimumOrderAmount: settings.minimumOrderAmount ?? 0,
     urgentDeliveryFee: settings.urgentDeliveryFee ?? 120,
     onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
     onlinePaymentMode: (settings.onlinePaymentMode === 'business' ? 'business' : 'personal') as OnlinePaymentMode,
@@ -157,6 +158,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       deliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
       standardDeliveryFee: settings.standardDeliveryFee ?? settings.deliveryFee ?? 50,
       freeDeliveryAbove: settings.freeDeliveryAbove ?? 1500,
+      minimumOrderAmount: settings.minimumOrderAmount ?? 0,
       urgentDeliveryFee: settings.urgentDeliveryFee ?? 120,
       onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
       onlinePaymentMode: (settings.onlinePaymentMode === 'business' ? 'business' : 'personal') as OnlinePaymentMode,
@@ -854,6 +856,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     const stdFee = Math.max(0, Number(form.standardDeliveryFee) || 0);
     const urgFee = Math.max(0, Number(form.urgentDeliveryFee) || 0);
     const freeAbove = Math.max(0, Number(form.freeDeliveryAbove) || 0);
+    const minOrder = Math.max(0, Number(form.minimumOrderAmount) || 0);
 
     const hasBusinessDetails = Boolean(
       form.onlineBusinessName.trim() || form.onlineTillId.trim() || form.onlineQrCode.trim()
@@ -876,6 +879,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       standardDeliveryFee: stdFee,
       urgentDeliveryFee: urgFee,
       freeDeliveryAbove: freeAbove,
+      minimumOrderAmount: minOrder,
       onlinePaymentEnabled: effectiveOnlineEnabled,
       onlineAccountName: form.onlineAccountName.trim(),
       onlineAccountNumber: form.onlineAccountNumber.trim(),
@@ -908,6 +912,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       standardDeliveryFee: stdFee,
       urgentDeliveryFee: Math.max(0, Number(form.urgentDeliveryFee) || 0),
       freeDeliveryAbove: Math.max(0, Number(form.freeDeliveryAbove) || 0),
+      minimumOrderAmount: Math.max(0, Number(form.minimumOrderAmount) || 0),
       onlinePaymentEnabled: false,
       onlineAccountName: '',
       onlineAccountNumber: '',
@@ -1054,6 +1059,24 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
               />
               <p className="text-[10px] text-gray-400 mt-0.5">Set 0 to disable free delivery</p>
+            </div>
+
+            <div>
+              <label htmlFor="settings-min-order" className="block text-xs font-semibold text-gray-700 mb-1">
+                Minimum Order Amount (Rs.)
+              </label>
+              <input
+                id="settings-min-order"
+                type="number"
+                min="0"
+                step="1"
+                value={form.minimumOrderAmount ?? 0}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, minimumOrderAmount: Number(e.target.value) || 0 }))
+                }
+                className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]/30"
+              />
+              <p className="text-[10px] text-gray-400 mt-0.5">Set 0 for no minimum order</p>
             </div>
           </div>
         </section>

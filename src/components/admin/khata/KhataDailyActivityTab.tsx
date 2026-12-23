@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Calendar,
   Camera,
+  Pencil,
   Receipt,
   RotateCcw,
   Store,
@@ -33,9 +34,11 @@ import {
   addChannelSale,
   addExpense,
   createRefund,
+  deleteExpense,
   deleteRefund,
   fetchCashbook,
   fetchRefunds,
+  updateExpense,
 } from '../../../lib/apiService';
 
 interface KhataDailyActivityTabProps {
@@ -62,6 +65,11 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
   const [deletingRefundId, setDeletingRefundId] = useState<string | null>(null);
+  const [confirmDeleteRefundId, setConfirmDeleteRefundId] = useState<string | null>(null);
+  const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
+  const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [toastError, setToastError] = useState('');
 
   // Modal state: Add Expense, Add Offline / Mandi Sale, OR Record Refund / Return
   const [activeModal, setActiveModal] = useState<'expense' | 'sale' | 'refund' | null>(null);
@@ -93,8 +101,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       setCashIn(res.cashIn || 0);
       setCashOut(res.cashOut || 0);
       setRefunds(refundsList);
-    } catch {
-      // keep previous list on transient error
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Failed to load daily cashbook.');
     } finally {
       setLoading(false);
     }
@@ -105,6 +113,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   }, [loadFeed, refreshSignal]);
 
   const openModal = (kind: 'expense' | 'sale' | 'refund') => {
+    setEditingExpenseId(null);
     setActiveModal(kind);
     setAmount('');
     setPaymentMode('cash');
@@ -120,12 +129,45 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setErrorMsg('');
   };
 
-  const handleDeleteRefund = async (id: string) => {
-    setDeletingRefundId(id);
+  const openEditExpense = (entry: CashbookEntry) => {
+    if (!entry.sourceId) return;
+    setEditingExpenseId(entry.sourceId);
+    setActiveModal('expense');
+    setAmount(String(Math.round(entry.amount)));
+    setPaymentMode(entry.paymentMode === 'bank' ? 'bank' : 'cash');
+    const validCat = EXPENSE_CATEGORY_OPTIONS.find((opt) => opt.value === entry.category);
+    setExpenseCategory(validCat ? validCat.value : 'other');
+    setEntryDate(entry.dateKey || dateKey);
+    setNote(entry.note || '');
+    setReceiptImage(entry.receiptImage || '');
+    setErrorMsg('');
+  };
+
+  const handleDeleteExpense = async (sourceId: string) => {
+    setDeletingExpenseId(sourceId);
+    setToastError('');
     try {
-      await deleteRefund(id);
+      await deleteExpense(sourceId);
+      setConfirmDeleteExpenseId(null);
       await onMutated();
       await loadFeed();
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Failed to delete expense.');
+    } finally {
+      setDeletingExpenseId(null);
+    }
+  };
+
+  const handleDeleteRefund = async (id: string) => {
+    setDeletingRefundId(id);
+    setToastError('');
+    try {
+      await deleteRefund(id);
+      setConfirmDeleteRefundId(null);
+      await onMutated();
+      await loadFeed();
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Failed to delete refund.');
     } finally {
       setDeletingRefundId(null);
     }
@@ -161,15 +203,26 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setErrorMsg('');
     try {
       if (activeModal === 'expense') {
-        const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        await addExpense(expId, {
-          dateKey: entryDate,
-          category: expenseCategory,
-          amount: amt,
-          paymentMethod: paymentMode,
-          note: note.trim(),
-          receiptImage,
-        });
+        if (editingExpenseId) {
+          await updateExpense(editingExpenseId, {
+            dateKey: entryDate,
+            category: expenseCategory,
+            amount: amt,
+            paymentMethod: paymentMode,
+            note: note.trim(),
+            receiptImage,
+          });
+        } else {
+          const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          await addExpense(expId, {
+            dateKey: entryDate,
+            category: expenseCategory,
+            amount: amt,
+            paymentMethod: paymentMode,
+            note: note.trim(),
+            receiptImage,
+          });
+        }
       } else if (activeModal === 'sale') {
         await addChannelSale({
           channel: saleChannel,
@@ -190,6 +243,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           dateKey: entryDate,
         });
       }
+      setEditingExpenseId(null);
       setActiveModal(null);
       await onMutated();
       await loadFeed();
@@ -204,6 +258,19 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
   return (
     <div className="bg-white">
+      {toastError && (
+        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
+          <span>{toastError}</span>
+          <button
+            type="button"
+            onClick={() => setToastError('')}
+            className="text-red-500 hover:text-red-700"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* Primary Daily Actions */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 px-4 sm:px-6 py-4 border-b border-gray-100">
         <button
@@ -370,7 +437,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     {entry.receiptImage && (
                       <button
                         type="button"
@@ -393,6 +460,46 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       {isIn ? '+' : '-'}
                       {formatRs(entry.amount)}
                     </p>
+                    {entry.sourceType === 'expense' && entry.sourceId && (
+                      confirmDeleteExpenseId === entry.sourceId ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingExpenseId === entry.sourceId}
+                            onClick={() => void handleDeleteExpense(entry.sourceId)}
+                            className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                          >
+                            {deletingExpenseId === entry.sourceId ? '...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteExpenseId(null)}
+                            className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditExpense(entry)}
+                            aria-label="Edit expense"
+                            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteExpenseId(entry.sourceId)}
+                            aria-label="Delete expense"
+                            className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#DC2626] transition"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
               );
@@ -448,15 +555,35 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                     <span className="text-sm font-extrabold text-amber-700 tabular-nums">
                       -{formatRs(r.amount)}
                     </span>
-                    <button
-                      type="button"
-                      disabled={deletingRefundId === r.id}
-                      onClick={() => void handleDeleteRefund(r.id)}
-                      aria-label={`Delete refund for ${r.customerName}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {confirmDeleteRefundId === r.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={deletingRefundId === r.id}
+                          onClick={() => void handleDeleteRefund(r.id)}
+                          className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                        >
+                          {deletingRefundId === r.id ? '...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRefundId(null)}
+                          className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={deletingRefundId === r.id}
+                        onClick={() => setConfirmDeleteRefundId(r.id)}
+                        aria-label={`Delete refund for ${r.customerName}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -476,7 +603,9 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               <div>
                 <h4 className="text-base font-extrabold text-slate-900">
                   {activeModal === 'expense'
-                    ? 'Add Daily Expense'
+                    ? editingExpenseId
+                      ? 'Edit Expense'
+                      : 'Add Daily Expense'
                     : activeModal === 'sale'
                     ? 'Add Offline / Mandi Sale'
                     : 'Record Refund / Return'}
@@ -491,7 +620,10 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setActiveModal(null)}
+                onClick={() => {
+                  setEditingExpenseId(null);
+                  setActiveModal(null);
+                }}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
                 aria-label="Close"
               >

@@ -96,6 +96,12 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   const [settleError, setSettleError] = useState('');
   const [showReport, setShowReport] = useState(false);
 
+  // Destructive delete confirmations + error banner
+  const [confirmDeleteAllahId, setConfirmDeleteAllahId] = useState<string | null>(null);
+  const [confirmDeleteCapId, setConfirmDeleteCapId] = useState<string | null>(null);
+  const [deletingActionId, setDeletingActionId] = useState<string | null>(null);
+  const [tijoriToastError, setTijoriToastError] = useState('');
+
   const partnerAccounts = workspace?.partnerAccounts ?? [];
   const ownerAccount = useMemo(
     () => partnerAccounts.find((a) => a.role === 'owner') ?? null,
@@ -305,6 +311,19 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
   return (
     <div className="bg-white">
+      {tijoriToastError && (
+        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
+          <span>{tijoriToastError}</span>
+          <button
+            type="button"
+            onClick={() => setTijoriToastError('')}
+            className="text-red-500 hover:text-red-700"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* ================================================================= */}
       {/* SECTION 1: LIVE BUSINESS BALANCES (4 FLAT HAIRLINE ITEMS)         */}
       {/* ================================================================= */}
@@ -464,17 +483,48 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                         {formatRs(entry.amount)}
                       </span>
                       {!isAdd && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteAllahFundEntry(entry.id);
-                            await onRefresh();
-                          }}
-                          className="p-1 text-slate-400 hover:text-[#DC2626]"
-                          aria-label="Delete Sadqah entry"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        confirmDeleteAllahId === entry.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingActionId === entry.id}
+                              onClick={async () => {
+                                setDeletingActionId(entry.id);
+                                setTijoriToastError('');
+                                try {
+                                  await deleteAllahFundEntry(entry.id);
+                                  setConfirmDeleteAllahId(null);
+                                  await onRefresh();
+                                } catch (err) {
+                                  setTijoriToastError(
+                                    err instanceof Error ? err.message : 'Failed to delete Sadqah entry.'
+                                  );
+                                } finally {
+                                  setDeletingActionId(null);
+                                }
+                              }}
+                              className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                            >
+                              {deletingActionId === entry.id ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAllahId(null)}
+                              className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteAllahId(entry.id)}
+                            className="p-1 text-slate-400 hover:text-[#DC2626]"
+                            aria-label="Delete Sadqah entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
@@ -658,17 +708,48 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                         {isOut ? '-' : '+'}
                         {formatRs(tx.amount)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteCapitalTransaction(tx.id);
-                          await onRefresh();
-                        }}
-                        className="p-1 text-slate-400 hover:text-[#DC2626]"
-                        aria-label={`Delete capital transaction for ${tx.title || tx.personName}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {confirmDeleteCapId === tx.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingActionId === tx.id}
+                            onClick={async () => {
+                              setDeletingActionId(tx.id);
+                              setTijoriToastError('');
+                              try {
+                                await deleteCapitalTransaction(tx.id);
+                                setConfirmDeleteCapId(null);
+                                await onRefresh();
+                              } catch (err) {
+                                setTijoriToastError(
+                                  err instanceof Error ? err.message : 'Failed to delete capital transaction.'
+                                );
+                              } finally {
+                                setDeletingActionId(null);
+                              }
+                            }}
+                            className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                          >
+                            {deletingActionId === tx.id ? '...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCapId(null)}
+                            className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCapId(tx.id)}
+                          className="p-1 text-slate-400 hover:text-[#DC2626]"
+                          aria-label={`Delete capital transaction for ${tx.title || tx.personName}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

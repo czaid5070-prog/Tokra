@@ -10,13 +10,19 @@ import {
   Lock,
   MapPin,
   RotateCcw,
+  Search,
   ShoppingBag,
   Sprout,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
-import { changeCustomerPassword, fetchCustomerOrders, fetchOrderById } from '../lib/apiService';
+import {
+  changeCustomerPassword,
+  fetchCustomerOrders,
+  fetchOrderById,
+  trackOrderByNumberAndPhone,
+} from '../lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
 import {
   formatQtyLabel,
@@ -26,6 +32,7 @@ import {
   getTodayDateKey,
   getYesterdayDateKey,
   isOnlinePaymentMethod,
+  normalizePakistaniPhone,
   splitHouseAndLandmark,
 } from '../utils/calculations';
 import { getOrderStatusLabel } from '../utils/labels';
@@ -42,6 +49,7 @@ const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
   pending: 'bg-amber-50 text-amber-800',
   confirmed: 'bg-sky-50 text-sky-800',
   delivered: 'bg-emerald-50 text-[#1B7F4B]',
+  failed: 'bg-red-50 text-red-700',
   cancelled: 'bg-red-50 text-red-700',
 };
 
@@ -88,6 +96,11 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   const { role, user, updateSessionFromAuth } = useAuth();
   const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
   const [serverOrders, setServerOrders] = useState<LocalOrderRecord[]>([]);
+  const [trackedOrders, setTrackedOrders] = useState<LocalOrderRecord[]>([]);
+  const [trackOrderNum, setTrackOrderNum] = useState('');
+  const [trackPhone, setTrackPhone] = useState('');
+  const [trackBusy, setTrackBusy] = useState(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
   const [expandedPaymentIds, setExpandedPaymentIds] = useState<Record<string, boolean>>({});
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -106,7 +119,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
       return;
     }
     let cancelled = false;
-    fetchCustomerOrders()
+    fetchCustomerOrders(true)
       .then((list) => {
         if (!cancelled) setServerOrders(list.map(orderToLocalRecord));
       })
@@ -118,7 +131,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
 
   useEffect(() => {
     const active = orderHistory
-      .filter((o) => o.dateKey >= yesterdayKey && o.status !== 'delivered' && o.status !== 'cancelled')
+      .filter((o) => o.status !== 'delivered' && o.status !== 'cancelled' && o.status !== 'failed')
       .slice(0, 5);
     if (active.length === 0) return;
     let cancelled = false;
@@ -139,19 +152,48 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Strictly display orders from the last 2 days (Today + Yesterday)
+  const handleTrackOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTrackError(null);
+    const numClean = trackOrderNum.trim();
+    const phoneNorm = normalizePakistaniPhone(trackPhone);
+    if (!numClean) {
+      setTrackError('Please enter your order number (e.g. TK-1223-0001).');
+      return;
+    }
+    if (!/^03\d{9}$/.test(phoneNorm)) {
+      setTrackError('Please enter the 11-digit phone number used for this order.');
+      return;
+    }
+    setTrackBusy(true);
+    try {
+      const res = await trackOrderByNumberAndPhone({ orderNumber: numClean, phone: phoneNorm });
+      const rec = orderToLocalRecord(res.order);
+      setTrackedOrders((prev) => [rec, ...prev.filter((o) => o.id !== rec.id)]);
+      setTrackPhone(phoneNorm);
+    } catch (err) {
+      setTrackError(err instanceof Error ? err.message : 'Order not found.');
+    } finally {
+      setTrackBusy(false);
+    }
+  };
+
+  // Combine tracked orders, local orders, and full customer history (including archived summaries beyond 2 days)
   const combinedOrders = useMemo(() => {
     const map = new Map<string, LocalOrderRecord>();
     for (const o of orderHistory) {
-      if (o.dateKey >= yesterdayKey) map.set(o.id, o);
+      map.set(o.id, o);
     }
     for (const o of serverOrders) {
-      if (o.dateKey >= yesterdayKey) map.set(o.id, o);
+      map.set(o.id, o);
+    }
+    for (const o of trackedOrders) {
+      map.set(o.id, o);
     }
     return Array.from(map.values()).sort((a, b) =>
       String(b.createdAtIso || b.dateKey).localeCompare(String(a.createdAtIso || a.dateKey))
     );
-  }, [orderHistory, serverOrders, yesterdayKey]);
+  }, [orderHistory, serverOrders, trackedOrders]);
 
   const togglePaymentDetails = (orderId: string) => {
     setExpandedPaymentIds((prev) => ({
@@ -179,18 +221,58 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
         )}
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">Your Orders</h1>
-          <span className="text-xs font-medium text-gray-500">Showing orders from the last 2 days</span>
+          <span className="text-xs font-medium text-gray-500">Recent &amp; archived order history</span>
         </div>
       </div>
+
+      {/* Guest & Quick Order Tracker (Order # + Phone Verification) */}
+      <form
+        onSubmit={handleTrackOrder}
+        className="py-4 border-b border-gray-100 space-y-2.5"
+        data-testid="guest-order-tracker"
+      >
+        <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+          <Search className="w-3.5 h-3.5 text-[#1B7F4B]" />
+          <span>Track an Order (Guest or Older Order)</span>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input
+            type="text"
+            placeholder="Order # (e.g. TK-1223-0001)"
+            value={trackOrderNum}
+            onChange={(e) => setTrackOrderNum(e.target.value)}
+            className="min-h-[42px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+          />
+          <input
+            type="tel"
+            placeholder="Phone (e.g. 03001234567)"
+            value={trackPhone}
+            onChange={(e) => setTrackPhone(e.target.value)}
+            onBlur={() => {
+              const norm = normalizePakistaniPhone(trackPhone);
+              if (/^03\d{9}$/.test(norm)) setTrackPhone(norm);
+            }}
+            className="min-h-[42px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white px-3 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+          />
+          <button
+            type="submit"
+            disabled={trackBusy}
+            className="min-h-[42px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold transition disabled:opacity-60"
+          >
+            {trackBusy ? 'Searching...' : 'Track'}
+          </button>
+        </div>
+        {trackError && <p className="text-xs font-medium text-red-600">{trackError}</p>}
+      </form>
 
       {combinedOrders.length === 0 ? (
         <div className="py-16 text-center space-y-3">
           <div className="w-14 h-14 rounded-full bg-gray-50 text-gray-300 flex items-center justify-center mx-auto">
             <ShoppingBag className="w-7 h-7" />
           </div>
-          <h2 className="text-base font-bold text-gray-900">No recent orders</h2>
+          <h2 className="text-base font-bold text-gray-900">No orders found yet</h2>
           <p className="text-sm text-gray-500 max-w-xs mx-auto">
-            Orders you place today or yesterday will appear here for quick tracking and reordering.
+            Orders you place will appear here, or use the tracker above with your order number and phone number.
           </p>
           {onBackToShop && (
             <button

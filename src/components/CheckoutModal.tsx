@@ -42,7 +42,9 @@ import {
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
   isOnlinePaymentMethod,
+  isWithinArifwalaDeliveryZone,
   joinHouseAndLandmark,
+  normalizePakistaniPhone,
   resolveDeliverySlotSchedule,
   splitHouseAndLandmark,
 } from '../utils/calculations';
@@ -247,6 +249,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const hasMapPin = lat != null && lng != null;
   const hasWrittenAddress = houseNo.trim().length > 0;
+  const geofenceStatus =
+    lat != null && lng != null ? isWithinArifwalaDeliveryZone(lat, lng) : { inside: true, distanceKm: 0 };
+  const minOrderAmount = Math.max(0, Number(settings.minimumOrderAmount ?? 0));
+  const belowMinimumOrder = minOrderAmount > 0 && summary.subtotal < minOrderAmount;
   const totalDeliveryCharge = summary.deliveryFee + summary.urgentFee;
 
   const handleInlineLogin = async (e: React.FormEvent) => {
@@ -354,9 +360,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
 
     const PHONE_REGEX = /^03\d{9}$/;
-    const phoneClean = customerPhone.replace(/\D/g, '');
+    const phoneClean = normalizePakistaniPhone(customerPhone);
     if (!PHONE_REGEX.test(phoneClean)) {
-      setErrorMsg('Please enter a valid 11-digit mobile number starting with 03 (e.g. 03001234567).');
+      setErrorMsg('Please enter a valid 11-digit mobile number (e.g. 03001234567 or +923001234567).');
+      return;
+    }
+    if (phoneClean !== customerPhone) {
+      setCustomerPhone(phoneClean);
+    }
+
+    if (belowMinimumOrder) {
+      setErrorMsg(
+        `Minimum order amount is ${formatRs(minOrderAmount)}. Please add ${formatRs(
+          minOrderAmount - summary.subtotal
+        )} more to place your order.`
+      );
+      return;
+    }
+
+    if (hasMapPin && !geofenceStatus.inside) {
+      setErrorMsg(
+        `Selected map pin is ${geofenceStatus.distanceKm} km from Arifwala — outside our 15 km Arifwala delivery area.`
+      );
       return;
     }
 
@@ -845,11 +870,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               <span>Urgent</span>
                             </span>
                             <span className="text-[10px] sm:text-[11px] font-bold text-amber-800 tabular-nums shrink-0">
-                              {formatRs(
-                                (settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
-                                  ? 0
-                                  : standardFee) + urgentFeeAmount
-                              )}
+                              {urgentFeeAmount === 0 ? 'FREE' : formatRs(urgentFeeAmount)}
                             </span>
                           </div>
                           <span className="text-[10px] sm:text-[11px] text-amber-900/80 whitespace-nowrap">
@@ -1345,6 +1366,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       className="flex justify-center"
                     />
 
+                    {hasMapPin && !geofenceStatus.inside && (
+                      <div
+                        role="alert"
+                        className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700"
+                      >
+                        Selected map pin is {geofenceStatus.distanceKm} km from Arifwala — outside our 15 km Arifwala delivery area. Please move the pin inside Arifwala.
+                      </div>
+                    )}
+
+                    {belowMinimumOrder && (
+                      <div
+                        role="status"
+                        className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900"
+                      >
+                        Minimum order is {formatRs(minOrderAmount)}. Add {formatRs(minOrderAmount - summary.subtotal)} more to place your order.
+                      </div>
+                    )}
+
                     {errorMsg && (
                       <div
                         role="alert"
@@ -1356,7 +1395,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                     <button
                       type="submit"
-                      disabled={submitting}
+                      disabled={submitting || belowMinimumOrder || (hasMapPin && !geofenceStatus.inside)}
                       className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition disabled:opacity-60 shadow-md"
                     >
                       {submitting ? 'Placing Order...' : `Place Order · ${formatRs(summary.total)}`}
@@ -1378,9 +1417,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           rel="noopener noreferrer"
           aria-label="Help on WhatsApp"
           title="Help on WhatsApp"
-          className="fixed bottom-5 right-5 z-[60] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-xl flex items-center justify-center transition-transform active:scale-95"
+          className="fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-[60] w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-xl flex items-center justify-center transition-transform active:scale-95"
         >
-          <MessageCircle className="w-7 h-7 fill-current" />
+          <MessageCircle className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
         </a>
       )}
     </div>

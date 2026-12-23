@@ -61,11 +61,54 @@ export function generateOrderNumber(date: Date = new Date()): string {
   return `TK-${mm}${dd}-${rand}`;
 }
 
-export function sanitizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.startsWith('0092')) return digits.slice(2);
-  if (digits.startsWith('03') && digits.length === 11) return `92${digits.slice(1)}`;
+export function normalizePakistaniPhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0092') && digits.length === 14 && digits[4] === '3') {
+    return `0${digits.slice(4)}`;
+  }
+  if (digits.startsWith('92') && digits.length === 12 && digits[2] === '3') {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.startsWith('3') && digits.length === 10) {
+    return `0${digits}`;
+  }
+  if (digits.startsWith('03') && digits.length === 11) {
+    return digits;
+  }
   return digits;
+}
+
+export function sanitizePhone(raw: string): string {
+  const normalized = normalizePakistaniPhone(raw);
+  if (normalized.startsWith('03') && normalized.length === 11) return `92${normalized.slice(1)}`;
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('0092')) return digits.slice(2);
+  return digits;
+}
+
+export const ARIFWALA_CENTER = { lat: 30.2906, lng: 73.0652 } as const;
+export const ARIFWALA_MAX_DELIVERY_RADIUS_KM = 15;
+
+export function calculateDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(2));
+}
+
+export function isWithinArifwalaDeliveryZone(
+  lat: number,
+  lng: number,
+  maxRadiusKm: number = ARIFWALA_MAX_DELIVERY_RADIUS_KM
+): { inside: boolean; distanceKm: number } {
+  const distanceKm = calculateDistanceKm(ARIFWALA_CENTER.lat, ARIFWALA_CENTER.lng, lat, lng);
+  return { inside: distanceKm <= maxRadiusKm, distanceKm };
 }
 
 export function formatRs(amount: number): string {
@@ -117,8 +160,13 @@ export function calculateCartTotals(
     }));
 
   const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  // Urgent delivery charges the urgent fee directly instead of stacking standard + urgent fees together.
   const appliedDeliveryFee =
-    subtotal === 0 ? 0 : freeDeliveryAbove > 0 && subtotal >= freeDeliveryAbove ? 0 : Math.max(0, deliveryFee);
+    subtotal === 0 || isUrgent
+      ? 0
+      : freeDeliveryAbove > 0 && subtotal >= freeDeliveryAbove
+      ? 0
+      : Math.max(0, deliveryFee);
   const appliedUrgentFee = subtotal === 0 || !isUrgent ? 0 : Math.max(0, urgentDeliveryFee);
   return {
     items,

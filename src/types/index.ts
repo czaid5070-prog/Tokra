@@ -2,7 +2,7 @@
 export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal' | 'fruits';
 export type ProductUnit = 'kg' | 'dozen' | 'bunch';
 export type DeliverySlot = 'morning' | 'evening' | 'urgent';
-export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'cancelled';
+export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'failed' | 'cancelled';
 export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
 export type PaymentStatus = 'pending' | 'pending_verification' | 'paid' | 'credit';
 export type PaymentCollectedMethod = 'cash' | 'online_bank' | 'udhaar' | '';
@@ -93,11 +93,25 @@ export interface Order {
   isUrgent: boolean;
   urgentFee: number;
   status: OrderStatus;
+  failedReason?: string;
+  riderSettledAt?: string | null;
   riderId: string;
   riderName: string;
   dateKey: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface RiderCashSettlement {
+  id: string;
+  riderId: string;
+  riderName: string;
+  amount: number;
+  dateKey: string;
+  orderIds: string[];
+  note: string;
+  settledBy: string;
+  createdAt?: string;
 }
 
 export interface ArchivedOrdersDay {
@@ -562,6 +576,7 @@ export interface BusinessSettings {
   deliveryFee: number;
   standardDeliveryFee: number;
   freeDeliveryAbove: number;
+  minimumOrderAmount?: number;
   urgentDeliveryFee: number;
   onlinePaymentEnabled: boolean;
   onlinePaymentMode: OnlinePaymentMode;

@@ -1,13 +1,16 @@
-// v6 - English-only Admin Riders
-import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Pencil, Plus, Save, Trash2, UserCheck, UserX, X } from 'lucide-react';
+// v7 - English-only Admin Riders with Cash Settlement Tracking
+import React, { useCallback, useEffect, useState } from 'react';
+import { Eye, EyeOff, KeyRound, Pencil, Plus, Save, Trash2, UserCheck, UserX, Wallet, X } from 'lucide-react';
 import {
   ApiError,
   createRiderAccount,
   deleteRiderProfile,
+  fetchAdminRiderSettlements,
+  settleRiderCash,
   updateRiderAccount,
 } from '../../lib/apiService';
 import type { Rider } from '../../types';
+import { formatRs } from '../../utils/labels';
 
 interface AdminRidersProps {
   riders: Rider[];
@@ -26,6 +29,10 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
   const [creating, setCreating] = useState(false);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+  const [confirmSettleUid, setConfirmSettleUid] = useState<string | null>(null);
+  const [unsettledByRider, setUnsettledByRider] = useState<
+    Record<string, { unsettledCashTotal: number; orderCount: number }>
+  >({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -36,6 +43,42 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
   const [editPassword, setEditPassword] = useState('');
   const [showEditPwd, setShowEditPwd] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const loadSettlements = useCallback(async () => {
+    try {
+      const data = await fetchAdminRiderSettlements();
+      const map: Record<string, { unsettledCashTotal: number; orderCount: number }> = {};
+      for (const row of data.unsettledByRider || []) {
+        map[row.riderId] = {
+          unsettledCashTotal: row.unsettledCashTotal,
+          orderCount: row.orderCount,
+        };
+      }
+      setUnsettledByRider(map);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSettlements();
+  }, [loadSettlements, riders.length]);
+
+  const handleSettleCash = async (rider: Rider) => {
+    setBusyUid(rider.uid);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await settleRiderCash(rider.uid);
+      setConfirmSettleUid(null);
+      setSuccessMsg(`Settled ${formatRs(res.settlement.amount)} cash from ${rider.name}.`);
+      await loadSettlements();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to settle rider cash.');
+    } finally {
+      setBusyUid(null);
+    }
+  };
 
   const handleCreateRider = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -384,6 +427,46 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
                     </p>
                   </div>
                 </div>
+
+                {unsettledByRider[r.uid] && unsettledByRider[r.uid].unsettledCashTotal > 0 && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 tabular-nums">
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Cash in Hand: {formatRs(unsettledByRider[r.uid].unsettledCashTotal)} (
+                        {unsettledByRider[r.uid].orderCount})
+                      </span>
+                    </span>
+                    {confirmSettleUid === r.uid ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSettleCash(r)}
+                          className="min-h-[28px] px-2.5 rounded-lg bg-[#1B7F4B] text-white text-[11px] font-bold"
+                        >
+                          Confirm Settled
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmSettleUid(null)}
+                          className="min-h-[28px] px-2 rounded-lg bg-white border border-amber-200 text-[11px] font-semibold text-amber-900"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setConfirmSettleUid(r.uid)}
+                        className="min-h-[28px] px-2.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-[11px] font-bold"
+                      >
+                        Settle Cash
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100">
                   <button

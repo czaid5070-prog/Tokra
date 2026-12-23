@@ -40,6 +40,8 @@ export function getOrderStatusLabel(status: OrderStatus): string {
       return 'Confirmed';
     case 'delivered':
       return 'Delivered';
+    case 'failed':
+      return 'Failed Delivery';
     case 'cancelled':
       return 'Cancelled';
     default:

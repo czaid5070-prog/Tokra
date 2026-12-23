@@ -5,6 +5,7 @@ import { CustomerStorefront, type StorefrontViewMode } from './components/Custom
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
+import { OfflineIndicator, PWAInstallBanner } from './components/PWAInstallBanner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import {
@@ -320,6 +321,8 @@ function AppContent() {
         )}
       </header>
 
+      <OfflineIndicator />
+
       {/* Slide-out navigation drawer: Admin menu OR Customer/Guest clean storefront menu */}
       {menuOpen && (
         <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label="Navigation Menu">
@@ -414,18 +417,20 @@ function AppContent() {
                   Fruits
                 </button>
 
-                {isCustomerLoggedIn && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigateTo('/history', { name: 'history' });
-                    }}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
-                  >
-                    Your Orders
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateTo('/history', { name: 'history' });
+                  }}
+                  className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
+                    route.name === 'history'
+                      ? 'bg-emerald-50 text-[#1B7F4B] border-s-4 border-s-[#1B7F4B]'
+                      : 'text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B]'
+                  }`}
+                >
+                  {isCustomerLoggedIn ? 'Your Orders' : 'Track / Your Orders'}
+                </button>
 
                 <button
                   type="button"
@@ -481,15 +486,20 @@ function AppContent() {
         }
       >
         {route.name === 'shop' && (
-          <CustomerStorefront
-            products={products}
-            settings={settings}
-            productsLoading={loadingProducts}
-            viewMode={storefrontView}
-            onChangeViewMode={setStorefrontView}
-            searchQuery={searchQuery}
-            onClearSearch={() => setSearchQuery('')}
-          />
+          <>
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3">
+              <PWAInstallBanner />
+            </div>
+            <CustomerStorefront
+              products={products}
+              settings={settings}
+              productsLoading={loadingProducts}
+              viewMode={storefrontView}
+              onChangeViewMode={setStorefrontView}
+              searchQuery={searchQuery}
+              onClearSearch={() => setSearchQuery('')}
+            />
+          </>
         )}
 
         {route.name === 'reviews' && (

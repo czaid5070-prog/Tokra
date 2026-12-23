@@ -1,6 +1,7 @@
 // v5 - Tokra Rider Panel (No colonies, simplified statuses & 2 payment methods, PWA Web Audio alerts)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Banknote,
   Bell,
   BellRing,
@@ -15,15 +16,18 @@ import {
   Truck,
   Volume2,
   VolumeX,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   fetchRiderAssignedOrders,
+  fetchRiderSettlements,
   riderCompleteDelivery,
+  riderMarkFailedDelivery,
 } from '../lib/apiService';
-import type { Order, PaymentCollectedMethod } from '../types';
+import type { Order, PaymentCollectedMethod, RiderCashSettlement } from '../types';
 import {
   buildGoogleMapsUrl,
   formatQtyLabel,
@@ -44,6 +48,13 @@ import {
   unlockOrderAlertAudio,
 } from '../utils/notifications';
 
+const FAILED_DELIVERY_REASONS = [
+  'Customer unreachable / phone off',
+  'Wrong or incomplete address',
+  'Customer refused order',
+  'House / shop gate closed',
+];
+
 export const RiderPanel: React.FC = () => {
   const { user, riderProfile, signOut } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -55,6 +66,13 @@ export const RiderPanel: React.FC = () => {
     method: Exclude<PaymentCollectedMethod, ''>;
   } | null>(null);
   const [collectionNote, setCollectionNote] = useState('');
+  const [verifiedTxnId, setVerifiedTxnId] = useState('');
+  const [failedOrderId, setFailedOrderId] = useState<string | null>(null);
+  const [failedReason, setFailedReason] = useState(FAILED_DELIVERY_REASONS[0]);
+  const [unsettledCashTotal, setUnsettledCashTotal] = useState(0);
+  const [unsettledCashCount, setUnsettledCashCount] = useState(0);
+  const [settlements, setSettlements] = useState<RiderCashSettlement[]>([]);
+  const [showSettlementHistory, setShowSettlementHistory] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -68,6 +86,34 @@ export const RiderPanel: React.FC = () => {
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     getBrowserNotificationPermission()
   );
+
+  // Keep Screen Awake during active shifts when Wake Lock API is available
+  useEffect(() => {
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const requestWakeLock = async () => {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release?: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && document.visibilityState === 'visible') {
+          sentinel = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake Lock not supported or blocked
+      }
+    };
+    void requestWakeLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     if (muted) return;
@@ -124,6 +170,18 @@ export const RiderPanel: React.FC = () => {
 
   const userUid = user?.uid ?? null;
 
+  const loadSettlements = useCallback(async () => {
+    if (!userUid) return;
+    try {
+      const data = await fetchRiderSettlements();
+      setUnsettledCashTotal(data.unsettledCashTotal || 0);
+      setUnsettledCashCount(data.unsettledOrders?.length || 0);
+      setSettlements(data.settlements || []);
+    } catch {
+      // non-fatal
+    }
+  }, [userUid]);
+
   const loadDeliveries = useCallback(
     async (isBackground = false) => {
       if (!userUid || inFlightRef.current) return;
@@ -134,6 +192,7 @@ export const RiderPanel: React.FC = () => {
       try {
         const list = await fetchRiderAssignedOrders(userUid);
         setOrders(list);
+        void loadSettlements();
 
         if (knownOrderIdsRef.current === null) {
           knownOrderIdsRef.current = new Set(list.map((o) => o.id));
@@ -169,39 +228,43 @@ export const RiderPanel: React.FC = () => {
         setRefreshing(false);
       }
     },
-    [userUid]
+    [userUid, loadSettlements]
   );
 
+  // Reliable foreground + background polling & immediate wake/visibility/online reconnect
   useEffect(() => {
     void loadDeliveries(false);
 
     let timer: number | null = null;
-
     const scheduleNext = () => {
       if (timer) window.clearInterval(timer);
+      const intervalMs = document.visibilityState === 'visible' ? 25_000 : 60_000;
       timer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') {
+        if (navigator.onLine !== false) {
           void loadDeliveries(true);
         }
-      }, 35_000);
+      }, intervalMs);
     };
 
-    const handleVisibilityChange = () => {
+    const handleWakeReconnect = () => {
       if (document.visibilityState === 'visible') {
         void loadDeliveries(true);
-        scheduleNext();
-      } else if (timer) {
-        window.clearInterval(timer);
-        timer = null;
       }
+      scheduleNext();
     };
 
     scheduleNext();
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('visibilitychange', handleWakeReconnect);
+    window.addEventListener('focus', handleWakeReconnect);
+    window.addEventListener('pageshow', handleWakeReconnect);
+    window.addEventListener('online', handleWakeReconnect);
 
     return () => {
       if (timer) window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', handleWakeReconnect);
+      window.removeEventListener('focus', handleWakeReconnect);
+      window.removeEventListener('pageshow', handleWakeReconnect);
+      window.removeEventListener('online', handleWakeReconnect);
     };
   }, [loadDeliveries]);
 
@@ -210,6 +273,7 @@ export const RiderPanel: React.FC = () => {
     [orders]
   );
   const completedDeliveries = useMemo(() => orders.filter((o) => o.status === 'delivered'), [orders]);
+  const failedDeliveries = useMemo(() => orders.filter((o) => o.status === 'failed'), [orders]);
 
   const sections = useMemo(() => {
     const res: { key: string; title: string; list: Order[] }[] = [];
@@ -220,6 +284,13 @@ export const RiderPanel: React.FC = () => {
         list: activeDeliveries,
       });
     }
+    if (failedDeliveries.length > 0) {
+      res.push({
+        key: 'failed',
+        title: 'Failed Deliveries',
+        list: failedDeliveries,
+      });
+    }
     if (completedDeliveries.length > 0) {
       res.push({
         key: 'completed',
@@ -228,43 +299,72 @@ export const RiderPanel: React.FC = () => {
       });
     }
     return res;
-  }, [activeDeliveries, completedDeliveries]);
+  }, [activeDeliveries, failedDeliveries, completedDeliveries]);
 
   const handleCompleteDelivery = async (
     orderId: string,
     method: Exclude<PaymentCollectedMethod, ''>,
-    note?: string
+    note?: string,
+    txnId?: string
   ) => {
     setUpdatingId(orderId);
     setConfirmMethod(null);
     setErrorMsg(null);
     try {
-      await riderCompleteDelivery(orderId, method, note);
+      const res = await riderCompleteDelivery(orderId, method, note, txnId);
       setCollectionNote('');
+      setVerifiedTxnId('');
       setOrders((prev) =>
         prev.map((o) =>
           o.id === orderId
             ? {
                 ...o,
                 status: 'delivered',
+                failedReason: '',
                 paymentStatus: method === 'udhaar' ? 'credit' : 'paid',
                 paymentMethod: method === 'udhaar' ? 'Credit / Udhaar' : o.paymentMethod,
                 paymentCollectedMethod: method,
                 paymentCollectedNote: note?.trim() || '',
+                transactionId: res.transactionId || txnId?.trim() || o.transactionId,
               }
             : o
         )
       );
+      void loadSettlements();
       if (method === 'cash') {
         setStatusNotice('Delivered · Naqad (Cash) recorded into Galla Cash in Hand.');
       } else if (method === 'online_bank') {
-        setStatusNotice('Delivered · Online / Bank Account payment recorded directly into Business Bank Cash Flow.');
+        setStatusNotice('Delivered · Online / Bank payment verified and recorded into Business Bank.');
       } else {
         setStatusNotice('Delivered · Udhaar (Credit) automatically added to Customer Udhaar Khata.');
       }
       window.setTimeout(() => setStatusNotice(null), 5000);
-    } catch {
-      setErrorMsg('Failed to complete delivery. Please try again.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to complete delivery. Please try again.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleMarkFailedDelivery = async (orderId: string) => {
+    const cleanReason = failedReason.trim();
+    if (cleanReason.length < 3) {
+      setErrorMsg('Please select or enter a reason for failed delivery.');
+      return;
+    }
+    setUpdatingId(orderId);
+    setErrorMsg(null);
+    try {
+      await riderMarkFailedDelivery(orderId, cleanReason);
+      setFailedOrderId(null);
+      setFailedReason(FAILED_DELIVERY_REASONS[0]);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'failed', failedReason: cleanReason } : o))
+      );
+      setStatusNotice('Order marked as Failed Delivery and reported to Admin.');
+      window.setTimeout(() => setStatusNotice(null), 5000);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not mark failed delivery.');
     } finally {
       setUpdatingId(null);
     }
@@ -392,6 +492,49 @@ export const RiderPanel: React.FC = () => {
             <span>Sign Out</span>
           </button>
         </div>
+      </div>
+
+      {/* Rider Cash Settlement Tracking */}
+      <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide">
+                Cash in Hand (Unsettled)
+              </p>
+              <p className="text-lg font-extrabold text-gray-900 tabular-nums leading-tight">
+                {formatRs(unsettledCashTotal)}{' '}
+                <span className="text-xs font-semibold text-stone-500">
+                  ({unsettledCashCount} {unsettledCashCount === 1 ? 'order' : 'orders'})
+                </span>
+              </p>
+            </div>
+          </div>
+          {settlements.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowSettlementHistory((v) => !v)}
+              className="text-xs font-semibold text-[#1B7F4B] hover:underline"
+            >
+              {showSettlementHistory ? 'Hide Settlements' : `Past Settlements (${settlements.length})`}
+            </button>
+          )}
+        </div>
+        {showSettlementHistory && settlements.length > 0 && (
+          <div className="pt-2 border-t border-stone-100 space-y-1.5 text-xs">
+            {settlements.slice(0, 8).map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-stone-700">
+                <span className="truncate">
+                  {s.dateKey} · {s.orderIds.length} orders{s.note ? ` · ${s.note}` : ''}
+                </span>
+                <span className="font-bold text-[#1B7F4B] tabular-nums shrink-0">{formatRs(s.amount)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* New Assigned Delivery Notifications */}
@@ -608,7 +751,7 @@ export const RiderPanel: React.FC = () => {
                           </a>
                         </div>
 
-                        {/* 3-Option Delivery Payment Collection (Active orders) OR Recorded Badge (Delivered) */}
+                        {/* 3-Option Delivery Payment Collection (Active orders) OR Recorded Badge (Delivered / Failed) */}
                         {isDelivered ? (
                           <div className="rounded-xl bg-gray-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span className="inline-flex items-center gap-1.5 font-bold text-gray-700">
@@ -617,12 +760,23 @@ export const RiderPanel: React.FC = () => {
                             </span>
                             <span className="font-semibold text-gray-600">
                               {order.paymentCollectedMethod === 'online_bank'
-                                ? 'Online / Bank Account (Account Mein Aaya)'
+                                ? 'Online / Bank Account'
                                 : order.paymentCollectedMethod === 'udhaar' || order.paymentStatus === 'credit'
                                 ? 'Udhaar (Customer Credit)'
                                 : 'Naqad (Cash Collected)'}
+                              {order.transactionId ? ` · Txn: ${order.transactionId}` : ''}
                               {order.paymentCollectedNote ? ` · ${order.paymentCollectedNote}` : ''}
                             </span>
+                          </div>
+                        ) : order.status === 'failed' ? (
+                          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 space-y-1 text-xs text-red-800">
+                            <div className="flex items-center gap-1.5 font-bold">
+                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                              <span>Failed Delivery</span>
+                            </div>
+                            {order.failedReason && (
+                              <p className="text-red-700">Reason: {order.failedReason}</p>
+                            )}
                           </div>
                         ) : (
                           <div className="rounded-2xl bg-[#FAF9F6] border border-stone-200 p-3 space-y-2.5">
@@ -648,21 +802,41 @@ export const RiderPanel: React.FC = () => {
                                     : `Confirm ${formatRs(order.total)} delivered on Udhaar to ${order.customerName}?`}
                                 </p>
                                 {confirmMethod.method === 'online_bank' && (
-                                  <input
-                                    type="text"
-                                    maxLength={120}
-                                    value={collectionNote}
-                                    onChange={(e) => setCollectionNote(e.target.value)}
-                                    placeholder="Optional bank transfer reference"
-                                    className="w-full min-h-[38px] rounded-lg border border-sky-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                                  />
+                                  <div className="space-y-2">
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-sky-900 mb-1">
+                                        Verify Online Transaction ID / Reference #
+                                      </label>
+                                      <input
+                                        type="text"
+                                        maxLength={64}
+                                        value={verifiedTxnId}
+                                        onChange={(e) => setVerifiedTxnId(e.target.value)}
+                                        placeholder="Enter or confirm EasyPaisa / JazzCash / Bank Txn ID"
+                                        className="w-full min-h-[38px] rounded-lg border border-sky-200 bg-white px-3 text-xs font-mono text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                      />
+                                    </div>
+                                    <input
+                                      type="text"
+                                      maxLength={120}
+                                      value={collectionNote}
+                                      onChange={(e) => setCollectionNote(e.target.value)}
+                                      placeholder="Optional note (e.g. sender name or bank)"
+                                      className="w-full min-h-[38px] rounded-lg border border-sky-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                    />
+                                  </div>
                                 )}
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
                                     disabled={updatingId === order.id}
                                     onClick={() =>
-                                      void handleCompleteDelivery(order.id, confirmMethod.method, collectionNote)
+                                      void handleCompleteDelivery(
+                                        order.id,
+                                        confirmMethod.method,
+                                        collectionNote,
+                                        verifiedTxnId
+                                      )
                                     }
                                     className={`flex-1 min-h-[38px] px-3 rounded-lg text-white text-xs font-bold disabled:opacity-60 ${
                                       confirmMethod.method === 'cash'
@@ -679,6 +853,7 @@ export const RiderPanel: React.FC = () => {
                                     onClick={() => {
                                       setConfirmMethod(null);
                                       setCollectionNote('');
+                                      setVerifiedTxnId('');
                                     }}
                                     className="min-h-[38px] px-3 rounded-lg bg-white text-gray-700 text-xs font-semibold hover:bg-gray-100 border border-gray-200"
                                   >
@@ -686,43 +861,111 @@ export const RiderPanel: React.FC = () => {
                                   </button>
                                 </div>
                               </div>
+                            ) : failedOrderId === order.id ? (
+                              <div className="rounded-xl p-3 space-y-2.5 bg-red-50 border border-red-200">
+                                <p className="text-xs font-bold text-red-900">
+                                  Mark Order #{order.orderNumber} as Failed Delivery
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {FAILED_DELIVERY_REASONS.map((r) => (
+                                    <button
+                                      key={r}
+                                      type="button"
+                                      onClick={() => setFailedReason(r)}
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                                        failedReason === r
+                                          ? 'bg-red-700 text-white border-red-700'
+                                          : 'bg-white text-red-800 border-red-200 hover:bg-red-100'
+                                      }`}
+                                    >
+                                      {r}
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="text"
+                                  maxLength={180}
+                                  value={failedReason}
+                                  onChange={(e) => setFailedReason(e.target.value)}
+                                  placeholder="Enter reason for failed delivery"
+                                  className="w-full min-h-[38px] rounded-lg border border-red-200 bg-white px-3 text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+                                />
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === order.id}
+                                    onClick={() => void handleMarkFailedDelivery(order.id)}
+                                    className="flex-1 min-h-[38px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold disabled:opacity-60"
+                                  >
+                                    {updatingId === order.id ? 'Saving...' : 'Confirm Failed Delivery'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFailedOrderId(null)}
+                                    className="min-h-[38px] px-3 rounded-lg bg-white text-gray-700 text-xs font-semibold hover:bg-gray-100 border border-gray-200"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
                             ) : (
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === order.id}
+                                    onClick={() => {
+                                      setCollectionNote('');
+                                      setVerifiedTxnId('');
+                                      setFailedOrderId(null);
+                                      setConfirmMethod({ orderId: order.id, method: 'cash' });
+                                    }}
+                                    className="min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                  >
+                                    <Banknote className="w-4 h-4 shrink-0" />
+                                    <span>Naqad (Cash)</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === order.id}
+                                    onClick={() => {
+                                      setCollectionNote('');
+                                      setVerifiedTxnId(order.transactionId || '');
+                                      setFailedOrderId(null);
+                                      setConfirmMethod({ orderId: order.id, method: 'online_bank' });
+                                    }}
+                                    className="min-h-[44px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                  >
+                                    <Landmark className="w-4 h-4 shrink-0" />
+                                    <span>Online / Bank</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === order.id}
+                                    onClick={() => {
+                                      setCollectionNote('');
+                                      setVerifiedTxnId('');
+                                      setFailedOrderId(null);
+                                      setConfirmMethod({ orderId: order.id, method: 'udhaar' });
+                                    }}
+                                    className="min-h-[44px] rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-950 px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                  >
+                                    <BookOpen className="w-4 h-4 shrink-0" />
+                                    <span>Udhaar (Credit)</span>
+                                  </button>
+                                </div>
                                 <button
                                   type="button"
                                   disabled={updatingId === order.id}
                                   onClick={() => {
-                                    setCollectionNote('');
-                                    setConfirmMethod({ orderId: order.id, method: 'cash' });
+                                    setConfirmMethod(null);
+                                    setFailedReason(FAILED_DELIVERY_REASONS[0]);
+                                    setFailedOrderId(order.id);
                                   }}
-                                  className="min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                                  className="w-full min-h-[38px] rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-700 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
                                 >
-                                  <Banknote className="w-4 h-4 shrink-0" />
-                                  <span>Naqad (Cash)</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={updatingId === order.id}
-                                  onClick={() => {
-                                    setCollectionNote('');
-                                    setConfirmMethod({ orderId: order.id, method: 'online_bank' });
-                                  }}
-                                  className="min-h-[44px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
-                                >
-                                  <Landmark className="w-4 h-4 shrink-0" />
-                                  <span>Online / Bank</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={updatingId === order.id}
-                                  onClick={() => {
-                                    setCollectionNote('');
-                                    setConfirmMethod({ orderId: order.id, method: 'udhaar' });
-                                  }}
-                                  className="min-h-[44px] rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-950 px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-60"
-                                >
-                                  <BookOpen className="w-4 h-4 shrink-0" />
-                                  <span>Udhaar (Credit)</span>
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Failed Delivery</span>
                                 </button>
                               </div>
                             )}
