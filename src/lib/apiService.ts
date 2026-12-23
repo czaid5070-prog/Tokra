@@ -468,21 +468,39 @@ export async function resetCustomerPassword(data: {
   });
 }
 
+export async function forgotChangePassword(data: {
+  username: string;
+  oldPassword?: string;
+  newPassword?: string;
+  turnstileToken?: string;
+}): Promise<{ ok: boolean; routeToAdmin?: boolean; updated?: boolean; username?: string }> {
+  return apiRequest('/api/auth/forgot-change-password', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
 export async function forgotPassword(
-  email: string,
+  payload: string | { phone?: string; email?: string; turnstileToken?: string },
   turnstileToken?: string
 ): Promise<{ ok: boolean; message: string }> {
+  const body =
+    typeof payload === 'string'
+      ? { email: payload, ...(turnstileToken ? { turnstileToken } : {}) }
+      : payload;
   return apiRequest('/api/auth/forgot-password', {
     method: 'POST',
-    body: JSON.stringify({ email, ...(turnstileToken ? { turnstileToken } : {}) }),
+    body: JSON.stringify(body),
   });
 }
 
 export async function resetPasswordWithOtp(data: {
-  email: string;
+  phone?: string;
+  email?: string;
   otp: string;
+  newUsername?: string;
   newPassword: string;
-}): Promise<{ ok: boolean }> {
+}): Promise<{ ok: boolean; username?: string }> {
   return apiRequest('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify(data),
@@ -646,6 +664,7 @@ export async function fetchBusinessSettings(forceFresh = false): Promise<Busines
 export interface CreateOrderResult {
   ok: boolean;
   id: string;
+  orderNumber: string;
   status: string;
   subtotal: number;
   total: number;
@@ -659,7 +678,10 @@ export interface CreateOrderResult {
 
 export async function createOrder(
   orderId: string,
-  payload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> & { turnstileToken?: string }
+  payload: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'updatedAt'> & {
+    orderNumber?: string;
+    turnstileToken?: string;
+  }
 ): Promise<CreateOrderResult> {
   return apiRequest<CreateOrderResult>('/api/orders', {
     method: 'POST',

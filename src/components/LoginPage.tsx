@@ -7,13 +7,11 @@ import {
   Eye,
   EyeOff,
   Lock,
-  MessageCircle,
   ShieldAlert,
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { forgotPassword, resetAdminPassword, resetPasswordWithOtp } from '../lib/apiService';
-import { buildWhatsAppContactUrl } from '../utils/calculations';
+import { forgotChangePassword, forgotPassword, resetAdminPassword, resetPasswordWithOtp } from '../lib/apiService';
 import { TurnstileWidget, getTurnstileSiteKey } from './TurnstileWidget';
 
 interface LoginPageProps {
@@ -24,7 +22,8 @@ interface LoginPageProps {
 type AuthMode =
   | 'login'
   | 'register'
-  | 'forgot_email'
+  | 'forgot_change'
+  | 'forgot_phone'
   | 'forgot_otp'
   | 'admin_reset';
 
@@ -84,7 +83,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
   );
 };
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumber = '' }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const {
     adminConfigured,
     defaultAdminUsername,
@@ -113,9 +112,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  const [resetEmail, setResetEmail] = useState('');
+  const [forgotUsername, setForgotUsername] = useState('');
+  const [forgotOldPassword, setForgotOldPassword] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+
+  const [resetPhone, setResetPhone] = useState('');
   const [resetOtp, setResetOtp] = useState('');
+  const [resetNewUsername, setResetNewUsername] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
 
   const [adminResetUsername, setAdminResetUsername] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -200,6 +206,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
       setErrorMsg('Username must be 3-50 characters (lowercase letters, numbers, _ . -).');
       return;
     }
+    if (!regEmail.trim() || !regEmail.includes('@')) {
+      setErrorMsg('A valid email address is required.');
+      return;
+    }
     if (regPassword.length < 6) {
       setErrorMsg('Password must be at least 6 characters.');
       return;
@@ -227,13 +237,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
     }
   };
 
-  const handleForgotEmailSubmit = async (e: React.FormEvent) => {
+  const handleForgotChangeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    const emailClean = resetEmail.trim().toLowerCase();
-    if (!emailClean || !emailClean.includes('@')) {
-      setErrorMsg('Please enter your registered email address.');
+    const uname = forgotUsername.trim().toLowerCase();
+    if (!uname) {
+      setErrorMsg('Please enter your username.');
+      return;
+    }
+    if (forgotNewPassword && forgotNewPassword !== forgotConfirmPassword) {
+      setErrorMsg('New passwords do not match.');
       return;
     }
     if (getTurnstileSiteKey() && !turnstileToken) {
@@ -242,17 +256,69 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
     }
     setBusy(true);
     try {
-      const res = await forgotPassword(emailClean, turnstileToken || undefined);
+      const res = await forgotChangePassword({
+        username: uname,
+        oldPassword: forgotOldPassword,
+        newPassword: forgotNewPassword,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      });
+      if (res.routeToAdmin) {
+        setAdminResetUsername(uname);
+        setRecoveryCode('');
+        setRecoverySecret('');
+        setAdminNewPassword('');
+        switchMode('admin_reset');
+        return;
+      }
+      setForgotOldPassword('');
+      setForgotNewPassword('');
+      setForgotConfirmPassword('');
+      setUsername(res.username || uname);
+      setPassword('');
+      switchMode('login');
+      setSuccessMsg('Password updated successfully! Please sign in with your new password.');
+    } catch (err) {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotPhoneSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const phoneDigits = resetPhone.replace(/\D/g, '').trim();
+    if (!/^03\d{9}$/.test(phoneDigits)) {
+      setErrorMsg('Please enter a valid 11-digit Pakistani mobile number starting with 03.');
+      return;
+    }
+    if (getTurnstileSiteKey() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification check.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await forgotPassword({
+        phone: phoneDigits,
+        ...(turnstileToken ? { turnstileToken } : {}),
+      });
+      setResetPhone(phoneDigits);
       setResetOtp('');
+      setResetNewUsername('');
       setResetNewPassword('');
+      setResetConfirmPassword('');
       setMode('forgot_otp');
       setSuccessMsg(
-        res.message || 'If an account with that email exists, a 6-digit verification code has been sent.'
+        res.message ||
+          'If an account with that phone number exists, a 6-digit verification code has been sent to its registered email.'
       );
     } catch (err) {
       setTurnstileToken('');
       setTurnstileResetKey((k) => k + 1);
-      setErrorMsg(err instanceof Error ? err.message : 'Could not send reset code.');
+      setErrorMsg(err instanceof Error ? err.message : 'Could not send verification code.');
     } finally {
       setBusy(false);
     }
@@ -263,26 +329,39 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
     setErrorMsg(null);
     setSuccessMsg(null);
     const otpClean = resetOtp.replace(/\D/g, '').trim();
+    const unameClean = resetNewUsername.trim().toLowerCase();
     if (!/^\d{6}$/.test(otpClean)) {
-      setErrorMsg('Please enter the 6-digit verification code sent to your email.');
+      setErrorMsg('Please enter the 6-digit verification code.');
+      return;
+    }
+    if (!USERNAME_PATTERN.test(unameClean)) {
+      setErrorMsg('New username must be 3-50 characters (lowercase letters, numbers, _ . -).');
       return;
     }
     if (resetNewPassword.length < 6) {
       setErrorMsg('New password must be at least 6 characters.');
       return;
     }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setErrorMsg('New passwords do not match.');
+      return;
+    }
     setBusy(true);
     try {
-      await resetPasswordWithOtp({
-        email: resetEmail.trim().toLowerCase(),
+      const res = await resetPasswordWithOtp({
+        phone: resetPhone,
         otp: otpClean,
+        newUsername: unameClean,
         newPassword: resetNewPassword,
       });
       setResetOtp('');
+      setResetNewUsername('');
       setResetNewPassword('');
+      setResetConfirmPassword('');
+      setUsername(res.username || unameClean);
       setPassword('');
       setMode('login');
-      setSuccessMsg('Password reset successfully! You can now sign in with your new password.');
+      setSuccessMsg('Username and password updated! You can now sign in.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired verification code.');
     } finally {
@@ -504,8 +583,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
                     <button
                       type="button"
                       onClick={() => {
-                        setResetEmail('');
-                        switchMode('forgot_email');
+                        setForgotUsername(username.trim().toLowerCase());
+                        setForgotOldPassword('');
+                        setForgotNewPassword('');
+                        setForgotConfirmPassword('');
+                        switchMode('forgot_change');
                       }}
                       className="text-xs font-semibold text-[#15803d] hover:underline"
                     >
@@ -666,32 +748,134 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
               </>
             )}
 
-            {mode === 'forgot_email' && (
+            {mode === 'forgot_change' && (
               <>
                 <div className="space-y-1.5">
                   <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Password</h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Change Password with Old Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    Enter your registered email address to receive a 6-digit verification code.
+                    Enter your username, old password, and a new password to update your account.
                   </p>
                 </div>
 
-                <form onSubmit={handleForgotEmailSubmit} className="space-y-4">
+                <form onSubmit={handleForgotChangeSubmit} className="space-y-3.5">
                   <div>
-                    <label htmlFor="forgot-email-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Registered Email
+                    <label htmlFor="fc-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Username *
                     </label>
                     <input
-                      id="forgot-email-input"
-                      type="email"
-                      autoComplete="email"
+                      id="fc-username"
+                      type="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       required
-                      placeholder="name@example.com"
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                      placeholder="Enter your username"
+                      value={forgotUsername}
+                      onChange={(e) => setForgotUsername(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                    />
+                  </div>
+
+                  <PasswordField
+                    id="fc-old-pass"
+                    label="Old Password"
+                    value={forgotOldPassword}
+                    onChange={setForgotOldPassword}
+                    autoComplete="current-password"
+                    placeholder="Enter your old password"
+                  />
+
+                  <PasswordField
+                    id="fc-new-pass"
+                    label="New Password"
+                    value={forgotNewPassword}
+                    onChange={setForgotNewPassword}
+                    autoComplete="new-password"
+                    minLength={6}
+                    placeholder="At least 6 characters"
+                  />
+
+                  <PasswordField
+                    id="fc-confirm-pass"
+                    label="Confirm New Password"
+                    value={forgotConfirmPassword}
+                    onChange={setForgotConfirmPassword}
+                    autoComplete="new-password"
+                    minLength={6}
+                    placeholder="Re-enter new password"
+                  />
+
+                  <TurnstileWidget
+                    onToken={setTurnstileToken}
+                    resetKey={turnstileResetKey}
+                    className="flex justify-center"
+                  />
+
+                  {errorMsg && (
+                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
+                  >
+                    {busy ? 'Updating...' : 'Update Password'}
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetPhone('');
+                        switchMode('forgot_phone');
+                      }}
+                      className="font-semibold text-[#15803d] hover:underline"
+                    >
+                      Forgot password and username?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchMode('login')}
+                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+
+            {mode === 'forgot_phone' && (
+              <>
+                <div className="space-y-1.5">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Recover Account</h1>
+                  <p className="text-xs text-[#5C665F]">
+                    Enter your registered phone number. We will send a 6-digit verification code to the email on your account.
+                  </p>
+                </div>
+
+                <form onSubmit={handleForgotPhoneSubmit} className="space-y-4">
+                  <div>
+                    <label htmlFor="forgot-phone-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      Registered Phone Number *
+                    </label>
+                    <input
+                      id="forgot-phone-input"
+                      type="tel"
+                      autoComplete="tel"
+                      required
+                      placeholder="03001234567"
+                      value={resetPhone}
+                      onChange={(e) => setResetPhone(e.target.value)}
+                      className="w-full min-h-[46px] rounded-xl border border-stone-300 px-3.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#15803d]"
                     />
                   </div>
 
@@ -715,48 +899,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
                     {busy ? 'Sending Code...' : 'Send 6-Digit Code'}
                   </button>
 
-                  {(() => {
-                    const waBase = buildWhatsAppContactUrl(whatsappNumber);
-                    const waHref = waBase
-                      ? `${waBase}?text=${encodeURIComponent('Hi Tokra, I need help resetting my password (no email on my account).')}`
-                      : null;
-                    return (
-                      <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-2">
-                        <p className="text-[11px] text-[#5C665F]">
-                          Signed up with phone number only (no email)?
-                        </p>
-                        {waHref ? (
-                          <a
-                            href={waHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-2 w-full min-h-[40px] rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-bold transition-colors"
-                          >
-                            <MessageCircle className="w-4 h-4" />
-                            <span>Contact Tokra on WhatsApp to reset password</span>
-                          </a>
-                        ) : (
-                          <p className="text-xs font-semibold text-[#1A201C]">
-                            Please contact Tokra on WhatsApp to reset your password.
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
-
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
                     <button
                       type="button"
-                      onClick={() => {
-                        setAdminResetUsername(defaultAdminUsername || 'admintokra');
-                        setRecoveryCode('');
-                        setRecoverySecret('');
-                        setAdminNewPassword('');
-                        switchMode('admin_reset');
-                      }}
+                      onClick={() => switchMode('forgot_change')}
                       className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
                     >
-                      Admin recovery?
+                      Back
                     </button>
                     <button
                       type="button"
@@ -776,13 +925,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
                   <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#15803d] flex items-center justify-center mb-3">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Enter Verification Code</h1>
+                  <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Username &amp; Password</h1>
                   <p className="text-xs text-[#5C665F]">
-                    Enter the 6-digit code sent to <span className="font-semibold text-[#1A201C]">{resetEmail}</span> and choose a new password.
+                    Enter the 6-digit code sent to your registered email, along with a new username and password.
                   </p>
                 </div>
 
-                <form onSubmit={handleOtpResetSubmit} className="space-y-4">
+                <form onSubmit={handleOtpResetSubmit} className="space-y-3.5">
                   <div>
                     <label htmlFor="otp-code-input" className="block text-xs font-semibold text-[#5C665F] mb-1">
                       6-Digit Verification Code *
@@ -801,11 +950,38 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
                     />
                   </div>
 
+                  <div>
+                    <label htmlFor="otp-new-username" className="block text-xs font-semibold text-[#5C665F] mb-1">
+                      New Username *
+                    </label>
+                    <input
+                      id="otp-new-username"
+                      type="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      required
+                      placeholder="e.g. ali_khan"
+                      value={resetNewUsername}
+                      onChange={(e) => setResetNewUsername(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                    />
+                  </div>
+
                   <PasswordField
                     id="otp-new-pass"
                     label="New Password *"
                     value={resetNewPassword}
                     onChange={setResetNewPassword}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                  />
+
+                  <PasswordField
+                    id="otp-confirm-pass"
+                    label="Confirm New Password *"
+                    value={resetConfirmPassword}
+                    onChange={setResetConfirmPassword}
                     autoComplete="new-password"
                     required
                     minLength={6}
@@ -827,16 +1003,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop, whatsappNumb
                     disabled={busy}
                     className="w-full min-h-[48px] rounded-xl bg-[#15803d] text-white text-sm font-bold hover:bg-[#166534] transition disabled:opacity-60"
                   >
-                    {busy ? 'Resetting Password...' : 'Reset Password'}
+                    {busy ? 'Resetting Account...' : 'Reset Username & Password'}
                   </button>
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 text-xs">
                     <button
                       type="button"
-                      onClick={() => switchMode('forgot_email')}
+                      onClick={() => switchMode('forgot_phone')}
                       className="font-semibold text-[#15803d] hover:underline"
                     >
-                      Resend / Change Email
+                      Resend Code
                     </button>
                     <button
                       type="button"

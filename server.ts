@@ -256,6 +256,9 @@ async function startServer() {
     ADMIN_RECOVERY_SECRET: process.env.ADMIN_RECOVERY_SECRET,
     SETUP_SECRET: process.env.SETUP_SECRET,
     TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+    BREVO_API_KEY: process.env.BREVO_API_KEY,
+    BREVO_FROM_EMAIL: process.env.BREVO_FROM_EMAIL,
+    BREVO_FROM_NAME: process.env.BREVO_FROM_NAME,
     ENVIRONMENT: process.env.ENVIRONMENT,
     NODE_ENV: process.env.NODE_ENV,
   };

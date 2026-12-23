@@ -426,6 +426,7 @@ CREATE TABLE IF NOT EXISTS friday_settlements (
 );
 
 CREATE INDEX IF NOT EXISTS idx_friday_settlements_end ON friday_settlements(period_end DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friday_settlements_period ON friday_settlements(period_start, period_end);
 
 -- Staff Daily Attendance & Working Days Tracking
 CREATE TABLE IF NOT EXISTS staff_attendance (
@@ -583,4 +584,10 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email, created_at DESC);
+
+-- Monthly Sequential Order Number Sequences (YYYY-MM -> last_seq)
+CREATE TABLE IF NOT EXISTS order_sequences (
+  month_key TEXT PRIMARY KEY,
+  last_seq INTEGER NOT NULL
+);
 

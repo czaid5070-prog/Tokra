@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
+  allocateMonthlyOrderNumber,
   archiveOldOrders,
   handleApiRequest,
   isValidGoogleAppsScriptWebhookUrl,
@@ -13,7 +14,13 @@ import {
   type D1ResultLike,
   type WorkerEnv,
 } from './apiHandler';
-import { getTodayDateKey, getYesterdayDateKey } from './utils/calculations';
+import { isSafeImageUrl, resolveClientIp } from './api/security';
+import {
+  calculateStaffEarnedSummary,
+  computeItemWiseProfit,
+  getTodayDateKey,
+  getYesterdayDateKey,
+} from './utils/calculations';
 
 function createTestD1(sqliteDb: DatabaseSync): D1DatabaseLike {
   const createStmt = (sql: string, boundParams: unknown[] = []): D1PreparedStatementLike => ({
@@ -557,82 +564,21 @@ test('Unified /api/login auto-detects admin, rider, and customer; customer signu
   assert.equal(custLogin1.status, 200);
   assert.equal(custLogin1.data.user?.role, 'customer');
 
-  // Customer forgot password fails when any of username/email/phone mismatches
-  const badReset = await handleApiRequest(
+  // Legacy unverified /api/auth/customer-reset-password is disabled (410 Gone)
+  const legacyReset = await handleApiRequest(
     new Request('https://tokra.test/api/auth/customer-reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.46' },
       body: JSON.stringify({
         username: 'sana_tariq',
         email: 'sana@example.com',
-        phone: '03000000000',
-        newPassword: 'ResetPassword2!',
-      }),
-    }),
-    env
-  );
-  assert.equal(badReset.status, 401);
-
-  // Customer forgot password succeeds when all 3 match
-  const okReset = await handleApiRequest(
-    new Request('https://tokra.test/api/auth/customer-reset-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.47' },
-      body: JSON.stringify({
-        username: 'sana_tariq',
-        email: 'sana@example.com',
         phone: '0300-7654321',
         newPassword: 'ResetPassword2!',
       }),
     }),
     env
   );
-  assert.equal(okReset.status, 200);
-
-  const oldPassFail = await loginAs(env, 'sana_tariq', 'InitialPassword1!', '198.51.100.48');
-  assert.equal(oldPassFail.status, 401);
-
-  const newPassOk = await loginAs(env, 'sana_tariq', 'ResetPassword2!', '198.51.100.49');
-  assert.equal(newPassOk.status, 200);
-  assert.equal(newPassOk.data.user?.role, 'customer');
-
-  // Customer "Forgot username?" recovers username + resets password via email + phone
-  const badForgotUser = await handleApiRequest(
-    new Request('https://tokra.test/api/auth/customer-reset-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.50' },
-      body: JSON.stringify({
-        forgotUsername: true,
-        email: 'sana@example.com',
-        phone: '03009999999',
-        newPassword: 'ForgotUserPass3!',
-      }),
-    }),
-    env
-  );
-  assert.equal(badForgotUser.status, 401);
-
-  const okForgotUser = await handleApiRequest(
-    new Request('https://tokra.test/api/auth/customer-reset-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.51' },
-      body: JSON.stringify({
-        forgotUsername: true,
-        email: 'sana@example.com',
-        phone: '0300-7654321',
-        newPassword: 'ForgotUserPass3!',
-      }),
-    }),
-    env
-  );
-  assert.equal(okForgotUser.status, 200);
-  const forgotUserJson = (await okForgotUser.json()) as { ok: boolean; username: string };
-  assert.equal(forgotUserJson.ok, true);
-  assert.equal(forgotUserJson.username, 'sana_tariq');
-
-  const recoveredLogin = await loginAs(env, 'sana_tariq', 'ForgotUserPass3!', '198.51.100.52');
-  assert.equal(recoveredLogin.status, 200);
-  assert.equal(recoveredLogin.data.user?.role, 'customer');
+  assert.equal(legacyReset.status, 410);
 });
 
 test('Admin password change generates 8 one-time recovery codes; /api/auth/admin-reset-password enforces unused code + optional ADMIN_RECOVERY_SECRET', async () => {
@@ -791,10 +737,26 @@ test('Unhandled database errors return sanitized 500 response without leaking in
   assert.equal(body.error, 'Internal server error');
 });
 
-test('Customer can register with username + password without email and update saved profile details', async () => {
+test('Customer registration requires email, username, phone, password and allows updating saved profile details', async () => {
   const { env } = createTestContext();
 
-  // Register without email (as in Checkout "Create an account?")
+  // Register without email is rejected with 400
+  const missingEmailRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.88' },
+      body: JSON.stringify({
+        name: 'Bilal',
+        username: 'bilal_arifwala',
+        phone: '03017778899',
+        password: 'MyPassword123',
+      }),
+    }),
+    env
+  );
+  assert.equal(missingEmailRes.status, 400);
+
+  // Register with required email, username, phone, and password
   const regRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/register', {
       method: 'POST',
@@ -802,6 +764,7 @@ test('Customer can register with username + password without email and update sa
       body: JSON.stringify({
         name: 'Bilal',
         username: 'bilal_arifwala',
+        email: 'bilal.init@example.com',
         phone: '03017778899',
         password: 'MyPassword123',
         houseNo: 'Street 7, Block A, Arifwala',
@@ -1158,6 +1121,7 @@ test('GET /api/customer/orders strictly returns only last 2 days (Today and Yest
       body: JSON.stringify({
         name: 'Tariq Mahmood',
         username: 'tariq_2day',
+        email: 'tariq2day@example.com',
         phone: '03005554433',
         password: 'CustomerPassword123!',
       }),
@@ -1227,6 +1191,7 @@ test('Customer Reviews: public GET without PII, verified-order customer POST, an
       body: JSON.stringify({
         name: 'Sanaullah Khan',
         username: 'sana_reviewer',
+        email: 'sanareviewer@example.com',
         phone: '03007778899',
         password: 'CustomerPassword123!',
       }),
@@ -1251,7 +1216,7 @@ test('Customer Reviews: public GET without PII, verified-order customer POST, an
   );
   assert.equal(noOrderPost.status, 403);
   const noOrderErr = (await noOrderPost.json()) as { error: string };
-  assert.equal(noOrderErr.error, 'Please place at least one order first to share a review.');
+  assert.equal(noOrderErr.error, 'Verified reviews are available after an order has been delivered.');
 
   // 4. Insert a real non-cancelled order for this customer
   sqliteDb
@@ -2378,7 +2343,7 @@ test('Security Audit: Protected admin, rider, and customer routes enforce 401 Un
 });
 
 test('Security Audit: Public checkout and review inputs enforce bounds, date validation, and control-character sanitization', async () => {
-  const { env } = createTestContext();
+  const { sqliteDb, env } = createTestContext();
   const today = getTodayDateKey();
 
   // 1. Absurd future delivery date is rejected with 400
@@ -2439,6 +2404,7 @@ test('Security Audit: Public checkout and review inputs enforce bounds, date val
     env
   );
   assert.equal(validOrderRes.status, 201);
+  sqliteDb.prepare("UPDATE orders SET status = 'delivered' WHERE id = ?").run('ord_SanaReviewOrd123456789');
 
   // Oversized review comment rejected with 400
   const longReview = await handleApiRequest(
@@ -3809,6 +3775,241 @@ test('HTTPS-only product images, optional Turnstile hook, product stock_qty life
   assert.ok(auditJson.logs.some((e) => e.entityType === 'refund' && e.action === 'refund_create'));
   assert.ok(auditJson.logs.some((e) => e.entityType === 'refund' && e.action === 'refund_delete'));
 });
+
+test('Forgot Password Smart Routing: forgot-change-password, phone->Brevo OTP reset (username+password), and change-password', async () => {
+  const { env } = createTestContext({
+    BREVO_API_KEY: 'test-brevo-key',
+    BREVO_FROM_EMAIL: 'noreply@tokra.pk',
+    BREVO_FROM_NAME: 'Tokra Fresh',
+  });
+
+  // 1. Register a customer
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.150' },
+      body: JSON.stringify({
+        name: 'Ayesha Khan',
+        username: 'ayesha_k',
+        email: 'ayesha@example.com',
+        phone: '03001112233',
+        password: 'OldPassword1!',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regJson = (await regRes.json()) as { token: string };
+
+  // 2. Smart routing: admin username routes to admin recovery without exposing hints for unknown users
+  const adminRouteRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/forgot-change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.151' },
+      body: JSON.stringify({ username: 'admintokra' }),
+    }),
+    env
+  );
+  assert.equal(adminRouteRes.status, 200);
+  const adminRouteJson = (await adminRouteRes.json()) as { ok: boolean; routeToAdmin?: boolean };
+  assert.equal(adminRouteJson.routeToAdmin, true);
+
+  const unknownUserRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/forgot-change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.152' },
+      body: JSON.stringify({
+        username: 'nonexistent_user_xyz',
+        oldPassword: 'OldPassword1!',
+        newPassword: 'NewPassword2!',
+      }),
+    }),
+    env
+  );
+  assert.equal(unknownUserRes.status, 401);
+  const unknownJson = (await unknownUserRes.json()) as { routeToAdmin?: boolean };
+  assert.notEqual(unknownJson.routeToAdmin, true);
+
+  // 3. Customer changes password using old password
+  const changeOkRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/forgot-change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.153' },
+      body: JSON.stringify({
+        username: 'ayesha_k',
+        oldPassword: 'OldPassword1!',
+        newPassword: 'ChangedPassword2!',
+      }),
+    }),
+    env
+  );
+  assert.equal(changeOkRes.status, 200);
+
+  // 4. Old token is invalidated (token_version incremented); new login works
+  const meWithOldToken = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${regJson.token}` },
+    }),
+    env
+  );
+  assert.equal(meWithOldToken.status, 401);
+
+  const loginAfterChange = await loginAs(env, 'ayesha_k', 'ChangedPassword2!', '198.51.100.154');
+  assert.equal(loginAfterChange.status, 200);
+
+  // 5. Authenticated /api/customer/change-password
+  const custChangeRes = await handleApiRequest(
+    new Request('https://tokra.test/api/customer/change-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginAfterChange.data.token}`,
+        'cf-connecting-ip': '198.51.100.155',
+      },
+      body: JSON.stringify({
+        currentPassword: 'ChangedPassword2!',
+        newPassword: 'ProfileChanged3!',
+      }),
+    }),
+    env
+  );
+  assert.equal(custChangeRes.status, 200);
+
+  // 6. Phone-only forgot-password -> Brevo OTP -> reset both username and password
+  let capturedOtp = '';
+  let capturedToEmail = '';
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (targetUrl === 'https://api.brevo.com/v3/smtp/email' && init?.body) {
+      const payload = JSON.parse(String(init.body)) as { to: Array<{ email: string }>; htmlContent: string };
+      capturedToEmail = payload.to?.[0]?.email || '';
+      const match = payload.htmlContent.match(/\b(\d{6})\b/);
+      if (match) capturedOtp = match[1];
+      return new Response(JSON.stringify({ messageId: 'msg_test_123' }), { status: 201 });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    const forgotRes = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.156' },
+        body: JSON.stringify({ phone: '0300-1112233' }),
+      }),
+      env
+    );
+    assert.equal(forgotRes.status, 200);
+    assert.equal(capturedToEmail, 'ayesha@example.com');
+    assert.match(capturedOtp, /^\d{6}$/);
+
+    const resetRes = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.157' },
+        body: JSON.stringify({
+          phone: '03001112233',
+          otp: capturedOtp,
+          newUsername: 'ayesha_new',
+          newPassword: 'OtpResetPassword4!',
+        }),
+      }),
+      env
+    );
+    assert.equal(resetRes.status, 200);
+
+    // Old username no longer logs in; new username + new password succeeds
+    const oldUserLogin = await loginAs(env, 'ayesha_k', 'OtpResetPassword4!', '198.51.100.158');
+    assert.equal(oldUserLogin.status, 401);
+    const newUserLogin = await loginAs(env, 'ayesha_new', 'OtpResetPassword4!', '198.51.100.159');
+    assert.equal(newUserLogin.status, 200);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Monthly Sequential Order Numbers (TK-MMDD-XXXX) increment across days and reset on new month', async () => {
+  const { env } = createTestContext();
+  // Ensure schema tables exist
+  await handleApiRequest(new Request('https://tokra.test/api/products'), env);
+
+  const dec23 = new Date('2026-12-23T10:00:00+05:00');
+  const dec24 = new Date('2026-12-24T10:00:00+05:00');
+  const jan01 = new Date('2027-01-01T10:00:00+05:00');
+
+  const n1 = await allocateMonthlyOrderNumber(env.DB, dec23);
+  const n2 = await allocateMonthlyOrderNumber(env.DB, dec23);
+  const n3 = await allocateMonthlyOrderNumber(env.DB, dec24);
+  const n4 = await allocateMonthlyOrderNumber(env.DB, jan01);
+
+  assert.equal(n1, 'TK-1223-0001');
+  assert.equal(n2, 'TK-1223-0002');
+  assert.equal(n3, 'TK-1224-0003');
+  assert.equal(n4, 'TK-0101-0001');
+});
+
+test('Phase 2 fixes: staff 0-day salary = 0, item profit flags estimated cost, SVG blocked, resolveClientIp trusts only cf-connecting-ip', () => {
+  // 1. Staff 0 present days -> 0 salary
+  const zeroSalary = calculateStaffEarnedSummary({
+    payCycle: 'monthly',
+    salaryRate: 30000,
+    presentDays: 0,
+    halfDays: 0,
+    totalPeshgiTaken: 0,
+    salaryAlreadyPaid: 0,
+  });
+  assert.equal(zeroSalary.earnedSalary, 0);
+
+  // 2. Item profit uses OrderItem.costPrice snapshot and flags missing cost as estimated
+  const profitRows = computeItemWiseProfit({
+    orderItemLists: [
+      [
+        {
+          productId: 'prod_snap',
+          nameEn: 'Snap Tomato',
+          unit: 'kg',
+          quantity: 2,
+          pricePerUnit: 100,
+          costPrice: 60,
+          lineTotal: 200,
+        },
+        {
+          productId: 'prod_est',
+          nameEn: 'Est Onion',
+          unit: 'kg',
+          quantity: 1,
+          pricePerUnit: 100,
+          lineTotal: 100,
+        },
+      ],
+    ],
+    purchases: [],
+  });
+  const snapRow = profitRows.find((r) => r.name === 'Snap Tomato');
+  const estRow = profitRows.find((r) => r.name === 'Est Onion');
+  assert.equal(snapRow?.costSource, 'order_snapshot');
+  assert.equal(snapRow?.isEstimatedCost, false);
+  assert.equal(snapRow?.netProfit, 80);
+  assert.equal(estRow?.costSource, 'estimated');
+  assert.equal(estRow?.isEstimatedCost, true);
+
+  // 3. isSafeImageUrl blocks SVG data URLs and .svg links
+  assert.equal(isSafeImageUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+  assert.equal(isSafeImageUrl('https://cdn.example.com/icon.svg'), false);
+  assert.equal(isSafeImageUrl('data:image/png;base64,iVBORw0KGgo='), true);
+
+  // 4. resolveClientIp ignores spoofed headers
+  const spoofedReq = new Request('https://tokra.test/api/login', {
+    headers: {
+      'x-forwarded-for': '1.2.3.4',
+      'true-client-ip': '5.6.7.8',
+      'x-real-ip': '9.10.11.12',
+    },
+  });
+  assert.equal(resolveClientIp(spoofedReq), '127.0.0.1');
+});
+
 
 
 

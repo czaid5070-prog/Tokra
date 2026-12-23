@@ -2,6 +2,9 @@
   "name": "tazasabzi-d1",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
+  "vars": {
+    "ENVIRONMENT": "production"
+  },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",

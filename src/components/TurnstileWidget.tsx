@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 declare global {
   interface Window {
@@ -36,8 +36,27 @@ function loadTurnstileScript(): Promise<void> {
         resolve();
         return;
       }
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load Turnstile')), { once: true });
+      const timeoutId = window.setTimeout(() => {
+        turnstileScriptPromise = null;
+        reject(new Error('Turnstile script load timeout'));
+      }, 10000);
+      existing.addEventListener(
+        'load',
+        () => {
+          window.clearTimeout(timeoutId);
+          resolve();
+        },
+        { once: true }
+      );
+      existing.addEventListener(
+        'error',
+        () => {
+          window.clearTimeout(timeoutId);
+          turnstileScriptPromise = null;
+          reject(new Error('Failed to load Turnstile'));
+        },
+        { once: true }
+      );
       return;
     }
 
@@ -45,8 +64,16 @@ function loadTurnstileScript(): Promise<void> {
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve();
+    const timeoutId = window.setTimeout(() => {
+      turnstileScriptPromise = null;
+      reject(new Error('Turnstile script load timeout'));
+    }, 10000);
+    script.onload = () => {
+      window.clearTimeout(timeoutId);
+      resolve();
+    };
     script.onerror = () => {
+      window.clearTimeout(timeoutId);
       turnstileScriptPromise = null;
       reject(new Error('Failed to load Turnstile'));
     };
@@ -73,11 +100,13 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [localRetry, setLocalRetry] = useState(0);
 
   useEffect(() => {
     if (!siteKey) return;
     let cancelled = false;
-
+    setLoadFailed(false);
     onTokenRef.current('');
 
     loadTurnstileScript()
@@ -95,18 +124,27 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
           sitekey: siteKey,
           theme: 'light',
           callback: (token: string) => {
-            if (!cancelled) onTokenRef.current(token);
+            if (!cancelled) {
+              setLoadFailed(false);
+              onTokenRef.current(token);
+            }
           },
           'expired-callback': () => {
             if (!cancelled) onTokenRef.current('');
           },
           'error-callback': () => {
-            if (!cancelled) onTokenRef.current('');
+            if (!cancelled) {
+              onTokenRef.current('');
+              setLoadFailed(true);
+            }
           },
         });
       })
       .catch(() => {
-        if (!cancelled) onTokenRef.current('');
+        if (!cancelled) {
+          onTokenRef.current('');
+          setLoadFailed(true);
+        }
       });
 
     return () => {
@@ -120,11 +158,27 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
         widgetIdRef.current = null;
       }
     };
-  }, [siteKey, resetKey]);
+  }, [siteKey, resetKey, localRetry]);
 
   if (!siteKey) return null;
 
-  return <div ref={containerRef} className={className} />;
+  return (
+    <div className={className}>
+      <div ref={containerRef} />
+      {loadFailed && (
+        <div className="mt-1.5 text-center text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+          Security check could not load.{' '}
+          <button
+            type="button"
+            onClick={() => setLocalRetry((r) => r + 1)}
+            className="font-bold underline hover:text-amber-900"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default TurnstileWidget;

@@ -65,6 +65,7 @@ export interface OrderItem {
   qty: number; // e.g., 0.25, 0.5, 1, 2 for kg, or 1, 2 for dozen/bunch
   pricePerUnit: number;
   lineTotal: number;
+  costPrice?: number;
 }
 
 export interface Order {
@@ -370,7 +371,8 @@ export interface ItemProfitRow {
   cost: number;
   netProfit: number;
   marginPercent: number;
-  costSource: 'mandi_purchase' | 'estimated';
+  costSource: 'order_snapshot' | 'mandi_purchase' | 'estimated';
+  isEstimatedCost?: boolean;
 }
 
 export interface ChannelComparisonRow {

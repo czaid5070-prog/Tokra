@@ -91,12 +91,16 @@ async function servePlainTextAsset(
 }
 
 export default {
-  async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: CloudflareEnv,
+    ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<Response> {
     const url = new URL(request.url);
     const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
 
     if (url.pathname.startsWith('/api/')) {
-      const apiRes = await handleApiRequest(request, env);
+      const apiRes = await handleApiRequest(request, env, ctx);
       return applySecurityHeaders(apiRes);
     }
 

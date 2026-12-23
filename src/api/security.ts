@@ -53,57 +53,20 @@ export function isLocalOrTestHost(hostname: string): boolean {
   );
 }
 
-export function isProductionRuntime(request: Request, env: WorkerEnv): boolean {
+export function isProductionRuntime(_request: Request, env: WorkerEnv): boolean {
   const envFlag = (env.ENVIRONMENT || env.NODE_ENV || '').trim().toLowerCase();
   if (envFlag === 'production' || envFlag === 'prod') return true;
   if (envFlag === 'test' || envFlag === 'development' || envFlag === 'dev') return false;
-  if (request.headers.get('cf-ray')) return true;
-  try {
-    const host = new URL(request.url).hostname;
-    return !isLocalOrTestHost(host);
-  } catch {
-    return false;
-  }
-}
-
-function quickStableHash(input: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
+  return false;
 }
 
 /**
- * Resolves the client IP for rate limiting without collapsing all production
- * traffic into a single shared 127.0.0.1 bucket if cf-connecting-ip is absent.
+ * Resolves the client IP for rate limiting strictly from Cloudflare's trusted
+ * cf-connecting-ip header (ignoring spoofable forwarding headers and cf-ray).
  */
-export function resolveClientIp(request: Request, env?: WorkerEnv): string {
+export function resolveClientIp(request: Request, _env?: WorkerEnv): string {
   const cfIp = request.headers.get('cf-connecting-ip')?.trim();
   if (cfIp) return cfIp;
-
-  const trueClientIp = request.headers.get('true-client-ip')?.trim();
-  if (trueClientIp) return trueClientIp;
-
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-
-  const prod = env ? isProductionRuntime(request, env) : false;
-  if (prod) {
-    const ray = request.headers.get('cf-ray')?.trim();
-    const ua = request.headers.get('user-agent')?.slice(0, 120) || '';
-    const lang = request.headers.get('accept-language')?.slice(0, 40) || '';
-    const seed = ray || `${ua}|${lang}|${crypto.randomUUID().slice(0, 8)}`;
-    return `unidentified:${quickStableHash(seed)}`;
-  }
-
   return '127.0.0.1';
 }
 
@@ -111,23 +74,30 @@ export function resolveClientIp(request: Request, env?: WorkerEnv): string {
  * Validates product & receipt image URLs:
  * - Allows empty string
  * - Allows validated raster base64 data URLs (png/jpeg/jpg/webp/gif — never SVG)
- * - Allows own-domain relative paths (/...) while blocking protocol-relative (//...)
- * - Allows external HTTPS URLs ONLY (rejects plain http://, javascript:, etc.)
+ * - Allows own-domain relative paths (/...) while blocking protocol-relative (//...) and .svg
+ * - Allows external HTTPS URLs ONLY (rejects plain http://, javascript:, .svg, etc.)
  */
 export function isSafeImageUrl(url: string): boolean {
   if (!url) return true;
   const trimmed = url.trim();
   if (!trimmed) return true;
+  if (/image\/svg\+xml/i.test(trimmed)) {
+    return false;
+  }
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
     return true;
   }
   if (/^\/(?!\/)/.test(trimmed)) {
-    return true;
+    return !/\.svg(\?|#|$)/i.test(trimmed);
   }
   if (trimmed.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed);
-      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+      return (
+        parsed.protocol === 'https:' &&
+        Boolean(parsed.hostname) &&
+        !/\.svg(\?|#|$)/i.test(parsed.pathname)
+      );
     } catch {
       return false;
     }
@@ -147,13 +117,20 @@ export async function sha256HexString(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const MAX_REVOKE_TTL_MS = 24 * 60 * 60 * 1000;
+
 export async function revokeAuthToken(
   db: D1DatabaseLike,
   rawToken: string,
   expiresAtMs: number
 ): Promise<void> {
   const tokenHash = await sha256HexString(rawToken);
-  const exp = Number.isFinite(expiresAtMs) && expiresAtMs > 0 ? Math.floor(expiresAtMs) : Date.now() + 3_600_000;
+  const now = Date.now();
+  const maxExp = now + MAX_REVOKE_TTL_MS;
+  const exp =
+    Number.isFinite(expiresAtMs) && expiresAtMs > now
+      ? Math.min(Math.floor(expiresAtMs), maxExp)
+      : maxExp;
   try {
     await db
       .prepare(
@@ -164,7 +141,7 @@ export async function revokeAuthToken(
       .bind(tokenHash, exp)
       .run();
     // Opportunistically clean up already-expired entries
-    await db.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').bind(Date.now()).run();
+    await db.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').bind(now).run();
   } catch {
     // Do not crash logout if table is unavailable during transient error
   }

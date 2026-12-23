@@ -511,16 +511,23 @@ export const AdminSalesProfit: React.FC = () => {
                         >
                           <div className="col-span-4 min-w-0">
                             <p className="truncate font-bold text-slate-900">{item.name}</p>
-                            {isTopMargin && (
-                              <span className="text-[10px] font-bold text-[#16A34A]">
-                                Top Margin
-                              </span>
-                            )}
-                            {isLowMargin && (
-                              <span className="text-[10px] font-bold text-[#DC2626]">
-                                Low Margin
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isTopMargin && (
+                                <span className="text-[10px] font-bold text-[#16A34A]">
+                                  Top Margin
+                                </span>
+                              )}
+                              {isLowMargin && (
+                                <span className="text-[10px] font-bold text-[#DC2626]">
+                                  Low Margin
+                                </span>
+                              )}
+                              {(item.costSource === 'estimated' || item.isEstimatedCost) && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                                  Est. Cost (72%)
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="col-span-2 text-right font-semibold text-slate-700 tabular-nums">
                             {item.quantitySold} {item.unitLabel}
@@ -565,6 +572,7 @@ export const AdminSalesProfit: React.FC = () => {
                             <p className="text-[11px] text-slate-500 tabular-nums">
                               Sold: {item.quantitySold} {item.unitLabel}
                               {isTopMargin ? ' · Top Margin' : isLowMargin ? ' · Low Margin' : ''}
+                              {item.costSource === 'estimated' || item.isEstimatedCost ? ' · Est. Cost (72%)' : ''}
                             </p>
                           </div>
                           <div className="text-right shrink-0">

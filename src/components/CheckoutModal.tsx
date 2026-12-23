@@ -38,7 +38,6 @@ import {
   calculateCartTotals,
   formatQtyLabel,
   formatRs,
-  generateOrderNumber,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
@@ -369,6 +368,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     if (!user && createAccount) {
       const uname = newUsername.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        setErrorMsg('Please enter a valid email address above to create an account.');
+        return;
+      }
       if (!/^[a-z0-9_.-]{3,50}$/.test(uname)) {
         setErrorMsg('Please enter a valid username (3–50 letters, numbers, or _ . -) to create an account.');
         return;
@@ -386,7 +389,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     setSubmitting(true);
     const orderId = generateUnguessableOrderId();
-    const orderNumber = generateOrderNumber();
     const dateKey = getTodayDateKey();
     const scheduleNow = resolveDeliverySlotSchedule(deliverySlot, new Date());
     const effectiveDeliveryDate = scheduleNow.deliveryDate;
@@ -411,7 +413,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     const paymentStatus: PaymentStatus = activeMethod === 'cod' ? 'pending' : 'pending_verification';
 
     try {
-      // 1. Optional customer account creation (Username + Password only; no email required)
+      if (getTurnstileSiteKey() && !turnstileToken) {
+        setErrorMsg('Please complete the security verification check before placing your order.');
+        setSubmitting(false);
+        return;
+      }
+
+      // 1. Optional customer account creation (Username + Password + Email)
       if (!user && createAccount) {
         await signUpCustomer({
           name: cleanFullName,
@@ -425,9 +433,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         });
       }
 
-      // 2. Submit order to backend D1
+      // 2. Submit order to backend D1 (server assigns sequential TK-MMDD-XXXX orderNumber)
       const serverOrder = await createOrder(orderId, {
-        orderNumber,
         customerName: cleanFullName,
         customerPhone: phoneClean,
         houseNo: effectiveHouseNo,
@@ -472,7 +479,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
       const localRecord: LocalOrderRecord = {
         id: orderId,
-        orderNumber,
+        orderNumber: serverOrder.orderNumber,
         customerName: cleanFullName,
         customerPhone: phoneClean,
         houseNo: effectiveHouseNo,
@@ -1036,7 +1043,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           <div className="rounded-lg bg-[#FAF9F6] border border-stone-200 p-2.5 space-y-2">
                             <p className="text-[11px] text-[#5C665F] flex items-center gap-1.5">
                               <Lock className="w-3 h-3 text-[#1B7F4B] shrink-0" />
-                              <span>Choose a username &amp; password — no email required.</span>
+                              <span>Choose a username &amp; password (email above is required).</span>
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <div>

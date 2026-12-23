@@ -68,6 +68,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const [amount, setAmount] = useState('');
   const [paidNow, setPaidNow] = useState('');
   const [itemName, setItemName] = useState('');
+  const [kgBoughtInput, setKgBoughtInput] = useState('');
+  const [ratePerKgInput, setRatePerKgInput] = useState('');
   const [note, setNote] = useState('');
   const [dateKey, setDateKey] = useState(getTodayDateKey());
   const [paymentMode, setPaymentMode] = useState<PaymentChannel>('cash');
@@ -183,6 +185,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
     setAmount('');
     setPaidNow('');
     setItemName('');
+    setKgBoughtInput('');
+    setRatePerKgInput('');
     setNote('');
     setDateKey(getTodayDateKey());
     setPaymentMode('cash');
@@ -261,12 +265,19 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
         } else {
           const purId = `pur_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const paidNowNum = Math.max(0, Math.min(amt, Math.round(Number(paidNow) || 0)));
+          const parsedKg = Number(kgBoughtInput);
+          const parsedRate = Number(ratePerKgInput);
+          const finalKg = Number.isFinite(parsedKg) && parsedKg > 0 ? Math.round(parsedKg * 100) / 100 : 1;
+          const finalRate =
+            Number.isFinite(parsedRate) && parsedRate > 0
+              ? Math.round(parsedRate)
+              : Math.round(amt / finalKg);
           await addPurchaseAndUpdateSupplier(purId, {
             dateKey,
             productId: '',
             vegetableName: itemName.trim() || 'Mandi Stock',
-            kgBought: 1,
-            ratePerKg: amt,
+            kgBought: finalKg,
+            ratePerKg: finalRate,
             totalAmount: amt,
             supplierId: party.supplier.id,
             supplierName: party.supplier.name,
@@ -546,32 +557,81 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             </div>
 
             {party.kind === 'supplier' && drawerSide === 'got' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Stock / Item Details
-                  </label>
-                  <input
-                    type="text"
-                    value={itemName}
-                    onChange={(e) => setItemName(e.target.value)}
-                    placeholder="e.g. Potato, Onion, Tomato"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
-                  />
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Stock / Item Details
+                    </label>
+                    <input
+                      type="text"
+                      value={itemName}
+                      onChange={(e) => setItemName(e.target.value)}
+                      placeholder="e.g. Potato, Onion, Tomato"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Paid Now (Rs, optional)
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      value={paidNow}
+                      onChange={(e) => setPaidNow(e.target.value)}
+                      placeholder="0 (Full Credit)"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Paid Now (Rs, optional)
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={paidNow}
-                    onChange={(e) => setPaidNow(e.target.value)}
-                    placeholder="0 (Full Credit)"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Quantity (kg)
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0.1}
+                      step="0.1"
+                      value={kgBoughtInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setKgBoughtInput(val);
+                        const kg = Number(val);
+                        const rate = Number(ratePerKgInput);
+                        if (Number.isFinite(kg) && kg > 0 && Number.isFinite(rate) && rate > 0) {
+                          setAmount(String(Math.round(kg * rate)));
+                        }
+                      }}
+                      placeholder="e.g. 50"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Rate / kg (Rs)
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      value={ratePerKgInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRatePerKgInput(val);
+                        const kg = Number(kgBoughtInput);
+                        const rate = Number(val);
+                        if (Number.isFinite(kg) && kg > 0 && Number.isFinite(rate) && rate > 0) {
+                          setAmount(String(Math.round(kg * rate)));
+                        }
+                      }}
+                      placeholder="e.g. 120"
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             )}

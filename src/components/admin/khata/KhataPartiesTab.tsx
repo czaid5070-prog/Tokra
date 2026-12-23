@@ -216,7 +216,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         const id = `cc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         await saveCustomerCredit(id, {
           customerName: newName.trim(),
-          customerPhone: newPhone.trim() || '03000000000',
+          customerPhone: newPhone.trim(),
           channel: 'offline_dukaan',
           amountDue: opening,
           amountPaid: 0,

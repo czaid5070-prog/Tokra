@@ -93,13 +93,23 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       const presentDays = monthRecs.filter((a) => a.status === 'present').length;
       const halfDays = monthRecs.filter((a) => a.status === 'half_day').length;
 
+      const salaryAlreadyPaid = equityPayouts
+        .filter(
+          (ep) =>
+            ep.payoutType === 'salary' &&
+            ep.dateKey.startsWith(monthPrefix) &&
+            (ep.personId === member.id ||
+              ep.personName.trim().toLowerCase() === member.personName.trim().toLowerCase())
+        )
+        .reduce((s, ep) => s + Math.round(ep.amount), 0);
+
       const summary = calculateStaffEarnedSummary({
         salaryRate: member.sharePercentOrSalary,
         payCycle: member.payCycle || 'monthly',
         presentDays,
         halfDays,
         totalPeshgiTaken: openPeshgiTotal,
-        salaryAlreadyPaid: 0,
+        salaryAlreadyPaid,
       });
 
       const lastSalary = equityPayouts.find(

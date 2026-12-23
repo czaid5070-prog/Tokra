@@ -26,16 +26,15 @@ import type {
 } from '../types';
 
 export function getTodayDateKey(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
+  const pkt = new Date(date.getTime() + 5 * 60 * 60 * 1000);
+  const y = pkt.getUTCFullYear();
+  const m = String(pkt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(pkt.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
 export function getYesterdayDateKey(date: Date = new Date()): string {
-  const copy = new Date(date.getTime());
-  copy.setDate(copy.getDate() - 1);
-  return getTodayDateKey(copy);
+  return getTodayDateKey(new Date(date.getTime() - 24 * 60 * 60 * 1000));
 }
 
 export function generateUnguessableOrderId(): string {
@@ -1569,9 +1568,9 @@ export function calculateStaffEarnedSummary(input: {
   if (cycle === 'daily') {
     earnedSalary = Math.round(rate * effectiveDays);
   } else if (cycle === 'weekly') {
-    earnedSalary = effectiveDays > 0 ? Math.round((rate / 7) * effectiveDays) : Math.round(rate);
+    earnedSalary = effectiveDays > 0 ? Math.round((rate / 7) * effectiveDays) : 0;
   } else {
-    earnedSalary = effectiveDays > 0 ? Math.round((rate / 30) * effectiveDays) : Math.round(rate);
+    earnedSalary = effectiveDays > 0 ? Math.round((rate / 30) * effectiveDays) : 0;
   }
 
   const totalPeshgi = Math.max(0, Math.round(Number(input.totalPeshgiTaken) || 0));
@@ -1591,8 +1590,8 @@ export function calculateStaffEarnedSummary(input: {
 
 /**
  * Item-wise profit breakdown for Sales & Profit Analytics Dashboard.
- * Matches sold online order items against average Mandi purchase unit rates (by productId or normalized name);
- * falls back to average period COGS ratio when an item has no direct purchase rate logged.
+ * Uses OrderItem costPrice snapshot when available, then average Mandi purchase unit rates;
+ * flags items that fall back to estimated COGS ratio.
  */
 export function computeItemWiseProfit(input: {
   orderItemLists: ReadonlyArray<
@@ -1605,6 +1604,7 @@ export function computeItemWiseProfit(input: {
       quantity?: number;
       pricePerUnit?: number;
       lineTotal: number;
+      costPrice?: number;
     }>
   >;
   purchases: ReadonlyArray<{
@@ -1625,7 +1625,8 @@ export function computeItemWiseProfit(input: {
   cost: number;
   netProfit: number;
   marginPercent: number;
-  costSource: 'mandi_purchase' | 'estimated';
+  costSource: 'order_snapshot' | 'mandi_purchase' | 'estimated';
+  isEstimatedCost: boolean;
 }> {
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -1647,7 +1648,16 @@ export function computeItemWiseProfit(input: {
 
   const itemMap = new Map<
     string,
-    { productId: string; nameEn: string; nameUr: string; unit: string; qtySold: number; revenue: number }
+    {
+      productId: string;
+      nameEn: string;
+      nameUr: string;
+      unit: string;
+      qtySold: number;
+      revenue: number;
+      snapshotCostSum: number;
+      snapshotQtySum: number;
+    }
   >();
 
   for (const list of input.orderItemLists || []) {
@@ -1660,10 +1670,16 @@ export function computeItemWiseProfit(input: {
         unit: it.unit || 'kg',
         qtySold: 0,
         revenue: 0,
+        snapshotCostSum: 0,
+        snapshotQtySum: 0,
       };
       const itemQty = Number(it.qty ?? it.quantity ?? 0) || 0;
       prev.qtySold += itemQty;
       prev.revenue += Number(it.lineTotal) || 0;
+      if (typeof it.costPrice === 'number' && Number.isFinite(it.costPrice) && it.costPrice > 0 && itemQty > 0) {
+        prev.snapshotCostSum += it.costPrice * itemQty;
+        prev.snapshotQtySum += itemQty;
+      }
       if (!prev.nameUr && it.nameUr) prev.nameUr = it.nameUr;
       itemMap.set(key, prev);
     }
@@ -1681,8 +1697,12 @@ export function computeItemWiseProfit(input: {
         costByKey.get(`name:${norm(row.nameEn)}`);
 
       let cost: number;
-      let costSource: 'mandi_purchase' | 'estimated';
-      if (directCost && directCost.totalQty > 0) {
+      let costSource: 'order_snapshot' | 'mandi_purchase' | 'estimated';
+      if (row.snapshotQtySum > 0) {
+        const avgSnapRate = row.snapshotCostSum / row.snapshotQtySum;
+        cost = Math.round(avgSnapRate * row.qtySold);
+        costSource = 'order_snapshot';
+      } else if (directCost && directCost.totalQty > 0) {
         const avgRate = directCost.totalAmt / directCost.totalQty;
         cost = Math.round(avgRate * row.qtySold);
         costSource = 'mandi_purchase';
@@ -1706,6 +1726,7 @@ export function computeItemWiseProfit(input: {
         netProfit,
         marginPercent,
         costSource,
+        isEstimatedCost: costSource === 'estimated',
       };
     })
     .sort((a, b) => b.netProfit - a.netProfit);
