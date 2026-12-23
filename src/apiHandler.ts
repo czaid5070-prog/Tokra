@@ -4798,6 +4798,50 @@ export async function handleApiRequest(
 
     // ---------- PUBLIC CATALOG & ORDERING ----------
 
+    if (path.startsWith('/api/products/') && path.endsWith('/image') && method === 'GET') {
+      const prodId = decodeURIComponent(path.slice('/api/products/'.length, -'/image'.length)).trim();
+      if (!prodId || prodId.includes('/')) {
+        return errorResponse('Invalid product ID', 400);
+      }
+      const row = await env.DB.prepare('SELECT image_url FROM products WHERE id = ? LIMIT 1')
+        .bind(prodId)
+        .first<{ image_url?: string }>();
+      const rawUrl = String(row?.image_url ?? '').trim();
+      const match = rawUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!match) {
+        return errorResponse('Product image not found', 404);
+      }
+      const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+      const b64 = match[2].replace(/\s+/g, '');
+      const etag = `"pimg-${(await sha256Hex(rawUrl)).slice(0, 16)}"`;
+      if (matchesIfNoneMatch(request.headers.get('If-None-Match'), etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: etag,
+            'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+            'CDN-Cache-Control': 'public, max-age=86400',
+            ...SECURITY_RESPONSE_HEADERS,
+          },
+        });
+      }
+      const binaryStr = atob(b64);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i += 1) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': mimeType,
+          ETag: etag,
+          'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+          'CDN-Cache-Control': 'public, max-age=86400',
+          ...SECURITY_RESPONSE_HEADERS,
+        },
+      });
+    }
+
     if (path === '/api/products' && method === 'GET') {
       const requestedFresh = url.searchParams.get('fresh') === '1';
       const bypassCache = requestedFresh && productsFreshLimiter.allow(`fresh:${resolveClientIp(request, env)}`);
@@ -4872,7 +4916,20 @@ export async function handleApiRequest(
       const res = await env.DB.prepare(
         'SELECT * FROM products ORDER BY sort_order ASC, name_en ASC LIMIT 200'
       ).all();
-      const bodyJson = JSON.stringify({ products: (res.results ?? []).map(mapProductRow) });
+      const mappedProducts = await Promise.all(
+        (res.results ?? []).map(async (row) => {
+          const prod = mapProductRow(row);
+          if (prod.imageUrl && prod.imageUrl.startsWith('data:image/')) {
+            const ver = (await sha256Hex(prod.imageUrl)).slice(0, 12);
+            return {
+              ...prod,
+              imageUrl: `/api/products/${encodeURIComponent(prod.id)}/image?v=${ver}`,
+            };
+          }
+          return prod;
+        })
+      );
+      const bodyJson = JSON.stringify({ products: mappedProducts });
       const etag = `"prod-${(await sha256Hex(bodyJson)).slice(0, 16)}"`;
       productsMemoryCacheByDb.set(env.DB, { etag, bodyJson, expiresAt: now + PUBLIC_CACHE_TTL_MS });
 
@@ -5990,12 +6047,22 @@ export async function handleApiRequest(
             stockQty = Number(parsedStock.toFixed(3));
           }
           const effectiveInStock = stockQty !== null && stockQty <= 0 ? 0 : body.inStock ? 1 : 0;
-          const img = String(body.imageUrl ?? '').trim();
+          let img = String(body.imageUrl ?? '').trim();
           if (img.length > MAX_IMAGE_DATA_LEN) {
             return errorResponse('Product image is too large.');
           }
           if (!isSafeImageUrl(img)) {
             return errorResponse('Invalid image URL format (external URLs must use https://)');
+          }
+          const proxyImagePrefix = `/api/products/${encodeURIComponent(id)}/image`;
+          const rawProxyPrefix = `/api/products/${id}/image`;
+          if (img.startsWith(proxyImagePrefix) || img.startsWith(rawProxyPrefix)) {
+            const existingProd = await env.DB.prepare('SELECT image_url FROM products WHERE id = ? LIMIT 1')
+              .bind(id)
+              .first<{ image_url?: string }>();
+            if (existingProd?.image_url) {
+              img = String(existingProd.image_url);
+            }
           }
           await env.DB.prepare(
             `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, image_url, sort_order, updated_at)
@@ -6183,7 +6250,11 @@ export async function handleApiRequest(
 
       // Orders management with incremental ?since=<iso_timestamp> polling & auto-archival
       if (path === '/api/admin/orders' && method === 'GET') {
-        await maybeArchiveOldOrders(env.DB);
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(maybeArchiveOldOrders(env.DB));
+        } else {
+          await maybeArchiveOldOrders(env.DB);
+        }
 
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
         const status = url.searchParams.get('status')?.trim() || '';

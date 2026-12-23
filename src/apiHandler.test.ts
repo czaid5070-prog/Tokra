@@ -20,6 +20,7 @@ import {
   computeItemWiseProfit,
   getTodayDateKey,
   getYesterdayDateKey,
+  groupCustomerUdhaarKhatas,
 } from './utils/calculations';
 
 function createTestD1(sqliteDb: DatabaseSync): D1DatabaseLike {
@@ -4008,6 +4009,103 @@ test('Phase 2 fixes: staff 0-day salary = 0, item profit flags estimated cost, S
     },
   });
   assert.equal(resolveClientIp(spoofedReq), '127.0.0.1');
+
+  // 5. Separate walk-in ledgers with the same name never merge when using unique walkin_ IDs
+  const walkInGroups = groupCustomerUdhaarKhatas([
+    {
+      id: 'cc_w1',
+      customerName: 'Walk-in Customer',
+      customerPhone: 'walkin_abc123',
+      amountDue: 500,
+      amountPaid: 0,
+      balance: 500,
+      note: 'First walk-in',
+      dateKey: '2026-12-23',
+    },
+    {
+      id: 'cc_w2',
+      customerName: 'Walk-in Customer',
+      customerPhone: 'walkin_def456',
+      amountDue: 300,
+      amountPaid: 0,
+      balance: 300,
+      note: 'Second walk-in',
+      dateKey: '2026-12-23',
+    },
+  ]);
+  assert.equal(walkInGroups.length, 2);
+});
+
+test('GET /api/products strips inline base64 images to /api/products/:id/image and PUT preserves stored image', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.180');
+  assert.equal(adminLogin.status, 200);
+  const adminHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${adminLogin.data.token}`,
+  };
+
+  // 1x1 transparent PNG
+  const tinyPngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  const putRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/prod_b64_img', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        nameEn: 'Fresh Spinach',
+        nameUr: 'پالک',
+        category: 'everyday',
+        pricePerUnit: 80,
+        unit: 'kg',
+        inStock: true,
+        imageUrl: tinyPngDataUrl,
+        sortOrder: 1,
+      }),
+    }),
+    env
+  );
+  assert.equal(putRes.status, 200);
+
+  // Public list JSON returns proxy URL instead of raw base64 blob
+  const listRes = await handleApiRequest(new Request('https://tokra.test/api/products?fresh=1'), env);
+  assert.equal(listRes.status, 200);
+  const listJson = (await listRes.json()) as { products: Array<{ id: string; imageUrl: string }> };
+  const spinach = listJson.products.find((p) => p.id === 'prod_b64_img');
+  assert.ok(spinach);
+  assert.match(spinach.imageUrl, /^\/api\/products\/prod_b64_img\/image\?v=[a-f0-9]{12}$/);
+
+  // Binary image endpoint serves decoded PNG with cache headers
+  const imgRes = await handleApiRequest(new Request(`https://tokra.test${spinach.imageUrl}`), env);
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get('Content-Type'), 'image/png');
+  assert.ok((imgRes.headers.get('Cache-Control') || '').includes('max-age=86400'));
+  const bytes = new Uint8Array(await imgRes.arrayBuffer());
+  assert.equal(bytes[0], 0x89); // PNG magic byte
+
+  // Updating product price while passing back the proxy image URL preserves stored base64 data
+  const updateRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/prod_b64_img', {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        nameEn: 'Fresh Spinach',
+        nameUr: 'پالک',
+        category: 'everyday',
+        pricePerUnit: 90,
+        unit: 'kg',
+        inStock: true,
+        imageUrl: spinach.imageUrl,
+        sortOrder: 1,
+      }),
+    }),
+    env
+  );
+  assert.equal(updateRes.status, 200);
+
+  const imgAfterUpdate = await handleApiRequest(new Request(`https://tokra.test${spinach.imageUrl}`), env);
+  assert.equal(imgAfterUpdate.status, 200);
 });
 
 

@@ -11,6 +11,7 @@ import {
   buildWhatsAppUdhaarReminderUrl,
   getTodayDateKey,
   isPuranaUdhaar,
+  isWalkInCustomerPhone,
 } from '../../../utils/calculations';
 import { formatRs, formatShortDate } from '../../../utils/labels';
 import { saveCustomerCredit, saveSupplier } from '../../../lib/apiService';
@@ -41,7 +42,11 @@ interface CustomerPartyRow {
 }
 
 function normalizePartyKey(phone: string, name: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
+  const trimmed = String(phone || '').trim();
+  if (isWalkInCustomerPhone(trimmed)) {
+    return `walkin:${trimmed.toLowerCase()}`;
+  }
+  const digits = trimmed.replace(/\D/g, '');
   if (digits.length >= 7) return digits.slice(-10);
   return String(name || '').trim().toLowerCase();
 }
@@ -214,9 +219,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
       if (partyKind === 'customers') {
         const opening = Math.max(0, Math.round(Number(newOpeningAmt) || 0));
         const id = `cc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const walkInIdentifier = `walkin_${id.slice(-10)}`;
         await saveCustomerCredit(id, {
           customerName: newName.trim(),
-          customerPhone: newPhone.trim(),
+          customerPhone: newPhone.trim() || walkInIdentifier,
           channel: 'offline_dukaan',
           amountDue: opening,
           amountPaid: 0,
@@ -385,8 +391,9 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             </div>
           ) : (
             filteredCustomers.map((c) => {
+              const isWalkIn = isWalkInCustomerPhone(c.phone);
               const waUrl =
-                c.balance > 0 && c.phone
+                c.balance > 0 && c.phone && !isWalkIn
                   ? buildWhatsAppUdhaarReminderUrl({
                       customerName: c.name,
                       phone: c.phone,
@@ -417,7 +424,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                         )}
                       </div>
                       <p className="truncate text-xs text-slate-500 tabular-nums">
-                        {c.phone || 'No phone'}
+                        {isWalkIn ? 'Walk-in (no phone)' : c.phone || 'No phone'}
                         {c.lastDateKey ? ` · ${formatShortDate(c.lastDateKey)}` : ''}
                       </p>
                     </div>

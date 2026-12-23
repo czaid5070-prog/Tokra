@@ -12,6 +12,7 @@ import {
   buildPartyChatLedger,
   buildWhatsAppUdhaarReminderUrl,
   getTodayDateKey,
+  isWalkInCustomerPhone,
   type PartyChatEntry,
 } from '../../../utils/calculations';
 import {
@@ -172,7 +173,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   }, [party]);
 
   const whatsAppUrl =
-    party.kind === 'customer' && closingBalance > 0 && partyPhone
+    party.kind === 'customer' && closingBalance > 0 && partyPhone && !isWalkInCustomerPhone(partyPhone)
       ? buildWhatsAppUdhaarReminderUrl({
           customerName: partyName,
           phone: partyPhone,
@@ -224,7 +225,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           const creditId = `cc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           await saveCustomerCredit(creditId, {
             customerName: partyName,
-            customerPhone: partyPhone || '0000000000',
+            customerPhone: partyPhone || `walkin_${creditId.slice(-10)}`,
             channel: 'offline_dukaan',
             amountDue: amt,
             amountPaid: 0,
@@ -315,7 +316,9 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           <div className="min-w-0">
             <h3 className="truncate text-sm sm:text-base font-bold text-slate-900">{partyName}</h3>
             <p className="text-xs text-slate-500 tabular-nums">
-              {partyPhone || (party.kind === 'supplier' ? 'Mandi Supplier' : 'Customer')}
+              {isWalkInCustomerPhone(partyPhone)
+                ? 'Walk-in (no phone)'
+                : partyPhone || (party.kind === 'supplier' ? 'Mandi Supplier' : 'Customer')}
             </p>
           </div>
         </div>

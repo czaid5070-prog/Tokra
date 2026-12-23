@@ -1280,8 +1280,16 @@ export interface CustomerKhataGroup {
   history: CustomerKhataTimelineItem[];
 }
 
+export function isWalkInCustomerPhone(phone: string): boolean {
+  return /^walkin_/i.test(String(phone || '').trim());
+}
+
 export function normalizeCustomerKhataKey(phone: string, name: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
+  const trimmed = String(phone || '').trim();
+  if (isWalkInCustomerPhone(trimmed)) {
+    return `walkin:${trimmed.toLowerCase()}`;
+  }
+  const digits = trimmed.replace(/\D/g, '');
   if (digits.length >= 7) return `phone:${digits}`;
   return `name:${String(name || '').trim().toLowerCase()}`;
 }
