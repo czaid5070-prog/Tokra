@@ -37,8 +37,19 @@ const AdminReviews = lazy(() =>
 const AdminCustomersSettings = lazy(() =>
   import('./admin/AdminCustomersSettings').then((m) => ({ default: m.AdminCustomersSettings }))
 );
+const AdminWatchdog = lazy(() =>
+  import('./admin/AdminWatchdog').then((m) => ({ default: m.AdminWatchdog }))
+);
 
-export type AdminTab = 'orders' | 'items' | 'expenses' | 'reports' | 'riders' | 'reviews' | 'settings';
+export type AdminTab =
+  | 'orders'
+  | 'items'
+  | 'expenses'
+  | 'reports'
+  | 'riders'
+  | 'reviews'
+  | 'watchdog'
+  | 'settings';
 
 interface AdminPanelProps {
   activeTab: AdminTab;
@@ -319,6 +330,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     reports: 'Sales & Profit',
     riders: 'Riders',
     reviews: 'Customer Reviews',
+    watchdog: 'Site Health & Security',
     settings: 'Settings',
   };
 
@@ -389,6 +401,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         )}
 
         {activeTab === 'reviews' && <AdminReviews />}
+
+        {activeTab === 'watchdog' && <AdminWatchdog />}
 
         {activeTab === 'settings' && (
           <AdminCustomersSettings

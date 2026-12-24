@@ -1,7 +1,8 @@
 // v6 - Tokra Flat Modern Storefront: full-bleed banner, circular categories, borderless flat ProductCard grid
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Sprout, X } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
+import { sendSessionTelemetryBeacon } from '../lib/apiService';
 import type { BusinessSettings, Product } from '../types';
 import { ProductCard } from './ProductCard';
 
@@ -38,6 +39,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [heroImgError, setHeroImgError] = useState(false);
   const [fruitsCatError, setFruitsCatError] = useState(false);
   const [vegCatError, setVegCatError] = useState(false);
+  const interactedProductIdsRef = useRef<Set<string>>(new Set());
+
+  const handleTrackAndUpdateCart = useCallback(
+    (product: Product, qty: number) => {
+      if (product?.id) {
+        interactedProductIdsRef.current.add(product.id);
+      }
+      addOrUpdateItem(product, qty);
+    },
+    [addOrUpdateItem]
+  );
 
   const sortedProducts = useMemo(() => sortProducts(products), [products]);
   const fruits = useMemo(() => sortedProducts.filter((p) => p.category === 'fruits'), [sortedProducts]);
@@ -72,6 +84,33 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         p.category.toLowerCase().includes(q)
     );
   }, [sortedProducts, fruits, vegetables, q, viewMode]);
+
+  // Once-per-session lightweight telemetry beacon (Navigation Timing page load + viewed/interacted items)
+  useEffect(() => {
+    if (productsLoading || sortedProducts.length === 0) return;
+
+    const flushBeacon = () => {
+      const visibleIds = (viewMode === 'home'
+        ? [...homeVegetables.slice(0, 6), ...homeFruits.slice(0, 4)]
+        : filteredProducts.slice(0, 10)
+      ).map((p) => p.id);
+      const mergedIds = [...Array.from(interactedProductIdsRef.current), ...visibleIds].slice(0, 15);
+      sendSessionTelemetryBeacon(mergedIds);
+    };
+
+    const timer = window.setTimeout(flushBeacon, 2500);
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') {
+        flushBeacon();
+      }
+    };
+    document.addEventListener('visibilitychange', onHidden);
+
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+  }, [productsLoading, sortedProducts.length, viewMode, homeVegetables, homeFruits, filteredProducts]);
 
   const getCartQty = (productId: string) =>
     items.find((i) => i.product.id === productId)?.qty ?? 0;
@@ -126,7 +165,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             key={product.id}
             product={product}
             cartQty={getCartQty(product.id)}
-            onUpdateCart={addOrUpdateItem}
+            onUpdateCart={handleTrackAndUpdateCart}
           />
         ))}
       </div>

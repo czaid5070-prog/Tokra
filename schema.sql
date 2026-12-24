@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS customers (
   total_orders INTEGER NOT NULL DEFAULT 0,
   total_spent REAL NOT NULL DEFAULT 0,
   last_order_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -641,3 +642,50 @@ CREATE INDEX IF NOT EXISTS idx_partner_ledger_date ON partner_ledger_entries(dat
 CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_order_id_unique ON reviews(order_id) WHERE order_id != '';
 
 
+
+-- Daily Website Traffic, Performance & Health Telemetry (keyed by PKT date_key)
+CREATE TABLE IF NOT EXISTS daily_site_metrics (
+  date_key TEXT PRIMARY KEY,
+  unique_visitors INTEGER NOT NULL DEFAULT 0,
+  page_views INTEGER NOT NULL DEFAULT 0,
+  load_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+  load_time_samples INTEGER NOT NULL DEFAULT 0,
+  api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+  api_samples INTEGER NOT NULL DEFAULT 0,
+  server_500_count INTEGER NOT NULL DEFAULT 0,
+  rate_limit_blocks INTEGER NOT NULL DEFAULT 0,
+  top_items_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Daily Salted Visitor Hashes (dedupes unique_visitors without storing raw IP or User-Agent PII; pruned > 2 days)
+CREATE TABLE IF NOT EXISTS daily_visitor_hashes (
+  date_key TEXT NOT NULL,
+  visitor_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (date_key, visitor_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_visitor_hashes_date ON daily_visitor_hashes(date_key);
+
+-- Security & Admin Login Audit Events (pruned > 14 days; never stores passwords, JWTs, OTPs, or API keys)
+CREATE TABLE IF NOT EXISTS security_audit_events (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  date_key TEXT NOT NULL,
+  event_type TEXT NOT NULL, -- 'admin_login_success' | 'admin_login_failed' | 'admin_lockout' | 'customer_lockout' | 'password_reset_requested' | 'server_500'
+  username TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  geo TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_audit_date_type ON security_audit_events(date_key DESC, event_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_audit_type_created ON security_audit_events(event_type, created_at DESC);
+
+-- Emergency Alert Throttle State (enforces max 1 emergency alert per 30 min per event type across isolates)
+CREATE TABLE IF NOT EXISTS watchdog_alert_state (
+  alert_type TEXT PRIMARY KEY,
+  last_sent_at_ms INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

@@ -5315,3 +5315,597 @@ test('Pre-Launch Hardening: Live wallet refunds + sync_wallet=0, non-investor wi
   );
   assert.equal(mutateSettled.status, 409);
 });
+
+test('Watchdog Telemetry Beacon: daily salted visitor deduplication (zero raw PII), Navigation Timing validation, and product view tallies', async () => {
+  const { sqliteDb, env } = createTestContext({
+    SESSION_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  });
+  const today = getTodayDateKey();
+
+  // 1. Visitor A first beacon (valid 1200ms load time + valid & invalid product IDs)
+  const b1 = await handleApiRequest(
+    new Request('https://tokra.test/api/telemetry/beacon', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'cf-connecting-ip': '203.0.113.10',
+        'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8)',
+      },
+      body: JSON.stringify({
+        loadTimeMs: 1200,
+        viewedProductIds: ['tomato', 'potato', 'tomato', '../bad_path', '<script>alert(1)</script>'],
+      }),
+    }),
+    env
+  );
+  assert.equal(b1.status, 200);
+
+  // 2. Visitor A repeat beacon (same IP + UA on same day -> must NOT increment unique_visitors; invalid loadTimeMs ignored)
+  const b2 = await handleApiRequest(
+    new Request('https://tokra.test/api/telemetry/beacon', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'cf-connecting-ip': '203.0.113.10',
+        'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8)',
+      },
+      body: JSON.stringify({
+        loadTimeMs: -500,
+        viewedProductIds: ['tomato'],
+      }),
+    }),
+    env
+  );
+  assert.equal(b2.status, 200);
+
+  // 3. Visitor B beacon (different IP -> increments unique_visitors to 2; 1800ms load time -> avg = 1500ms = 1.5s)
+  const b3 = await handleApiRequest(
+    new Request('https://tokra.test/api/telemetry/beacon', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'cf-connecting-ip': '203.0.113.99',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4)',
+      },
+      body: JSON.stringify({
+        loadTimeMs: 1800,
+        viewedProductIds: ['onion'],
+      }),
+    }),
+    env
+  );
+  assert.equal(b3.status, 200);
+
+  const metricsRow = sqliteDb
+    .prepare('SELECT * FROM daily_site_metrics WHERE date_key = ?')
+    .get(today) as {
+    unique_visitors: number;
+    page_views: number;
+    load_time_sum_ms: number;
+    load_time_samples: number;
+    top_items_json: string;
+  };
+  assert.equal(metricsRow.unique_visitors, 2);
+  assert.equal(metricsRow.page_views, 3);
+  assert.equal(metricsRow.load_time_sum_ms, 3000);
+  assert.equal(metricsRow.load_time_samples, 2);
+
+  const topItems = JSON.parse(metricsRow.top_items_json) as Record<string, number>;
+  assert.equal(topItems.tomato, 2);
+  assert.equal(topItems.potato, 1);
+  assert.equal(topItems.onion, 1);
+  assert.equal(Object.hasOwn(topItems, '../bad_path'), false);
+  assert.equal(Object.hasOwn(topItems, '<script>alert(1)</script>'), false);
+
+  // Ensure raw IP and User-Agent PII are NEVER stored in daily_visitor_hashes
+  const hashRows = sqliteDb.prepare('SELECT visitor_hash FROM daily_visitor_hashes').all() as Array<{
+    visitor_hash: string;
+  }>;
+  assert.equal(hashRows.length, 2);
+  for (const hr of hashRows) {
+    assert.match(hr.visitor_hash, /^[0-9a-f]{32}$/);
+    assert.equal(hr.visitor_hash.includes('203.0.113'), false);
+    assert.equal(hr.visitor_hash.includes('Mozilla'), false);
+  }
+});
+
+test('Watchdog Security Events, Zero-Secret Redaction, Auth Guards & Throttled Emergency Alerts (Admin Lockout + 500 Spike)', async () => {
+  const { sqliteDb, env } = createTestContext({
+    ADMIN_USERNAME: 'admin_lockout_wd',
+    BREVO_API_KEY: 'xkeysib-watchdog-secret-api-key-777',
+    BREVO_FROM_EMAIL: 'sender@tokra.pk',
+    BREVO_FROM_NAME: 'Tokra Watchdog',
+    ADMIN_ALERT_EMAIL: 'owner.alerts@tokra.pk',
+    DISCORD_WEBHOOK_URL: 'https://discord.com/api/webhooks/123456789/tokra_test_hook',
+  });
+
+  // 1. Unauthenticated (401) and non-admin customer (403) cannot access Watchdog endpoints
+  const unauthGet = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report'),
+    env
+  );
+  assert.equal(unauthGet.status, 401);
+
+  const unauthSend = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report/send', { method: 'POST' }),
+    env
+  );
+  assert.equal(unauthSend.status, 401);
+
+  const regCust = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.230' },
+      body: JSON.stringify({
+        name: 'Normal Customer',
+        username: 'norm_cust_wd',
+        phone: '03017778899',
+        email: 'norm.wd@example.com',
+        password: 'CustSecretPassword!1',
+      }),
+    }),
+    env
+  );
+  assert.equal(regCust.status, 201);
+  const custToken = ((await regCust.json()) as { token: string }).token;
+
+  const custForbiddenGet = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report', {
+      headers: { Authorization: `Bearer ${custToken}` },
+    }),
+    env
+  );
+  assert.equal(custForbiddenGet.status, 403);
+
+  const custForbiddenSend = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${custToken}` },
+    }),
+    env
+  );
+  assert.equal(custForbiddenSend.status, 403);
+
+  // Intercept Brevo + Discord calls and verify AbortSignal timeout is always passed
+  const origFetch = globalThis.fetch;
+  const externalCalls: Array<{ url: string; body: string; hasAbortSignal: boolean }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    externalCalls.push({
+      url,
+      body: String(init?.body || ''),
+      hasAbortSignal: Boolean(init?.signal),
+    });
+    return new Response(JSON.stringify({ ok: true, messageId: 'msg-alert' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // 2. Admin login with Cloudflare request.cf geo metadata
+    const adminReq = new Request('https://tokra.test/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '39.45.10.22' },
+      body: JSON.stringify({ username: 'admin_lockout_wd', password: 'StrongAdminPassword123!' }),
+    });
+    Object.defineProperty(adminReq, 'cf', { value: { city: 'Arifwala', country: 'PK' } });
+    const adminLoginRes = await handleApiRequest(adminReq, env);
+    assert.equal(adminLoginRes.status, 200);
+    const adminToken = ((await adminLoginRes.json()) as { token: string }).token;
+
+    // 3. Password reset request logs masked identity without storing raw OTP
+    const forgotRes = await handleApiRequest(
+      new Request('https://tokra.test/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '39.45.10.25' },
+        body: JSON.stringify({
+          mode: 'email_phone',
+          email: 'norm.wd@example.com',
+          phone: '03017778899',
+        }),
+      }),
+      env
+    );
+    assert.equal(forgotRes.status, 200);
+    // Clear the Brevo OTP call so we can count emergency alerts cleanly
+    externalCalls.length = 0;
+
+    // 4. Trigger Admin Brute-Force Lockout (8 failed attempts -> trips lockout + sends 1 Brevo + 1 Discord emergency alert)
+    for (let i = 0; i < 8; i++) {
+      const badReq = new Request('https://tokra.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `198.51.100.${10 + i}` },
+        body: JSON.stringify({ username: 'admin_lockout_wd', password: 'WrongAttemptPassword!999' }),
+      });
+      Object.defineProperty(badReq, 'cf', { value: { city: 'Lahore', country: 'PK' } });
+      const badRes = await handleApiRequest(badReq, env);
+      assert.equal(badRes.status, 401);
+    }
+
+    // 9th attempt returns 429; emergency alert MUST NOT re-fire within 30-min throttle window!
+    const lockedRes = await handleApiRequest(
+      new Request('https://tokra.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.99' },
+        body: JSON.stringify({ username: 'admin_lockout_wd', password: 'WrongAttemptPassword!999' }),
+      }),
+      env
+    );
+    assert.equal(lockedRes.status, 429);
+
+    assert.equal(externalCalls.length, 2, 'Expected 1 Brevo + 1 Discord alert (throttled on 9th attempt)');
+    assert.ok(externalCalls.every((c) => c.hasAbortSignal), 'Every external fetch must have AbortSignal.timeout');
+    const brevoLockoutCall = externalCalls.find((c) => c.url.includes('brevo.com'))!;
+    assert.ok(brevoLockoutCall.body.includes('owner.alerts@tokra.pk'));
+    assert.ok(brevoLockoutCall.body.includes('TOKRA SECURITY ALERT'));
+
+    // 5. Simulate 5 unhandled 500 DB errors with embedded secrets in error message -> scrubs secrets & fires 500-spike alert
+    externalCalls.length = 0;
+    sqliteDb.exec(
+      `CREATE TRIGGER sim_500_fail BEFORE INSERT ON bank_transfers
+       BEGIN
+         SELECT RAISE(FAIL, 'Crash with password=SuperSecretLeak123! and Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOiJhZG1pbiJ9.signature12345 and xkeysib-leakedkey999');
+       END;`
+    );
+    for (let i = 0; i < 5; i++) {
+      const errRes = await handleApiRequest(
+        new Request('https://tokra.test/api/admin/bank-transfers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ amount: 500, dateKey: getTodayDateKey(), note: 'Trigger 500' }),
+        }),
+        env
+      );
+      assert.equal(errRes.status, 500);
+    }
+    sqliteDb.exec('DROP TRIGGER sim_500_fail;');
+
+    // 5th 500 error in 10 minutes fires Brevo + Discord server_500_spike alert
+    assert.equal(externalCalls.length, 2);
+    assert.ok(externalCalls.some((c) => c.url.includes('discord.com') && c.body.includes('TOKRA SERVER ALERT')));
+
+    // 6. Inspect ALL security_audit_events rows: verify ZERO raw passwords, JWTs, OTPs, or API keys
+    const allSecRows = sqliteDb.prepare('SELECT * FROM security_audit_events').all() as Array<
+      Record<string, unknown>
+    >;
+    assert.ok(allSecRows.length >= 15);
+    const serializedEvents = JSON.stringify(allSecRows);
+    assert.equal(serializedEvents.includes('StrongAdminPassword123!'), false);
+    assert.equal(serializedEvents.includes('WrongAttemptPassword!999'), false);
+    assert.equal(serializedEvents.includes('CustSecretPassword!1'), false);
+    assert.equal(serializedEvents.includes('SuperSecretLeak123!'), false);
+    assert.equal(serializedEvents.includes('xkeysib-watchdog-secret-api-key-777'), false);
+    assert.equal(serializedEvents.includes('xkeysib-leakedkey999'), false);
+    assert.equal(serializedEvents.includes(adminToken), false);
+    assert.equal(serializedEvents.includes('signature12345'), false);
+    assert.ok(serializedEvents.includes('Arifwala, PK'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Discord/Email Fault Isolation & Dual Cron Pruning', async () => {
+  const { default: worker } = await import('./worker');
+  const { shiftPktDateKey } = await import('./api/watchdog');
+  const { sqliteDb, env } = createTestContext({
+    BREVO_API_KEY: 'xkeysib-test-daily-report',
+    BREVO_FROM_EMAIL: 'reports@tokra.pk',
+    BREVO_FROM_NAME: 'Tokra Fresh',
+    ADMIN_ALERT_EMAIL: 'founder@tokra.pk',
+    DISCORD_WEBHOOK_URL: 'https://discord.com/api/webhooks/987654321/daily_digest',
+    UPTIMEROBOT_API_KEY: 'ur998877-readonlykey123456',
+  });
+  const today = getTodayDateKey();
+
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.240');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // Seed today's activity across A-G:
+  // - Telemetry beacon
+  await handleApiRequest(
+    new Request('https://tokra.test/api/telemetry/beacon', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'cf-connecting-ip': '203.0.113.55',
+        'user-agent': 'TokraTestBrowser/1.0',
+      },
+      body: JSON.stringify({ loadTimeMs: 1400, viewedProductIds: ['tomato', 'onion'] }),
+    }),
+    env
+  );
+
+  // - Rider + 1 delivered COD order (unsettled) + 1 failed order with reason
+  const riderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Bilal Rider', username: 'bilal_wd_rider', phone: '03041112233', password: 'RiderPass!123' }),
+    }),
+    env
+  );
+  const riderUid = ((await riderRes.json()) as { uid: string }).uid;
+  const riderLogin = await loginAs(env, 'bilal_wd_rider', 'RiderPass!123', '198.51.100.241');
+  const riderToken = riderLogin.data.token!;
+
+  await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.242' },
+      body: JSON.stringify(makeOrderPayload({ id: 'ord_WatchdogDelivered001', customerPhone: '03042223344' })),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders/ord_WatchdogDelivered001', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ riderId: riderUid, riderName: 'Bilal Rider', status: 'confirmed' }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_WatchdogDelivered001/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'cash' }),
+    }),
+    env
+  );
+
+  await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.243' },
+      body: JSON.stringify(makeOrderPayload({ id: 'ord_WatchdogFailed000001', customerPhone: '03043334455' })),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders/ord_WatchdogFailed000001', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ riderId: riderUid, riderName: 'Bilal Rider', status: 'confirmed' }),
+    }),
+    env
+  );
+  const failOrdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_WatchdogFailed000001/failed-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ reason: 'Customer phone switched off' }),
+    }),
+    env
+  );
+  assert.equal(failOrdRes.status, 200);
+
+  // - Offline shop sale (Rs 800), Refund (Rs 100), Expense (Rs 250)
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ channel: 'offline_dukaan', amount: 800, paymentMethod: 'cash', dateKey: today }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/refunds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ customerName: 'Test Refund', amount: 100, refundMode: 'cash', dateKey: today }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_wd_1',
+        expense: { dateKey: today, category: 'petrol', amount: 250, paymentMethod: 'cash', note: 'Bike petrol' },
+      }),
+    }),
+    env
+  );
+
+  const origFetch = globalThis.fetch;
+  let uptimeRobotShouldFail = false;
+  let discordShouldFail = false;
+  const dispatchedCalls: Array<{ url: string; body: string }> = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const bodyStr = String(init?.body || '');
+    dispatchedCalls.push({ url, body: bodyStr });
+
+    if (url === 'https://api.uptimerobot.com/v2/getMonitors') {
+      if (uptimeRobotShouldFail) {
+        return new Response('Gateway Timeout', { status: 504 });
+      }
+      const nowEpochSec = Math.floor(Date.now() / 1000);
+      return new Response(
+        JSON.stringify({
+          stat: 'ok',
+          monitors: [
+            {
+              id: 778899,
+              friendly_name: 'Tokra Fresh Production',
+              url: 'https://tokra.pk',
+              status: 2,
+              custom_uptime_ratio: '99.95-99.88',
+              average_response_time: '184',
+              logs: [
+                {
+                  type: 1,
+                  datetime: nowEpochSec,
+                  duration: 75,
+                  reason: { code: '502', detail: 'Edge restart' },
+                },
+              ],
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.startsWith('https://discord.com/api/webhooks/')) {
+      if (discordShouldFail) {
+        return new Response('Discord Outage', { status: 500 });
+      }
+      return new Response('', { status: 204 });
+    }
+
+    if (url === 'https://api.brevo.com/v3/smtp/email') {
+      return new Response(JSON.stringify({ messageId: 'msg-8pm' }), { status: 201 });
+    }
+
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    // 1. Verify GET /api/admin/watchdog-report?fresh=1 compiles A-G + UptimeRobot + 7-day history accurately
+    const repRes = await handleApiRequest(
+      new Request('https://tokra.test/api/admin/watchdog-report?fresh=1', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env
+    );
+    assert.equal(repRes.status, 200);
+    const report = (await repRes.json()) as {
+      dateKey: string;
+      ordersAndSales: {
+        totalOrders: number;
+        deliveredCount: number;
+        failedCount: number;
+        failedOrders: Array<{ reason: string }>;
+        onlineSalesTotal: number;
+        offlineMandiSalesTotal: number;
+        refundsTotal: number;
+        netRevenue: number;
+      };
+      khataAndCashFlow: { totalExpensesToday: number; liveCashInHand: number };
+      productsAndInventory: { topSellingToday: Array<{ nameEn: string }>; topViewedToday: Array<{ productId: string }> };
+      customersAndTraffic: { uniqueVisitorsToday: number; pageViewsToday: number };
+      riderActivity: { totalDeliveriesCompletedToday: number; totalFailedDeliveriesToday: number; totalUnsettledCashPending: number };
+      speedUptimeAndHealth: {
+        avgPageLoadSec: number | null;
+        uptimeRobot: { available: boolean; overallStatus: string; uptime24hPercent: number | null; avgPingMs: number | null; downtimeIncidentsToday: Array<{ reason: string }> };
+      };
+      securityAndLogins: { adminLoginsToday: Array<{ username: string }> };
+      last7Days: Array<{ dateKey: string }>;
+    };
+
+    assert.equal(report.dateKey, today);
+    assert.equal(report.ordersAndSales.totalOrders, 2);
+    assert.equal(report.ordersAndSales.deliveredCount, 1);
+    assert.equal(report.ordersAndSales.failedCount, 1);
+    assert.equal(report.ordersAndSales.failedOrders[0].reason, 'Customer phone switched off');
+    // Delivered order (2kg Tomato @ 140 + 100 urgent fee = 380) + offline sale (800) - refund (100) = 1080 (failed order excluded from sales!)
+    assert.equal(report.ordersAndSales.onlineSalesTotal, 380);
+    assert.equal(report.ordersAndSales.offlineMandiSalesTotal, 800);
+    assert.equal(report.ordersAndSales.refundsTotal, 100);
+    assert.equal(report.ordersAndSales.netRevenue, 1080);
+    assert.equal(report.khataAndCashFlow.totalExpensesToday, 250);
+    // Cash in Galla: 380 + 800 - 100 - 250 = 830
+    assert.equal(report.khataAndCashFlow.liveCashInHand, 830);
+    assert.ok(report.productsAndInventory.topSellingToday.some((i) => i.nameEn === 'Tomato'));
+    assert.ok(report.productsAndInventory.topViewedToday.some((i) => i.productId === 'tomato'));
+    assert.equal(report.customersAndTraffic.uniqueVisitorsToday, 1);
+    assert.equal(report.riderActivity.totalDeliveriesCompletedToday, 1);
+    assert.equal(report.riderActivity.totalFailedDeliveriesToday, 1);
+    assert.equal(report.riderActivity.totalUnsettledCashPending, 380);
+    assert.equal(report.speedUptimeAndHealth.avgPageLoadSec, 1.4);
+    assert.equal(report.speedUptimeAndHealth.uptimeRobot.available, true);
+    assert.equal(report.speedUptimeAndHealth.uptimeRobot.overallStatus, 'up');
+    assert.equal(report.speedUptimeAndHealth.uptimeRobot.uptime24hPercent, 99.95);
+    assert.equal(report.speedUptimeAndHealth.uptimeRobot.avgPingMs, 184);
+    assert.equal(report.speedUptimeAndHealth.uptimeRobot.downtimeIncidentsToday.length, 1);
+    assert.equal(report.securityAndLogins.adminLoginsToday.length, 1);
+    assert.equal(report.last7Days.length, 7);
+
+    // 2. Verify 8:00 PM PKT Cron ("0 15 * * *") dispatches Brevo Email + Discord Digest (<= 2000 chars)
+    dispatchedCalls.length = 0;
+    const workerEnv = {
+      ...env,
+      ASSETS: { async fetch() { return new Response('ok'); } },
+    };
+    await worker.scheduled({ cron: '0 15 * * *' }, workerEnv);
+
+    const brevoCronCall = dispatchedCalls.find((c) => c.url === 'https://api.brevo.com/v3/smtp/email');
+    const discordCronCall = dispatchedCalls.find((c) => c.url.startsWith('https://discord.com/api/webhooks/'));
+    assert.ok(brevoCronCall, 'Expected 8 PM cron to send Brevo report email');
+    assert.ok(discordCronCall, 'Expected 8 PM cron to send Discord webhook digest');
+
+    const brevoPayload = JSON.parse(brevoCronCall!.body) as {
+      to: Array<{ email: string }>;
+      subject: string;
+      htmlContent: string;
+      textContent: string;
+    };
+    assert.equal(brevoPayload.to[0].email, 'founder@tokra.pk');
+    assert.ok(brevoPayload.htmlContent.includes('A. Orders &amp; Sales Today'));
+    assert.ok(brevoPayload.htmlContent.includes('G. Security &amp; Admin Logins Today'));
+    assert.ok(brevoPayload.textContent.includes('Customer phone switched off'));
+
+    const discordPayload = JSON.parse(discordCronCall!.body) as { content: string };
+    assert.ok(discordPayload.content.length > 50 && discordPayload.content.length <= 2000);
+    assert.ok(discordPayload.content.includes('A. Orders & Sales:'));
+    assert.ok(discordPayload.content.includes('G. Security:'));
+
+    // 3. Fault Isolation: UptimeRobot 504 + Discord 500 must NOT break manual report generation or Brevo delivery!
+    uptimeRobotShouldFail = true;
+    discordShouldFail = true;
+    const manualSendRes = await handleApiRequest(
+      new Request('https://tokra.test/api/admin/watchdog-report/send', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'cf-connecting-ip': '198.51.100.240' },
+      }),
+      env
+    );
+    assert.equal(manualSendRes.status, 200);
+    const manualBody = (await manualSendRes.json()) as {
+      ok: boolean;
+      delivery: { emailSent: boolean; discordSent: boolean };
+      report: { speedUptimeAndHealth: { uptimeRobot: { available: boolean } } };
+    };
+    assert.equal(manualBody.ok, true);
+    assert.equal(manualBody.report.speedUptimeAndHealth.uptimeRobot.available, false);
+    assert.equal(manualBody.delivery.emailSent, true);
+    assert.equal(manualBody.delivery.discordSent, false);
+
+    // 4. Nightly 12:15 AM PKT Cron ("15 19 * * *") prunes daily_visitor_hashes > 2d and security_audit_events > 14d WITHOUT sending 8 PM report
+    const oldVisitorDate = shiftPktDateKey(today, -4);
+    const oldSecurityDate = shiftPktDateKey(today, -16);
+    sqliteDb
+      .prepare("INSERT INTO daily_visitor_hashes (date_key, visitor_hash, created_at) VALUES (?, 'oldhash123', datetime('now', '-4 days'))")
+      .run(oldVisitorDate);
+    sqliteDb
+      .prepare(
+        "INSERT INTO security_audit_events (id, created_at, date_key, event_type, username, ip, geo, details) VALUES ('sec_old_16d', datetime('now', '-16 days'), ?, 'admin_login_success', 'admintokra', '127.0.0.1', 'PK', 'Old')"
+      )
+      .run(oldSecurityDate);
+
+    dispatchedCalls.length = 0;
+    await worker.scheduled({ cron: '15 19 * * *' }, workerEnv);
+
+    assert.equal(
+      dispatchedCalls.some((c) => c.url.includes('brevo.com') || c.url.includes('discord.com')),
+      false,
+      'Nightly 12:15 AM maintenance cron must NOT send the 8 PM report'
+    );
+    const oldVisLeft = sqliteDb
+      .prepare('SELECT COUNT(*) AS cnt FROM daily_visitor_hashes WHERE date_key = ?')
+      .get(oldVisitorDate) as { cnt: number };
+    assert.equal(oldVisLeft.cnt, 0);
+    const todayVisLeft = sqliteDb
+      .prepare('SELECT COUNT(*) AS cnt FROM daily_visitor_hashes WHERE date_key = ?')
+      .get(today) as { cnt: number };
+    assert.equal(todayVisLeft.cnt, 1);
+    const oldSecLeft = sqliteDb
+      .prepare("SELECT COUNT(*) AS cnt FROM security_audit_events WHERE id = 'sec_old_16d'")
+      .get() as { cnt: number };
+    assert.equal(oldSecLeft.cnt, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

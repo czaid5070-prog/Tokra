@@ -1,4 +1,10 @@
-import { handleApiRequest, runScheduledMaintenance, type D1DatabaseLike, type WorkerEnv } from './apiHandler';
+import {
+  handleApiRequest,
+  runDailyWatchdogReport,
+  runScheduledMaintenance,
+  type D1DatabaseLike,
+  type WorkerEnv,
+} from './apiHandler';
 import { applySecurityHeaders } from './api/security';
 
 interface FetcherLike {
@@ -11,6 +17,7 @@ interface CloudflareEnv extends WorkerEnv {
   ADMIN_USERNAME?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_ALERT_EMAIL?: string;
   SESSION_SECRET?: string;
   ADMIN_RECOVERY_SECRET?: string;
   SETUP_SECRET?: string;
@@ -18,6 +25,8 @@ interface CloudflareEnv extends WorkerEnv {
   BREVO_API_KEY?: string;
   BREVO_FROM_EMAIL?: string;
   BREVO_FROM_NAME?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  UPTIMEROBOT_API_KEY?: string;
   ENVIRONMENT?: string;
 }
 
@@ -164,11 +173,15 @@ export default {
   },
 
   async scheduled(
-    _event: { scheduledTime?: number; cron?: string },
+    event: { scheduledTime?: number; cron?: string },
     env: CloudflareEnv,
     ctx?: { waitUntil(promise: Promise<unknown>): void }
   ): Promise<void> {
-    const task = runScheduledMaintenance(env);
+    const cronExpr = (event?.cron || '').trim();
+    const task =
+      cronExpr === '0 15 * * *'
+        ? runDailyWatchdogReport(env, 'scheduled_8pm')
+        : runScheduledMaintenance(env);
     if (ctx?.waitUntil) {
       ctx.waitUntil(task);
     } else {

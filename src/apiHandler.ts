@@ -68,6 +68,8 @@ import type {
   TijoriSummary,
   TijoriWorkspaceSnapshot,
   UdhaarChannel,
+  WatchdogDispatchStatus,
+  WatchdogReportPayload,
 } from './types';
 import {
   buildPartnerRunningLedger,
@@ -90,6 +92,8 @@ import {
   sanitizePhone,
 } from './utils/calculations';
 import {
+  extractRequestGeo,
+  getExternalTimeoutSignal,
   isAuthTokenRevoked,
   isProductionRuntime,
   isSafeImageUrl,
@@ -100,6 +104,15 @@ import {
 } from './api/security';
 import { listAuditLogs, recordAuditLog } from './api/audit';
 import { handleAdminRefundRoutes } from './api/routes/refunds';
+import {
+  compileWatchdogReport,
+  dispatchWatchdogReport,
+  maskEmailForDisplay,
+  pruneWatchdogTables,
+  recordApiRequestMetrics,
+  recordSecurityAuditEvent,
+  recordTelemetryBeacon,
+} from './api/watchdog';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
   results?: T[];
@@ -126,6 +139,7 @@ export interface WorkerEnv {
   ADMIN_USERNAME?: string;
   ADMIN_EMAIL?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_ALERT_EMAIL?: string;
   SESSION_SECRET?: string;
   ADMIN_RECOVERY_SECRET?: string;
   SETUP_SECRET?: string;
@@ -133,6 +147,8 @@ export interface WorkerEnv {
   BREVO_API_KEY?: string;
   BREVO_FROM_EMAIL?: string;
   BREVO_FROM_NAME?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  UPTIMEROBOT_API_KEY?: string;
   ENVIRONMENT?: string;
   NODE_ENV?: string;
 }
@@ -375,6 +391,7 @@ async function sendBrevoOtpEmail(
         htmlContent: `<p>Your Tokra verification code is: <strong style="font-size:20px;letter-spacing:3px;">${otp}</strong></p><p>This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>`,
         textContent: `Your Tokra verification code is: ${otp}. It expires in 15 minutes.`,
       }),
+      signal: getExternalTimeoutSignal(),
     });
 
     if (!res.ok) {
@@ -496,7 +513,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 5;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1108,6 +1125,71 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     // non-fatal backfill
   }
 
+  // v5 Watchdog telemetry, daily visitor deduplication, security audit events & alert throttle tables
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN created_at TEXT NOT NULL DEFAULT ''");
+  await safeRun(
+    db,
+    "UPDATE customers SET created_at = COALESCE(NULLIF(updated_at, ''), datetime('now')) WHERE created_at = ''"
+  );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS daily_site_metrics (
+      date_key TEXT PRIMARY KEY,
+      unique_visitors INTEGER NOT NULL DEFAULT 0,
+      page_views INTEGER NOT NULL DEFAULT 0,
+      load_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+      load_time_samples INTEGER NOT NULL DEFAULT 0,
+      api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+      api_samples INTEGER NOT NULL DEFAULT 0,
+      server_500_count INTEGER NOT NULL DEFAULT 0,
+      rate_limit_blocks INTEGER NOT NULL DEFAULT 0,
+      top_items_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS daily_visitor_hashes (
+      date_key TEXT NOT NULL,
+      visitor_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (date_key, visitor_hash)
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_daily_visitor_hashes_date ON daily_visitor_hashes(date_key)'
+  );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS security_audit_events (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      date_key TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      username TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
+      geo TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT ''
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_security_audit_date_type ON security_audit_events(date_key DESC, event_type, created_at DESC)'
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_security_audit_type_created ON security_audit_events(event_type, created_at DESC)'
+  );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS watchdog_alert_state (
+      alert_type TEXT PRIMARY KEY,
+      last_sent_at_ms INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
   let ordersHasLegacyColonyCols = false;
   let customersHasLegacyColonyCol = false;
@@ -1633,15 +1715,13 @@ async function postBackupToWebhook(
   }
 
   const payload = await buildFullBackupPayload(db, trigger);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12_000);
   try {
     let res = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       redirect: 'manual',
-      signal: controller.signal,
+      signal: getExternalTimeoutSignal(),
     });
     // Google Apps Script web apps return 302 redirecting to script.googleusercontent.com/macros/echo.
     // Validate the redirect target against the strict Apps Script allowlist before following once.
@@ -1657,7 +1737,7 @@ async function postBackupToWebhook(
           ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
           : {}),
         redirect: 'error',
-        signal: controller.signal,
+        signal: getExternalTimeoutSignal(),
       });
     }
     if (!res.ok) {
@@ -1667,8 +1747,6 @@ async function postBackupToWebhook(
   } catch (err) {
     if (err instanceof RequestValidationError) throw err;
     throw new RequestValidationError('Could not deliver backup to the Google Apps Script URL. Check deployment permissions (Anyone).', 502);
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -1697,6 +1775,19 @@ export async function runScheduledMaintenance(env: WorkerEnv): Promise<void> {
   } catch (err) {
     console.error('Scheduled revoked_tokens cleanup error:', err);
   }
+  await pruneWatchdogTables(env.DB);
+}
+
+export async function runDailyWatchdogReport(
+  env: WorkerEnv,
+  trigger: 'scheduled_8pm' | 'manual_test' = 'scheduled_8pm'
+): Promise<{ report: WatchdogReportPayload; delivery: WatchdogDispatchStatus }> {
+  await ensureSchemaMigrations(env.DB);
+  const report = await compileWatchdogReport(env, computeLiveWalletSnapshot, {
+    forceFreshUptime: true,
+  });
+  const delivery = await dispatchWatchdogReport(env, report, trigger);
+  return { report, delivery };
 }
 
 const LIVE_WALLET_CACHE_TTL_MS = 15_000;
@@ -1852,6 +1943,8 @@ const forgotIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const forgotEmailLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const productsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const settingsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
+const telemetryBeaconIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 20);
+const watchdogManualSendLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 5);
 const orderFingerprintCache = new Map<string, number>();
 
 export function getPktNowParts(referenceDate: Date = new Date()): {
@@ -4204,10 +4297,26 @@ export async function handleApiRequest(
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
+  const reqStartMs = Date.now();
 
+  const response = await (async (): Promise<Response> => {
   try {
     // Run safe idempotent migrations once per D1 instance
     const schemaCaps = await ensureSchemaMigrations(env.DB);
+
+    // ---------- LIGHTWEIGHT TELEMETRY BEACON (ONCE PER BROWSER SESSION) ----------
+    if (path === '/api/telemetry/beacon' && method === 'POST') {
+      const clientIp = resolveClientIp(request, env);
+      if (!telemetryBeaconIpLimiter.allow(`beacon:${clientIp}`)) {
+        return errorResponse('Too many telemetry beacons.', 429);
+      }
+      const body = await readJsonBody<{
+        loadTimeMs?: unknown;
+        viewedProductIds?: unknown;
+      }>(request, 4 * 1024);
+      await recordTelemetryBeacon(env, request, clientIp, body ?? {});
+      return jsonResponse({ ok: true });
+    }
 
     // ---------- AUTHENTICATION ----------
 
@@ -4232,6 +4341,7 @@ export async function handleApiRequest(
 
     if (path === '/api/auth/setup-admin' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
       if (!authIpLimiter.allow(`setup:${clientIp}`)) {
         return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
       }
@@ -4312,6 +4422,17 @@ export async function handleApiRequest(
         entityId: 'primary',
         details: { username },
       });
+      await recordSecurityAuditEvent(
+        env,
+        {
+          eventType: 'admin_login_success',
+          username,
+          ip: clientIp,
+          geo: reqGeo,
+          details: 'Initial admin account claimed and signed in',
+        },
+        ctx
+      );
 
       const token = await signAuthToken(
         {
@@ -4335,6 +4456,7 @@ export async function handleApiRequest(
     // Unified Auto-Role Login (/api/login and /api/auth/login alias)
     if ((path === '/api/login' || path === '/api/auth/login') && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
       const body = await readJsonBody<{
         username?: string;
         email?: string;
@@ -4351,17 +4473,37 @@ export async function handleApiRequest(
         return errorResponse('Username and password are required.', 400);
       }
 
+      // Look up primary admin row once so we can accurately distinguish admin vs customer lockouts
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email, password_hash, token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username: string; email: string; password_hash: string; token_version?: number }>();
+      const resolvedAdminUsername = adminRow
+        ? normalizeUsername(adminRow.username || adminRow.email)
+        : env.ADMIN_PASSWORD
+        ? getEnvAdminUsername(env)
+        : '';
+      const isTargetingAdmin = Boolean(resolvedAdminUsername && username === resolvedAdminUsername);
+
       const ipFailKey = `login_ip:${clientIp}`;
       const accountKey = `login::${username}`;
       if (!authLoginIpLimiter.isAllowed(ipFailKey) || !authAccountLimiter.isAllowed(accountKey)) {
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: isTargetingAdmin ? 'admin_lockout' : 'customer_lockout',
+            username,
+            ip: clientIp,
+            geo: reqGeo,
+            details: isTargetingAdmin
+              ? 'Admin login blocked by brute-force rate limiter'
+              : 'Login blocked by brute-force rate limiter',
+          },
+          ctx
+        );
         return errorResponse('Too many failed login attempts for this account. Please wait 15 minutes.', 429);
       }
 
       // 1. Check Main Admin (D1 admin_credentials takes precedence once claimed/updated; otherwise env bootstrap)
-      const adminRow = await env.DB.prepare(
-        "SELECT username, email, password_hash, token_version FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username: string; email: string; password_hash: string; token_version?: number }>();
-
       if (adminRow) {
         const adminUsername = normalizeUsername(adminRow.username || adminRow.email);
         if (adminUsername && username === adminUsername) {
@@ -4369,9 +4511,44 @@ export async function handleApiRequest(
           if (!valid) {
             authAccountLimiter.record(accountKey);
             authLoginIpLimiter.record(ipFailKey);
+            await recordSecurityAuditEvent(
+              env,
+              {
+                eventType: 'admin_login_failed',
+                username: adminUsername,
+                ip: clientIp,
+                geo: reqGeo,
+                details: 'Invalid admin password',
+              },
+              ctx
+            );
+            if (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey)) {
+              await recordSecurityAuditEvent(
+                env,
+                {
+                  eventType: 'admin_lockout',
+                  username: adminUsername,
+                  ip: clientIp,
+                  geo: reqGeo,
+                  details: 'Admin account locked after repeated failed login attempts',
+                },
+                ctx
+              );
+            }
             return errorResponse('Invalid username or password.', 401);
           }
           authAccountLimiter.reset(accountKey);
+          await recordSecurityAuditEvent(
+            env,
+            {
+              eventType: 'admin_login_success',
+              username: adminUsername,
+              ip: clientIp,
+              geo: reqGeo,
+              details: 'Admin signed in',
+            },
+            ctx
+          );
           const token = await signAuthToken(
             {
               uid: 'admin',
@@ -4396,9 +4573,44 @@ export async function handleApiRequest(
           if (!valid) {
             authAccountLimiter.record(accountKey);
             authLoginIpLimiter.record(ipFailKey);
+            await recordSecurityAuditEvent(
+              env,
+              {
+                eventType: 'admin_login_failed',
+                username: envAdminUsername,
+                ip: clientIp,
+                geo: reqGeo,
+                details: 'Invalid admin password',
+              },
+              ctx
+            );
+            if (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey)) {
+              await recordSecurityAuditEvent(
+                env,
+                {
+                  eventType: 'admin_lockout',
+                  username: envAdminUsername,
+                  ip: clientIp,
+                  geo: reqGeo,
+                  details: 'Admin account locked after repeated failed login attempts',
+                },
+                ctx
+              );
+            }
             return errorResponse('Invalid username or password.', 401);
           }
           authAccountLimiter.reset(accountKey);
+          await recordSecurityAuditEvent(
+            env,
+            {
+              eventType: 'admin_login_success',
+              username: envAdminUsername,
+              ip: clientIp,
+              geo: reqGeo,
+              details: 'Admin signed in',
+            },
+            ctx
+          );
           const token = await signAuthToken(
             {
               uid: 'admin',
@@ -4441,6 +4653,19 @@ export async function handleApiRequest(
         if (!valid) {
           authAccountLimiter.record(accountKey);
           authLoginIpLimiter.record(ipFailKey);
+          if (!authAccountLimiter.isAllowed(accountKey)) {
+            await recordSecurityAuditEvent(
+              env,
+              {
+                eventType: 'customer_lockout',
+                username,
+                ip: clientIp,
+                geo: reqGeo,
+                details: 'Rider account locked after repeated failed login attempts',
+              },
+              ctx
+            );
+          }
           return errorResponse('Invalid username or password.', 401);
         }
         if (!riderRow.active) {
@@ -4479,6 +4704,19 @@ export async function handleApiRequest(
         if (!valid) {
           authAccountLimiter.record(accountKey);
           authLoginIpLimiter.record(ipFailKey);
+          if (!authAccountLimiter.isAllowed(accountKey)) {
+            await recordSecurityAuditEvent(
+              env,
+              {
+                eventType: 'customer_lockout',
+                username,
+                ip: clientIp,
+                geo: reqGeo,
+                details: 'Customer account locked after repeated failed login attempts',
+              },
+              ctx
+            );
+          }
           return errorResponse('Invalid username or password.', 401);
         }
         authAccountLimiter.reset(accountKey);
@@ -4506,6 +4744,19 @@ export async function handleApiRequest(
 
       authAccountLimiter.record(accountKey);
       authLoginIpLimiter.record(ipFailKey);
+      if (!authAccountLimiter.isAllowed(accountKey)) {
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: 'customer_lockout',
+            username,
+            ip: clientIp,
+            geo: reqGeo,
+            details: 'Unknown username locked after repeated failed login attempts',
+          },
+          ctx
+        );
+      }
       return errorResponse('Invalid username or password.', 401);
     }
 
@@ -4596,8 +4847,8 @@ export async function handleApiRequest(
         await env.DB.prepare(
           `INSERT INTO customers (
             id, name, phone, username, email, password_hash, last_house_no, last_colony_slug,
-            last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, '', datetime('now'))`
+            last_lat, last_lng, total_orders, total_spent, last_order_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, '', datetime('now'), datetime('now'))`
         )
           .bind(customerId, name, phoneClean, username, email, passwordHash, houseNo, latVal, lngVal)
           .run();
@@ -4605,8 +4856,8 @@ export async function handleApiRequest(
         await env.DB.prepare(
           `INSERT INTO customers (
             id, name, phone, username, email, password_hash, last_house_no,
-            last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', datetime('now'))`
+            last_lat, last_lng, total_orders, total_spent, last_order_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, '', datetime('now'), datetime('now'))`
         )
           .bind(customerId, name, phoneClean, username, email, passwordHash, houseNo, latVal, lngVal)
           .run();
@@ -4650,6 +4901,7 @@ export async function handleApiRequest(
     // Forgot Option 1: Smart Username Routing + Change Password with Old Password
     if (path === '/api/auth/forgot-change-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
       if (!authIpLimiter.allow(`forgotchange:${clientIp}`)) {
         return errorResponse('Too many attempts. Please wait 15 minutes.', 429);
       }
@@ -4684,12 +4936,6 @@ export async function handleApiRequest(
         return errorResponse('New password must be different from your old password.', 400);
       }
 
-      const accountKey = `forgotchange::${username}`;
-      if (!authAccountLimiter.isAllowed(accountKey)) {
-        return errorResponse('Too many failed attempts for this account. Please wait 15 minutes.', 429);
-      }
-
-      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
       const adminRow = await env.DB.prepare(
         "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
       ).first<{ username?: string; email?: string }>();
@@ -4697,8 +4943,26 @@ export async function handleApiRequest(
       if (adminRow?.username) activeAdminNames.add(normalizeUsername(adminRow.username));
       if (adminRow?.email) activeAdminNames.add(normalizeUsername(adminRow.email));
       if (activeAdminNames.size === 0) activeAdminNames.add(getEnvAdminUsername(env));
+      const isAdminTarget = activeAdminNames.has(username);
 
-      if (activeAdminNames.has(username)) {
+      const accountKey = `forgotchange::${username}`;
+      if (!authAccountLimiter.isAllowed(accountKey)) {
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: isAdminTarget ? 'admin_lockout' : 'customer_lockout',
+            username,
+            ip: clientIp,
+            geo: reqGeo,
+            details: 'Password change blocked by account lockout',
+          },
+          ctx
+        );
+        return errorResponse('Too many failed attempts for this account. Please wait 15 minutes.', 429);
+      }
+
+      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
+      if (isAdminTarget) {
         authAccountLimiter.record(accountKey);
         return jsonResponse({ ok: true, routeToAdmin: true });
       }
@@ -4711,6 +4975,19 @@ export async function handleApiRequest(
 
       if (!custRow || !(await verifyPassword(oldPassword, custRow.password_hash))) {
         authAccountLimiter.record(accountKey);
+        if (!authAccountLimiter.isAllowed(accountKey)) {
+          await recordSecurityAuditEvent(
+            env,
+            {
+              eventType: 'customer_lockout',
+              username,
+              ip: clientIp,
+              geo: reqGeo,
+              details: 'Customer password change locked after repeated failures',
+            },
+            ctx
+          );
+        }
         return errorResponse('Invalid username or old password.', 401);
       }
 
@@ -4728,6 +5005,7 @@ export async function handleApiRequest(
     // Forgot Options 2 & 3: Strict 2-factor username+phone OR email+phone lookup -> send 6-digit Brevo OTP
     if (path === '/api/auth/forgot-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
       const body = await readJsonBody<{
         mode?: 'username_phone' | 'email_phone' | string;
         username?: string;
@@ -4783,6 +5061,18 @@ export async function handleApiRequest(
       if (!forgotIpLimiter.allow(`forgot_ip:${clientIp}`) || !forgotEmailLimiter.allow(`forgot_subj:${rateSubject}`)) {
         return errorResponse('Too many reset requests. Please wait 15 minutes before trying again.', 429);
       }
+
+      await recordSecurityAuditEvent(
+        env,
+        {
+          eventType: 'password_reset_requested',
+          username: mode === 'username_phone' ? usernameInput : maskEmailForDisplay(emailInput),
+          ip: clientIp,
+          geo: reqGeo,
+          details: `OTP recovery requested (mode=${mode})`,
+        },
+        ctx
+      );
 
       const sanitizedPhone92 = phoneClean ? sanitizePhone(phoneClean) || phoneClean : '';
       const phoneNoLeadingZero = phoneClean.startsWith('0') ? phoneClean.slice(1) : phoneClean;
@@ -5038,7 +5328,19 @@ export async function handleApiRequest(
     // Admin High-Security Password Reset (username + unused 1-time recovery code + optional ADMIN_RECOVERY_SECRET)
     if (path === '/api/auth/admin-reset-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
       if (!authIpLimiter.allow(`adminreset:${clientIp}`)) {
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: 'admin_lockout',
+            username: 'admin',
+            ip: clientIp,
+            geo: reqGeo,
+            details: 'Admin recovery IP rate limit exceeded',
+          },
+          ctx
+        );
         return errorResponse('Too many recovery attempts. Please wait 15 minutes.', 429);
       }
 
@@ -5064,6 +5366,17 @@ export async function handleApiRequest(
 
       const accountKey = `adminreset::${username}`;
       if (!authAccountLimiter.isAllowed(accountKey)) {
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: 'admin_lockout',
+            username,
+            ip: clientIp,
+            geo: reqGeo,
+            details: 'Admin recovery account locked out',
+          },
+          ctx
+        );
         return errorResponse('Too many failed recovery attempts. Please wait 15 minutes.', 429);
       }
 
@@ -5074,8 +5387,36 @@ export async function handleApiRequest(
         ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
         : getEnvAdminUsername(env);
 
-      if (username !== activeAdminUsername) {
+      const recordFailedAdminRecovery = async (reason: string) => {
         authAccountLimiter.record(accountKey);
+        await recordSecurityAuditEvent(
+          env,
+          {
+            eventType: 'admin_login_failed',
+            username,
+            ip: clientIp,
+            geo: reqGeo,
+            details: reason,
+          },
+          ctx
+        );
+        if (!authAccountLimiter.isAllowed(accountKey)) {
+          await recordSecurityAuditEvent(
+            env,
+            {
+              eventType: 'admin_lockout',
+              username,
+              ip: clientIp,
+              geo: reqGeo,
+              details: 'Admin recovery locked after repeated failures',
+            },
+            ctx
+          );
+        }
+      };
+
+      if (username !== activeAdminUsername) {
+        await recordFailedAdminRecovery('Failed admin recovery attempt (invalid username)');
         return errorResponse('Invalid admin recovery credentials.', 401);
       }
 
@@ -5083,14 +5424,14 @@ export async function handleApiRequest(
       const configuredRecoverySecret = env.ADMIN_RECOVERY_SECRET?.trim() || '';
       if (configuredRecoverySecret) {
         if (!recoverySecretInput || !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))) {
-          authAccountLimiter.record(accountKey);
+          await recordFailedAdminRecovery('Failed admin recovery attempt (invalid recovery secret)');
           return errorResponse('Invalid admin recovery credentials.', 401);
         }
       }
 
       const storedCodes = await loadAdminRecoveryCodes(env.DB);
       if (storedCodes.length === 0) {
-        authAccountLimiter.record(accountKey);
+        await recordFailedAdminRecovery('Failed admin recovery attempt (no recovery codes configured)');
         return errorResponse('No recovery codes are configured for this admin account.', 401);
       }
 
@@ -5106,7 +5447,7 @@ export async function handleApiRequest(
       }
 
       if (matchedIndex === -1) {
-        authAccountLimiter.record(accountKey);
+        await recordFailedAdminRecovery('Failed admin recovery attempt (invalid recovery code)');
         return errorResponse('Invalid or already-used recovery code.', 401);
       }
 
@@ -7030,6 +7371,24 @@ export async function handleApiRequest(
         const entityType = url.searchParams.get('entityType')?.trim() || '';
         const logs = await listAuditLogs(env.DB, { limit: limitVal, entityType });
         return jsonResponse({ logs });
+      }
+
+      // Strictly Read-Only Watchdog Site Health, Business & Security Report + Test Dispatcher
+      if (path === '/api/admin/watchdog-report' && method === 'GET') {
+        const forceFresh = url.searchParams.get('fresh') === '1';
+        const report = await compileWatchdogReport(env, computeLiveWalletSnapshot, {
+          forceFreshUptime: forceFresh,
+        });
+        return jsonResponse(report);
+      }
+
+      if (path === '/api/admin/watchdog-report/send' && method === 'POST') {
+        const clientIp = resolveClientIp(request, env);
+        if (!watchdogManualSendLimiter.allow(`wdsend:${user.uid}:${clientIp}`)) {
+          return errorResponse('Report was just sent. Please wait a few minutes before sending again.', 429);
+        }
+        const { report, delivery } = await runDailyWatchdogReport(env, 'manual_test');
+        return jsonResponse({ ok: true, delivery, report });
       }
 
       // Refunds & Returns (modular Khata-integrated route handler)
@@ -11935,14 +12294,33 @@ export async function handleApiRequest(
     }
 
     return errorResponse('API route not found', 404);
-  } catch (err) {
-    if (err instanceof RequestValidationError) {
-      return errorResponse(err.message, err.status);
+    } catch (err) {
+      if (err instanceof RequestValidationError) {
+        return errorResponse(err.message, err.status);
+      }
+      if (err instanceof URIError) {
+        return errorResponse('Invalid URL encoding.', 400);
+      }
+      console.error('API Handler Error:', err);
+      const clientIp = resolveClientIp(request, env);
+      const reqGeo = extractRequestGeo(request);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      await recordSecurityAuditEvent(
+        env,
+        {
+          eventType: 'server_500',
+          ip: clientIp,
+          geo: reqGeo,
+          details: `${method} ${path} — ${errMsg}`,
+        },
+        ctx
+      );
+      return errorResponse('Internal server error', 500);
     }
-    if (err instanceof URIError) {
-      return errorResponse('Invalid URL encoding.', 400);
-    }
-    console.error('API Handler Error:', err);
-    return errorResponse('Internal server error', 500);
+  })();
+
+  if (path !== '/api/telemetry/beacon') {
+    recordApiRequestMetrics(env.DB, Date.now() - reqStartMs, response.status, ctx);
   }
+  return response;
 }

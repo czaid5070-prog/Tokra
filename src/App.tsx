@@ -217,6 +217,7 @@ function AppContent() {
       { id: 'reports', label: 'Sales & Profit' },
       { id: 'riders', label: 'Riders' },
       { id: 'reviews', label: 'Reviews' },
+      { id: 'watchdog', label: 'Site Health & Security' },
       { id: 'settings', label: 'Settings' },
     ],
     []

@@ -60,6 +60,8 @@ import type {
   TeamRole,
   TijoriSummary,
   TijoriWorkspaceSnapshot,
+  WatchdogDispatchStatus,
+  WatchdogReportPayload,
 } from '../types';
 
 const CACHE_KEYS = {
@@ -1770,3 +1772,71 @@ export async function fetchAuditLogs(opts?: {
   return res.logs ?? [];
 }
 
+// ---------- SITE HEALTH, TELEMETRY BEACON & 8 PM WATCHDOG REPORTER ----------
+
+const TELEMETRY_SESSION_KEY = 'tokra_telemetry_beacon_sent_v1';
+
+export function sendSessionTelemetryBeacon(viewedProductIds: string[] = []): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.sessionStorage.getItem(TELEMETRY_SESSION_KEY) === '1') return;
+    window.sessionStorage.setItem(TELEMETRY_SESSION_KEY, '1');
+  } catch {
+    // If sessionStorage is blocked in private mode, still send at most once via module flag
+    if ((window as unknown as { __tokraBeaconSent?: boolean }).__tokraBeaconSent) return;
+    (window as unknown as { __tokraBeaconSent?: boolean }).__tokraBeaconSent = true;
+  }
+
+  let loadTimeMs: number | undefined;
+  try {
+    const navEntries = window.performance?.getEntriesByType?.('navigation');
+    const nav = navEntries && navEntries.length > 0 ? (navEntries[0] as PerformanceNavigationTiming) : undefined;
+    if (nav) {
+      const end = nav.loadEventEnd > 0 ? nav.loadEventEnd : nav.domContentLoadedEventEnd;
+      if (end > 0 && end >= nav.startTime) {
+        const diff = Math.round(end - nav.startTime);
+        if (diff > 0 && diff <= 60_000) {
+          loadTimeMs = diff;
+        }
+      }
+    }
+  } catch {
+    // Navigation Timing API unavailable
+  }
+
+  const cleanIds = Array.from(
+    new Set(
+      viewedProductIds
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id))
+    )
+  ).slice(0, 20);
+
+  void fetch('/api/telemetry/beacon', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(loadTimeMs !== undefined ? { loadTimeMs } : {}),
+      viewedProductIds: cleanIds,
+    }),
+    keepalive: true,
+  }).catch(() => {
+    // Best-effort passive telemetry — never disturb customer shopping
+  });
+}
+
+export async function fetchWatchdogReport(forceFresh = false): Promise<WatchdogReportPayload> {
+  const qs = forceFresh ? '?fresh=1' : '';
+  return apiRequest<WatchdogReportPayload>(`/api/admin/watchdog-report${qs}`);
+}
+
+export async function sendWatchdogReportNow(): Promise<{
+  ok: boolean;
+  delivery: WatchdogDispatchStatus;
+  report: WatchdogReportPayload;
+}> {
+  return apiRequest('/api/admin/watchdog-report/send', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}

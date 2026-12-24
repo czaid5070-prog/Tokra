@@ -800,5 +800,200 @@ export interface RefundRecord {
   createdAt: string;
 }
 
+export type SecurityAuditEventType =
+  | 'admin_login_success'
+  | 'admin_login_failed'
+  | 'admin_lockout'
+  | 'customer_lockout'
+  | 'password_reset_requested'
+  | 'server_500';
 
+export interface SecurityAuditEventRecord {
+  id: string;
+  createdAt: string;
+  timePkt: string;
+  dateKey: string;
+  eventType: SecurityAuditEventType;
+  username: string;
+  ip: string;
+  geo: string;
+  details: string;
+}
 
+export interface UptimeRobotIncident {
+  monitorName: string;
+  startedAtPkt: string;
+  durationSec: number;
+  reason: string;
+}
+
+export interface UptimeRobotMonitorSummary {
+  id: string;
+  friendlyName: string;
+  url: string;
+  status: 'up' | 'down' | 'seems_down' | 'paused' | 'unknown';
+  uptime24hPercent: number | null;
+  uptime7dPercent: number | null;
+  avgResponseTimeMs: number | null;
+}
+
+export interface UptimeRobotReportSection {
+  configured: boolean;
+  available: boolean;
+  overallStatus: 'up' | 'down' | 'degraded' | 'unconfigured' | 'unavailable';
+  uptime24hPercent: number | null;
+  uptime7dPercent: number | null;
+  avgPingMs: number | null;
+  monitors: UptimeRobotMonitorSummary[];
+  downtimeIncidentsToday: UptimeRobotIncident[];
+  error?: string;
+}
+
+export interface WatchdogFailedOrderItem {
+  orderNumber: string;
+  customerName: string;
+  riderName: string;
+  total: number;
+  reason: string;
+}
+
+export interface WatchdogTopSellingItem {
+  productId: string;
+  nameEn: string;
+  unit: string;
+  qtySold: number;
+  revenue: number;
+}
+
+export interface WatchdogTopViewedItem {
+  productId: string;
+  nameEn: string;
+  views: number;
+  inStock: boolean;
+  stockQty: number | null;
+}
+
+export interface WatchdogStockAlertItem {
+  productId: string;
+  nameEn: string;
+  unit: string;
+  inStock: boolean;
+  stockQty: number | null;
+  alertKind: 'out_of_stock' | 'low_stock';
+}
+
+export interface WatchdogRiderActivityRow {
+  riderId: string;
+  riderName: string;
+  active: boolean;
+  deliveriesCompletedToday: number;
+  failedDeliveriesToday: number;
+  cashCollectedToday: number;
+  unsettledCashPending: number;
+}
+
+export interface WatchdogSevenDaySummaryRow {
+  dateKey: string;
+  totalOrders: number;
+  deliveredOrders: number;
+  netRevenue: number;
+  expensesTotal: number;
+  uniqueVisitors: number;
+  pageViews: number;
+  avgPageLoadSec: number | null;
+  avgApiResponseMs: number | null;
+  server500Count: number;
+  rateLimitBlocks: number;
+  failedAdminLogins: number;
+  lockoutsCount: number;
+}
+
+export interface WatchdogDispatchStatus {
+  emailConfigured: boolean;
+  emailSent: boolean;
+  emailRecipientMasked: string;
+  emailError?: string;
+  discordConfigured: boolean;
+  discordSent: boolean;
+  discordError?: string;
+}
+
+export interface WatchdogReportPayload {
+  generatedAtIso: string;
+  generatedAtPkt: string;
+  dateKey: string;
+  channels: {
+    emailConfigured: boolean;
+    emailRecipientMasked: string;
+    discordConfigured: boolean;
+    uptimeRobotConfigured: boolean;
+  };
+  ordersAndSales: {
+    totalOrders: number;
+    deliveredCount: number;
+    pendingConfirmedCount: number;
+    pendingCount: number;
+    confirmedCount: number;
+    cancelledCount: number;
+    failedCount: number;
+    failedOrders: WatchdogFailedOrderItem[];
+    onlineSalesTotal: number;
+    offlineMandiSalesTotal: number;
+    offlineDukaanSales: number;
+    mandiPhadiSales: number;
+    refundsTotal: number;
+    netRevenue: number;
+    averageOrderValue: number;
+  };
+  khataAndCashFlow: {
+    cashInGallaToday: number;
+    bankOnlineInToday: number;
+    totalExpensesToday: number;
+    stockPurchasesTotalToday: number;
+    stockPurchasesPaidToday: number;
+    stockBillsCountToday: number;
+    newUdhaarGivenToday: number;
+    udhaarVasooliToday: number;
+    liveCashInHand: number;
+    liveBankBalance: number;
+  };
+  productsAndInventory: {
+    topSellingToday: WatchdogTopSellingItem[];
+    topViewedToday: WatchdogTopViewedItem[];
+    stockAlerts: WatchdogStockAlertItem[];
+  };
+  customersAndTraffic: {
+    uniqueVisitorsToday: number;
+    pageViewsToday: number;
+    newSignupsToday: number;
+    returningAccountOrdersToday: number;
+    repeatBuyerOrdersToday: number;
+    guestOrdersToday: number;
+  };
+  riderActivity: {
+    riders: WatchdogRiderActivityRow[];
+    totalDeliveriesCompletedToday: number;
+    totalFailedDeliveriesToday: number;
+    totalCashCollectedToday: number;
+    totalUnsettledCashPending: number;
+  };
+  speedUptimeAndHealth: {
+    avgPageLoadSec: number | null;
+    pageLoadSamples: number;
+    avgApiResponseMs: number | null;
+    apiSamples: number;
+    server500Count: number;
+    rateLimitBlocks: number;
+    uptimeRobot: UptimeRobotReportSection;
+  };
+  securityAndLogins: {
+    adminLoginsToday: SecurityAuditEventRecord[];
+    failedAdminLoginsToday: SecurityAuditEventRecord[];
+    accountLockoutsToday: SecurityAuditEventRecord[];
+    adminLockoutCountToday: number;
+    customerLockoutCountToday: number;
+    passwordResetRequestsCountToday: number;
+    server500EventsToday: SecurityAuditEventRecord[];
+  };
+  last7Days: WatchdogSevenDaySummaryRow[];
+}

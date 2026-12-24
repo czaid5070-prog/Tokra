@@ -161,6 +161,40 @@ export async function isAuthTokenRevoked(db: D1DatabaseLike, rawToken: string): 
   }
 }
 
+export const EXTERNAL_FETCH_TIMEOUT_MS = 8_000;
+
+/**
+ * Returns an AbortSignal that aborts external HTTP requests after `timeoutMs` (default 8s)
+ * so slow third-party services (Brevo, Turnstile, Discord, UptimeRobot, GAS) never hang Worker requests.
+ */
+export function getExternalTimeoutSignal(timeoutMs: number = EXTERNAL_FETCH_TIMEOUT_MS): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer && typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  return controller.signal;
+}
+
+/**
+ * Extracts non-sensitive city/country geolocation metadata from Cloudflare's `request.cf` object
+ * (or `cf-ipcountry` header fallback) for security audit logs.
+ */
+export function extractRequestGeo(request: Request): string {
+  const cf = (request as Request & { cf?: { city?: unknown; country?: unknown } }).cf;
+  const city = typeof cf?.city === 'string' ? cf.city.trim().slice(0, 48) : '';
+  const country =
+    (typeof cf?.country === 'string' ? cf.country.trim().slice(0, 32) : '') ||
+    (request.headers.get('cf-ipcountry')?.trim().slice(0, 32) ?? '');
+  if (city && country) return `${city}, ${country}`;
+  if (country) return country;
+  if (city) return city;
+  return 'Unknown';
+}
+
 export interface TurnstileVerificationResult {
   ok: boolean;
   skipped?: boolean;
@@ -204,6 +238,7 @@ export async function verifyTurnstileIfConfigured(
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
+      signal: getExternalTimeoutSignal(),
     });
 
     if (!verifyRes.ok) {
