@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS products (
   stock_qty REAL DEFAULT NULL,
   show_on_home INTEGER NOT NULL DEFAULT 1,
   image_url TEXT NOT NULL DEFAULT '', -- Supports 200-300KB+ base64 WebP/JPEG data URLs
+  image_version TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 10,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -42,13 +43,17 @@ CREATE TABLE IF NOT EXISTS orders (
   total REAL NOT NULL,
   payment_method TEXT NOT NULL DEFAULT 'cod', -- 'cod' | 'online_on_delivery'
   payment_status TEXT NOT NULL DEFAULT 'pending',
+  payment_collected_method TEXT NOT NULL DEFAULT '',
+  payment_collected_note TEXT NOT NULL DEFAULT '',
   transaction_id TEXT NOT NULL DEFAULT '',
   sender_number TEXT NOT NULL DEFAULT '',
   is_urgent INTEGER NOT NULL DEFAULT 0,
   urgent_fee REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'confirmed' | 'delivered' | 'cancelled'
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'confirmed' | 'delivered' | 'failed' | 'cancelled'
+  failed_reason TEXT NOT NULL DEFAULT '',
   rider_id TEXT NOT NULL DEFAULT '',
   rider_name TEXT NOT NULL DEFAULT '',
+  rider_settled_at TEXT,
   date_key TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -66,6 +71,10 @@ CREATE TABLE IF NOT EXISTS archived_orders (
   compressed_payload TEXT NOT NULL,
   order_count INTEGER NOT NULL DEFAULT 0,
   total_sales REAL NOT NULL DEFAULT 0,
+  cash_in REAL NOT NULL DEFAULT 0,
+  bank_in REAL NOT NULL DEFAULT 0,
+  refund_cash REAL NOT NULL DEFAULT 0,
+  refund_bank REAL NOT NULL DEFAULT 0,
   archived_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -154,7 +163,10 @@ CREATE TABLE IF NOT EXISTS supplier_payments (
   supplier_name TEXT NOT NULL,
   date_key TEXT NOT NULL,
   amount REAL NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'cash',
   note TEXT NOT NULL DEFAULT '',
+  receipt_image TEXT NOT NULL DEFAULT '',
+  sync_wallet INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -211,6 +223,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   delivery_fee REAL NOT NULL DEFAULT 50,
   standard_delivery_fee REAL NOT NULL DEFAULT 50,
   free_delivery_above REAL NOT NULL DEFAULT 0,
+  minimum_order_amount REAL NOT NULL DEFAULT 0,
   urgent_delivery_fee REAL NOT NULL DEFAULT 100,
   online_payment_enabled INTEGER NOT NULL DEFAULT 0,
   online_payment_mode TEXT NOT NULL DEFAULT 'personal',
@@ -273,8 +286,11 @@ CREATE TABLE IF NOT EXISTS customer_credit_payments (
   customer_name TEXT NOT NULL,
   customer_phone TEXT NOT NULL DEFAULT '',
   amount REAL NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'cash',
   date_key TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
+  receipt_image TEXT NOT NULL DEFAULT '',
+  sync_wallet INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -605,5 +621,23 @@ CREATE TABLE IF NOT EXISTS rider_cash_settlements (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rider_settlements_rider ON rider_cash_settlements(rider_id, created_at DESC);
+
+-- Schema version gate table (prevents cold-start migration bursts)
+CREATE TABLE IF NOT EXISTS schema_meta (
+  id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 1,
+  orders_legacy_colony INTEGER NOT NULL DEFAULT 0,
+  customers_legacy_colony INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Pre-launch performance & integrity indexes
+CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
+CREATE INDEX IF NOT EXISTS idx_purchases_date_created ON purchases(date_key DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number);
+CREATE INDEX IF NOT EXISTS idx_customer_credit_date ON customer_credit(date_key);
+CREATE INDEX IF NOT EXISTS idx_partner_ledger_date ON partner_ledger_entries(date_key);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_order_id_unique ON reviews(order_id) WHERE order_id != '';
 
 

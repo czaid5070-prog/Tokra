@@ -34,6 +34,7 @@ import {
   addChannelSale,
   addExpense,
   createRefund,
+  deleteChannelSale,
   deleteExpense,
   deleteRefund,
   fetchCashbook,
@@ -68,6 +69,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [confirmDeleteRefundId, setConfirmDeleteRefundId] = useState<string | null>(null);
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
   const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
+  const [confirmDeleteSaleId, setConfirmDeleteSaleId] = useState<string | null>(null);
+  const [deletingSaleId, setDeletingSaleId] = useState<string | null>(null);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [toastError, setToastError] = useState('');
 
@@ -150,11 +153,24 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       await deleteExpense(sourceId);
       setConfirmDeleteExpenseId(null);
       await onMutated();
-      await loadFeed();
     } catch (err) {
       setToastError(err instanceof Error ? err.message : 'Failed to delete expense.');
     } finally {
       setDeletingExpenseId(null);
+    }
+  };
+
+  const handleDeleteChannelSale = async (sourceId: string) => {
+    setDeletingSaleId(sourceId);
+    setToastError('');
+    try {
+      await deleteChannelSale(sourceId);
+      setConfirmDeleteSaleId(null);
+      await onMutated();
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Failed to delete offline/mandi sale.');
+    } finally {
+      setDeletingSaleId(null);
     }
   };
 
@@ -165,7 +181,6 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       await deleteRefund(id);
       setConfirmDeleteRefundId(null);
       await onMutated();
-      await loadFeed();
     } catch (err) {
       setToastError(err instanceof Error ? err.message : 'Failed to delete refund.');
     } finally {
@@ -246,7 +261,6 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       setEditingExpenseId(null);
       setActiveModal(null);
       await onMutated();
-      await loadFeed();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save entry.');
     } finally {
@@ -498,6 +512,36 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
+                      )
+                    )}
+                    {entry.sourceType === 'channel_sale' && entry.sourceId && (
+                      confirmDeleteSaleId === entry.sourceId ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingSaleId === entry.sourceId}
+                            onClick={() => void handleDeleteChannelSale(entry.sourceId)}
+                            className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                          >
+                            {deletingSaleId === entry.sourceId ? '...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSaleId(null)}
+                            className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSaleId(entry.sourceId)}
+                          aria-label="Delete offline or mandi sale"
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#DC2626] transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       )
                     )}
                   </div>

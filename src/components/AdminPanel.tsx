@@ -6,7 +6,6 @@ import {
   ApiError,
   fetchOrdersPage,
   fetchRiders,
-  triggerOrdersArchive,
 } from '../lib/apiService';
 import type { BusinessSettings, Order, Product, Rider } from '../types';
 import { getTodayDateKey, getYesterdayDateKey } from '../utils/calculations';
@@ -112,6 +111,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const initializedRef = useRef<boolean>(false);
   const lastSinceRef = useRef<string | null>(null);
   const pollingBusyRef = useRef<boolean>(false);
+  const adminReloginRequiredRef = useRef<boolean>(adminReloginRequired);
+
+  useEffect(() => {
+    adminReloginRequiredRef.current = adminReloginRequired;
+  }, [adminReloginRequired]);
 
   // Unlock Web Audio automatically on first admin interaction so alert sound is always ready
   useEffect(() => {
@@ -138,22 +142,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setTodayKey(currentToday);
       setYesterdayKey(currentYesterday);
 
-      const [ordersPage, ridersList] = await Promise.all([
-        fetchOrdersPage({ pageSize: 100, offset: 0 }),
+      const [firstPage, ridersList] = await Promise.all([
+        fetchOrdersPage({ pageSize: 200, offset: 0 }),
         fetchRiders(),
       ]);
 
-      const activeWindowOrders = ordersPage.orders.filter((o) =>
+      const collected: Order[] = [...firstPage.orders];
+      let hasMore = firstPage.hasMore;
+      let nextOffset = firstPage.orders.length;
+      const latestServerTime = firstPage.serverTime || new Date().toISOString();
+
+      // Paginate up to 500 active orders if volume exceeds the first page
+      while (hasMore && collected.length < 500) {
+        const nextPage = await fetchOrdersPage({ pageSize: 200, offset: nextOffset });
+        if (!nextPage.orders.length) break;
+        collected.push(...nextPage.orders);
+        hasMore = nextPage.hasMore;
+        nextOffset += nextPage.orders.length;
+      }
+
+      const activeWindowOrders = collected.filter((o) =>
         isWithinActiveDeliveryWindow(o, currentYesterday)
       );
 
       setOrders(activeWindowOrders);
       setRiders(ridersList);
 
-      for (const o of ordersPage.orders) {
+      for (const o of collected) {
         knownOrderIdsRef.current.add(o.id);
       }
-      lastSinceRef.current = ordersPage.serverTime || new Date().toISOString();
+      lastSinceRef.current = latestServerTime;
       initializedRef.current = true;
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
@@ -168,7 +186,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Silent incremental background refresh every 35s (?since=<iso_timestamp>)
   const runSilentIncrementalRefresh = useCallback(async () => {
-    if (pollingBusyRef.current || adminReloginRequired) return;
+    if (pollingBusyRef.current || adminReloginRequiredRef.current) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
@@ -218,13 +236,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     } finally {
       pollingBusyRef.current = false;
     }
-  }, [adminReloginRequired, triggerAdminRelogin]);
+  }, [triggerAdminRelogin]);
 
   useEffect(() => {
     if (role !== 'admin') return;
 
     void loadInitialOrdersAndRiders();
-    void triggerOrdersArchive().catch(() => {});
 
     const intervalId = window.setInterval(() => {
       void runSilentIncrementalRefresh();

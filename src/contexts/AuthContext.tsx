@@ -203,9 +203,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const sinceBackendRefresh = Date.now() - lastBackendRefreshRef.current;
+      const isVisibleAndOnline =
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
       if (
-        sinceBackendRefresh >= TOKEN_SLIDING_REFRESH_INTERVAL_MS ||
-        (fromResume && sinceBackendRefresh >= 60_000)
+        isVisibleAndOnline &&
+        (sinceBackendRefresh >= TOKEN_SLIDING_REFRESH_INTERVAL_MS ||
+          (fromResume && sinceBackendRefresh >= 60_000))
       ) {
         try {
           const refreshed = await refreshStaffSession();
@@ -283,7 +287,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const onStorageChange = (e: StorageEvent) => {
       if (e.key !== getStaffSessionStorageKey()) return;
       if (!e.newValue) {
-        clearSessionState(false);
+        if (userRole === 'admin') {
+          setAdminReloginRequired(true);
+        } else {
+          clearSessionState(false);
+        }
       } else {
         const nextToken = syncApiAuthTokenFromStorage();
         if (!nextToken) {
@@ -396,8 +404,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       {
         token: data.token,
         user: data.user,
-        riderProfile: null,
-        customerProfile: null,
       },
       now
     );
@@ -405,7 +411,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     lastBackendRefreshRef.current = now;
     setUser(data.user);
     setRole(data.user.role);
-    setDefaultAdminUsername(data.user.username);
+    if (data.user.role === 'admin') {
+      setDefaultAdminUsername(data.user.username);
+    }
     setSessionExpiredNotice(false);
     setAdminReloginRequired(false);
   }, []);

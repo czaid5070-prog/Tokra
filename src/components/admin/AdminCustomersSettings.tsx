@@ -39,6 +39,7 @@ import {
   fetchAuditLogs,
   fetchBackupWebhookConfig,
   fetchCustomers,
+  fetchFullBackupPayload,
   fetchMainAdminAccount,
   fetchOrdersByDate,
   fetchOrdersPage,
@@ -50,7 +51,6 @@ import {
   updateMainAdminAccount,
 } from '../../lib/apiService';
 import type {
-  ArchivedOrdersDay,
   AuditLogEntry,
   BusinessSettings,
   Customer,
@@ -145,6 +145,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [clearingOnlinePayment, setClearingOnlinePayment] = useState(false);
+  const [confirmClearOnlinePayment, setConfirmClearOnlinePayment] = useState(false);
   const [settingsSuccess, setSettingsSuccess] = useState('');
   const [settingsError, setSettingsError] = useState('');
 
@@ -218,9 +219,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       const key = cleanPhoneKey(ord.customerPhone || ord.customerName || ord.id);
       const dirMatch = customerLookupByPhone.get(key);
       const existing = map.get(key);
+      const isExcludedOrder = ord.status === 'cancelled' || ord.status === 'failed';
       if (existing) {
         existing.ordersInPeriod += 1;
-        existing.totalSpent += ord.status === 'cancelled' ? 0 : Number(ord.total || 0);
+        existing.totalSpent += isExcludedOrder ? 0 : Number(ord.total || 0);
         if (ord.dateKey > existing.lastDateKey) existing.lastDateKey = ord.dateKey;
         if (!existing.address && ord.houseNo) existing.address = ord.houseNo;
       } else {
@@ -231,7 +233,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           address: ord.houseNo || dirMatch?.lastHouseNo || '',
           ordersInPeriod: 1,
           totalOrders: Math.max(1, dirMatch?.totalOrders ?? 1),
-          totalSpent: ord.status === 'cancelled' ? 0 : Number(ord.total || 0),
+          totalSpent: isExcludedOrder ? 0 : Number(ord.total || 0),
           lastDateKey: ord.dateKey,
         });
       }
@@ -278,9 +280,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         const key = cleanPhoneKey(phone || name);
         const dirMatch = customerLookupByPhone.get(key);
         const existing = map.get(key);
+        const isExcluded = status === 'cancelled' || status === 'failed';
         if (existing) {
           existing.ordersInPeriod += 1;
-          existing.totalSpent += status === 'cancelled' ? 0 : total;
+          existing.totalSpent += isExcluded ? 0 : total;
         } else {
           map.set(key, {
             key,
@@ -289,7 +292,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             address: address || dirMatch?.lastHouseNo || '',
             ordersInPeriod: 1,
             totalOrders: Math.max(1, dirMatch?.totalOrders ?? 1),
-            totalSpent: status === 'cancelled' ? 0 : total,
+            totalSpent: isExcluded ? 0 : total,
             lastDateKey: dateKey,
           });
         }
@@ -704,72 +707,19 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setBackupNotice('');
     setDangerError('');
     try {
-      const [
-        orders,
-        archivedOrdersRaw,
-        archivedOrdersParsed,
-        products,
-        expenses,
-        purchases,
-        suppliers,
-        supplierPayments,
-        customerCredit,
-        customers,
-        riders,
-        dailySummaries,
-        settingsRows,
-      ] = await Promise.all([
-        exportCollectionDocs('orders', 5000),
-        exportCollectionDocs('archivedOrders', 5000),
-        fetchArchivedOrders().catch(() => [] as ArchivedOrdersDay[]),
-        exportCollectionDocs('products', 5000),
-        exportCollectionDocs('expenses', 5000),
-        exportCollectionDocs('purchases', 5000),
-        exportCollectionDocs('suppliers', 5000),
-        exportCollectionDocs('supplierPayments', 5000),
-        exportCollectionDocs('customerCredit', 5000),
-        exportCollectionDocs('customers', 5000),
-        exportCollectionDocs('riders', 5000),
-        exportCollectionDocs('dailySummaries', 5000),
-        exportCollectionDocs('settings', 50),
-      ]);
-
-      const backupPayload = {
-        app: 'Tokra',
-        exportedAt: new Date().toISOString(),
-        dateKey: todayKey,
-        counts: {
-          orders: orders.length,
-          archivedOrderDays: archivedOrdersRaw.length,
-          products: products.length,
-          expenses: expenses.length,
-          purchases: purchases.length,
-          suppliers: suppliers.length,
-          supplierPayments: supplierPayments.length,
-          customerCredit: customerCredit.length,
-          customers: customers.length,
-          riders: riders.length,
-          dailySummaries: dailySummaries.length,
-        },
-        data: {
-          orders,
-          archivedOrders: archivedOrdersParsed.length > 0 ? archivedOrdersParsed : archivedOrdersRaw,
-          products,
-          expenses,
-          purchases,
-          suppliers,
-          supplierPayments,
-          customerCredit,
-          customers,
-          riders,
-          dailySummaries,
-          settings: settingsRows,
-        },
-      };
+      const backupPayload = await fetchFullBackupPayload();
+      const counts = (backupPayload.counts || {}) as Record<string, number>;
+      const data = (backupPayload.data || {}) as Record<string, unknown[]>;
+      const ordersCount = counts.orders ?? (Array.isArray(data.orders) ? data.orders.length : 0);
+      const archivedDaysCount =
+        counts.archivedOrderDays ?? (Array.isArray(data.archivedOrders) ? data.archivedOrders.length : 0);
+      const productsCount = counts.products ?? (Array.isArray(data.products) ? data.products.length : 0);
+      const customersCount = counts.customers ?? (Array.isArray(data.customers) ? data.customers.length : 0);
+      const tableCount = Object.keys(data).length;
 
       downloadJson(`tokra-full-backup-${todayKey}.json`, backupPayload);
       setBackupNotice(
-        `Full JSON backup downloaded (${orders.length} active orders, ${archivedOrdersRaw.length} archived days, ${products.length} items, ${customers.length} customers).`
+        `Full JSON backup downloaded (${tableCount} tables: ${ordersCount} active orders, ${archivedDaysCount} archived days, ${productsCount} items, ${customersCount} customers, plus all Khata ledgers).`
       );
     } catch (err) {
       setDangerError(err instanceof Error ? err.message : 'Failed to generate full JSON backup.');
@@ -1264,19 +1214,44 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <p className="text-[11px] text-gray-500">
               Leave blank or click clear to hide online account details from checkout.
             </p>
-            <button
-              type="button"
-              disabled={clearingOnlinePayment}
-              onClick={() => void handleClearDisableOnlinePayment()}
-              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
-            >
-              {clearingOnlinePayment ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-              Clear / Disable Online Payment
-            </button>
+            {confirmClearOnlinePayment ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearingOnlinePayment}
+                  onClick={() => {
+                    setConfirmClearOnlinePayment(false);
+                    void handleClearDisableOnlinePayment();
+                  }}
+                  className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                >
+                  {clearingOnlinePayment && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Confirm Clear &amp; Disable
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingOnlinePayment}
+                  onClick={() => setConfirmClearOnlinePayment(false)}
+                  className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={clearingOnlinePayment}
+                onClick={() => setConfirmClearOnlinePayment(true)}
+                className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                {clearingOnlinePayment ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                Clear / Disable Online Payment
+              </button>
+            )}
           </div>
         </section>
 

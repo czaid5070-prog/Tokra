@@ -24,7 +24,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
-import { ApiError, createOrder, fetchProducts, updateCustomerProfile } from '../lib/apiService';
+import {
+  ApiError,
+  createOrder,
+  fetchBusinessSettings,
+  fetchProducts,
+  updateCustomerProfile,
+} from '../lib/apiService';
 import { TurnstileWidget, getTurnstileSiteKey } from './TurnstileWidget';
 import type {
   BusinessSettings,
@@ -83,13 +89,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     addOrderToHistory,
   } = useCart();
 
+  const [liveSettings, setLiveSettings] = useState<BusinessSettings>(settings);
+  useEffect(() => {
+    setLiveSettings(settings);
+  }, [settings]);
+
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    fetchProducts(true)
-      .then((res) => {
-        if (!cancelled && res.fromServer && res.products.length > 0) {
-          syncCartWithProducts(res.products);
+    Promise.all([fetchProducts(false), fetchBusinessSettings(false)])
+      .then(([prodRes, freshSettings]) => {
+        if (cancelled) return;
+        if (prodRes.products.length > 0) {
+          syncCartWithProducts(prodRes.products);
+        }
+        if (freshSettings) {
+          setLiveSettings(freshSettings);
         }
       })
       .catch(() => {});
@@ -108,6 +123,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginTurnstileToken, setLoginTurnstileToken] = useState('');
+  const [loginTurnstileResetKey, setLoginTurnstileResetKey] = useState(0);
+
+  // Separate single-use Turnstile tokens for inline signup vs order placement
+  const [signupTurnstileToken, setSignupTurnstileToken] = useState('');
+  const [signupTurnstileResetKey, setSignupTurnstileResetKey] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
@@ -129,7 +150,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [geoAccuracy, setGeoAccuracy] = useState<number | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
 
-  // Create an account? (Username + Password with eye toggle; no email required)
+  // Create an account? (Username + Password with eye toggle; email required)
   const [createAccount, setCreateAccount] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -208,12 +229,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [open, step, showMap]);
 
   const isUrgent = deliverySlot === 'urgent';
-  const standardFee = Math.max(0, settings.standardDeliveryFee ?? settings.deliveryFee ?? 0);
-  const urgentFeeAmount = Math.max(0, settings.urgentDeliveryFee ?? 50);
-  const onlineConfig = useMemo(() => getActiveOnlinePaymentConfig(settings), [settings]);
+  const standardFee = Math.max(0, liveSettings.standardDeliveryFee ?? liveSettings.deliveryFee ?? 0);
+  const urgentFeeAmount = Math.max(0, liveSettings.urgentDeliveryFee ?? 100);
+  const onlineConfig = useMemo(() => getActiveOnlinePaymentConfig(liveSettings), [liveSettings]);
   const whatsappHelpUrl = useMemo(
-    () => buildWhatsAppContactUrl(settings.whatsappNumber),
-    [settings.whatsappNumber]
+    () => buildWhatsAppContactUrl(liveSettings.whatsappNumber),
+    [liveSettings.whatsappNumber]
   );
 
   const summary = useMemo(
@@ -221,11 +242,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       calculateCartTotals(
         items,
         standardFee,
-        settings.freeDeliveryAbove,
+        liveSettings.freeDeliveryAbove,
         isUrgent,
         urgentFeeAmount
       ),
-    [items, standardFee, settings.freeDeliveryAbove, isUrgent, urgentFeeAmount]
+    [items, standardFee, liveSettings.freeDeliveryAbove, isUrgent, urgentFeeAmount]
   );
 
   // Live PKT delivery slot schedule calculation (recomputed whenever slot or checkout view opens)
@@ -250,8 +271,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const hasMapPin = lat != null && lng != null;
   const hasWrittenAddress = houseNo.trim().length > 0;
   const geofenceStatus =
-    lat != null && lng != null ? isWithinArifwalaDeliveryZone(lat, lng) : { inside: true, distanceKm: 0 };
-  const minOrderAmount = Math.max(0, Number(settings.minimumOrderAmount ?? 0));
+    !shipDifferent && lat != null && lng != null
+      ? isWithinArifwalaDeliveryZone(lat, lng)
+      : { inside: true, distanceKm: 0 };
+  const minOrderAmount = Math.max(0, Number(liveSettings.minimumOrderAmount ?? 0));
   const belowMinimumOrder = minOrderAmount > 0 && summary.subtotal < minOrderAmount;
   const totalDeliveryCharge = summary.deliveryFee + summary.urgentFee;
 
@@ -262,12 +285,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setLoginError('Please enter your username and password.');
       return;
     }
+    if (getTurnstileSiteKey() && !loginTurnstileToken) {
+      setLoginError('Please complete the security verification check before signing in.');
+      return;
+    }
     setLoginSubmitting(true);
     try {
-      await signIn(loginUsername.trim(), loginPassword);
+      await signIn(loginUsername.trim(), loginPassword, loginTurnstileToken || undefined);
       setLoginPassword('');
+      setLoginTurnstileToken('');
       setShowInlineLogin(false);
     } catch (err) {
+      setLoginTurnstileToken('');
+      setLoginTurnstileResetKey((k) => k + 1);
       if (err instanceof ApiError && err.message) {
         setLoginError(err.message);
       } else {
@@ -354,7 +384,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     const cleanHouseNo = houseNo.trim();
     const combinedAddress = joinHouseAndLandmark(cleanHouseNo, landmark);
-    if (!hasMapPin && cleanHouseNo.length === 0) {
+    if (!shipDifferent && !hasMapPin && cleanHouseNo.length === 0) {
       setErrorMsg('Please enter your Street / House Address OR drop a pin on the satellite map.');
       return;
     }
@@ -378,7 +408,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       return;
     }
 
-    if (hasMapPin && !geofenceStatus.inside) {
+    if (!shipDifferent && hasMapPin && !geofenceStatus.inside) {
       setErrorMsg(
         `Selected map pin is ${geofenceStatus.distanceKm} km from Arifwala — outside our 15 km Arifwala delivery area.`
       );
@@ -405,6 +435,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         setErrorMsg('Account password must be at least 6 characters.');
         return;
       }
+      if (getTurnstileSiteKey() && !signupTurnstileToken) {
+        setErrorMsg('Please complete the account security verification check before creating an account.');
+        return;
+      }
     }
 
     if (shipDifferent && shipAddress.trim().length === 0) {
@@ -424,6 +458,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           shipPhone.trim() ? ` (${shipPhone.trim()})` : ''
         }`.slice(0, 200)
       : combinedAddress;
+    // Do not send the customer's billing GPS pin as the delivery pin when shipping to a different address
+    const orderLat = shipDifferent ? null : lat;
+    const orderLng = shipDifferent ? null : lng;
 
     const noteParts: string[] = [];
     if (note.trim()) noteParts.push(note.trim());
@@ -444,7 +481,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return;
       }
 
-      // 1. Optional customer account creation (Username + Password + Email)
+      // 1. Optional customer account creation using its own dedicated Turnstile token
       if (!user && createAccount) {
         await signUpCustomer({
           name: cleanFullName,
@@ -455,7 +492,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           houseNo: combinedAddress,
           lat,
           lng,
+          ...(signupTurnstileToken ? { turnstileToken: signupTurnstileToken } : {}),
         });
+        setSignupTurnstileToken('');
+        setCreateAccount(false);
       }
 
       // 2. Submit order to backend D1 (server assigns sequential TK-MMDD-XXXX orderNumber)
@@ -466,8 +506,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         deliverySlot,
         deliveryDate: effectiveDeliveryDate,
         note: finalNote,
-        lat,
-        lng,
+        lat: orderLat,
+        lng: orderLng,
         items: summary.items,
         subtotal: summary.subtotal,
         deliveryFee: summary.deliveryFee,
@@ -511,8 +551,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         deliverySlot: serverOrder.deliverySlot ?? deliverySlot,
         deliveryDate: serverOrder.deliveryDate ?? effectiveDeliveryDate,
         note: finalNote,
-        lat,
-        lng,
+        lat: orderLat,
+        lng: orderLng,
         items: serverOrder.items && serverOrder.items.length > 0 ? serverOrder.items : summary.items,
         subtotal: Number.isFinite(serverOrder.subtotal) ? serverOrder.subtotal : summary.subtotal,
         deliveryFee: Number.isFinite(serverOrder.deliveryFee) ? serverOrder.deliveryFee : summary.deliveryFee,
@@ -544,6 +584,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       console.error(err);
       setTurnstileToken('');
       setTurnstileResetKey((k) => k + 1);
+      setSignupTurnstileToken('');
+      setSignupTurnstileResetKey((k) => k + 1);
       if (err instanceof ApiError && err.message) {
         setErrorMsg(err.message);
       } else {
@@ -694,6 +736,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         </div>
                       </div>
 
+                      <TurnstileWidget
+                        onToken={setLoginTurnstileToken}
+                        resetKey={loginTurnstileResetKey}
+                        className="flex justify-start"
+                      />
+
                       {loginError && (
                         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                           {loginError}
@@ -796,7 +844,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               <span>Morning</span>
                             </span>
                             <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
-                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
+                              {liveSettings.freeDeliveryAbove > 0 && summary.subtotal >= liveSettings.freeDeliveryAbove
                                 ? 'Free'
                                 : standardFee === 0
                                 ? 'Free'
@@ -833,7 +881,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               <span>Evening</span>
                             </span>
                             <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
-                              {settings.freeDeliveryAbove > 0 && summary.subtotal >= settings.freeDeliveryAbove
+                              {liveSettings.freeDeliveryAbove > 0 && summary.subtotal >= liveSettings.freeDeliveryAbove
                                 ? 'Free'
                                 : standardFee === 0
                                 ? 'Free'
@@ -1031,7 +1079,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                     <div>
                       <label htmlFor="checkout-email" className="block text-xs font-semibold text-[#1A201C] mb-1">
-                        Email <span className="text-[11px] font-normal text-[#5C665F]">(optional)</span>
+                        Email{' '}
+                        {!user && createAccount ? (
+                          <span className="text-red-500">*</span>
+                        ) : (
+                          <span className="text-[11px] font-normal text-[#5C665F]">(optional)</span>
+                        )}
                       </label>
                       <input
                         id="checkout-email"
@@ -1116,6 +1169,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 </div>
                               </div>
                             </div>
+                            <TurnstileWidget
+                              onToken={setSignupTurnstileToken}
+                              resetKey={signupTurnstileResetKey}
+                              className="flex justify-start pt-1"
+                            />
                           </div>
                         )}
                       </div>
@@ -1221,6 +1279,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         const isKg = item.product.unit === 'kg';
                         const stepQty = isKg ? 0.25 : 1;
                         const lineTotal = Math.round(item.qty * item.product.pricePerUnit);
+                        const maxStock =
+                          item.product.stockQty != null && Number.isFinite(Number(item.product.stockQty))
+                            ? Number(item.product.stockQty)
+                            : null;
+                        const atMaxStock = maxStock !== null && item.qty >= maxStock - 0.0001;
                         return (
                           <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
                             <div className="min-w-0 space-y-1.5">
@@ -1244,11 +1307,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   </span>
                                   <button
                                     type="button"
+                                    disabled={atMaxStock}
                                     aria-label={`Increase ${item.product.nameEn} in order`}
-                                    onClick={() =>
-                                      addOrUpdateItem(item.product, Number((item.qty + stepQty).toFixed(3)))
-                                    }
-                                    className="w-7 h-7 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-e-lg"
+                                    onClick={() => {
+                                      const next = Number((item.qty + stepQty).toFixed(3));
+                                      const clamped = maxStock !== null ? Math.min(maxStock, next) : next;
+                                      addOrUpdateItem(item.product, clamped);
+                                    }}
+                                    className="w-7 h-7 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-e-lg disabled:opacity-40 disabled:cursor-not-allowed"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>
@@ -1352,7 +1418,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                       {isOnlinePaymentMethod(activeMethod) && onlineConfig.enabled && (
                         <div className="space-y-2 pt-1">
-                          <OnlinePaymentDetailsCard settings={settings} />
+                          <OnlinePaymentDetailsCard settings={liveSettings} />
                           <p className="text-xs font-medium text-[#1A201C] bg-white rounded-xl px-3.5 py-2.5 leading-relaxed">
                             You can transfer via bank when the rider arrives at your doorstep.
                           </p>
@@ -1366,7 +1432,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       className="flex justify-center"
                     />
 
-                    {hasMapPin && !geofenceStatus.inside && (
+                    {!shipDifferent && hasMapPin && !geofenceStatus.inside && (
                       <div
                         role="alert"
                         className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700"
@@ -1395,11 +1461,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                     <button
                       type="submit"
-                      disabled={submitting || belowMinimumOrder || (hasMapPin && !geofenceStatus.inside)}
+                      disabled={submitting || belowMinimumOrder || (!shipDifferent && hasMapPin && !geofenceStatus.inside)}
                       className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition disabled:opacity-60 shadow-md"
                     >
                       {submitting ? 'Placing Order...' : `Place Order · ${formatRs(summary.total)}`}
                     </button>
+
+                    {whatsappHelpUrl && (
+                      <a
+                        href={whatsappHelpUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="lg:hidden w-full min-h-[42px] rounded-xl bg-[#25D366]/10 hover:bg-[#25D366]/15 text-[#15803d] text-xs font-bold flex items-center justify-center gap-2 transition"
+                      >
+                        <MessageCircle className="w-4 h-4 fill-current text-[#25D366]" />
+                        <span>Need help? Chat on WhatsApp</span>
+                      </a>
+                    )}
                   </section>
                 </div>
               </form>
@@ -1407,7 +1485,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           )}
         </div>
 
-        <Footer settings={settings} />
+        <Footer settings={liveSettings} />
       </div>
 
       {whatsappHelpUrl && (
@@ -1417,9 +1495,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           rel="noopener noreferrer"
           aria-label="Help on WhatsApp"
           title="Help on WhatsApp"
-          className="fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-[60] w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-xl flex items-center justify-center transition-transform active:scale-95"
+          className="hidden lg:flex fixed bottom-6 right-6 z-[60] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-xl items-center justify-center transition-transform active:scale-95"
         >
-          <MessageCircle className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+          <MessageCircle className="w-7 h-7 fill-current" />
         </a>
       )}
     </div>

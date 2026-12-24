@@ -54,6 +54,7 @@ export const AdminSalesProfit: React.FC = () => {
   const [overview, setOverview] = useState<SalesProfitOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const dateRange = useMemo(() => {
     if (datePreset === 'today') return { start: today, end: today };
@@ -76,12 +77,14 @@ export const AdminSalesProfit: React.FC = () => {
     async (isInitial = false) => {
       if (isInitial) setLoading(true);
       else setRefreshing(true);
+      setLoadError(null);
       try {
         const res = await fetchAnalyticsRange(dateRange.start, dateRange.end);
         setDays(res.days ?? []);
         setOverview(res.overview ?? null);
-      } catch {
+      } catch (err) {
         setOverview(null);
+        setLoadError(err instanceof Error ? err.message : 'Failed to load sales and profit analytics.');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -197,6 +200,22 @@ export const AdminSalesProfit: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700 print:hidden"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => setLoadError(null)}
+            className="rounded px-2 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Top Filter Bar: Channel Chips + Date Presets */}
       <div className="px-4 sm:px-6 py-3.5 space-y-3 border-b border-gray-100 print:hidden">

@@ -1,4 +1,4 @@
-import { handleApiRequest, type D1DatabaseLike, type WorkerEnv } from './apiHandler';
+import { handleApiRequest, runScheduledMaintenance, type D1DatabaseLike, type WorkerEnv } from './apiHandler';
 import { applySecurityHeaders } from './api/security';
 
 interface FetcherLike {
@@ -161,5 +161,18 @@ export default {
     }
 
     return applySecurityHeaders(new Response('Not Found', { status: 404 }));
+  },
+
+  async scheduled(
+    _event: { scheduledTime?: number; cron?: string },
+    env: CloudflareEnv,
+    ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ): Promise<void> {
+    const task = runScheduledMaintenance(env);
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
   },
 };

@@ -29,6 +29,9 @@ function ensureGlobalPromptListener() {
   });
 }
 
+// Attach early on module load before React mounts so beforeinstallprompt is never missed
+ensureGlobalPromptListener();
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(latestDeferredPrompt);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -239,19 +242,26 @@ export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = ({ apiOfflin
   const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine === false : false
   );
+  const [liveApiOffline, setLiveApiOffline] = useState<boolean>(false);
 
   useEffect(() => {
     const onOffline = () => setBrowserOffline(true);
     const onOnline = () => setBrowserOffline(false);
+    const onApiOffline = () => setLiveApiOffline(true);
+    const onApiOnline = () => setLiveApiOffline(false);
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
+    window.addEventListener('tokra:api-offline', onApiOffline);
+    window.addEventListener('tokra:api-online', onApiOnline);
     return () => {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('tokra:api-offline', onApiOffline);
+      window.removeEventListener('tokra:api-online', onApiOnline);
     };
   }, []);
 
-  if (!browserOffline && !apiOffline) return null;
+  if (!browserOffline && !apiOffline && !liveApiOffline) return null;
 
   return (
     <div

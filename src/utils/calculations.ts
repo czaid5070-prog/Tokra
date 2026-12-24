@@ -189,7 +189,7 @@ export interface MandiShoppingRow {
 export function aggregateMandiShoppingList(orders: Pick<Order, 'items' | 'status'>[]): MandiShoppingRow[] {
   const map = new Map<string, MandiShoppingRow>();
   for (const order of orders) {
-    if (order.status === 'cancelled') continue;
+    if (order.status === 'cancelled' || order.status === 'failed') continue;
     const seenInOrder = new Set<string>();
     for (const item of order.items) {
       const existing = map.get(item.productId);
@@ -226,7 +226,7 @@ export function calculateMandiDailyResult(
   paidToMandi: number;
   dueToMandi: number;
 } {
-  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'failed');
   const totalSales = activeOrders.reduce((s, o) => s + (o.total || 0), 0);
   const totalMandiCost = purchases.reduce((s, p) => s + (p.totalAmount || 0), 0);
   const paidInPurchases = purchases.reduce((s, p) => s + (p.amountPaidNow || 0), 0);
@@ -249,7 +249,7 @@ export function buildDailySummaryPayload(
   expenses: Pick<Expense, 'amount'>[],
   paymentsToday: Pick<SupplierPayment, 'amount'>[] = []
 ): Omit<DailySummary, 'id' | 'updatedAt'> {
-  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'failed');
   const mandi = calculateMandiDailyResult(activeOrders, purchases, paymentsToday);
   const totalOtherExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0);
   return {
@@ -1081,7 +1081,7 @@ export function calculateLiveWalletSnapshot(input: LiveWalletCalculationInput): 
 }
 
 export function calculateTijoriSummary(input: {
-  investmentEntries: ReadonlyArray<Pick<InvestmentFundEntry, 'entryType' | 'amount'>>;
+  investmentEntries: ReadonlyArray<Pick<InvestmentFundEntry, 'entryType' | 'amount'> & { settlementId?: string }>;
   allahEntries: ReadonlyArray<Pick<AllahFundEntry, 'entryType' | 'amount'>>;
   capitalLoans: ReadonlyArray<Pick<CapitalLoan, 'entryType' | 'amount' | 'repaidAmount'>>;
   capitalRepayments: ReadonlyArray<Pick<CapitalRepayment, 'amount' | 'fundingSource'>>;
@@ -1089,6 +1089,7 @@ export function calculateTijoriSummary(input: {
 }): TijoriSummary {
   let totalOwnInvestment = 0;
   let totalProfitDeposits = 0;
+  let manualProfitDeposits = 0;
   let totalFridayInvestmentAllocations = 0;
   let totalInvestmentWithdrawals = 0;
   let totalCapitalPurchases = 0;
@@ -1096,8 +1097,12 @@ export function calculateTijoriSummary(input: {
   for (const e of input.investmentEntries) {
     const amt = Math.max(0, Math.round(Number(e.amount) || 0));
     if (e.entryType === 'own_investment') totalOwnInvestment += amt;
-    else if (e.entryType === 'profit_deposit') totalProfitDeposits += amt;
-    else if (e.entryType === 'friday_allocation') totalFridayInvestmentAllocations += amt;
+    else if (e.entryType === 'profit_deposit') {
+      totalProfitDeposits += amt;
+      if (!e.settlementId) {
+        manualProfitDeposits += amt;
+      }
+    } else if (e.entryType === 'friday_allocation') totalFridayInvestmentAllocations += amt;
     else if (e.entryType === 'investment_purchase') {
       totalCapitalPurchases += amt;
       totalInvestmentWithdrawals += amt;
@@ -1154,7 +1159,7 @@ export function calculateTijoriSummary(input: {
     ownerSettledPersonalProfit += Math.max(0, netAvail - deposited);
   }
   const ownerPersonalProfitBalance =
-    ownerSettledPersonalProfit - totalProfitDeposits - repaidFromOwnerProfit;
+    ownerSettledPersonalProfit - manualProfitDeposits - repaidFromOwnerProfit;
 
   return {
     investmentFundBalance,
@@ -1337,7 +1342,8 @@ export function normalizeCustomerKhataKey(phone: string, name: string): string {
   if (isWalkInCustomerPhone(trimmed)) {
     return `walkin:${trimmed.toLowerCase()}`;
   }
-  const digits = trimmed.replace(/\D/g, '');
+  const normalizedPk = normalizePakistaniPhone(trimmed);
+  const digits = (normalizedPk || trimmed).replace(/\D/g, '');
   if (digits.length >= 7) return `phone:${digits}`;
   return `name:${String(name || '').trim().toLowerCase()}`;
 }

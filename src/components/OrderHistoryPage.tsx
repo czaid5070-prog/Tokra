@@ -96,6 +96,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   const { role, user, updateSessionFromAuth } = useAuth();
   const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
   const [serverOrders, setServerOrders] = useState<LocalOrderRecord[]>([]);
+  const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
   const [trackedOrders, setTrackedOrders] = useState<LocalOrderRecord[]>([]);
   const [trackOrderNum, setTrackOrderNum] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
@@ -116,14 +117,24 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   useEffect(() => {
     if (role !== 'customer') {
       setServerOrders([]);
+      setOrdersLoadError(null);
       return;
     }
     let cancelled = false;
+    setOrdersLoadError(null);
     fetchCustomerOrders(true)
       .then((list) => {
         if (!cancelled) setServerOrders(list.map(orderToLocalRecord));
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          setOrdersLoadError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not load your saved account orders right now. Please refresh.'
+          );
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -264,6 +275,12 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
         </div>
         {trackError && <p className="text-xs font-medium text-red-600">{trackError}</p>}
       </form>
+
+      {ordersLoadError && (
+        <div role="alert" className="my-3 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+          {ordersLoadError}
+        </div>
+      )}
 
       {combinedOrders.length === 0 ? (
         <div className="py-16 text-center space-y-3">

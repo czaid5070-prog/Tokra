@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, BookOpen, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { Activity, AlertCircle, BookOpen, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import type {
   CustomerCredit,
   CustomerCreditPayment,
@@ -24,6 +24,7 @@ import {
   fetchSuppliers,
   fetchTijoriWorkspace,
 } from '../../../lib/apiService';
+import { getTodayDateKey } from '../../../utils/calculations';
 import { KhataPartiesTab } from './KhataPartiesTab';
 import { KhataDailyActivityTab } from './KhataDailyActivityTab';
 import { KhataStaffBookTab } from './KhataStaffBookTab';
@@ -36,6 +37,7 @@ export const KhataBook: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Shared Khata State
   const [credits, setCredits] = useState<CustomerCredit[]>([]);
@@ -52,8 +54,10 @@ export const KhataBook: React.FC = () => {
   const loadAll = useCallback(async (isInitial = false) => {
     if (isInitial) setLoading(true);
     else setRefreshing(true);
+    setLoadError(null);
 
     try {
+      const currentMonth = getTodayDateKey().slice(0, 7);
       const [
         creditsRes,
         creditPayRes,
@@ -74,7 +78,7 @@ export const KhataBook: React.FC = () => {
         fetchStaffPartners(),
         fetchPeshgiAdvances(),
         fetchEquityPayouts(),
-        fetchStaffAttendance(),
+        fetchStaffAttendance({ month: currentMonth }),
         fetchTijoriWorkspace(),
       ]);
 
@@ -89,8 +93,8 @@ export const KhataBook: React.FC = () => {
       setAttendanceRecords(attendanceRes);
       setTijoriWorkspace(workspaceRes);
       setRefreshSignal((s) => s + 1);
-    } catch {
-      // keep existing state cleanly on transient error
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load Khata Book data.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -132,6 +136,26 @@ export const KhataBook: React.FC = () => {
           <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-6 mb-3 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span className="break-words">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLoadError(null)}
+            aria-label="Dismiss Khata error"
+            className="p-1 rounded hover:bg-red-100 shrink-0"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Sticky Flat 4-Tab Bar (offset strictly below sticky Tokra top header so it never overlaps on mobile) */}
       <div

@@ -12,6 +12,7 @@ import {
   getTodayDateKey,
   isPuranaUdhaar,
   isWalkInCustomerPhone,
+  normalizeCustomerKhataKey,
 } from '../../../utils/calculations';
 import { formatRs, formatShortDate } from '../../../utils/labels';
 import { saveCustomerCredit, saveSupplier } from '../../../lib/apiService';
@@ -42,13 +43,7 @@ interface CustomerPartyRow {
 }
 
 function normalizePartyKey(phone: string, name: string): string {
-  const trimmed = String(phone || '').trim();
-  if (isWalkInCustomerPhone(trimmed)) {
-    return `walkin:${trimmed.toLowerCase()}`;
-  }
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length >= 7) return digits.slice(-10);
-  return String(name || '').trim().toLowerCase();
+  return normalizeCustomerKhataKey(phone, name);
 }
 
 export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({

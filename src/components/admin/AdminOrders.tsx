@@ -1,6 +1,7 @@
 // v6 - Flat modern Admin Orders with hairline dividers, visible "Filter by Date" pill, and 2-day + archive lookup
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Banknote,
   BookOpen,
@@ -9,6 +10,7 @@ import {
   CreditCard,
   MapPin,
   Phone,
+  RotateCcw,
   Truck,
   X,
   XCircle,
@@ -123,7 +125,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           dateKey: dateFilter,
           isArchived: false,
           totalSales: list
-            .filter((o) => o.status !== 'cancelled')
+            .filter((o) => o.status !== 'cancelled' && o.status !== 'failed')
             .reduce((sum, o) => sum + o.total, 0),
         });
       } catch (err) {
@@ -306,6 +308,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               <span className="font-semibold">Note:</span> {order.note}
             </p>
           )}
+          {order.status === 'failed' && order.failedReason && (
+            <p className="rounded-lg bg-red-50 border border-red-200 px-2.5 py-1.5 text-[11px] text-red-800 flex items-start gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+              <span>
+                <span className="font-bold">Failed Reason:</span> {order.failedReason}
+              </span>
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {isCredit ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100/90 text-amber-950 text-[11px] font-bold">
@@ -333,6 +343,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             >
               {isCredit ? 'Udhaar (In Customer Khata)' : isPaid ? 'Paid' : 'Unpaid'}
             </span>
+            {order.transactionId && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-[11px] font-mono font-semibold">
+                Txn: {order.transactionId}
+              </span>
+            )}
             {order.riderName && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 text-[11px] font-semibold">
                 <Truck className="w-3 h-3" />
@@ -427,6 +442,18 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               </button>
             )}
 
+            {order.status === 'failed' && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleUpdateStatus(order, 'confirmed')}
+                className="min-h-[36px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Re-open / Confirm</span>
+              </button>
+            )}
+
             {order.status !== 'delivered' && (
               <button
                 type="button"
@@ -510,7 +537,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             type="date"
             aria-label="Filter by Date"
             value={dateFilter}
-            max={todayKey}
             onChange={(e) => setDateFilter(e.target.value)}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
@@ -539,6 +565,23 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           ))}
         </select>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-red-700"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="p-1 rounded hover:bg-red-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Older Archived Date View */}
       {isOlderDateSelected ? (
@@ -596,23 +639,6 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
       ) : (
         <div className="space-y-8">
-          {actionError && (
-            <div
-              role="alert"
-              className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-red-700"
-            >
-              <span>{actionError}</span>
-              <button
-                type="button"
-                onClick={() => setActionError(null)}
-                aria-label="Dismiss error"
-                className="p-1 rounded hover:bg-red-100"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {upcomingDeliveryOrders.length > 0 && (
             <section aria-label="Upcoming Scheduled Deliveries">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">

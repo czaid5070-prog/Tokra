@@ -271,7 +271,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter your username.');
       return;
     }
-    if (forgotNewPassword && forgotNewPassword !== forgotConfirmPassword) {
+    if (!forgotOldPassword) {
+      setErrorMsg('Please enter your old password.');
+      return;
+    }
+    if (!forgotNewPassword || forgotNewPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters.');
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
       setErrorMsg('New passwords do not match.');
       return;
     }
@@ -667,7 +675,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   id="setup-secret"
                   type="password"
                   autoComplete="off"
-                  placeholder="Optional in local dev; required if ADMIN_SETUP_SECRET is set"
+                  placeholder="Optional in local dev; required if SETUP_SECRET is set"
                   value={setupSecret}
                   onChange={(e) => setSetupSecret(e.target.value)}
                   className={inputClass}

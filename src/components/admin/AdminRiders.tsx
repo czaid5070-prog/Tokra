@@ -9,8 +9,8 @@ import {
   settleRiderCash,
   updateRiderAccount,
 } from '../../lib/apiService';
-import type { Rider } from '../../types';
-import { formatRs } from '../../utils/labels';
+import type { Rider, RiderCashSettlement } from '../../types';
+import { formatRs, formatShortDate } from '../../utils/labels';
 
 interface AdminRidersProps {
   riders: Rider[];
@@ -33,6 +33,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
   const [unsettledByRider, setUnsettledByRider] = useState<
     Record<string, { unsettledCashTotal: number; orderCount: number }>
   >({});
+  const [settlementHistory, setSettlementHistory] = useState<RiderCashSettlement[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -55,8 +56,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
         };
       }
       setUnsettledByRider(map);
-    } catch {
-      // non-fatal
+      setSettlementHistory(data.settlements || []);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Could not load rider cash settlements.');
     }
   }, []);
 
@@ -533,6 +535,44 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
             );
           })}
         </div>
+      )}
+
+      {settlementHistory.length > 0 && (
+        <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-1.5">
+              <Wallet className="w-4 h-4 text-[#1B7F4B]" />
+              <span>Recent Cash Settlements</span>
+            </h3>
+            <span className="text-xs font-semibold text-stone-500 tabular-nums">
+              {settlementHistory.length} recorded
+            </span>
+          </div>
+          <div className="divide-y divide-stone-100">
+            {settlementHistory.slice(0, 15).map((s) => (
+              <div
+                key={s.id}
+                className="py-2.5 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-[#1A201C] truncate">
+                    {s.riderName || 'Rider'}
+                    <span className="font-normal text-stone-500 ms-1.5">
+                      · {s.orderIds.length} {s.orderIds.length === 1 ? 'order' : 'orders'}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-stone-500">
+                    {formatShortDate(s.dateKey)}
+                    {s.note ? ` · ${s.note}` : ''}
+                  </p>
+                </div>
+                <span className="font-extrabold text-[#1B7F4B] tabular-nums shrink-0">
+                  {formatRs(s.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

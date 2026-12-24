@@ -48,6 +48,7 @@ import type {
   PaymentCollectedMethod,
   PaymentMethod,
   PaymentStatus,
+  PersonCapitalSummary,
   PeshgiAdvance,
   Product,
   ProductCategory,
@@ -64,6 +65,7 @@ import type {
   SupplierPayment,
   TeamPayType,
   TeamRole,
+  TijoriSummary,
   TijoriWorkspaceSnapshot,
   UdhaarChannel,
 } from './types';
@@ -272,6 +274,8 @@ function buildUpsertCashbookStmt(
   }
 ): D1PreparedStatementLike {
   const id = `cb_${entry.refId}`.slice(0, 110);
+  const sourceType = String(entry.sourceType || 'manual').slice(0, 40);
+  const storedReceipt = sourceType === 'manual' ? String(entry.receiptImage || '').trim() : '';
   return db
     .prepare(
       `INSERT INTO cashbook_entries (
@@ -296,11 +300,11 @@ function buildUpsertCashbookStmt(
       Math.max(0, Math.round(entry.amount)),
       normalizePaymentChannel(entry.paymentMode),
       String(entry.category || 'other').slice(0, 60),
-      String(entry.sourceType || 'manual').slice(0, 40),
+      sourceType,
       String(entry.sourceId || '').slice(0, 100),
       String(entry.partyName || '').trim().slice(0, 120),
       String(entry.note || '').trim().slice(0, 300),
-      String(entry.receiptImage || '').trim()
+      storedReceipt
     );
 }
 
@@ -492,7 +496,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1055,6 +1059,55 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     'CREATE INDEX IF NOT EXISTS idx_rider_settlements_rider ON rider_cash_settlements(rider_id, created_at DESC)'
   );
 
+  // v4 Pre-launch performance & integrity migrations
+  await safeRun(db, "ALTER TABLE products ADD COLUMN image_version TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE archived_orders ADD COLUMN cash_in REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE archived_orders ADD COLUMN bank_in REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE archived_orders ADD COLUMN refund_cash REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE archived_orders ADD COLUMN refund_bank REAL NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE supplier_payments ADD COLUMN sync_wallet INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE customer_credit_payments ADD COLUMN sync_wallet INTEGER NOT NULL DEFAULT 1');
+
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_purchases_date_created ON purchases(date_key DESC, created_at DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id, created_at DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_customer_credit_date ON customer_credit(date_key)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_partner_ledger_date ON partner_ledger_entries(date_key)');
+  await safeRun(
+    db,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_order_id_unique ON reviews(order_id) WHERE order_id != ''"
+  );
+  await safeRun(
+    db,
+    "UPDATE customers SET username = LOWER(TRIM(username)), email = LOWER(TRIM(email)) WHERE username != LOWER(TRIM(username)) OR email != LOWER(TRIM(email))"
+  );
+  await safeRun(
+    db,
+    "UPDATE riders SET username = LOWER(TRIM(username)) WHERE username != LOWER(TRIM(username))"
+  );
+  try {
+    const legacyArchives = await db
+      .prepare('SELECT date_key, compressed_payload FROM archived_orders WHERE cash_in = 0 AND bank_in = 0 AND total_sales > 0 LIMIT 200')
+      .all<{ date_key: string; compressed_payload: string }>();
+    const backfillStmts: D1PreparedStatementLike[] = [];
+    for (const row of legacyArchives.results ?? []) {
+      const totals = computeCompactArchiveCashBankTotals(row.compressed_payload);
+      if (totals.cashIn > 0 || totals.bankIn > 0) {
+        backfillStmts.push(
+          db
+            .prepare('UPDATE archived_orders SET cash_in = ?, bank_in = ? WHERE date_key = ?')
+            .bind(totals.cashIn, totals.bankIn, row.date_key)
+        );
+      }
+    }
+    if (backfillStmts.length > 0) {
+      await db.batch(backfillStmts);
+    }
+  } catch {
+    // non-fatal backfill
+  }
+
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
   let ordersHasLegacyColonyCols = false;
   let customersHasLegacyColonyCol = false;
@@ -1107,6 +1160,26 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   };
   migratedDbs.set(db, capabilities);
   return capabilities;
+}
+
+function computeCompactArchiveCashBankTotals(payloadJson: string): { cashIn: number; bankIn: number } {
+  let cashIn = 0;
+  let bankIn = 0;
+  try {
+    const parsed = JSON.parse(payloadJson) as CompactArchivedOrder[];
+    if (!Array.isArray(parsed)) return { cashIn: 0, bankIn: 0 };
+    for (const o of parsed) {
+      if (!o || o.st === 'cancelled' || o.st === 'failed' || o.ps !== 'paid') continue;
+      const amt = Math.round(Number(o.t || 0));
+      if (amt <= 0) continue;
+      const isOnline = o.pcm === 'online_bank' || (!o.pcm && o.pm === 'online_on_delivery');
+      if (isOnline) bankIn += amt;
+      else cashIn += amt;
+    }
+  } catch {
+    return { cashIn: 0, bankIn: 0 };
+  }
+  return { cashIn, bankIn };
 }
 
 function compactOrderForArchive(order: Order): CompactArchivedOrder {
@@ -1184,7 +1257,19 @@ export async function archiveOldOrders(
   const cutoffDateKey = getYesterdayDateKey(referenceDate); // Active table holds Today & Yesterday only
 
   const oldRes = await db
-    .prepare('SELECT * FROM orders WHERE date_key < ? ORDER BY date_key ASC, created_at ASC LIMIT 500')
+    .prepare(
+      `SELECT * FROM orders
+       WHERE date_key < ?
+         AND status NOT IN ('pending', 'confirmed')
+         AND NOT (
+           status = 'delivered'
+           AND payment_collected_method = 'cash'
+           AND COALESCE(rider_id, '') != ''
+           AND rider_settled_at IS NULL
+         )
+       ORDER BY date_key ASC, created_at ASC
+       LIMIT 500`
+    )
     .bind(cutoffDateKey)
     .all();
 
@@ -1214,19 +1299,61 @@ export async function archiveOldOrders(
     }
   }
 
+  // Batch fetch existing archived_orders and archived_customer_orders (eliminates N+1 per-customer SELECTs)
+  const dateKeys = Array.from(byDate.keys());
+  const existingDateMap = new Map<string, string>();
+  const refundByDateMap = new Map<string, { cash: number; bank: number }>();
+  for (let i = 0; i < dateKeys.length; i += 50) {
+    const chunk = dateKeys.slice(i, i + 50);
+    const ph = chunk.map(() => '?').join(', ');
+    const [archChunkRes, refChunkRes] = await Promise.all([
+      db
+        .prepare(`SELECT date_key, compressed_payload FROM archived_orders WHERE date_key IN (${ph})`)
+        .bind(...chunk)
+        .all<{ date_key: string; compressed_payload: string }>(),
+      db
+        .prepare(
+          `SELECT date_key,
+                  COALESCE(SUM(CASE WHEN refund_mode = 'cash' THEN amount ELSE 0 END), 0) AS rc,
+                  COALESCE(SUM(CASE WHEN refund_mode = 'bank' THEN amount ELSE 0 END), 0) AS rb
+           FROM refunds
+           WHERE date_key IN (${ph})
+           GROUP BY date_key`
+        )
+        .bind(...chunk)
+        .all<{ date_key: string; rc: number; rb: number }>(),
+    ]);
+    for (const r of archChunkRes.results ?? []) {
+      existingDateMap.set(String(r.date_key), String(r.compressed_payload ?? ''));
+    }
+    for (const rr of refChunkRes.results ?? []) {
+      refundByDateMap.set(String(rr.date_key), { cash: Number(rr.rc ?? 0), bank: Number(rr.rb ?? 0) });
+    }
+  }
+
+  const groupIds = Array.from(byCustomerDate.keys());
+  const existingCustomerGroupMap = new Map<string, string>();
+  for (let i = 0; i < groupIds.length; i += 50) {
+    const chunk = groupIds.slice(i, i + 50);
+    const ph = chunk.map(() => '?').join(', ');
+    const custArchRes = await db
+      .prepare(`SELECT id, compressed_payload FROM archived_customer_orders WHERE id IN (${ph})`)
+      .bind(...chunk)
+      .all<{ id: string; compressed_payload: string }>();
+    for (const r of custArchRes.results ?? []) {
+      existingCustomerGroupMap.set(String(r.id), String(r.compressed_payload ?? ''));
+    }
+  }
+
   const batchStmts: D1PreparedStatementLike[] = [];
 
-  // 1. Merge and upsert into archived_orders by date_key
+  // 1. Merge and upsert into archived_orders by date_key with pre-aggregated cash_in / bank_in / refund rollups
   for (const [dateKey, dayOrders] of byDate.entries()) {
-    const existingRow = await db
-      .prepare('SELECT compressed_payload FROM archived_orders WHERE date_key = ? LIMIT 1')
-      .bind(dateKey)
-      .first<{ compressed_payload: string }>();
-
+    const existingPayload = existingDateMap.get(dateKey);
     const mergedById = new Map<string, CompactArchivedOrder>();
-    if (existingRow?.compressed_payload) {
+    if (existingPayload) {
       try {
-        const parsed = JSON.parse(existingRow.compressed_payload) as CompactArchivedOrder[];
+        const parsed = JSON.parse(existingPayload) as CompactArchivedOrder[];
         if (Array.isArray(parsed)) {
           for (const item of parsed) {
             if (item?.id) mergedById.set(item.id, item);
@@ -1243,36 +1370,42 @@ export async function archiveOldOrders(
     const compactList = Array.from(mergedById.values());
     const orderCount = compactList.length;
     const totalSales = compactList.reduce(
-      (sum, o) => (o.st !== 'cancelled' ? sum + Number(o.t || 0) : sum),
+      (sum, o) => (o.st !== 'cancelled' && o.st !== 'failed' ? sum + Number(o.t || 0) : sum),
       0
     );
+    const serialized = JSON.stringify(compactList);
+    const { cashIn, bankIn } = computeCompactArchiveCashBankTotals(serialized);
+    const refDay = refundByDateMap.get(dateKey) ?? { cash: 0, bank: 0 };
 
     batchStmts.push(
       db
         .prepare(
-          `INSERT INTO archived_orders (date_key, compressed_payload, order_count, total_sales, archived_at)
-           VALUES (?, ?, ?, ?, datetime('now'))
+          `INSERT INTO archived_orders (
+             date_key, compressed_payload, order_count, total_sales,
+             cash_in, bank_in, refund_cash, refund_bank, archived_at
+           )
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(date_key) DO UPDATE SET
              compressed_payload = excluded.compressed_payload,
              order_count = excluded.order_count,
              total_sales = excluded.total_sales,
+             cash_in = excluded.cash_in,
+             bank_in = excluded.bank_in,
+             refund_cash = excluded.refund_cash,
+             refund_bank = excluded.refund_bank,
              archived_at = datetime('now')`
         )
-        .bind(dateKey, JSON.stringify(compactList), orderCount, totalSales)
+        .bind(dateKey, serialized, orderCount, totalSales, cashIn, bankIn, refDay.cash, refDay.bank)
     );
   }
 
   // 2. Merge and upsert into archived_customer_orders (customer profiles & repeat counts remain untouched)
   for (const [groupId, group] of byCustomerDate.entries()) {
-    const existingRow = await db
-      .prepare('SELECT compressed_payload FROM archived_customer_orders WHERE id = ? LIMIT 1')
-      .bind(groupId)
-      .first<{ compressed_payload: string }>();
-
+    const existingPayload = existingCustomerGroupMap.get(groupId);
     const mergedById = new Map<string, CompactArchivedOrder>();
-    if (existingRow?.compressed_payload) {
+    if (existingPayload) {
       try {
-        const parsed = JSON.parse(existingRow.compressed_payload) as CompactArchivedOrder[];
+        const parsed = JSON.parse(existingPayload) as CompactArchivedOrder[];
         if (Array.isArray(parsed)) {
           for (const item of parsed) {
             if (item?.id) mergedById.set(item.id, item);
@@ -1289,7 +1422,7 @@ export async function archiveOldOrders(
     const compactList = Array.from(mergedById.values());
     const orderCount = compactList.length;
     const totalSpent = compactList.reduce(
-      (sum, o) => (o.st !== 'cancelled' ? sum + Number(o.t || 0) : sum),
+      (sum, o) => (o.st !== 'cancelled' && o.st !== 'failed' ? sum + Number(o.t || 0) : sum),
       0
     );
 
@@ -1317,6 +1450,7 @@ export async function archiveOldOrders(
   }
 
   await db.batch(batchStmts);
+  invalidateLiveWalletCache(db);
 
   // Trigger automatic daily backup webhook (fail-safe so archival never fails)
   try {
@@ -1353,8 +1487,11 @@ async function buildFullBackupPayload(
   const [
     ordersRes,
     archivedRes,
+    archivedCustRes,
     productsRes,
     customersRes,
+    ridersRes,
+    riderSettlementsRes,
     suppliersRes,
     purchasesRes,
     paymentsRes,
@@ -1380,20 +1517,24 @@ async function buildFullBackupPayload(
     refundsRes,
     orderSequencesRes,
     reviewsRes,
+    auditLogRes,
     summariesRes,
     settingsRes,
   ] = await Promise.all([
     db.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 5000').all(),
     db.prepare('SELECT * FROM archived_orders ORDER BY date_key DESC LIMIT 500').all(),
-    db.prepare('SELECT id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, sort_order, updated_at FROM products ORDER BY sort_order ASC LIMIT 2000').all(),
-    db.prepare('SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT 5000').all(),
-    db.prepare('SELECT * FROM suppliers LIMIT 2000').all(),
-    db.prepare('SELECT * FROM purchases ORDER BY date_key DESC LIMIT 5000').all(),
-    db.prepare('SELECT * FROM supplier_payments ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM archived_customer_orders ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, image_version, sort_order, updated_at FROM products ORDER BY sort_order ASC LIMIT 2000').all(),
+    db.prepare('SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, uid, name, username, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 500').all(),
+    db.prepare('SELECT * FROM rider_cash_settlements ORDER BY created_at DESC LIMIT 2000').all(),
+    db.prepare('SELECT * FROM suppliers ORDER BY updated_at DESC LIMIT 2000').all(),
+    db.prepare('SELECT id, date_key, vegetable_name, product_id, kg_bought, rate_per_kg, total_amount, supplier_id, supplier_name, amount_paid_now, payment_method, note, created_at FROM purchases ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, supplier_id, supplier_name, date_key, amount, payment_method, note, created_at FROM supplier_payments ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT id, date_key, category, amount, payment_method, note, created_at FROM expenses ORDER BY date_key DESC LIMIT 5000').all(),
-    db.prepare('SELECT * FROM customer_credit ORDER BY date_key DESC LIMIT 5000').all(),
-    db.prepare('SELECT * FROM customer_credit_payments ORDER BY date_key DESC LIMIT 5000').all(),
-    db.prepare('SELECT * FROM channel_sales ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, customer_name, customer_phone, channel, order_id, amount_due, amount_paid, balance, note, date_key, updated_at FROM customer_credit ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, created_at FROM customer_credit_payments ORDER BY date_key DESC LIMIT 5000').all(),
+    db.prepare('SELECT id, channel, amount, payment_method, date_key, note, created_at FROM channel_sales ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT id, date_key, direction, amount, payment_mode, category, source_type, source_id, party_name, note, created_at FROM cashbook_entries ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT id, person_id, person_name, role, tx_type, amount, payment_method, title, date_key, note, created_at FROM capital_transactions ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT * FROM capital_loans ORDER BY date_key DESC LIMIT 2000').all(),
@@ -1401,7 +1542,7 @@ async function buildFullBackupPayload(
     db.prepare('SELECT * FROM owner_loans ORDER BY date_key DESC LIMIT 2000').all(),
     db.prepare('SELECT * FROM owner_loan_repayments ORDER BY date_key DESC LIMIT 2000').all(),
     db.prepare('SELECT * FROM partner_ledger_entries ORDER BY date_key DESC LIMIT 5000').all(),
-    db.prepare('SELECT * FROM staff_partners LIMIT 500').all(),
+    db.prepare('SELECT * FROM staff_partners ORDER BY created_at DESC LIMIT 500').all(),
     db.prepare('SELECT * FROM staff_attendance ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT * FROM peshgi_advances ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT * FROM equity_payouts ORDER BY date_key DESC LIMIT 5000').all(),
@@ -1412,15 +1553,19 @@ async function buildFullBackupPayload(
     db.prepare('SELECT * FROM refunds ORDER BY date_key DESC LIMIT 5000').all(),
     db.prepare('SELECT * FROM order_sequences LIMIT 200').all(),
     db.prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 5000').all(),
+    db.prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 2000').all(),
     db.prepare('SELECT * FROM daily_summary ORDER BY date_key DESC LIMIT 1000').all(),
-    db.prepare('SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_till_id, updated_at FROM business_settings LIMIT 5').all(),
+    db.prepare('SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_till_id, updated_at FROM business_settings LIMIT 5').all(),
   ]);
 
   const data = {
     orders: ordersRes.results ?? [],
     archivedOrders: archivedRes.results ?? [],
+    archivedCustomerOrders: archivedCustRes.results ?? [],
     products: productsRes.results ?? [],
     customers: customersRes.results ?? [],
+    riders: ridersRes.results ?? [],
+    riderCashSettlements: riderSettlementsRes.results ?? [],
     suppliers: suppliersRes.results ?? [],
     purchases: purchasesRes.results ?? [],
     supplierPayments: paymentsRes.results ?? [],
@@ -1446,6 +1591,7 @@ async function buildFullBackupPayload(
     refunds: refundsRes.results ?? [],
     orderSequences: orderSequencesRes.results ?? [],
     reviews: reviewsRes.results ?? [],
+    auditLog: auditLogRes.results ?? [],
     dailySummaries: summariesRes.results ?? [],
     settings: settingsRes.results ?? [],
   };
@@ -1460,6 +1606,8 @@ async function buildFullBackupPayload(
       archivedDays: data.archivedOrders.length,
       products: data.products.length,
       customers: data.customers.length,
+      riders: data.riders.length,
+      riderCashSettlements: data.riderCashSettlements.length,
       suppliers: data.suppliers.length,
       purchases: data.purchases.length,
       expenses: data.expenses.length,
@@ -1488,13 +1636,30 @@ async function postBackupToWebhook(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 12_000);
   try {
-    const res = await fetch(webhookUrl, {
+    let res = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      redirect: 'error',
+      redirect: 'manual',
       signal: controller.signal,
     });
+    // Google Apps Script web apps return 302 redirecting to script.googleusercontent.com/macros/echo.
+    // Validate the redirect target against the strict Apps Script allowlist before following once.
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location') || '';
+      const resolvedLocation = location ? new URL(location, webhookUrl).toString() : '';
+      if (!resolvedLocation || !isValidGoogleAppsScriptWebhookUrl(resolvedLocation)) {
+        throw new RequestValidationError('Backup webhook attempted to redirect to an untrusted host.', 502);
+      }
+      res = await fetch(resolvedLocation, {
+        method: res.status === 307 || res.status === 308 ? 'POST' : 'GET',
+        ...(res.status === 307 || res.status === 308
+          ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
+          : {}),
+        redirect: 'error',
+        signal: controller.signal,
+      });
+    }
     if (!res.ok) {
       throw new RequestValidationError(`Backup webhook responded with HTTP ${res.status}.`, 502);
     }
@@ -1507,16 +1672,41 @@ async function postBackupToWebhook(
   }
 }
 
-async function maybeArchiveOldOrders(db: D1DatabaseLike): Promise<void> {
+async function maybeArchiveOldOrders(db: D1DatabaseLike, force = false): Promise<void> {
   const now = Date.now();
   const lastRun = lastArchiveRunByDb.get(db) ?? 0;
-  if (now - lastRun < ARCHIVE_CHECK_INTERVAL_MS) return;
+  if (!force && now - lastRun < ARCHIVE_CHECK_INTERVAL_MS) return;
   lastArchiveRunByDb.set(db, now);
   try {
     await archiveOldOrders(db);
   } catch (err) {
     console.error('Background order archival error:', err);
   }
+}
+
+export async function runScheduledMaintenance(env: WorkerEnv): Promise<void> {
+  await ensureSchemaMigrations(env.DB);
+  await maybeArchiveOldOrders(env.DB, true);
+  try {
+    await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now', '-1 day')").run();
+  } catch (err) {
+    console.error('Scheduled password_resets cleanup error:', err);
+  }
+  try {
+    await env.DB.prepare('DELETE FROM revoked_tokens WHERE expires_at < ?').bind(Date.now()).run();
+  } catch (err) {
+    console.error('Scheduled revoked_tokens cleanup error:', err);
+  }
+}
+
+const LIVE_WALLET_CACHE_TTL_MS = 15_000;
+const liveWalletCacheByDb = new WeakMap<
+  D1DatabaseLike,
+  { dateKey: string; expiresAt: number; snapshot: LiveWalletSnapshot }
+>();
+
+function invalidateLiveWalletCache(db: D1DatabaseLike): void {
+  liveWalletCacheByDb.delete(db);
 }
 
 function getEdgeCache(): Cache | null {
@@ -1654,11 +1844,14 @@ const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
 const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
 const authLoginIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 30);
 const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
+const changePasswordLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
+const orderTrackIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 12);
 const reviewSubmitLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
 const forgotIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const forgotEmailLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const productsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
+const settingsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const orderFingerprintCache = new Map<string, number>();
 
 export function getPktNowParts(referenceDate: Date = new Date()): {
@@ -2127,10 +2320,10 @@ async function isUsernameTakenAnywhere(
 
   const riderMatch =
     exclude?.role === 'rider'
-      ? await env.DB.prepare('SELECT uid FROM riders WHERE LOWER(username) = LOWER(?) AND uid != ? LIMIT 1')
+      ? await env.DB.prepare('SELECT uid FROM riders WHERE username = ? AND uid != ? LIMIT 1')
           .bind(usernameClean, exclude.uid)
           .first()
-      : await env.DB.prepare('SELECT uid FROM riders WHERE LOWER(username) = LOWER(?) LIMIT 1')
+      : await env.DB.prepare('SELECT uid FROM riders WHERE username = ? LIMIT 1')
           .bind(usernameClean)
           .first();
   if (riderMatch) return true;
@@ -2138,12 +2331,12 @@ async function isUsernameTakenAnywhere(
   const customerMatch =
     exclude?.role === 'customer'
       ? await env.DB.prepare(
-          "SELECT id FROM customers WHERE LOWER(username) = LOWER(?) AND username != '' AND id != ? LIMIT 1"
+          "SELECT id FROM customers WHERE username = ? AND username != '' AND id != ? LIMIT 1"
         )
           .bind(usernameClean, exclude.id)
           .first()
       : await env.DB.prepare(
-          "SELECT id FROM customers WHERE LOWER(username) = LOWER(?) AND username != '' LIMIT 1"
+          "SELECT id FROM customers WHERE username = ? AND username != '' LIMIT 1"
         )
           .bind(usernameClean)
           .first();
@@ -2770,25 +2963,127 @@ function resolvePartnerSlotConfigs(members: ReadonlyArray<StaffPartner>) {
 }
 
 async function computeTijoriSnapshot(db: D1DatabaseLike) {
-  const [invRes, allahRes, loansRes, repRes, settRes] = await Promise.all([
+  const [
+    invRes,
+    allahRes,
+    loansRes,
+    repRes,
+    settRes,
+    invAgg,
+    allahAgg,
+    loansAgg,
+    repAgg,
+    settAgg,
+  ] = await Promise.all([
     db.prepare('SELECT * FROM investment_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
     db.prepare('SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
     db.prepare('SELECT * FROM capital_loans ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
     db.prepare('SELECT * FROM capital_repayments ORDER BY date_key DESC, created_at DESC LIMIT 400').all(),
     db.prepare('SELECT * FROM friday_settlements ORDER BY period_end DESC, settled_at DESC LIMIT 120').all(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN entry_type = 'friday_allocation' THEN amount ELSE 0 END), 0) AS friday_alloc,
+           COALESCE(SUM(CASE WHEN entry_type = 'own_investment' THEN amount ELSE 0 END), 0) AS own_inv,
+           COALESCE(SUM(CASE WHEN entry_type = 'profit_deposit' THEN amount ELSE 0 END), 0) AS profit_dep,
+           COALESCE(SUM(CASE WHEN entry_type = 'profit_deposit' AND COALESCE(settlement_id, '') = '' THEN amount ELSE 0 END), 0) AS manual_profit_dep,
+           COALESCE(SUM(CASE WHEN entry_type IN ('investment_purchase', 'withdrawal') THEN amount ELSE 0 END), 0) AS inv_out
+         FROM investment_fund_entries`
+      )
+      .first<{
+        friday_alloc: number;
+        own_inv: number;
+        profit_dep: number;
+        manual_profit_dep: number;
+        inv_out: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN entry_type = 'friday_allocation' THEN amount ELSE 0 END), 0) AS allah_in,
+           COALESCE(SUM(CASE WHEN entry_type = 'sadqah_given' THEN amount ELSE 0 END), 0) AS allah_out
+         FROM allah_fund_entries`
+      )
+      .first<{ allah_in: number; allah_out: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN entry_type != 'borrowed_loan' THEN MAX(0, amount - repaid_amount) ELSE 0 END), 0) AS own_cap,
+           COALESCE(SUM(CASE WHEN entry_type = 'borrowed_loan' THEN amount ELSE 0 END), 0) AS borrowed,
+           COALESCE(SUM(CASE WHEN entry_type = 'borrowed_loan' THEN repaid_amount ELSE 0 END), 0) AS repaid,
+           COALESCE(SUM(CASE WHEN entry_type = 'borrowed_loan' THEN MAX(0, amount - repaid_amount) ELSE 0 END), 0) AS remaining
+         FROM capital_loans`
+      )
+      .first<{ own_cap: number; borrowed: number; repaid: number; remaining: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN funding_source = 'investment_fund' THEN amount ELSE 0 END), 0) AS rep_inv,
+           COALESCE(SUM(CASE WHEN funding_source = 'owner_profit' THEN amount ELSE 0 END), 0) AS rep_owner,
+           COALESCE(SUM(CASE WHEN COALESCE(funding_source, 'galla') = 'galla' THEN amount ELSE 0 END), 0) AS rep_galla
+         FROM capital_repayments`
+      )
+      .first<{ rep_inv: number; rep_owner: number; rep_galla: number }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(owner_net_available), 0) AS owner_net,
+           COALESCE(SUM(owner_deposited_to_fund), 0) AS owner_dep
+         FROM friday_settlements`
+      )
+      .first<{ owner_net: number; owner_dep: number }>(),
   ]);
   const investmentEntries = (invRes.results ?? []).map(mapInvestmentFundRow);
   const allahEntries = (allahRes.results ?? []).map(mapAllahFundRow);
   const loans = (loansRes.results ?? []).map(mapCapitalLoanRow);
   const repayments = (repRes.results ?? []).map(mapCapitalRepaymentRow);
   const settlements = (settRes.results ?? []).map(mapFridaySettlementRow);
-  const summary = calculateTijoriSummary({
-    investmentEntries,
-    allahEntries,
-    capitalLoans: loans,
-    capitalRepayments: repayments,
-    settlements,
-  });
+
+  const totalFridayInvestmentAllocations = Math.round(Number(invAgg?.friday_alloc ?? 0));
+  const totalOwnInvestment =
+    Math.round(Number(invAgg?.own_inv ?? 0)) + Math.round(Number(loansAgg?.own_cap ?? 0));
+  const totalProfitDeposits = Math.round(Number(invAgg?.profit_dep ?? 0));
+  const manualProfitDeposits = Math.round(Number(invAgg?.manual_profit_dep ?? 0));
+  const totalCapitalPurchases = Math.round(Number(invAgg?.inv_out ?? 0));
+  const totalInvestmentWithdrawals = totalCapitalPurchases;
+  const totalLoansRepaidFromInvestmentFund = Math.round(Number(repAgg?.rep_inv ?? 0));
+  const totalLoansRepaidFromOwnerProfit = Math.round(Number(repAgg?.rep_owner ?? 0));
+  const investmentFundBalance =
+    totalFridayInvestmentAllocations +
+    totalOwnInvestment +
+    totalProfitDeposits -
+    totalInvestmentWithdrawals -
+    totalLoansRepaidFromInvestmentFund;
+
+  const totalAllahAllocated = Math.round(Number(allahAgg?.allah_in ?? 0));
+  const totalSadqahGiven = Math.round(Number(allahAgg?.allah_out ?? 0));
+  const allahFundBalance = totalAllahAllocated - totalSadqahGiven;
+
+  const ownerNetFromSettlements = Math.round(Number(settAgg?.owner_net ?? 0));
+  const ownerDepositedFromSettlements = Math.round(Number(settAgg?.owner_dep ?? 0));
+  const ownerPersonalProfitBalance = Math.max(
+    0,
+    ownerNetFromSettlements -
+      ownerDepositedFromSettlements -
+      manualProfitDeposits -
+      totalLoansRepaidFromOwnerProfit
+  );
+
+  const summary: TijoriSummary = {
+    investmentFundBalance,
+    totalOwnInvestment,
+    totalProfitDeposits,
+    totalFridayInvestmentAllocations,
+    totalInvestmentWithdrawals,
+    totalCapitalPurchases,
+    ownerPersonalProfitBalance,
+    allahFundBalance,
+    totalAllahAllocated,
+    totalSadqahGiven,
+    totalLoansBorrowed: Math.round(Number(loansAgg?.borrowed ?? 0)),
+    totalLoansRepaid: Math.round(Number(loansAgg?.repaid ?? 0)),
+    remainingLoansPayable: Math.round(Number(loansAgg?.remaining ?? 0)),
+  };
   return { summary, investmentEntries, allahEntries, loans, repayments, settlements };
 }
 
@@ -2797,11 +3092,17 @@ async function computeLiveWalletSnapshot(
   existingTijori?: Awaited<ReturnType<typeof computeTijoriSnapshot>>
 ): Promise<LiveWalletSnapshot> {
   const today = getTodayDateKey();
+  const now = Date.now();
+  const cached = liveWalletCacheByDb.get(db);
+  if (cached && cached.dateKey === today && cached.expiresAt > now) {
+    return cached.snapshot;
+  }
+
   const tijori = existingTijori ?? (await computeTijoriSnapshot(db));
 
   const [
     ordersAllRow,
-    archivedOrdersRes,
+    archivedOrdersAggRow,
     ordersTodayRow,
     channelAllRow,
     channelTodayRow,
@@ -2836,6 +3137,10 @@ async function computeLiveWalletSnapshot(
     ownerLoansTodayRow,
     ownerLoanRepAllRow,
     ownerLoanRepTodayRow,
+    legacyCapLoansAllRow,
+    legacyCapLoansTodayRow,
+    legacyCapRepAllRow,
+    legacyCapRepTodayRow,
   ] = await Promise.all([
     db
       .prepare(
@@ -2843,17 +3148,24 @@ async function computeLiveWalletSnapshot(
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
-         WHERE status != 'cancelled'`
+         WHERE status NOT IN ('cancelled', 'failed')`
       )
       .first<{ bank_paid: number; cash_paid: number }>(),
-    db.prepare('SELECT compressed_payload FROM archived_orders').all<{ compressed_payload: string }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(cash_in), 0) AS cash_in,
+           COALESCE(SUM(bank_in), 0) AS bank_in
+         FROM archived_orders`
+      )
+      .first<{ cash_in: number; bank_in: number }>(),
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
-         WHERE status != 'cancelled' AND date_key = ?`
+         WHERE status NOT IN ('cancelled', 'failed') AND date_key = ?`
       )
       .bind(today)
       .first<{ bank_paid: number; cash_paid: number }>(),
@@ -2879,7 +3191,8 @@ async function computeLiveWalletSnapshot(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa', 'refund_credit', 'credit_adjustment') THEN amount ELSE 0 END), 0) AS cash_amt
-         FROM customer_credit_payments`
+         FROM customer_credit_payments
+         WHERE COALESCE(sync_wallet, 1) != 0`
       )
       .first<{ bank_amt: number; cash_amt: number }>(),
     db
@@ -2887,7 +3200,8 @@ async function computeLiveWalletSnapshot(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa', 'refund_credit', 'credit_adjustment') THEN amount ELSE 0 END), 0) AS cash_amt
-         FROM customer_credit_payments WHERE date_key = ?`
+         FROM customer_credit_payments
+         WHERE date_key = ? AND COALESCE(sync_wallet, 1) != 0`
       )
       .bind(today)
       .first<{ bank_amt: number; cash_amt: number }>(),
@@ -2913,7 +3227,8 @@ async function computeLiveWalletSnapshot(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
-         FROM supplier_payments`
+         FROM supplier_payments
+         WHERE COALESCE(sync_wallet, 1) != 0`
       )
       .first<{ bank_amt: number; cash_amt: number }>(),
     db
@@ -2921,7 +3236,8 @@ async function computeLiveWalletSnapshot(
         `SELECT
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS bank_amt,
            COALESCE(SUM(CASE WHEN COALESCE(payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS cash_amt
-         FROM supplier_payments WHERE date_key = ?`
+         FROM supplier_payments
+         WHERE date_key = ? AND COALESCE(sync_wallet, 1) != 0`
       )
       .bind(today)
       .first<{ bank_amt: number; cash_amt: number }>(),
@@ -2945,11 +3261,17 @@ async function computeLiveWalletSnapshot(
     db
       .prepare(
         `SELECT
-           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_cash_amt,
-           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_bank_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE(pa.peshgi_sum, 0)) ELSE 0 END), 0) AS salary_cash_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE(pa.peshgi_sum, 0)) ELSE 0 END), 0) AS salary_bank_amt,
            COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN ep.amount ELSE 0 END), 0) AS dist_cash_amt,
            COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN ep.amount ELSE 0 END), 0) AS dist_bank_amt
-         FROM equity_payouts ep`
+         FROM equity_payouts ep
+         LEFT JOIN (
+           SELECT settled_id, SUM(amount) AS peshgi_sum
+           FROM peshgi_advances
+           WHERE settled_id != '' AND COALESCE(is_carry_forward, 0) = 0
+           GROUP BY settled_id
+         ) pa ON pa.settled_id = ep.id`
       )
       .first<{
         salary_cash_amt: number;
@@ -2960,11 +3282,18 @@ async function computeLiveWalletSnapshot(
     db
       .prepare(
         `SELECT
-           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_cash_amt,
-           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE((SELECT SUM(pa.amount) FROM peshgi_advances pa WHERE pa.settled_id = ep.id AND COALESCE(pa.is_carry_forward, 0) = 0), 0)) ELSE 0 END), 0) AS salary_bank_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE(pa.peshgi_sum, 0)) ELSE 0 END), 0) AS salary_cash_amt,
+           COALESCE(SUM(CASE WHEN ep.payout_type = 'salary' AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN MAX(0, ep.amount - COALESCE(pa.peshgi_sum, 0)) ELSE 0 END), 0) AS salary_bank_amt,
            COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') AND COALESCE(ep.payment_method, 'cash') NOT IN ('bank', 'jazzcash', 'easypaisa') THEN ep.amount ELSE 0 END), 0) AS dist_cash_amt,
            COALESCE(SUM(CASE WHEN ep.payout_type IN ('profit_share', 'owner_drawing') AND COALESCE(ep.payment_method, 'cash') IN ('bank', 'jazzcash', 'easypaisa') THEN ep.amount ELSE 0 END), 0) AS dist_bank_amt
-         FROM equity_payouts ep WHERE ep.date_key = ?`
+         FROM equity_payouts ep
+         LEFT JOIN (
+           SELECT settled_id, SUM(amount) AS peshgi_sum
+           FROM peshgi_advances
+           WHERE settled_id != '' AND COALESCE(is_carry_forward, 0) = 0
+           GROUP BY settled_id
+         ) pa ON pa.settled_id = ep.id
+         WHERE ep.date_key = ?`
       )
       .bind(today)
       .first<{
@@ -3048,7 +3377,7 @@ async function computeLiveWalletSnapshot(
            COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS in_bank,
            COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS out_bank
          FROM cashbook_entries
-         WHERE source_type = 'manual'`
+         WHERE source_type IN ('manual', 'refund')`
       )
       .first<{ in_cash: number; out_cash: number; in_bank: number; out_bank: number }>(),
     db
@@ -3059,7 +3388,7 @@ async function computeLiveWalletSnapshot(
            COALESCE(SUM(CASE WHEN direction = 'in' AND payment_mode IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS in_bank,
            COALESCE(SUM(CASE WHEN direction = 'out' AND payment_mode IN ('bank', 'jazzcash', 'easypaisa') THEN amount ELSE 0 END), 0) AS out_bank
          FROM cashbook_entries
-         WHERE source_type = 'manual' AND date_key = ?`
+         WHERE source_type IN ('manual', 'refund') AND date_key = ?`
       )
       .bind(today)
       .first<{ in_cash: number; out_cash: number; in_bank: number; out_bank: number }>(),
@@ -3136,6 +3465,36 @@ async function computeLiveWalletSnapshot(
       )
       .bind(today)
       .first<{ out_cash: number; out_bank: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS in_cash
+         FROM capital_loans
+         WHERE entry_type = 'borrowed_loan'`
+      )
+      .first<{ in_cash: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS in_cash
+         FROM capital_loans
+         WHERE entry_type = 'borrowed_loan' AND date_key = ?`
+      )
+      .bind(today)
+      .first<{ in_cash: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS out_cash
+         FROM capital_repayments
+         WHERE COALESCE(funding_source, 'galla') = 'galla'`
+      )
+      .first<{ out_cash: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS out_cash
+         FROM capital_repayments
+         WHERE COALESCE(funding_source, 'galla') = 'galla' AND date_key = ?`
+      )
+      .bind(today)
+      .first<{ out_cash: number }>(),
   ]);
 
   const todayBankIn =
@@ -3169,7 +3528,8 @@ async function computeLiveWalletSnapshot(
     Number(vasooliTodayRow?.cash_amt ?? 0) +
     Number(manualCbTodayRow?.in_cash ?? 0) +
     Number(capitalTxTodayRow?.in_cash ?? 0) +
-    Number(ownerLoansTodayRow?.in_cash ?? 0);
+    Number(ownerLoansTodayRow?.in_cash ?? 0) +
+    Number(legacyCapLoansTodayRow?.in_cash ?? 0);
 
   const todayGallaOut =
     Number(purchasesTodayRow?.cash_amt ?? 0) +
@@ -3184,41 +3544,17 @@ async function computeLiveWalletSnapshot(
     Number(manualCbTodayRow?.out_cash ?? 0) +
     Number(capitalTxTodayRow?.out_cash ?? 0) +
     Number(partnerWdTodayRow?.wd_cash ?? 0) +
-    Number(ownerLoanRepTodayRow?.out_cash ?? 0);
+    Number(ownerLoanRepTodayRow?.out_cash ?? 0) +
+    Number(legacyCapRepTodayRow?.out_cash ?? 0);
 
   const businessReserveFundBalance = tijori.summary.totalFridayInvestmentAllocations;
   const totalOwnerQarzRemaining =
     tijori.summary.remainingLoansPayable + Number(ownerLoansAllRow?.remaining_bal ?? 0);
 
-  let archivedBankPaid = 0;
-  let archivedCashPaid = 0;
-  for (const r of archivedOrdersRes.results ?? []) {
-    if (!r.compressed_payload) continue;
-    try {
-      const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
-      if (!Array.isArray(parsed)) continue;
-      for (const item of parsed) {
-        if (item.st === 'cancelled' || item.ps !== 'paid') continue;
-        const amt = Number(item.t || 0);
-        const pcm = String(item.pcm ?? '');
-        const pm = String(item.pm ?? '');
-        const isBank =
-          pcm === 'online_bank' ||
-          pcm === 'jazzcash' ||
-          pcm === 'easypaisa' ||
-          (!pcm && pm === 'online_on_delivery');
-        if (isBank) {
-          archivedBankPaid += amt;
-        } else if (pcm !== 'udhaar') {
-          archivedCashPaid += amt;
-        }
-      }
-    } catch {
-      // ignore malformed archive payload
-    }
-  }
+  const archivedCashPaid = Number(archivedOrdersAggRow?.cash_in ?? 0);
+  const archivedBankPaid = Number(archivedOrdersAggRow?.bank_in ?? 0);
 
-  return calculateLiveWalletSnapshot({
+  const snapshot = calculateLiveWalletSnapshot({
     todayDateKey: today,
     investmentBucketBalance: tijori.summary.investmentFundBalance,
     businessReserveFundBalance,
@@ -3230,7 +3566,7 @@ async function computeLiveWalletSnapshot(
     cashChannelSales: Number(channelAllRow?.cash_amt ?? 0) + Number(manualCbAllRow?.in_cash ?? 0),
     cashVasooli: Number(vasooliAllRow?.cash_amt ?? 0),
     cashCapitalIn: Number(capitalTxAllRow?.in_cash ?? 0),
-    cashOwnerLoansIn: Number(ownerLoansAllRow?.in_cash ?? 0),
+    cashOwnerLoansIn: Number(ownerLoansAllRow?.in_cash ?? 0) + Number(legacyCapLoansAllRow?.in_cash ?? 0),
     cashMandiPaid: Number(purchasesAllRow?.cash_amt ?? 0),
     cashSupplierPayments: Number(suppPayAllRow?.cash_amt ?? 0),
     cashExpenses: Number(expAllRow?.cash_amt ?? 0) + Number(manualCbAllRow?.out_cash ?? 0),
@@ -3239,7 +3575,7 @@ async function computeLiveWalletSnapshot(
     cashPartnerAndOwnerPayouts: Number(payoutsAllRow?.dist_cash_amt ?? 0),
     cashCapitalOut: Number(capitalTxAllRow?.out_cash ?? 0),
     cashPartnerWithdrawals: Number(partnerWdAllRow?.wd_cash ?? 0),
-    cashOwnerLoanRepayments: Number(ownerLoanRepAllRow?.out_cash ?? 0),
+    cashOwnerLoanRepayments: Number(ownerLoanRepAllRow?.out_cash ?? 0) + Number(legacyCapRepAllRow?.out_cash ?? 0),
     bankTransfersFromGalla: Number(bankTransferAllRow?.total_amt ?? 0),
     fridayTransferredFromGalla: Number(fridayTransferAllRow?.from_galla ?? 0),
     sadqahGivenCash: Number(sadqahAllRow?.cash_amt ?? 0),
@@ -3264,6 +3600,13 @@ async function computeLiveWalletSnapshot(
     todayGallaIn,
     todayGallaOut,
   });
+
+  liveWalletCacheByDb.set(db, {
+    snapshot,
+    dateKey: today,
+    expiresAt: now + LIVE_WALLET_CACHE_TTL_MS,
+  });
+  return snapshot;
 }
 
 async function computeFridayHisabSnapshot(
@@ -3288,7 +3631,7 @@ async function computeFridayHisabSnapshot(
     periodStart = getNextDateKey(alreadySettledUpTo);
   } else {
     const earliestDatesRes = await Promise.all([
-      db.prepare("SELECT MIN(date_key) AS min_d FROM orders WHERE status != 'cancelled'").first<{ min_d: string | null }>(),
+      db.prepare("SELECT MIN(date_key) AS min_d FROM orders WHERE status NOT IN ('cancelled', 'failed')").first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM channel_sales').first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM purchases').first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM expenses').first<{ min_d: string | null }>(),
@@ -3351,7 +3694,7 @@ async function computeFridayHisabSnapshot(
         .prepare(
           `SELECT COALESCE(SUM(total), 0) AS total_sales
            FROM orders
-           WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'`
+           WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed')`
         )
         .bind(periodStart, periodEnd)
         .first<{ total_sales: number }>(),
@@ -3421,7 +3764,9 @@ async function computeFridayHisabSnapshot(
           const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
           if (Array.isArray(parsed)) {
             for (const item of parsed) {
-              if (item.st !== 'cancelled') onlineOrdersTotal += Math.round(Number(item.t || 0));
+              if (item.st !== 'cancelled' && item.st !== 'failed') {
+                onlineOrdersTotal += Math.round(Number(item.t || 0));
+              }
             }
             continue;
           }
@@ -3495,16 +3840,48 @@ async function computeTijoriWorkspace(
     fridayHisab,
     membersRes,
     capTxRes,
+    capTxAggRes,
     partnerLedgerRes,
+    partnerLedgerAggRes,
     ownerLoansRes,
+    ownerLoansAggRow,
     ownerLoanRepRes,
     allahEntriesRes,
   ] = await Promise.all([
     computeFridayHisabSnapshot(db, requestedEnd),
     db.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
-    db.prepare('SELECT * FROM capital_transactions ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
-    db.prepare('SELECT * FROM partner_ledger_entries ORDER BY date_key ASC, created_at ASC LIMIT 1000').all(),
+    db.prepare('SELECT * FROM capital_transactions ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
+    db
+      .prepare(
+        `SELECT person_id, person_name, role, tx_type, COALESCE(SUM(amount), 0) AS total_amt
+         FROM capital_transactions
+         GROUP BY person_id, person_name, role, tx_type`
+      )
+      .all<{ person_id: string; person_name: string; role: string; tx_type: string; total_amt: number }>(),
+    db.prepare('SELECT * FROM partner_ledger_entries ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
+    db
+      .prepare(
+        `SELECT
+           CASE WHEN COALESCE(person_id, '') != '' THEN person_id WHEN role = 'owner' THEN 'owner' ELSE '' END AS pid,
+           entry_type,
+           CASE WHEN COALESCE(settlement_id, '') = '' THEN 0 ELSE 1 END AS is_settled,
+           COALESCE(SUM(amount), 0) AS total_amt,
+           COALESCE(SUM(CASE WHEN date_key <= ? THEN amount ELSE 0 END), 0) AS up_to_end_amt
+         FROM partner_ledger_entries
+         GROUP BY pid, entry_type, is_settled`
+      )
+      .bind(requestedEnd && isValidDateKey(requestedEnd) ? requestedEnd : getTodayDateKey())
+      .all<{
+        pid: string;
+        entry_type: string;
+        is_settled: number;
+        total_amt: number;
+        up_to_end_amt: number;
+      }>(),
     db.prepare('SELECT * FROM owner_loans ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
+    db
+      .prepare('SELECT COALESCE(SUM(MAX(0, total_amount - repaid_amount)), 0) AS remaining_bal FROM owner_loans')
+      .first<{ remaining_bal: number }>(),
     db.prepare('SELECT * FROM owner_loan_repayments ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
     db.prepare('SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
   ]);
@@ -3514,17 +3891,54 @@ async function computeTijoriWorkspace(
   const { partner1, partner2 } = resolvePartnerSlotConfigs(members);
 
   const capitalTransactions = (capTxRes.results ?? []).map(mapCapitalTransactionRow);
-  const {
-    totalInvestedCapital,
-    totalCapitalPurchases,
-    byPerson: capitalByPerson,
-  } = computeCapitalSummary(capitalTransactions);
+  // Compute exact all-time capital totals from SQL GROUP BY (never truncated by LIMIT 300 display list)
+  const capPersonMap = new Map<string, PersonCapitalSummary>();
+  let totalCapitalPurchases = 0;
+  for (const r of capTxAggRes.results ?? []) {
+    const amt = Math.max(0, Math.round(Number(r.total_amt ?? 0)));
+    if (amt <= 0) continue;
+    const txType = String(r.tx_type ?? '');
+    if (txType === 'purchase') {
+      totalCapitalPurchases += amt;
+      continue;
+    }
+    const role: TeamRole = r.role === 'partner' ? 'partner' : 'owner';
+    const pname = String(r.person_name || 'Owner').trim() || 'Owner';
+    const pid = String(r.person_id || '').trim() || `name:${pname.toLowerCase()}`;
+    const prev: PersonCapitalSummary = capPersonMap.get(pid) ?? {
+      personId: pid,
+      personName: pname,
+      role,
+      totalAdded: 0,
+      totalReinvested: 0,
+      totalWithdrawn: 0,
+      netInvestedCapital: 0,
+    };
+    if (txType === 'in') {
+      prev.totalAdded += amt;
+      prev.netInvestedCapital += amt;
+    } else if (txType === 'reinvest') {
+      prev.totalReinvested += amt;
+      prev.netInvestedCapital += amt;
+    } else if (txType === 'out') {
+      prev.totalWithdrawn += amt;
+      prev.netInvestedCapital -= amt;
+    }
+    capPersonMap.set(pid, prev);
+  }
+  const capitalByPerson = Array.from(capPersonMap.values()).sort((a, b) => {
+    if (a.role === 'owner' && b.role !== 'owner') return -1;
+    if (b.role === 'owner' && a.role !== 'owner') return 1;
+    return b.netInvestedCapital - a.netInvestedCapital;
+  });
+  const contributedCapital = capitalByPerson.reduce((sum, p) => sum + p.netInvestedCapital, 0);
+  const totalInvestedCapital = contributedCapital - totalCapitalPurchases;
 
   const allahEntries = (allahEntriesRes.results ?? []).map(mapAllahFundRow);
-  const allLedgerEntries = (partnerLedgerRes.results ?? []).map(mapPartnerLedgerRow);
+  const recentLedgerEntries = (partnerLedgerRes.results ?? []).map(mapPartnerLedgerRow).reverse();
   const ownerLoans = (ownerLoansRes.results ?? []).map(mapOwnerLoanRow);
   const ownerLoanRepayments = (ownerLoanRepRes.results ?? []).map(mapOwnerLoanRepaymentRow);
-  const totalOwnerLoansRemaining = ownerLoans.reduce((sum, l) => sum + l.remainingBalance, 0);
+  const totalOwnerLoansRemaining = Math.round(Number(ownerLoansAggRow?.remaining_bal ?? 0));
 
   // Build participant list: Owner ("Me") + Partner 1 + Partner 2 + any extra configured partners
   const extraPartners = members.filter(
@@ -3572,7 +3986,7 @@ async function computeTijoriWorkspace(
   ];
 
   const entriesByPerson = new Map<string, PartnerLedgerEntry[]>();
-  for (const e of allLedgerEntries) {
+  for (const e of recentLedgerEntries) {
     const pid = e.personId || (e.role === 'owner' ? 'owner' : '');
     if (!pid) continue;
     const arr = entriesByPerson.get(pid) ?? [];
@@ -3580,15 +3994,68 @@ async function computeTijoriWorkspace(
     entriesByPerson.set(pid, arr);
   }
 
+  // Exact all-time partner ledger sums from SQL GROUP BY (never truncated by LIMIT 500 display rows)
+  const aggByPerson = new Map<
+    string,
+    {
+      settledBalance: number;
+      fullBalance: number;
+      openWithdrawalsUpToEnd: number;
+      totalProfitEarned: number;
+      totalWithdrawn: number;
+      totalReinvested: number;
+      totalQarzDeducted: number;
+      totalPaidOut: number;
+    }
+  >();
+  for (const row of partnerLedgerAggRes.results ?? []) {
+    const pid = String(row.pid || '');
+    if (!pid) continue;
+    const st = aggByPerson.get(pid) ?? {
+      settledBalance: 0,
+      fullBalance: 0,
+      openWithdrawalsUpToEnd: 0,
+      totalProfitEarned: 0,
+      totalWithdrawn: 0,
+      totalReinvested: 0,
+      totalQarzDeducted: 0,
+      totalPaidOut: 0,
+    };
+    const amt = Math.round(Number(row.total_amt ?? 0));
+    const upToEndAmt = Math.round(Number(row.up_to_end_amt ?? 0));
+    const et = String(row.entry_type ?? '');
+    const isSettled = Number(row.is_settled ?? 0) === 1;
+    let delta = 0;
+    if (et === 'profit_share') {
+      delta = amt;
+      st.totalProfitEarned += amt;
+    } else if (et === 'withdrawal') {
+      delta = -amt;
+      st.totalWithdrawn += amt;
+      if (!isSettled) {
+        st.openWithdrawalsUpToEnd += upToEndAmt;
+      }
+    } else if (et === 'reinvest' || et === 'reinvest_to_capital') {
+      delta = -amt;
+      st.totalReinvested += amt;
+    } else if (et === 'qarz_deduction') {
+      delta = -amt;
+      st.totalQarzDeducted += amt;
+    } else if (et === 'payout' || et === 'settlement_payout') {
+      delta = -amt;
+      st.totalPaidOut += amt;
+    }
+    st.fullBalance += delta;
+    if (!(et === 'withdrawal' && !isSettled)) {
+      st.settledBalance += delta;
+    }
+    aggByPerson.set(pid, st);
+  }
+
   // Compute carry-forward & open-week withdrawals for each participant
   const calcInputs = roster.map((r) => {
-    const personEntries = entriesByPerson.get(r.personId) ?? [];
-    const settledEntries = personEntries.filter(
-      (e) => !(e.entryType === 'withdrawal' && !e.settlementId)
-    );
-    const openLedgerWithdrawals = personEntries
-      .filter((e) => e.entryType === 'withdrawal' && !e.settlementId && e.dateKey <= fridayHisab.periodEnd)
-      .reduce((s, e) => s + e.amount, 0);
+    const agg = aggByPerson.get(r.personId);
+    const openLedgerWithdrawals = agg?.openWithdrawalsUpToEnd ?? 0;
 
     // Also include legacy unsettled peshgi advances if any exist for this person
     const legacyPeshgi =
@@ -3600,14 +4067,13 @@ async function computeTijoriWorkspace(
         ? fridayHisab.split.partner2Peshgi
         : 0;
 
-    const settledSummary = buildPartnerRunningLedger(settledEntries);
     return {
       personId: r.personId,
       personName: r.personName,
       role: r.role,
       sharePercent: r.sharePercent,
       active: r.active,
-      previousCarryForward: settledSummary.balance,
+      previousCarryForward: agg?.settledBalance ?? 0,
       withdrawalsThisWeek: openLedgerWithdrawals + legacyPeshgi,
     };
   });
@@ -3623,12 +4089,14 @@ async function computeTijoriWorkspace(
 
   const partnerAccounts: PartnerAccountSummary[] = roster.map((r) => {
     const personEntries = entriesByPerson.get(r.personId) ?? [];
-    const fullLedger = buildPartnerRunningLedger(personEntries);
+    const recentLedger = buildPartnerRunningLedger(personEntries);
+    const agg = aggByPerson.get(r.personId);
+    const fullBalance = agg?.fullBalance ?? recentLedger.balance;
     const prev = previewById.get(r.personId);
-    const netPayableThisWeek = prev ? prev.payableThisWeek : Math.max(0, fullLedger.balance);
+    const netPayableThisWeek = prev ? prev.payableThisWeek : Math.max(0, fullBalance);
     const nextCarryForwardIfUnpaid = prev
       ? prev.negativeCarryForward
-      : Math.min(0, fullLedger.balance);
+      : Math.min(0, fullBalance);
     return {
       personId: r.personId,
       personName: r.personName,
@@ -3641,13 +4109,13 @@ async function computeTijoriWorkspace(
       withdrawalsThisWeek: prev?.withdrawalsThisWeek ?? 0,
       netPayableThisWeek,
       nextCarryForwardIfUnpaid,
-      currentRunningBalance: fullLedger.balance,
-      totalProfitEarned: fullLedger.totalProfitEarned,
-      totalWithdrawn: fullLedger.totalWithdrawn,
-      totalReinvested: fullLedger.totalReinvested,
-      totalQarzDeducted: fullLedger.totalQarzDeducted,
-      totalPaidOut: fullLedger.totalPaidOut,
-      ledger: fullLedger.rows,
+      currentRunningBalance: fullBalance,
+      totalProfitEarned: agg?.totalProfitEarned ?? recentLedger.totalProfitEarned,
+      totalWithdrawn: agg?.totalWithdrawn ?? recentLedger.totalWithdrawn,
+      totalReinvested: agg?.totalReinvested ?? recentLedger.totalReinvested,
+      totalQarzDeducted: agg?.totalQarzDeducted ?? recentLedger.totalQarzDeducted,
+      totalPaidOut: agg?.totalPaidOut ?? recentLedger.totalPaidOut,
+      ledger: recentLedger.rows,
     };
   });
 
@@ -3867,10 +4335,16 @@ export async function handleApiRequest(
     // Unified Auto-Role Login (/api/login and /api/auth/login alias)
     if ((path === '/api/login' || path === '/api/auth/login') && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
-      const body = await readJsonBody<{ username?: string; email?: string; password?: string }>(
-        request,
-        AUTH_JSON_MAX_BYTES
-      );
+      const body = await readJsonBody<{
+        username?: string;
+        email?: string;
+        password?: string;
+        turnstileToken?: unknown;
+      }>(request, AUTH_JSON_MAX_BYTES);
+      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+      if (!turnstileCheck.ok) {
+        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      }
       const username = normalizeUsername(body?.username ?? body?.email);
       const password = typeof body?.password === 'string' ? body.password : '';
       if (!username || !password || username.length > 100 || password.length > 128) {
@@ -3944,9 +4418,9 @@ export async function handleApiRequest(
         }
       }
 
-      // 2. Check Riders table (any rider username created by admin)
+      // 2. Check Riders table (uses idx_riders_username since usernames are stored lowercase)
       const riderRow = await env.DB.prepare(
-        'SELECT id, uid, name, username, email, phone, password_hash, active, token_version, created_at FROM riders WHERE LOWER(username) = LOWER(?)'
+        'SELECT id, uid, name, username, email, phone, password_hash, active, token_version, created_at FROM riders WHERE username = ? LIMIT 1'
       )
         .bind(username)
         .first<{
@@ -3993,9 +4467,9 @@ export async function handleApiRequest(
         });
       }
 
-      // 3. Check Customers table (registered customer accounts)
+      // 3. Check Customers table (uses idx_customers_username since usernames are stored lowercase)
       const customerRow = await env.DB.prepare(
-        "SELECT * FROM customers WHERE LOWER(username) = LOWER(?) AND password_hash != '' LIMIT 1"
+        "SELECT * FROM customers WHERE username = ? AND password_hash != '' LIMIT 1"
       )
         .bind(username)
         .first<Record<string, unknown>>();
@@ -4096,7 +4570,7 @@ export async function handleApiRequest(
       }
 
       const existingEmail = await env.DB.prepare(
-        "SELECT id FROM customers WHERE LOWER(email) = LOWER(?) AND COALESCE(password_hash, '') != '' LIMIT 1"
+        "SELECT id FROM customers WHERE email = ? AND COALESCE(password_hash, '') != '' LIMIT 1"
       )
         .bind(email)
         .first<{ id: string }>();
@@ -4197,19 +4671,7 @@ export async function handleApiRequest(
         return errorResponse('Please enter your username.', 400);
       }
 
-      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
-      const adminRow = await env.DB.prepare(
-        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username?: string; email?: string }>();
-      const activeAdminNames = new Set<string>();
-      if (adminRow?.username) activeAdminNames.add(normalizeUsername(adminRow.username));
-      if (adminRow?.email) activeAdminNames.add(normalizeUsername(adminRow.email));
-      if (activeAdminNames.size === 0) activeAdminNames.add(getEnvAdminUsername(env));
-
-      if (activeAdminNames.has(username)) {
-        return jsonResponse({ ok: true, routeToAdmin: true });
-      }
-
+      // Validate password inputs & enforce account lockout BEFORE checking admin usernames (prevents username enumeration oracle)
       const oldPassword = typeof body?.oldPassword === 'string' ? body.oldPassword : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
       if (!oldPassword || !newPassword) {
@@ -4227,8 +4689,22 @@ export async function handleApiRequest(
         return errorResponse('Too many failed attempts for this account. Please wait 15 minutes.', 429);
       }
 
+      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string }>();
+      const activeAdminNames = new Set<string>();
+      if (adminRow?.username) activeAdminNames.add(normalizeUsername(adminRow.username));
+      if (adminRow?.email) activeAdminNames.add(normalizeUsername(adminRow.email));
+      if (activeAdminNames.size === 0) activeAdminNames.add(getEnvAdminUsername(env));
+
+      if (activeAdminNames.has(username)) {
+        authAccountLimiter.record(accountKey);
+        return jsonResponse({ ok: true, routeToAdmin: true });
+      }
+
       const custRow = await env.DB.prepare(
-        "SELECT id, username, password_hash FROM customers WHERE LOWER(username) = LOWER(?) AND COALESCE(password_hash, '') != '' LIMIT 1"
+        "SELECT id, username, password_hash FROM customers WHERE username = ? AND COALESCE(password_hash, '') != '' LIMIT 1"
       )
         .bind(username)
         .first<{ id: string; username: string; password_hash: string }>();
@@ -4249,7 +4725,7 @@ export async function handleApiRequest(
       return jsonResponse({ ok: true, updated: true, username: custRow.username });
     }
 
-    // Forgot Options 2 & 3: Exact username+phone OR email+phone lookup -> send 6-digit Brevo OTP
+    // Forgot Options 2 & 3: Strict 2-factor username+phone OR email+phone lookup -> send 6-digit Brevo OTP
     if (path === '/api/auth/forgot-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const body = await readJsonBody<{
@@ -4270,12 +4746,19 @@ export async function handleApiRequest(
       const phoneClean = typeof body?.phone === 'string' ? normalizePakistaniPhone(body.phone) : '';
       const emailInput = normalizeEmail(body?.email);
 
-      const mode: 'username_phone' | 'email_phone' | 'legacy' =
+      const mode: 'username_phone' | 'email_phone' | null =
         modeRaw === 'username_phone' || (!modeRaw && Boolean(usernameInput) && Boolean(phoneClean))
           ? 'username_phone'
           : modeRaw === 'email_phone' || (!modeRaw && Boolean(emailInput) && Boolean(phoneClean))
           ? 'email_phone'
-          : 'legacy';
+          : null;
+
+      if (!mode) {
+        return errorResponse(
+          'Please provide either your username + phone number, or your registered email + phone number.',
+          400
+        );
+      }
 
       if (mode === 'username_phone') {
         if (!usernameInput || usernameInput.length > 100) {
@@ -4284,31 +4767,19 @@ export async function handleApiRequest(
         if (!PHONE_REGEX.test(phoneClean)) {
           return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
         }
-      } else if (mode === 'email_phone') {
+      } else {
         if (!emailInput || emailInput.length > 120 || !EMAIL_REGEX.test(emailInput)) {
           return errorResponse('Please enter a valid registered email address.', 400);
         }
         if (!PHONE_REGEX.test(phoneClean)) {
           return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
         }
-      } else {
-        if (!phoneClean && !emailInput) {
-          return errorResponse('Please enter your registered 11-digit phone number.', 400);
-        }
-        if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
-          return errorResponse('Please enter a valid 11-digit Pakistani mobile number starting with 03.', 400);
-        }
-        if (!phoneClean && (!emailInput || emailInput.length > 120 || !EMAIL_REGEX.test(emailInput))) {
-          return errorResponse('Please enter a valid email address.', 400);
-        }
       }
 
       const rateSubject =
         mode === 'username_phone'
           ? `u:${usernameInput}:${phoneClean}`
-          : mode === 'email_phone'
-          ? `e:${emailInput}:${phoneClean}`
-          : phoneClean || emailInput;
+          : `e:${emailInput}:${phoneClean}`;
       if (!forgotIpLimiter.allow(`forgot_ip:${clientIp}`) || !forgotEmailLimiter.allow(`forgot_subj:${rateSubject}`)) {
         return errorResponse('Too many reset requests. Please wait 15 minutes before trying again.', 429);
       }
@@ -4321,9 +4792,9 @@ export async function handleApiRequest(
         customerRow = await env.DB.prepare(
           `SELECT id, name, username, email
            FROM customers
-           WHERE LOWER(username) = LOWER(?)
+           WHERE username = ?
              AND (
-               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               phone IN (?, ?, ?)
                OR id = ?
              )
              AND COALESCE(password_hash, '') != ''
@@ -4332,39 +4803,19 @@ export async function handleApiRequest(
         )
           .bind(usernameInput, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
           .first<{ id: string; name?: string; username?: string; email: string }>();
-      } else if (mode === 'email_phone') {
+      } else {
         customerRow = await env.DB.prepare(
           `SELECT id, name, username, email
            FROM customers
-           WHERE LOWER(email) = LOWER(?)
+           WHERE email = ?
              AND (
-               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               phone IN (?, ?, ?)
                OR id = ?
              )
              AND COALESCE(password_hash, '') != ''
            LIMIT 1`
         )
           .bind(emailInput, phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
-          .first<{ id: string; name?: string; username?: string; email: string }>();
-      } else if (phoneClean) {
-        customerRow = await env.DB.prepare(
-          `SELECT id, name, username, email
-           FROM customers
-           WHERE (
-             REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
-             OR id = ?
-           )
-             AND COALESCE(password_hash, '') != ''
-             AND COALESCE(email, '') != ''
-           LIMIT 1`
-        )
-          .bind(phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
-          .first<{ id: string; name?: string; username?: string; email: string }>();
-      } else {
-        customerRow = await env.DB.prepare(
-          "SELECT id, name, username, email FROM customers WHERE LOWER(email) = LOWER(?) AND COALESCE(password_hash, '') != '' LIMIT 1"
-        )
-          .bind(emailInput)
           .first<{ id: string; name?: string; username?: string; email: string }>();
       }
 
@@ -4425,30 +4876,30 @@ export async function handleApiRequest(
       const newUsername = newUsernameRaw ? normalizeUsername(newUsernameRaw) : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
 
-      const mode: 'username_phone' | 'email_phone' | 'legacy' =
+      const mode: 'username_phone' | 'email_phone' | null =
         modeRaw === 'username_phone' || (!modeRaw && Boolean(usernameInput) && Boolean(phoneClean))
           ? 'username_phone'
           : modeRaw === 'email_phone' || (!modeRaw && Boolean(email) && Boolean(phoneClean))
           ? 'email_phone'
-          : 'legacy';
+          : null;
+
+      if (!mode) {
+        return errorResponse(
+          'Please provide either your username + phone number, or your registered email + phone number.',
+          400
+        );
+      }
 
       if (mode === 'username_phone') {
         if (!usernameInput || !PHONE_REGEX.test(phoneClean)) {
           return errorResponse('Username and valid registered 11-digit phone number are required.', 400);
         }
-      } else if (mode === 'email_phone') {
+      } else {
         if (!email || !EMAIL_REGEX.test(email) || !PHONE_REGEX.test(phoneClean)) {
           return errorResponse('Registered email and valid 11-digit phone number are required.', 400);
         }
         if (!newUsername || !USERNAME_REGEX.test(newUsername)) {
           return errorResponse('Valid new username (3-50 lowercase letters, numbers, or _ . -) is required.', 400);
-        }
-      } else {
-        if (!phoneClean && (!email || !EMAIL_REGEX.test(email))) {
-          return errorResponse('Registered phone number or email is required.', 400);
-        }
-        if (phoneClean && !PHONE_REGEX.test(phoneClean)) {
-          return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
         }
       }
 
@@ -4470,9 +4921,9 @@ export async function handleApiRequest(
       if (mode === 'username_phone') {
         const custRow = await env.DB.prepare(
           `SELECT id FROM customers
-           WHERE LOWER(username) = LOWER(?)
+           WHERE username = ?
              AND (
-               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               phone IN (?, ?, ?)
                OR id = ?
              )
              AND COALESCE(password_hash, '') != ''
@@ -4485,18 +4936,18 @@ export async function handleApiRequest(
             `SELECT id, user_id, otp_hash, expires_at, attempts
              FROM password_resets
              WHERE user_id = ? AND used_at IS NULL
-             ORDER BY created_at DESC
+             ORDER BY created_at DESC, rowid DESC
              LIMIT 1`
           )
             .bind(custRow.id)
             .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
         }
-      } else if (mode === 'email_phone') {
+      } else {
         const custRow = await env.DB.prepare(
           `SELECT id FROM customers
-           WHERE LOWER(email) = LOWER(?)
+           WHERE email = ?
              AND (
-               REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
+               phone IN (?, ?, ?)
                OR id = ?
              )
              AND COALESCE(password_hash, '') != ''
@@ -4509,45 +4960,12 @@ export async function handleApiRequest(
             `SELECT id, user_id, otp_hash, expires_at, attempts
              FROM password_resets
              WHERE user_id = ? AND used_at IS NULL
-             ORDER BY created_at DESC
+             ORDER BY created_at DESC, rowid DESC
              LIMIT 1`
           )
             .bind(custRow.id)
             .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
         }
-      } else if (phoneClean) {
-        const custRow = await env.DB.prepare(
-          `SELECT id FROM customers
-           WHERE (
-             REPLACE(REPLACE(REPLACE(phone, '-', ''), ' ', ''), '+', '') IN (?, ?, ?)
-             OR id = ?
-           )
-             AND COALESCE(password_hash, '') != ''
-           LIMIT 1`
-        )
-          .bind(phoneClean, sanitizedPhone92, phoneNoLeadingZero, sanitizedPhone92)
-          .first<{ id: string }>();
-        if (custRow) {
-          resetRow = await env.DB.prepare(
-            `SELECT id, user_id, otp_hash, expires_at, attempts
-             FROM password_resets
-             WHERE user_id = ? AND used_at IS NULL
-             ORDER BY created_at DESC
-             LIMIT 1`
-          )
-            .bind(custRow.id)
-            .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
-        }
-      } else {
-        resetRow = await env.DB.prepare(
-          `SELECT id, user_id, otp_hash, expires_at, attempts
-           FROM password_resets
-           WHERE LOWER(email) = LOWER(?) AND used_at IS NULL
-           ORDER BY created_at DESC
-           LIMIT 1`
-        )
-          .bind(email)
-          .first<{ id: string; user_id: string; otp_hash: string; expires_at: string; attempts: number }>();
       }
 
       if (!resetRow) {
@@ -4565,13 +4983,15 @@ export async function handleApiRequest(
       const providedHash = await sha256Hex(otp);
       const matches = await timingSafeCompareStrings(providedHash, String(resetRow.otp_hash ?? ''));
       if (!matches) {
-        await env.DB.prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')
+        await env.DB.prepare(
+          'UPDATE password_resets SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND attempts < 5'
+        )
           .bind(resetRow.id)
           .run();
         return errorResponse('Invalid or expired verification code.', 400);
       }
 
-      const shouldUpdateUsername = Boolean(newUsername) && mode !== 'username_phone';
+      const shouldUpdateUsername = mode === 'email_phone' && Boolean(newUsername);
       let resolvedUsername = usernameInput;
 
       if (shouldUpdateUsername) {
@@ -4585,6 +5005,16 @@ export async function handleApiRequest(
         resolvedUsername = newUsername;
       }
 
+      // Atomically consume the OTP first so concurrent requests cannot reuse the same code
+      const consumeRes = await env.DB.prepare(
+        "UPDATE password_resets SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL AND attempts < 5"
+      )
+        .bind(resetRow.id)
+        .run();
+      if (Number(consumeRes.meta?.changes ?? 1) === 0) {
+        return errorResponse('Invalid or expired verification code.', 400);
+      }
+
       const nextHash = await hashPassword(newPassword);
       const updateCustStmt = shouldUpdateUsername
         ? env.DB.prepare(
@@ -4594,9 +5024,12 @@ export async function handleApiRequest(
             "UPDATE customers SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now') WHERE id = ?"
           ).bind(nextHash, resetRow.user_id);
 
+      // Update credentials and invalidate ALL prior unused OTPs for this user
       await env.DB.batch([
         updateCustStmt,
-        env.DB.prepare("UPDATE password_resets SET used_at = datetime('now') WHERE id = ?").bind(resetRow.id),
+        env.DB.prepare(
+          "UPDATE password_resets SET used_at = datetime('now') WHERE user_id = ? AND used_at IS NULL"
+        ).bind(resetRow.user_id),
       ]);
 
       return jsonResponse({ ok: true, ...(resolvedUsername ? { username: resolvedUsername } : {}) });
@@ -4635,8 +5068,8 @@ export async function handleApiRequest(
       }
 
       const adminRow = await env.DB.prepare(
-        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username?: string; email?: string }>();
+        "SELECT username, email, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string; recovery_codes_json?: string }>();
       const activeAdminUsername = adminRow
         ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
         : getEnvAdminUsername(env);
@@ -4677,34 +5110,63 @@ export async function handleApiRequest(
         return errorResponse('Invalid or already-used recovery code.', 401);
       }
 
-      // Mark recovery code used immediately in D1 before updating password
-      storedCodes[matchedIndex] = {
-        ...storedCodes[matchedIndex],
-        used: true,
-        usedAt: new Date().toISOString(),
-      };
-      await persistAdminRecoveryCodes(env.DB, storedCodes);
-
-      // Update admin password and rotate to 8 fresh one-time recovery codes
+      // Rotate to 8 fresh one-time recovery codes & update admin credentials atomically
       const nextPasswordHash = await hashPassword(newPassword);
       const { plaintextCodes: freshCodes, hashedEntries: freshHashedEntries } = await generateAdminRecoveryCodes();
       const freshSerialized = JSON.stringify(freshHashedEntries);
 
-      await env.DB.prepare(
-        `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
-         VALUES ('primary', ?, ?, ?, ?, 2, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET
-           username = excluded.username,
-           email = excluded.email,
-           password_hash = excluded.password_hash,
-           recovery_codes_json = excluded.recovery_codes_json,
-           token_version = COALESCE(admin_credentials.token_version, 1) + 1,
-           updated_at = datetime('now')`
-      )
-        .bind(activeAdminUsername, activeAdminUsername, nextPasswordHash, freshSerialized)
-        .run();
+      const expectedAdminCodesJson = adminRow?.recovery_codes_json ?? null;
+      if (adminRow) {
+        // Optimistic CAS ensures concurrent use of the same recovery code cannot both succeed
+        const casRes = await env.DB.prepare(
+          `UPDATE admin_credentials
+           SET username = ?,
+               email = ?,
+               password_hash = ?,
+               recovery_codes_json = ?,
+               token_version = COALESCE(token_version, 1) + 1,
+               updated_at = datetime('now')
+           WHERE id = 'primary' AND recovery_codes_json = ?`
+        )
+          .bind(
+            activeAdminUsername,
+            activeAdminUsername,
+            nextPasswordHash,
+            freshSerialized,
+            expectedAdminCodesJson ?? '[]'
+          )
+          .run();
+        if (Number(casRes.meta?.changes ?? 1) === 0) {
+          return errorResponse('Invalid or already-used recovery code.', 409);
+        }
+        await env.DB.prepare(
+          `INSERT INTO business_settings (id, admin_recovery_codes_json, updated_at)
+           VALUES ('business', ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET admin_recovery_codes_json = excluded.admin_recovery_codes_json, updated_at = datetime('now')`
+        )
+          .bind(freshSerialized)
+          .run();
+      } else {
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
+             VALUES ('primary', ?, ?, ?, ?, 2, datetime('now'), datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET
+               username = excluded.username,
+               email = excluded.email,
+               password_hash = excluded.password_hash,
+               recovery_codes_json = excluded.recovery_codes_json,
+               token_version = COALESCE(admin_credentials.token_version, 1) + 1,
+               updated_at = datetime('now')`
+          ).bind(activeAdminUsername, activeAdminUsername, nextPasswordHash, freshSerialized),
+          env.DB.prepare(
+            `INSERT INTO business_settings (id, admin_recovery_codes_json, updated_at)
+             VALUES ('business', ?, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET admin_recovery_codes_json = excluded.admin_recovery_codes_json, updated_at = datetime('now')`
+          ).bind(freshSerialized),
+        ]);
+      }
 
-      await persistAdminRecoveryCodes(env.DB, freshHashedEntries);
       await recordAuditLog(env.DB, {
         actorId: activeAdminUsername,
         actorRole: 'admin',
@@ -4855,14 +5317,16 @@ export async function handleApiRequest(
         return jsonResponse({ orders: activeOrders });
       }
 
-      // Extended history: active orders + archived order summaries (last 60 archive days) matched strictly by customer_id
-      const [allActiveRes, archivedRes] = await Promise.all([
+      // Extended history: active orders + archived order summaries from indexed archived_customer_orders (no full 60-day scan!)
+      const [allActiveRes, archivedCustRes] = await Promise.all([
         env.DB.prepare('SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 100')
           .bind(custRow.id)
           .all(),
-        env.DB.prepare('SELECT compressed_payload FROM archived_orders ORDER BY date_key DESC LIMIT 60').all<{
-          compressed_payload: string;
-        }>(),
+        env.DB.prepare(
+          'SELECT compressed_payload FROM archived_customer_orders WHERE customer_key = ? ORDER BY date_key DESC LIMIT 60'
+        )
+          .bind(custRow.id)
+          .all<{ compressed_payload: string }>(),
       ]);
 
       const merged = new Map<string, Order>();
@@ -4870,8 +5334,8 @@ export async function handleApiRequest(
         const mapped = mapOrderRow(row);
         merged.set(mapped.id, mapped);
       }
-      for (const aRow of archivedRes.results ?? []) {
-        if (!aRow.compressed_payload || !aRow.compressed_payload.includes(custRow.id)) continue;
+      for (const aRow of archivedCustRes.results ?? []) {
+        if (!aRow.compressed_payload) continue;
         try {
           const compactList = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
           for (const compact of compactList) {
@@ -4964,6 +5428,17 @@ export async function handleApiRequest(
         return errorResponse('This phone number is already registered to another account.', 409);
       }
 
+      if (email) {
+        const emailOwner = await env.DB.prepare(
+          "SELECT id FROM customers WHERE email = ? AND id != ? AND COALESCE(password_hash, '') != '' LIMIT 1"
+        )
+          .bind(email, authUser.uid)
+          .first<{ id: string }>();
+        if (emailOwner) {
+          return errorResponse('This email address is already registered to another account.', 409);
+        }
+      }
+
       await env.DB.prepare(
         `UPDATE customers
          SET name = ?, phone = ?, email = ?, last_house_no = ?, last_lat = ?, last_lng = ?, updated_at = datetime('now')
@@ -4989,6 +5464,14 @@ export async function handleApiRequest(
       }
       if (authUser.role !== 'customer') {
         return errorResponse('Customer access required', 403);
+      }
+
+      const clientIp = resolveClientIp(request, env);
+      if (
+        !changePasswordLimiter.allow(`changepw:${authUser.uid}`) ||
+        !authIpLimiter.allow(`changepw_ip:${clientIp}`)
+      ) {
+        return errorResponse('Too many password change attempts. Please wait 15 minutes.', 429);
       }
 
       const body = await readJsonBody<{ currentPassword?: string; newPassword?: string }>(
@@ -5059,9 +5542,26 @@ export async function handleApiRequest(
       if (!prodId || prodId.includes('/')) {
         return errorResponse('Invalid product ID', 400);
       }
-      const row = await env.DB.prepare('SELECT image_url FROM products WHERE id = ? LIMIT 1')
+      const edgeCache = getEdgeCache();
+      const imgCacheKey = new Request(url.toString(), { method: 'GET' });
+      if (edgeCache) {
+        try {
+          const cachedImg = await edgeCache.match(imgCacheKey);
+          if (cachedImg) {
+            const cachedEtag = cachedImg.headers.get('ETag') || '';
+            if (cachedEtag && matchesIfNoneMatch(request.headers.get('If-None-Match'), cachedEtag)) {
+              return new Response(null, { status: 304, headers: cachedImg.headers });
+            }
+            return cachedImg;
+          }
+        } catch {
+          // Fall back to D1 query
+        }
+      }
+
+      const row = await env.DB.prepare('SELECT image_url, image_version FROM products WHERE id = ? LIMIT 1')
         .bind(prodId)
-        .first<{ image_url?: string }>();
+        .first<{ image_url?: string; image_version?: string }>();
       const rawUrl = String(row?.image_url ?? '').trim();
       const match = rawUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
       if (!match) {
@@ -5069,7 +5569,8 @@ export async function handleApiRequest(
       }
       const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
       const b64 = match[2].replace(/\s+/g, '');
-      const etag = `"pimg-${(await sha256Hex(rawUrl)).slice(0, 16)}"`;
+      const versionTag = String(row?.image_version ?? '').trim() || (await sha256Hex(rawUrl)).slice(0, 16);
+      const etag = `"pimg-${versionTag}"`;
       if (matchesIfNoneMatch(request.headers.get('If-None-Match'), etag)) {
         return new Response(null, {
           status: 304,
@@ -5081,12 +5582,17 @@ export async function handleApiRequest(
           },
         });
       }
-      const binaryStr = atob(b64);
+      let binaryStr: string;
+      try {
+        binaryStr = atob(b64);
+      } catch {
+        return errorResponse('Malformed product image data', 400);
+      }
       const bytes = new Uint8Array(binaryStr.length);
       for (let i = 0; i < binaryStr.length; i += 1) {
         bytes[i] = binaryStr.charCodeAt(i);
       }
-      return new Response(bytes, {
+      const imgResponse = new Response(bytes, {
         status: 200,
         headers: {
           'Content-Type': mimeType,
@@ -5096,6 +5602,14 @@ export async function handleApiRequest(
           ...SECURITY_RESPONSE_HEADERS,
         },
       });
+      if (edgeCache) {
+        try {
+          await edgeCache.put(imgCacheKey, imgResponse.clone());
+        } catch {
+          // Ignore edge cache write failures
+        }
+      }
+      return imgResponse;
     }
 
     if (path === '/api/products' && method === 'GET') {
@@ -5169,14 +5683,24 @@ export async function handleApiRequest(
         }
       }
 
+      // Avoid transferring large inline base64 blobs on list queries; rely on stored image_version for cache-busting
       const res = await env.DB.prepare(
-        'SELECT * FROM products ORDER BY sort_order ASC, name_en ASC LIMIT 200'
-      ).all();
+        `SELECT id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home,
+                CASE WHEN image_url LIKE 'data:image/%' THEN '' ELSE image_url END AS image_url,
+                CASE WHEN image_url LIKE 'data:image/%' THEN 1 ELSE 0 END AS has_inline_image,
+                image_version, sort_order, updated_at
+         FROM products
+         ORDER BY sort_order ASC, name_en ASC
+         LIMIT 200`
+      ).all<Record<string, unknown>>();
       const mappedProducts = await Promise.all(
         (res.results ?? []).map(async (row) => {
           const prod = mapProductRow(row);
-          if (prod.imageUrl && prod.imageUrl.startsWith('data:image/')) {
-            const ver = (await sha256Hex(prod.imageUrl)).slice(0, 12);
+          if (Number(row.has_inline_image ?? 0) === 1) {
+            const storedVer = String(row.image_version ?? '').trim();
+            const ver =
+              storedVer ||
+              (await sha256Hex(`${prod.id}:${String(row.updated_at ?? '')}`)).slice(0, 12);
             return {
               ...prod,
               imageUrl: `/api/products/${encodeURIComponent(prod.id)}/image?v=${ver}`,
@@ -5224,7 +5748,8 @@ export async function handleApiRequest(
     }
 
     if (path === '/api/settings' && method === 'GET') {
-      const bypassCache = url.searchParams.get('fresh') === '1';
+      const requestedFresh = url.searchParams.get('fresh') === '1';
+      const bypassCache = requestedFresh && settingsFreshLimiter.allow(`sfresh:${resolveClientIp(request, env)}`);
       const ifNoneMatch = request.headers.get('If-None-Match');
       const now = Date.now();
       const cacheKey = getSettingsCacheKey(url.origin);
@@ -5395,31 +5920,80 @@ export async function handleApiRequest(
         return errorResponse('Customer profile not found.', 404);
       }
 
-      const cleanPhone = String(custRow.phone ?? '').replace(/\D/g, '');
-      const intlPhone = cleanPhone ? sanitizePhone(cleanPhone) : '';
+      const cleanPhone = normalizePakistaniPhone(String(custRow.phone ?? ''));
 
-      // Verify this logged-in customer has at least 1 delivered order that has not yet been reviewed
+      // Verify this logged-in customer has at least 1 delivered order (active or archived) owned by customer_id that has not yet been reviewed
+      let eligibleOrderId = '';
+      let hadAnyDeliveredOrder = false;
+
       const deliveredOrder = await env.DB.prepare(
         `SELECT id FROM orders
-         WHERE (customer_id = ? OR (customer_phone != '' AND (customer_phone = ? OR customer_phone = ?)))
+         WHERE customer_id = ?
            AND status = 'delivered'
            AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = orders.id)
          ORDER BY created_at DESC
          LIMIT 1`
       )
-        .bind(custRow.id, cleanPhone, intlPhone)
+        .bind(custRow.id)
         .first<{ id: string }>();
 
-      if (!deliveredOrder?.id) {
-        const anyDelivered = await env.DB.prepare(
+      if (deliveredOrder?.id) {
+        eligibleOrderId = String(deliveredOrder.id);
+        hadAnyDeliveredOrder = true;
+      } else {
+        const anyActiveDelivered = await env.DB.prepare(
           `SELECT id FROM orders
-           WHERE (customer_id = ? OR (customer_phone != '' AND (customer_phone = ? OR customer_phone = ?)))
-             AND status = 'delivered'
+           WHERE customer_id = ? AND status = 'delivered'
            LIMIT 1`
         )
-          .bind(custRow.id, cleanPhone, intlPhone)
+          .bind(custRow.id)
           .first<{ id: string }>();
-        if (anyDelivered?.id) {
+        if (anyActiveDelivered?.id) {
+          hadAnyDeliveredOrder = true;
+        }
+
+        // Also check archived_customer_orders for delivered orders older than 2 days
+        const archCustRows = await env.DB.prepare(
+          `SELECT compressed_payload FROM archived_customer_orders
+           WHERE customer_key = ?
+           ORDER BY date_key DESC
+           LIMIT 60`
+        )
+          .bind(custRow.id)
+          .all<{ compressed_payload: string }>();
+
+        const archivedDeliveredIds: string[] = [];
+        for (const aRow of archCustRows.results ?? []) {
+          try {
+            const items = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
+            if (!Array.isArray(items)) continue;
+            for (const item of items) {
+              if (item?.id && item.st === 'delivered') {
+                archivedDeliveredIds.push(String(item.id));
+              }
+            }
+          } catch {
+            // ignore malformed archived payload
+          }
+        }
+
+        if (archivedDeliveredIds.length > 0) {
+          hadAnyDeliveredOrder = true;
+          const reviewedRes = await env.DB.prepare(
+            'SELECT order_id FROM reviews WHERE customer_id = ?'
+          )
+            .bind(custRow.id)
+            .all<{ order_id: string }>();
+          const reviewedSet = new Set((reviewedRes.results ?? []).map((r) => String(r.order_id)));
+          const unreviewedArchivedId = archivedDeliveredIds.find((oid) => !reviewedSet.has(oid));
+          if (unreviewedArchivedId) {
+            eligibleOrderId = unreviewedArchivedId;
+          }
+        }
+      }
+
+      if (!eligibleOrderId) {
+        if (hadAnyDeliveredOrder) {
           return errorResponse('You have already submitted a review for your delivered order.', 409);
         }
         return errorResponse('Verified reviews are available after an order has been delivered.', 403);
@@ -5427,15 +6001,23 @@ export async function handleApiRequest(
 
       const reviewId = `rev_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
       const customerName = String(custRow.name || authUser.username || 'Tokra Customer').trim().slice(0, 100);
-      const orderId = String(deliveredOrder.id);
+      const orderId = eligibleOrderId;
       const createdAtIso = new Date().toISOString();
 
-      await env.DB.prepare(
-        `INSERT INTO reviews (id, customer_id, order_id, customer_name, phone, rating, comment, admin_reply, replied_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?)`
-      )
-        .bind(reviewId, custRow.id, orderId, customerName, cleanPhone, ratingNum, comment, createdAtIso)
-        .run();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO reviews (id, customer_id, order_id, customer_name, phone, rating, comment, admin_reply, replied_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?)`
+        )
+          .bind(reviewId, custRow.id, orderId, customerName, cleanPhone, ratingNum, comment, createdAtIso)
+          .run();
+      } catch (reviewErr) {
+        const msg = reviewErr instanceof Error ? reviewErr.message : '';
+        if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('constraint')) {
+          return errorResponse('You have already submitted a review for this delivered order.', 409);
+        }
+        throw reviewErr;
+      }
 
       const createdReview: CustomerReview = {
         id: reviewId,
@@ -5472,11 +6054,16 @@ export async function handleApiRequest(
       const clientDateKey = typeof body.dateKey === 'string' && isValidDateKey(body.dateKey.trim()) ? body.dateKey.trim() : '';
       const dateKey = prodRuntime ? pktNow.dateKey : clientDateKey || pktNow.dateKey;
       const rawSlotEarly = typeof body.deliverySlot === 'string' ? body.deliverySlot.trim().toLowerCase() : 'morning';
+      const resolvedSlotEarly: DeliverySlot = body.isUrgent
+        ? 'urgent'
+        : VALID_DELIVERY_SLOTS.has(rawSlotEarly as DeliverySlot)
+        ? (rawSlotEarly as DeliverySlot)
+        : 'morning';
       const pktMinutes = pktNow.hour * 60 + pktNow.minute;
       const tomorrowPktDateKey = getTodayDateKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
       const serverDeliveryDate =
-        (rawSlotEarly === 'morning' && pktMinutes >= 13 * 60) ||
-        (rawSlotEarly === 'evening' && pktMinutes >= 18 * 60)
+        (resolvedSlotEarly === 'morning' && pktMinutes >= 13 * 60) ||
+        (resolvedSlotEarly === 'evening' && pktMinutes >= 18 * 60)
           ? tomorrowPktDateKey
           : pktNow.dateKey;
       const deliveryDateRaw = typeof body.deliveryDate === 'string' ? body.deliveryDate.trim() : '';
@@ -5540,7 +6127,7 @@ export async function handleApiRequest(
         return errorResponse('Address is required when no delivery map pin is selected.');
       }
 
-      if (!orderIpLimiter.allow(`ip:${clientIp}`) || !orderPhoneLimiter.allow(`phone:${phoneClean}`)) {
+      if (!orderIpLimiter.isAllowed(`ip:${clientIp}`) || !orderPhoneLimiter.isAllowed(`phone:${phoneClean}`)) {
         return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
       }
 
@@ -5751,9 +6338,6 @@ export async function handleApiRequest(
 
       const itemsSig = cleanItems.map((i) => `${i.productId}:${i.qty}`).join(',');
       const dupFingerprint = `${phoneClean}|${deliverySlot}|${deliveryDate}|${total}|${itemsSig}`;
-      if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
-        return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
-      }
 
       // Attach authenticated customer ID if logged in, otherwise link by sanitized phone
       const maybeAuth = await authenticateRequest(request, env);
@@ -5770,7 +6354,7 @@ export async function handleApiRequest(
           env.DB.prepare(
             `UPDATE products
              SET stock_qty = ROUND(stock_qty + ?, 3),
-                 in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                 in_stock = CASE WHEN stock_qty <= 0.0001 AND stock_qty + ? > 0.0001 THEN 1 ELSE in_stock END,
                  updated_at = datetime('now')
              WHERE id = ? AND stock_qty IS NOT NULL`
           ).bind(it.qty, it.qty, it.productId)
@@ -5796,77 +6380,83 @@ export async function handleApiRequest(
         }
       }
 
-      const orderNumber = await allocateMonthlyOrderNumber(env.DB);
+      if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
+        await rollbackStockDeductions(appliedDeductions);
+        return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
+      }
 
-      const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
-        ? env.DB.prepare(
-            `INSERT INTO orders (
-              id, order_number, colony_id, colony_slug, colony_name, customer_id,
-              customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
-              lat, lng, items_json, subtotal, delivery_fee, total,
-              payment_method, payment_status, transaction_id, sender_number,
-              is_urgent, urgent_fee,
-              status, rider_id, rider_name, date_key, created_at, updated_at
-            ) VALUES (?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
-          ).bind(
-            body.id,
-            orderNumber,
-            cleanCustomerId,
-            customerName,
-            phoneClean,
-            houseNo,
-            deliverySlot,
-            deliveryDate,
-            note,
-            latVal,
-            lngVal,
-            JSON.stringify(cleanItems),
-            subtotal,
-            deliveryFee,
-            total,
-            paymentMethod,
-            paymentStatus,
-            safeTxId,
-            safeSender,
-            isUrgent ? 1 : 0,
-            urgentFee,
-            dateKey
-          )
-        : env.DB.prepare(
-            `INSERT INTO orders (
-              id, order_number, customer_id,
-              customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
-              lat, lng, items_json, subtotal, delivery_fee, total,
-              payment_method, payment_status, transaction_id, sender_number,
-              is_urgent, urgent_fee,
-              status, rider_id, rider_name, date_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
-          ).bind(
-            body.id,
-            orderNumber,
-            cleanCustomerId,
-            customerName,
-            phoneClean,
-            houseNo,
-            deliverySlot,
-            deliveryDate,
-            note,
-            latVal,
-            lngVal,
-            JSON.stringify(cleanItems),
-            subtotal,
-            deliveryFee,
-            total,
-            paymentMethod,
-            paymentStatus,
-            safeTxId,
-            safeSender,
-            isUrgent ? 1 : 0,
-            urgentFee,
-            dateKey
-          );
-
+      let orderNumber = '';
       try {
+        orderNumber = await allocateMonthlyOrderNumber(env.DB);
+
+        const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
+          ? env.DB.prepare(
+              `INSERT INTO orders (
+                id, order_number, colony_id, colony_slug, colony_name, customer_id,
+                customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+                lat, lng, items_json, subtotal, delivery_fee, total,
+                payment_method, payment_status, transaction_id, sender_number,
+                is_urgent, urgent_fee,
+                status, rider_id, rider_name, date_key, created_at, updated_at
+              ) VALUES (?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
+            ).bind(
+              body.id,
+              orderNumber,
+              cleanCustomerId,
+              customerName,
+              phoneClean,
+              houseNo,
+              deliverySlot,
+              deliveryDate,
+              note,
+              latVal,
+              lngVal,
+              JSON.stringify(cleanItems),
+              subtotal,
+              deliveryFee,
+              total,
+              paymentMethod,
+              paymentStatus,
+              safeTxId,
+              safeSender,
+              isUrgent ? 1 : 0,
+              urgentFee,
+              dateKey
+            )
+          : env.DB.prepare(
+              `INSERT INTO orders (
+                id, order_number, customer_id,
+                customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+                lat, lng, items_json, subtotal, delivery_fee, total,
+                payment_method, payment_status, transaction_id, sender_number,
+                is_urgent, urgent_fee,
+                status, rider_id, rider_name, date_key, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
+            ).bind(
+              body.id,
+              orderNumber,
+              cleanCustomerId,
+              customerName,
+              phoneClean,
+              houseNo,
+              deliverySlot,
+              deliveryDate,
+              note,
+              latVal,
+              lngVal,
+              JSON.stringify(cleanItems),
+              subtotal,
+              deliveryFee,
+              total,
+              paymentMethod,
+              paymentStatus,
+              safeTxId,
+              safeSender,
+              isUrgent ? 1 : 0,
+              urgentFee,
+              dateKey
+            );
+
         if (cleanCustomerId.length >= 7) {
           const customerUpsertStmt = schemaCaps.customersHasLegacyColonyCol
             ? env.DB.prepare(
@@ -5914,15 +6504,13 @@ export async function handleApiRequest(
         throw insertErr;
       }
 
+      // Consume rate-limit quota only after all order validations and persistence succeed
+      orderIpLimiter.record(`ip:${clientIp}`);
+      orderPhoneLimiter.record(`phone:${phoneClean}`);
+      invalidateLiveWalletCache(env.DB);
+
       if (stockUpdateStmts.length > 0) {
         await invalidateProductsCache(env.DB, url.origin);
-      }
-
-      // Periodically compress orders older than 2 days in the background
-      if (ctx?.waitUntil) {
-        ctx.waitUntil(maybeArchiveOldOrders(env.DB));
-      } else {
-        await maybeArchiveOldOrders(env.DB);
       }
 
       return jsonResponse(
@@ -5944,10 +6532,10 @@ export async function handleApiRequest(
       );
     }
 
-    // Guest / Public Order Tracking by Order Number + Phone (searches both active & archived orders)
+    // Guest / Public Order Tracking by Order Number + Phone (searches both active & archived orders, masked PII/GPS)
     if (path === '/api/orders/track' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
-      if (!orderLookupIpLimiter.allow(`track:${clientIp}`)) {
+      if (!orderTrackIpLimiter.allow(`track:${clientIp}`)) {
         return errorResponse('Too many lookup requests. Please wait a moment.', 429);
       }
       const body = await readJsonBody<{ orderNumber?: string; phone?: string }>(request, AUTH_JSON_MAX_BYTES);
@@ -5960,17 +6548,24 @@ export async function handleApiRequest(
         return errorResponse('Please enter the 11-digit phone number used for this order.', 400);
       }
       const phone92 = sanitizePhone(phoneClean) || phoneClean;
+      const upperOrderNum = orderNumRaw.toUpperCase();
 
-      const row = await env.DB.prepare(
+      const candidateRows = await env.DB.prepare(
         `SELECT * FROM orders
-         WHERE LOWER(REPLACE(order_number, '#', '')) = LOWER(?)
-           AND REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+', '') IN (?, ?)
-         LIMIT 1`
+         WHERE order_number IN (?, ?, ?, ?)
+         LIMIT 5`
       )
-        .bind(orderNumRaw, phoneClean, phone92)
-        .first<Record<string, unknown>>();
-      if (row) {
-        return jsonResponse({ order: mapOrderRow(row), isArchived: false });
+        .bind(orderNumRaw, upperOrderNum, `#${orderNumRaw}`, `#${upperOrderNum}`)
+        .all<Record<string, unknown>>();
+      const matchedActive = (candidateRows.results ?? []).find((r) => {
+        const ph = normalizePakistaniPhone(String(r.customer_phone ?? ''));
+        return ph === phoneClean || sanitizePhone(ph) === phone92;
+      });
+      if (matchedActive) {
+        return jsonResponse({
+          order: { ...mapPublicOrderRow(matchedActive), houseNo: '' },
+          isArchived: false,
+        });
       }
 
       const archiveRes = await env.DB.prepare(
@@ -5987,7 +6582,10 @@ export async function handleApiRequest(
             return num === targetNumLower && (ph === phoneClean || sanitizePhone(ph) === phone92);
           });
           if (found) {
-            return jsonResponse({ order: expandArchivedOrder(found), isArchived: true });
+            return jsonResponse({
+              order: { ...mapPublicOrderObject(expandArchivedOrder(found)), houseNo: '' },
+              isArchived: true,
+            });
           }
         } catch {
           // ignore malformed archive row
@@ -6145,6 +6743,7 @@ export async function handleApiRequest(
           buildDeleteCashbookStmt(env.DB, `order_${orderId}`),
           env.DB.prepare('DELETE FROM customer_credit WHERE id = ?').bind(`cc_ord_${orderId}`),
         ]);
+        invalidateLiveWalletCache(env.DB);
 
         return jsonResponse({ ok: true, status: 'failed', failedReason: reason });
       }
@@ -6173,6 +6772,9 @@ export async function handleApiRequest(
         if (!orderRow) {
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
+        if (orderRow.status === 'delivered' && orderRow.rider_settled_at) {
+          return errorResponse('This delivery has already been settled with admin and cannot be modified.', 409);
+        }
         const order = mapOrderRow(orderRow);
 
         if (collectedMethod === 'udhaar') {
@@ -6192,7 +6794,7 @@ export async function handleApiRequest(
                    payment_collected_note = ?,
                    failed_reason = '',
                    updated_at = datetime('now')
-               WHERE id = ? AND rider_id = ?`
+               WHERE id = ? AND rider_id = ? AND status != 'cancelled' AND rider_settled_at IS NULL`
             ).bind(collectedNote, order.id, user.uid),
             env.DB.prepare(
               `INSERT INTO customer_credit (
@@ -6220,6 +6822,7 @@ export async function handleApiRequest(
             ),
             buildDeleteCashbookStmt(env.DB, `order_${order.id}`),
           ]);
+          invalidateLiveWalletCache(env.DB);
           return jsonResponse({ ok: true, paymentCollectedMethod: 'udhaar', creditId });
         }
 
@@ -6242,8 +6845,9 @@ export async function handleApiRequest(
                  transaction_id = ?,
                  failed_reason = '',
                  updated_at = datetime('now')
-             WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+             WHERE id = ? AND rider_id = ? AND status != 'cancelled' AND rider_settled_at IS NULL`
           ).bind(collectedMethod, finalNote, finalTxnId, order.id, user.uid),
+          env.DB.prepare('DELETE FROM customer_credit WHERE id = ? AND amount_paid <= 0').bind(`cc_ord_${order.id}`),
           buildUpsertCashbookStmt(env.DB, {
             refId: `order_${order.id}`,
             dateKey: cbDateKey,
@@ -6259,6 +6863,7 @@ export async function handleApiRequest(
               : `Online Order #${order.orderNumber}`,
           }),
         ]);
+        invalidateLiveWalletCache(env.DB);
 
         return jsonResponse({ ok: true, paymentCollectedMethod: collectedMethod, transactionId: finalTxnId });
       }
@@ -6301,6 +6906,7 @@ export async function handleApiRequest(
           );
         }
         await env.DB.batch(stmts);
+        invalidateLiveWalletCache(env.DB);
         return jsonResponse({ ok: true });
       }
 
@@ -6315,6 +6921,9 @@ export async function handleApiRequest(
         if (!orderRow) {
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
+        if (orderRow.status === 'delivered' && orderRow.rider_settled_at) {
+          return errorResponse('This delivery has already been settled with admin and cannot be modified.', 409);
+        }
         const order = mapOrderRow(orderRow);
         const resolvedMethod: PaymentCollectedMethod =
           order.paymentCollectedMethod ||
@@ -6326,8 +6935,9 @@ export async function handleApiRequest(
              SET payment_status = 'paid',
                  payment_collected_method = ?,
                  updated_at = datetime('now')
-             WHERE id = ? AND rider_id = ? AND status != 'cancelled'`
+             WHERE id = ? AND rider_id = ? AND status != 'cancelled' AND rider_settled_at IS NULL`
           ).bind(resolvedMethod, orderId, user.uid),
+          env.DB.prepare('DELETE FROM customer_credit WHERE id = ? AND amount_paid <= 0').bind(`cc_ord_${order.id}`),
           buildUpsertCashbookStmt(env.DB, {
             refId: `order_${order.id}`,
             dateKey: isValidDateKey(order.dateKey) ? order.dateKey : getTodayDateKey(),
@@ -6341,6 +6951,7 @@ export async function handleApiRequest(
             note: `Online Order #${order.orderNumber}`,
           }),
         ]);
+        invalidateLiveWalletCache(env.DB);
         return jsonResponse({ ok: true });
       }
 
@@ -6356,6 +6967,9 @@ export async function handleApiRequest(
         if (!orderRow) {
           return errorResponse('Order not found, cancelled, or not assigned to you', 404);
         }
+        if (orderRow.status === 'delivered' && orderRow.rider_settled_at) {
+          return errorResponse('This delivery has already been settled with admin and cannot be modified.', 409);
+        }
         const order = mapOrderRow(orderRow);
         const creditId = `cc_ord_${order.id}`;
         const creditNote = `Online Order #${order.orderNumber}`;
@@ -6363,7 +6977,7 @@ export async function handleApiRequest(
 
         await env.DB.batch([
           env.DB.prepare(
-            "UPDATE orders SET status = 'delivered', payment_status = 'credit', payment_method = 'Credit / Udhaar', payment_collected_method = 'udhaar', updated_at = datetime('now') WHERE id = ? AND rider_id = ?"
+            "UPDATE orders SET status = 'delivered', payment_status = 'credit', payment_method = 'Credit / Udhaar', payment_collected_method = 'udhaar', updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND status != 'cancelled' AND rider_settled_at IS NULL"
           ).bind(order.id, user.uid),
           env.DB.prepare(
             `INSERT INTO customer_credit (
@@ -6391,6 +7005,7 @@ export async function handleApiRequest(
           ),
           buildDeleteCashbookStmt(env.DB, `order_${order.id}`),
         ]);
+        invalidateLiveWalletCache(env.DB);
 
         return jsonResponse({ ok: true, creditId });
       }
@@ -6430,6 +7045,7 @@ export async function handleApiRequest(
           buildDeleteCashbookStmt,
           sanitizePlainText,
           adminJsonMaxBytes: ADMIN_JSON_MAX_BYTES,
+          onWalletMutated: () => invalidateLiveWalletCache(env.DB),
         });
         if (refundRes) return refundRes;
       }
@@ -6489,9 +7105,10 @@ export async function handleApiRequest(
               img = String(existingProd.image_url);
             }
           }
+          const imageVersion = img.startsWith('data:image/') ? (await sha256Hex(img)).slice(0, 12) : '';
           await env.DB.prepare(
-            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, image_url, sort_order, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            `INSERT INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, stock_qty, show_on_home, image_url, image_version, sort_order, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
              ON CONFLICT(id) DO UPDATE SET
                name_en = excluded.name_en,
                name_ur = excluded.name_ur,
@@ -6502,6 +7119,7 @@ export async function handleApiRequest(
                stock_qty = excluded.stock_qty,
                show_on_home = excluded.show_on_home,
                image_url = excluded.image_url,
+               image_version = excluded.image_version,
                sort_order = excluded.sort_order,
                updated_at = datetime('now')`
           )
@@ -6516,6 +7134,7 @@ export async function handleApiRequest(
               stockQty,
               showOnHome,
               img,
+              imageVersion,
               sortOrder
             )
             .run();
@@ -6713,18 +7332,32 @@ export async function handleApiRequest(
           return errorResponse('riderId is required.', 400);
         }
 
-        const pendingRows = await env.DB.prepare(
-          `SELECT id, rider_name, total
-           FROM orders
+        const settlementId = `rset_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        const claimToken = `${new Date().toISOString()}|${settlementId}`;
+        const claimRes = await env.DB.prepare(
+          `UPDATE orders
+           SET rider_settled_at = ?, updated_at = datetime('now')
            WHERE rider_id = ?
              AND status = 'delivered'
              AND payment_collected_method = 'cash'
              AND rider_settled_at IS NULL`
         )
-          .bind(riderId)
+          .bind(claimToken, riderId)
+          .run();
+
+        if (Number(claimRes.meta?.changes ?? 0) === 0) {
+          return errorResponse('No unsettled cash deliveries found for this rider.', 400);
+        }
+
+        const claimedRows = await env.DB.prepare(
+          `SELECT id, rider_name, total
+           FROM orders
+           WHERE rider_id = ? AND rider_settled_at = ?`
+        )
+          .bind(riderId, claimToken)
           .all<{ id: string; rider_name: string; total: number }>();
 
-        const rows = pendingRows.results ?? [];
+        const rows = claimedRows.results ?? [];
         if (rows.length === 0) {
           return errorResponse('No unsettled cash deliveries found for this rider.', 400);
         }
@@ -6732,30 +7365,30 @@ export async function handleApiRequest(
         const totalAmount = rows.reduce((s, r) => s + Math.round(Number(r.total ?? 0)), 0);
         const orderIds = rows.map((r) => String(r.id));
         const riderName = String(rows[0].rider_name || '');
-        const settlementId = `rset_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
         const dateKey = getTodayDateKey();
 
-        const stmts: D1PreparedStatementLike[] = [
-          env.DB.prepare(
+        try {
+          await env.DB.prepare(
             `INSERT INTO rider_cash_settlements (id, rider_id, rider_name, amount, date_key, order_ids_json, note, settled_by, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-          ).bind(
-            settlementId,
-            riderId,
-            riderName,
-            totalAmount,
-            dateKey,
-            JSON.stringify(orderIds),
-            note,
-            user.username || user.uid
-          ),
-          ...orderIds.map((oid) =>
-            env.DB.prepare(
-              "UPDATE orders SET rider_settled_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND rider_settled_at IS NULL"
-            ).bind(oid)
-          ),
-        ];
-        await env.DB.batch(stmts);
+          )
+            .bind(
+              settlementId,
+              riderId,
+              riderName,
+              totalAmount,
+              dateKey,
+              JSON.stringify(orderIds),
+              note,
+              user.username || user.uid
+            )
+            .run();
+        } catch (err) {
+          await env.DB.prepare('UPDATE orders SET rider_settled_at = NULL WHERE rider_id = ? AND rider_settled_at = ?')
+            .bind(riderId, claimToken)
+            .run();
+          throw err;
+        }
 
         await recordAuditLog(env.DB, {
           actorId: user.username || user.uid,
@@ -6827,14 +7460,13 @@ export async function handleApiRequest(
         return jsonResponse({ ok: true, ...result });
       }
 
-      // Orders management with incremental ?since=<iso_timestamp> polling & auto-archival
-      if (path === '/api/admin/orders' && method === 'GET') {
-        if (ctx?.waitUntil) {
-          ctx.waitUntil(maybeArchiveOldOrders(env.DB));
-        } else {
-          await maybeArchiveOldOrders(env.DB);
-        }
+      if (path === '/api/admin/backup/full' && method === 'GET') {
+        const payload = await buildFullBackupPayload(env.DB, 'manual');
+        return jsonResponse(payload);
+      }
 
+      // Orders management with incremental ?since=<iso_timestamp> polling
+      if (path === '/api/admin/orders' && method === 'GET') {
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
         const status = url.searchParams.get('status')?.trim() || '';
         const sinceRaw = url.searchParams.get('since')?.trim() || '';
@@ -6867,7 +7499,8 @@ export async function handleApiRequest(
           bindings.push(status);
         }
         if (sinceSqlTs) {
-          clauses.push('(updated_at > ? OR created_at > ?)');
+          // Use >= to prevent skipping orders committed within the same SQLite 1-second timestamp boundary
+          clauses.push('(updated_at >= ? OR created_at >= ?)');
           bindings.push(sinceSqlTs, sinceSqlTs);
         }
 
@@ -7005,10 +7638,13 @@ export async function handleApiRequest(
 
         if (body.status !== undefined) {
           if (!VALID_ORDER_STATUSES.has(body.status)) {
-            return errorResponse('Invalid order status (allowed: pending, confirmed, delivered, cancelled)', 400);
+            return errorResponse('Invalid order status (allowed: pending, confirmed, delivered, failed, cancelled)', 400);
           }
           sets.push('status = ?');
           vals.push(body.status);
+          if (existingOrderForStats.status === 'failed' && body.status !== 'failed') {
+            sets.push("failed_reason = ''");
+          }
         }
         if (body.riderId !== undefined) {
           const requestedRiderId = String(body.riderId).trim();
@@ -7048,6 +7684,21 @@ export async function handleApiRequest(
         const isStatusChanging = body.status !== undefined && existingOrderForStats.status !== body.status;
         const isUncancelling =
           isStatusChanging && existingOrderForStats.status === 'cancelled' && body.status !== 'cancelled';
+
+        const rollbackUncancelStock = async (deductions: Array<{ productId: string; qty: number }>) => {
+          if (deductions.length === 0) return;
+          await env.DB.batch(
+            deductions.map((d) =>
+              env.DB.prepare(
+                `UPDATE products
+                 SET stock_qty = ROUND(stock_qty + ?, 3),
+                     in_stock = CASE WHEN stock_qty <= 0.0001 AND stock_qty + ? > 0.0001 THEN 1 ELSE in_stock END,
+                     updated_at = datetime('now')
+                 WHERE id = ? AND stock_qty IS NOT NULL`
+              ).bind(d.qty, d.qty, d.productId)
+            )
+          );
+        };
 
         // Enforce stock availability check BEFORE un-cancelling an order
         const uncancellingDeductions: Array<{ productId: string; qty: number }> = [];
@@ -7093,53 +7744,39 @@ export async function handleApiRequest(
               }
             }
             if (failedName) {
-              if (uncancellingDeductions.length > 0) {
-                await env.DB.batch(
-                  uncancellingDeductions.map((d) =>
-                    env.DB.prepare(
-                      `UPDATE products
-                       SET stock_qty = ROUND(stock_qty + ?, 3),
-                           in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
-                           updated_at = datetime('now')
-                       WHERE id = ? AND stock_qty IS NOT NULL`
-                    ).bind(d.qty, d.qty, d.productId)
-                  )
-                );
-              }
+              await rollbackUncancelStock(uncancellingDeductions);
               return errorResponse(`Insufficient stock to un-cancel order (${failedName}).`, 409);
             }
           }
         }
 
-        if (isStatusChanging) {
-          vals.push(orderId, existingOrderForStats.status);
-          const updateRes = await env.DB.prepare(
-            `UPDATE orders SET ${sets.join(', ')} WHERE id = ? AND status = ?`
-          )
-            .bind(...vals)
-            .run();
-          if (Number(updateRes.meta?.changes ?? 0) === 0) {
-            if (uncancellingDeductions.length > 0) {
-              await env.DB.batch(
-                uncancellingDeductions.map((d) =>
-                  env.DB.prepare(
-                    `UPDATE products
-                     SET stock_qty = ROUND(stock_qty + ?, 3),
-                         in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
-                         updated_at = datetime('now')
-                     WHERE id = ? AND stock_qty IS NOT NULL`
-                  ).bind(d.qty, d.qty, d.productId)
-                )
-              );
+        try {
+          if (isStatusChanging) {
+            vals.push(orderId, existingOrderForStats.status);
+            const updateRes = await env.DB.prepare(
+              `UPDATE orders SET ${sets.join(', ')} WHERE id = ? AND status = ?`
+            )
+              .bind(...vals)
+              .run();
+            if (Number(updateRes.meta?.changes ?? 0) === 0) {
+              await rollbackUncancelStock(uncancellingDeductions);
+              if (body.status === 'cancelled') {
+                const latestStatusRow = await env.DB.prepare('SELECT status FROM orders WHERE id = ? LIMIT 1')
+                  .bind(orderId)
+                  .first<{ status?: string }>();
+                if (latestStatusRow?.status === 'cancelled') {
+                  return jsonResponse({ ok: true });
+                }
+              }
+              return errorResponse('Order status was updated concurrently. Please refresh.', 409);
             }
-            if (body.status === 'cancelled') {
-              return jsonResponse({ ok: true });
-            }
-            return errorResponse('Order status was updated concurrently. Please refresh.', 409);
+          } else {
+            vals.push(orderId);
+            await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
           }
-        } else {
-          vals.push(orderId);
-          await env.DB.prepare(`UPDATE orders SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+        } catch (updateErr) {
+          await rollbackUncancelStock(uncancellingDeductions);
+          throw updateErr;
         }
 
         // Idempotent Cashbook & Customer Udhaar Auto-Sync (Zero Double-Entry)
@@ -7153,11 +7790,16 @@ export async function handleApiRequest(
         const orderNum = String(existingOrderForStats.order_number || orderId);
         const custName = String(existingOrderForStats.customer_name || 'Customer').trim().slice(0, 100);
 
-        if (nextStatus === 'cancelled' || nextPaymentStatus === 'credit' || nextPaymentStatus === 'pending') {
+        if (
+          nextStatus === 'cancelled' ||
+          nextStatus === 'failed' ||
+          nextPaymentStatus === 'credit' ||
+          nextPaymentStatus === 'pending'
+        ) {
           const syncStmts: D1PreparedStatementLike[] = [
             buildDeleteCashbookStmt(env.DB, `order_${orderId}`),
           ];
-          if (nextStatus !== 'cancelled' && nextPaymentStatus === 'credit') {
+          if (nextStatus !== 'cancelled' && nextStatus !== 'failed' && nextPaymentStatus === 'credit') {
             syncStmts.push(
               env.DB.prepare(
                 `INSERT INTO customer_credit (
@@ -7252,7 +7894,7 @@ export async function handleApiRequest(
                   env.DB.prepare(
                     `UPDATE products
                      SET stock_qty = ROUND(stock_qty + ?, 3),
-                         in_stock = CASE WHEN stock_qty + ? > 0 THEN 1 ELSE in_stock END,
+                         in_stock = CASE WHEN stock_qty <= 0.0001 AND stock_qty + ? > 0.0001 THEN 1 ELSE in_stock END,
                          updated_at = datetime('now')
                      WHERE id = ? AND stock_qty IS NOT NULL`
                   ).bind(qty, qty, item.productId)
@@ -7267,6 +7909,7 @@ export async function handleApiRequest(
             await invalidateProductsCache(env.DB, url.origin);
           }
         }
+        invalidateLiveWalletCache(env.DB);
 
         await recordAuditLog(env.DB, {
           actorId: user.username || user.uid,
@@ -7878,10 +8521,11 @@ export async function handleApiRequest(
         if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
+        const syncWallet = body?.logToCashbook !== false ? 1 : 0;
         const suppPayStmts: D1PreparedStatementLike[] = [
           env.DB.prepare(
-            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, payment_method, note, receipt_image, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+            `INSERT INTO supplier_payments (id, supplier_id, supplier_name, date_key, amount, payment_method, note, receipt_image, sync_wallet, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             id,
             pay.supplierId,
@@ -7890,7 +8534,8 @@ export async function handleApiRequest(
             amt,
             payMethod,
             String(pay.note || '').trim().slice(0, 300),
-            receiptImg
+            receiptImg,
+            syncWallet
           ),
           env.DB.prepare(
             `UPDATE suppliers
@@ -7900,7 +8545,7 @@ export async function handleApiRequest(
              WHERE id = ?`
           ).bind(amt, amt, pay.supplierId),
         ];
-        if (body?.logToCashbook !== false) {
+        if (syncWallet === 1) {
           suppPayStmts.push(
             buildUpsertCashbookStmt(env.DB, {
               refId: `supp_pay_${id}`,
@@ -8178,15 +8823,40 @@ export async function handleApiRequest(
           return errorResponse('Customer details or credit entry ID are required');
         }
 
-        const openRes = await env.DB.prepare(
-          'SELECT * FROM customer_credit WHERE balance > 0 ORDER BY date_key ASC, updated_at ASC LIMIT 500'
-        ).all();
-        const allOpen = (openRes.results ?? []).map(mapCreditRow);
         const customerKey = normalizeCustomerKhataKey(customerPhone, customerName);
+        let candidateRows: CustomerCredit[] = [];
+        if (targetCreditId) {
+          const r = await env.DB.prepare('SELECT * FROM customer_credit WHERE id = ? AND balance > 0 LIMIT 1')
+            .bind(targetCreditId)
+            .all();
+          candidateRows = (r.results ?? []).map(mapCreditRow);
+        } else {
+          const normPhone = normalizePakistaniPhone(customerPhone);
+          const phoneDigits = normPhone.replace(/\D/g, '');
+          const intlPhone = phoneDigits.length >= 10 ? `92${phoneDigits.slice(-10)}` : '';
+          const r =
+            phoneDigits.length >= 7
+              ? await env.DB.prepare(
+                  `SELECT * FROM customer_credit
+                   WHERE balance > 0
+                     AND (customer_phone IN (?, ?, ?) OR customer_phone LIKE ? OR LOWER(TRIM(customer_name)) = LOWER(TRIM(?)))
+                   ORDER BY date_key ASC, updated_at ASC`
+                )
+                  .bind(customerPhone, normPhone, intlPhone, `%${phoneDigits.slice(-7)}%`, customerName)
+                  .all()
+              : await env.DB.prepare(
+                  `SELECT * FROM customer_credit
+                   WHERE balance > 0 AND (customer_phone = ? OR LOWER(TRIM(customer_name)) = LOWER(TRIM(?)))
+                   ORDER BY date_key ASC, updated_at ASC`
+                )
+                  .bind(customerPhone, customerName)
+                  .all();
+          candidateRows = (r.results ?? []).map(mapCreditRow);
+        }
 
         const matched = targetCreditId
-          ? allOpen.filter((c) => c.id === targetCreditId)
-          : allOpen.filter(
+          ? candidateRows.filter((c) => c.id === targetCreditId)
+          : candidateRows.filter(
               (c) => normalizeCustomerKhataKey(c.customerPhone, c.customerName) === customerKey
             );
 
@@ -8202,6 +8872,7 @@ export async function handleApiRequest(
         const resolvedPhone = customerPhone || matched[0].customerPhone;
         const resolvedKey = normalizeCustomerKhataKey(resolvedPhone, resolvedName);
         const paymentId = `ccp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const syncWallet = body?.logToCashbook !== false ? 1 : 0;
 
         let leftToApply = amount;
         const creditUpdateStmts: D1PreparedStatementLike[] = [];
@@ -8224,6 +8895,21 @@ export async function handleApiRequest(
           leftToApply -= apply;
         }
 
+        const rollbackAppliedCredits = async (applied: Array<{ id: string; apply: number }>) => {
+          if (applied.length === 0) return;
+          await env.DB.batch(
+            applied.map((u) =>
+              env.DB.prepare(
+                `UPDATE customer_credit
+                 SET amount_paid = MAX(0, amount_paid - ?),
+                     balance = MIN(amount_due, balance + ?),
+                     updated_at = datetime('now')
+                 WHERE id = ?`
+              ).bind(u.apply, u.apply, u.id)
+            )
+          );
+        };
+
         const appliedCreditUpdates: Array<{ id: string; apply: number }> = [];
         if (creditUpdateStmts.length > 0) {
           const creditResults = await env.DB.batch(creditUpdateStmts);
@@ -8236,19 +8922,7 @@ export async function handleApiRequest(
             }
           }
           if (creditFailed) {
-            if (appliedCreditUpdates.length > 0) {
-              await env.DB.batch(
-                appliedCreditUpdates.map((u) =>
-                  env.DB.prepare(
-                    `UPDATE customer_credit
-                     SET amount_paid = MAX(0, amount_paid - ?),
-                         balance = MIN(amount_due, balance + ?),
-                         updated_at = datetime('now')
-                     WHERE id = ?`
-                  ).bind(u.apply, u.apply, u.id)
-                )
-              );
-            }
+            await rollbackAppliedCredits(appliedCreditUpdates);
             return errorResponse('Customer credit balance changed concurrently. Please refresh and try again.', 409);
           }
         }
@@ -8256,8 +8930,8 @@ export async function handleApiRequest(
         const stmts: D1PreparedStatementLike[] = [
           env.DB.prepare(
             `INSERT INTO customer_credit_payments (
-               id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, receipt_image, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+               id, credit_id, customer_key, customer_name, customer_phone, amount, payment_method, date_key, note, receipt_image, sync_wallet, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
           ).bind(
             paymentId,
             targetCreditId || matched[0].id,
@@ -8268,10 +8942,11 @@ export async function handleApiRequest(
             payMethod,
             dateKey,
             note || 'Vasooli received',
-            receiptImg
+            receiptImg,
+            syncWallet
           ),
         ];
-        if (body?.logToCashbook !== false) {
+        if (syncWallet === 1) {
           stmts.push(
             buildUpsertCashbookStmt(env.DB, {
               refId: `cust_pay_${paymentId}`,
@@ -8289,7 +8964,12 @@ export async function handleApiRequest(
           );
         }
 
-        await env.DB.batch(stmts);
+        try {
+          await env.DB.batch(stmts);
+        } catch (err) {
+          await rollbackAppliedCredits(appliedCreditUpdates);
+          throw err;
+        }
         return jsonResponse(
           {
             ok: true,
@@ -8463,14 +9143,28 @@ export async function handleApiRequest(
           return errorResponse(`Repayment exceeds remaining balance (Rs ${loan.remainingBalance})`, 400);
         }
         const repaymentId = `caprep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const nextRepaid = Math.round(loan.repaidAmount + amount);
-        await env.DB.batch([
-          env.DB.prepare('UPDATE capital_loans SET repaid_amount = ? WHERE id = ?').bind(nextRepaid, capitalId),
-          env.DB.prepare(
+        const updateRes = await env.DB.prepare(
+          'UPDATE capital_loans SET repaid_amount = repaid_amount + ? WHERE id = ? AND (amount - repaid_amount) >= ?'
+        )
+          .bind(amount, capitalId, amount)
+          .run();
+        if (Number(updateRes.meta?.changes ?? 0) === 0) {
+          return errorResponse('Loan balance changed concurrently. Please refresh and try again.', 409);
+        }
+        try {
+          await env.DB.prepare(
             `INSERT INTO capital_repayments (id, capital_id, person_name, amount, funding_source, date_key, note, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-          ).bind(repaymentId, capitalId, loan.personName, amount, fundingSource, dateKey, note || 'Qarz Wapsi'),
-        ]);
+          )
+            .bind(repaymentId, capitalId, loan.personName, amount, fundingSource, dateKey, note || 'Qarz Wapsi')
+            .run();
+        } catch (err) {
+          await env.DB.prepare('UPDATE capital_loans SET repaid_amount = MAX(0, repaid_amount - ?) WHERE id = ?')
+            .bind(amount, capitalId)
+            .run();
+          throw err;
+        }
+        const nextRepaid = Math.round(loan.repaidAmount + amount);
         return jsonResponse(
           {
             ok: true,
@@ -8685,6 +9379,8 @@ export async function handleApiRequest(
         if (!id || id.length > 100) return errorResponse('Invalid payout ID');
         await env.DB.batch([
           env.DB.prepare('DELETE FROM equity_payouts WHERE id = ?').bind(id),
+          env.DB.prepare("UPDATE peshgi_advances SET settled_id = '' WHERE settled_id = ?").bind(id),
+          env.DB.prepare('DELETE FROM peshgi_advances WHERE id = ?').bind(`psh_cf_${id}`),
           buildDeleteCashbookStmt(env.DB, `staff_sal_${id}`),
         ]);
         return jsonResponse({ ok: true });
@@ -8988,21 +9684,33 @@ export async function handleApiRequest(
           return errorResponse('Valid worker name, positive salary amount, and date are required');
         }
 
-        // Find open Peshgi advances for this staff member and automatically deduct them
-        const openRes = await env.DB.prepare(
-          `SELECT * FROM peshgi_advances
+        const payoutId = `sal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        // Atomically claim all open Peshgi advances for this staff member so concurrent salary requests cannot double-deduct
+        await env.DB.prepare(
+          `UPDATE peshgi_advances
+           SET settled_id = ?
            WHERE role = 'staff' AND COALESCE(settled_id, '') = ''
              AND (person_id = ? OR LOWER(TRIM(person_name)) = LOWER(TRIM(?)))`
         )
-          .bind(personId || '__none__', personName)
+          .bind(payoutId, personId || '__none__', personName)
+          .run();
+
+        const claimedRes = await env.DB.prepare(
+          'SELECT * FROM peshgi_advances WHERE settled_id = ?'
+        )
+          .bind(payoutId)
           .all();
-        const openAdvances = (openRes.results ?? []).map(mapPeshgiRow);
-        const peshgiDeducted = openAdvances.reduce((s, a) => s + Math.round(a.amount), 0);
+        const claimedAdvances = (claimedRes.results ?? []).map(mapPeshgiRow);
+        const totalClaimedPeshgi = claimedAdvances.reduce((s, a) => s + Math.round(a.amount), 0);
+        const peshgiDeducted = Math.min(grossSalary, totalClaimedPeshgi);
+        const excessPeshgiCarryForward = Math.max(0, totalClaimedPeshgi - grossSalary);
         const netPaidNow = Math.max(0, grossSalary - peshgiDeducted);
-        const payoutId = `sal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const fullNote =
-          peshgiDeducted > 0
-            ? `${note ? `${note} · ` : ''}Gross Rs ${grossSalary} − Peshgi Rs ${peshgiDeducted} = Net Cash Rs ${netPaidNow}`
+          totalClaimedPeshgi > 0
+            ? `${note ? `${note} · ` : ''}Gross Rs ${grossSalary} − Peshgi Rs ${peshgiDeducted} = Net Cash Rs ${netPaidNow}${
+                excessPeshgiCarryForward > 0 ? ` (Carry-forward Rs ${excessPeshgiCarryForward})` : ''
+              }`
             : note || 'Staff Salary';
 
         const statements: D1PreparedStatementLike[] = [
@@ -9010,13 +9718,25 @@ export async function handleApiRequest(
             `INSERT INTO equity_payouts (id, person_id, person_name, role, payout_type, amount, payment_method, date_key, note, created_at)
              VALUES (?, ?, ?, 'staff', 'salary', ?, ?, ?, ?, datetime('now'))`
           ).bind(payoutId, personId, personName, grossSalary, payMethod, dateKey, fullNote),
-          ...openAdvances.map((a) =>
-            env.DB.prepare("UPDATE peshgi_advances SET settled_id = ? WHERE id = ? AND COALESCE(settled_id, '') = ''").bind(
-              payoutId,
-              a.id
-            )
-          ),
         ];
+        if (excessPeshgiCarryForward > 0) {
+          // Preserve unrecovered excess peshgi as a carry-forward advance (is_carry_forward=1 avoids double cash outflow)
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO peshgi_advances (
+                 id, person_id, person_name, role, amount, payment_method, is_carry_forward, date_key, note, settled_id, created_at
+               ) VALUES (?, ?, ?, 'staff', ?, ?, 1, ?, ?, '', datetime('now'))`
+            ).bind(
+              `psh_cf_${payoutId}`,
+              personId,
+              personName,
+              excessPeshgiCarryForward,
+              payMethod,
+              dateKey,
+              `Carry-forward Peshgi after salary (${dateKey})`
+            )
+          );
+        }
         // Individual peshgi advances were already logged as Cash Out when disbursed, so only log remaining netPaidNow!
         if (netPaidNow > 0) {
           statements.push(
@@ -9034,7 +9754,15 @@ export async function handleApiRequest(
             })
           );
         }
-        await env.DB.batch(statements);
+
+        try {
+          await env.DB.batch(statements);
+        } catch (err) {
+          await env.DB.prepare("UPDATE peshgi_advances SET settled_id = '' WHERE settled_id = ?")
+            .bind(payoutId)
+            .run();
+          throw err;
+        }
 
         return jsonResponse(
           {
@@ -9051,6 +9779,7 @@ export async function handleApiRequest(
               note: fullNote,
             },
             peshgiDeducted,
+            excessPeshgiCarryForward,
             netPaidNow,
             netCashPaid: netPaidNow,
           },
@@ -9064,6 +9793,7 @@ export async function handleApiRequest(
         const start = url.searchParams.get('start')?.trim() || '';
         const end = url.searchParams.get('end')?.trim() || '';
         const paymentModeParam = url.searchParams.get('paymentMode')?.trim().toLowerCase() || '';
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 400, 1, 1000);
 
         if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
         if ((start && !isValidDateKey(start)) || (end && !isValidDateKey(end))) {
@@ -9073,29 +9803,66 @@ export async function handleApiRequest(
         const clauses: string[] = [];
         const binds: unknown[] = [];
         if (dateKey) {
-          clauses.push('date_key = ?');
+          clauses.push('c.date_key = ?');
           binds.push(dateKey);
         } else if (start && end) {
-          clauses.push('date_key >= ? AND date_key <= ?');
+          clauses.push('c.date_key >= ? AND c.date_key <= ?');
           binds.push(start, end);
         }
         if (paymentModeParam === 'cash') {
-          clauses.push("payment_mode NOT IN ('bank', 'jazzcash', 'easypaisa')");
+          clauses.push("c.payment_mode NOT IN ('bank', 'jazzcash', 'easypaisa')");
         } else if (paymentModeParam === 'bank') {
-          clauses.push("payment_mode IN ('bank', 'jazzcash', 'easypaisa')");
+          clauses.push("c.payment_mode IN ('bank', 'jazzcash', 'easypaisa')");
         }
         const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-        const [entriesRes, liveWallet] = await Promise.all([
+        const [entriesRes, totalsRow, liveWallet] = await Promise.all([
           env.DB.prepare(
-            `SELECT * FROM cashbook_entries ${whereSql} ORDER BY date_key DESC, created_at DESC LIMIT 400`
+            `SELECT c.*,
+                    COALESCE(
+                      NULLIF(c.receipt_image, ''),
+                      CASE c.source_type
+                        WHEN 'expense' THEN ex.receipt_image
+                        WHEN 'purchase' THEN pur.receipt_image
+                        WHEN 'supplier_payment' THEN sp.receipt_image
+                        WHEN 'channel_sale' THEN cs.receipt_image
+                        WHEN 'customer_vasooli' THEN ccp.receipt_image
+                        WHEN 'capital_purchase' THEN ct.receipt_image_url
+                        ELSE ''
+                      END,
+                      ''
+                    ) AS resolved_receipt_image
+             FROM cashbook_entries c
+             LEFT JOIN expenses ex ON c.source_type = 'expense' AND ex.id = c.source_id
+             LEFT JOIN purchases pur ON c.source_type = 'purchase' AND pur.id = c.source_id
+             LEFT JOIN supplier_payments sp ON c.source_type = 'supplier_payment' AND sp.id = c.source_id
+             LEFT JOIN channel_sales cs ON c.source_type = 'channel_sale' AND cs.id = c.source_id
+             LEFT JOIN customer_credit_payments ccp ON c.source_type = 'customer_vasooli' AND ccp.id = c.source_id
+             LEFT JOIN capital_transactions ct ON c.source_type = 'capital_purchase' AND ct.id = c.source_id
+             ${whereSql}
+             ORDER BY c.date_key DESC, c.created_at DESC
+             LIMIT ?`
+          )
+            .bind(...binds, limitVal)
+            .all<Record<string, unknown>>(),
+          env.DB.prepare(
+            `SELECT
+               COALESCE(SUM(CASE WHEN c.direction = 'in' THEN c.amount ELSE 0 END), 0) AS cash_in,
+               COALESCE(SUM(CASE WHEN c.direction = 'out' THEN c.amount ELSE 0 END), 0) AS cash_out
+             FROM cashbook_entries c
+             ${whereSql}`
           )
             .bind(...binds)
-            .all(),
+            .first<{ cash_in: number; cash_out: number }>(),
           computeLiveWalletSnapshot(env.DB),
         ]);
-        const entries = (entriesRes.results ?? []).map(mapCashbookEntryRow);
-        const cashIn = entries.filter((e) => e.direction === 'in').reduce((s, e) => s + e.amount, 0);
-        const cashOut = entries.filter((e) => e.direction === 'out').reduce((s, e) => s + e.amount, 0);
+        const entries = (entriesRes.results ?? []).map((row) =>
+          mapCashbookEntryRow({
+            ...row,
+            receipt_image: row.resolved_receipt_image ?? row.receipt_image ?? '',
+          })
+        );
+        const cashIn = Math.round(Number(totalsRow?.cash_in ?? 0));
+        const cashOut = Math.round(Number(totalsRow?.cash_out ?? 0));
         return jsonResponse({
           entries,
           cashIn,
@@ -9185,9 +9952,13 @@ export async function handleApiRequest(
       // Staff Attendance Log (Present / Half Day / Absent)
       if (path === '/api/admin/staff-attendance' && method === 'GET') {
         const dateKey = url.searchParams.get('dateKey')?.trim() || '';
+        const monthParam = url.searchParams.get('month')?.trim() || '';
         const start = url.searchParams.get('start')?.trim() || '';
         const end = url.searchParams.get('end')?.trim() || '';
         if (dateKey && !isValidDateKey(dateKey)) return errorResponse('Invalid dateKey format', 400);
+        if (monthParam && !/^\d{4}-\d{2}$/.test(monthParam)) {
+          return errorResponse('Invalid month format (expected YYYY-MM)', 400);
+        }
         if ((start && !isValidDateKey(start)) || (end && !isValidDateKey(end))) {
           return errorResponse('Invalid start/end date format', 400);
         }
@@ -9195,13 +9966,19 @@ export async function handleApiRequest(
           ? await env.DB.prepare('SELECT * FROM staff_attendance WHERE date_key = ? ORDER BY person_name ASC LIMIT 200')
               .bind(dateKey)
               .all()
+          : monthParam
+          ? await env.DB.prepare(
+              'SELECT * FROM staff_attendance WHERE date_key >= ? AND date_key <= ? ORDER BY date_key DESC, person_name ASC LIMIT 2000'
+            )
+              .bind(`${monthParam}-01`, `${monthParam}-31`)
+              .all()
           : start && end
           ? await env.DB.prepare(
-              'SELECT * FROM staff_attendance WHERE date_key >= ? AND date_key <= ? ORDER BY date_key DESC, person_name ASC LIMIT 1000'
+              'SELECT * FROM staff_attendance WHERE date_key >= ? AND date_key <= ? ORDER BY date_key DESC, person_name ASC LIMIT 2000'
             )
               .bind(start, end)
               .all()
-          : await env.DB.prepare('SELECT * FROM staff_attendance ORDER BY date_key DESC, person_name ASC LIMIT 500').all();
+          : await env.DB.prepare('SELECT * FROM staff_attendance ORDER BY date_key DESC, person_name ASC LIMIT 1000').all();
         return jsonResponse({ records: (res.results ?? []).map(mapStaffAttendanceRow) });
       }
 
@@ -9321,9 +10098,10 @@ export async function handleApiRequest(
             const personCap = workspace.capitalByPerson.find(
               (c) => (personId && c.personId === personId) || c.personName.toLowerCase() === personName.toLowerCase()
             );
-            if (personCap && amount > Math.max(0, personCap.netInvestedCapital)) {
+            const personAvailable = Math.max(0, personCap?.netInvestedCapital ?? 0);
+            if (!personCap || amount > personAvailable) {
               return errorResponse(
-                `Withdrawal exceeds ${personName}'s invested capital (Available: Rs ${Math.max(0, personCap.netInvestedCapital)}).`,
+                `Withdrawal exceeds ${personName}'s invested capital (Available: Rs ${personAvailable}).`,
                 400
               );
             }
@@ -9713,7 +10491,14 @@ export async function handleApiRequest(
           );
         }
 
-        await env.DB.batch(stmts);
+        try {
+          await env.DB.batch(stmts);
+        } catch (err) {
+          await env.DB.prepare('UPDATE owner_loans SET repaid_amount = MAX(0, repaid_amount - ?) WHERE id = ?')
+            .bind(amount, loanId)
+            .run();
+          throw err;
+        }
         const newRepaid = loan.repaidAmount + amount;
         return jsonResponse(
           {
@@ -9803,6 +10588,19 @@ export async function handleApiRequest(
           );
         }
 
+        // Prevent overlapping settlement periods (e.g. concurrent requests with different periodEnd)
+        const overlappingRow = await env.DB.prepare(
+          'SELECT id, period_end FROM friday_settlements WHERE period_end >= ? LIMIT 1'
+        )
+          .bind(snap.periodStart)
+          .first<{ id: string; period_end: string }>();
+        if (overlappingRow) {
+          return errorResponse(
+            `Settlement period overlaps an existing settlement ending on ${overlappingRow.period_end}. Please refresh.`,
+            409
+          );
+        }
+
         // Validate ownerQarzLoanId if specified
         let targetOwnerLoan: OwnerLoan | null = null;
         if (ownerQarzLoanId && ownerQarzRepayment > 0) {
@@ -9824,6 +10622,9 @@ export async function handleApiRequest(
         const ownerAcct = workspaceBefore.partnerAccounts.find((a) => a.role === 'owner');
         const p1Acct = workspaceBefore.partnerAccounts.find((a) => a.partnerSlot === 'partner_1');
         const p2Acct = workspaceBefore.partnerAccounts.find((a) => a.partnerSlot === 'partner_2');
+        const extraPartnerAccts = workspaceBefore.partnerAccounts.filter(
+          (a) => a.role === 'partner' && a.partnerSlot !== 'partner_1' && a.partnerSlot !== 'partner_2' && a.active
+        );
 
         const p1EffectiveDeduction = Math.max(
           0,
@@ -9856,12 +10657,19 @@ export async function handleApiRequest(
           ownerQarzRepayment,
         });
 
+        // If >2 active partners exist, allocate their share out of the owner's residual percent (matching computeTijoriWorkspace preview)
+        const extraPartnersTotalShare = extraPartnerAccts.reduce((s, ep) => s + Math.max(0, ep.weeklyProfitShare), 0);
+        const effectiveOwnerGross =
+          extraPartnerAccts.length > 0 && ownerAcct
+            ? Math.max(0, ownerAcct.weeklyProfitShare)
+            : Math.max(0, split.ownerGross - extraPartnersTotalShare);
+
         // Also factor in any positive carry-forward sitting on each person's ledger
         const ownerPrevPositive = Math.max(0, ownerAcct?.previousCarryForward ?? 0);
         const p1PrevPositive = Math.max(0, p1Acct?.previousCarryForward ?? 0);
         const p2PrevPositive = Math.max(0, p2Acct?.previousCarryForward ?? 0);
 
-        const ownerNetBeforeQarz = Math.max(0, split.ownerGross + ownerPrevPositive - ownerEffectiveDeduction);
+        const ownerNetBeforeQarz = Math.max(0, effectiveOwnerGross + ownerPrevPositive - ownerEffectiveDeduction);
         if (ownerQarzLoanId && ownerQarzRepayment > ownerNetBeforeQarz) {
           return errorResponse(
             `Owner Qarz payment (Rs ${ownerQarzRepayment}) exceeds Owner's available net profit share (Rs ${ownerNetBeforeQarz}).`,
@@ -9946,8 +10754,8 @@ export async function handleApiRequest(
             split.partner2CarryForward,
             split.investmentFundShare,
             split.allahFundShare,
-            split.ownerPercent,
-            split.ownerGross,
+            extraPartnerAccts.length > 0 && ownerAcct ? ownerAcct.sharePercent : split.ownerPercent,
+            effectiveOwnerGross,
             split.ownerPeshgi,
             split.ownerQarzRepayment,
             maxOwnerTakeHome,
@@ -9978,18 +10786,18 @@ export async function handleApiRequest(
           ).bind(settlementId, snap.periodEnd)
         );
 
-        // Credit weekly profit_share into partner_ledger_entries for Owner & active Partners
-        if (split.ownerGross > 0) {
+        // Credit weekly profit_share into partner_ledger_entries for Owner & all active Partners
+        if (effectiveOwnerGross > 0) {
           statements.push(
             env.DB.prepare(
               `INSERT INTO partner_ledger_entries (id, person_id, person_name, role, entry_type, amount, payment_method, settlement_id, date_key, note, created_at)
                VALUES (?, 'owner', 'Me (Owner)', 'owner', 'profit_share', ?, 'cash', ?, ?, ?, datetime('now'))`
             ).bind(
               `pl_ps_own_${settlementId}`,
-              split.ownerGross,
+              effectiveOwnerGross,
               settlementId,
               snap.periodEnd,
-              `Weekly Profit Share (${split.ownerPercent}% · ${snap.periodStart} to ${snap.periodEnd})`
+              `Weekly Profit Share (${extraPartnerAccts.length > 0 && ownerAcct ? ownerAcct.sharePercent : split.ownerPercent}% · ${snap.periodStart} to ${snap.periodEnd})`
             )
           );
         }
@@ -10024,6 +10832,25 @@ export async function handleApiRequest(
               `Weekly Profit Share (${split.partner2Percent}% · ${snap.periodStart} to ${snap.periodEnd})`
             )
           );
+        }
+        for (let idx = 0; idx < extraPartnerAccts.length; idx++) {
+          const ep = extraPartnerAccts[idx];
+          if (ep.weeklyProfitShare > 0) {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO partner_ledger_entries (id, person_id, person_name, role, entry_type, amount, payment_method, settlement_id, date_key, note, created_at)
+                 VALUES (?, ?, ?, 'partner', 'profit_share', ?, 'cash', ?, ?, ?, datetime('now'))`
+              ).bind(
+                `pl_ps_ep${idx + 3}_${settlementId}`,
+                ep.personId,
+                ep.personName,
+                ep.weeklyProfitShare,
+                settlementId,
+                snap.periodEnd,
+                `Weekly Profit Share (${ep.sharePercent}% · ${snap.periodStart} to ${snap.periodEnd})`
+              )
+            );
+          }
         }
 
         // Legacy peshgi carry-forward only if no partner_ledger withdrawals drove the overdraw (avoid double-deducting!)
@@ -10100,10 +10927,9 @@ export async function handleApiRequest(
           const repayId = `qrp_fri_${settlementId}`;
           const qarzNote = `Friday Profit Qarz Payment to ${targetOwnerLoan.lenderName} (${snap.periodStart} to ${snap.periodEnd})`;
           statements.push(
-            env.DB.prepare('UPDATE owner_loans SET repaid_amount = repaid_amount + ? WHERE id = ?').bind(
-              ownerQarzRepayment,
-              targetOwnerLoan.id
-            ),
+            env.DB.prepare(
+              'UPDATE owner_loans SET repaid_amount = repaid_amount + ? WHERE id = ? AND (total_amount - repaid_amount) >= ?'
+            ).bind(ownerQarzRepayment, targetOwnerLoan.id, ownerQarzRepayment),
             env.DB.prepare(
               `INSERT INTO owner_loan_repayments (id, loan_id, lender_name, amount, source, payment_method, settlement_id, date_key, note, created_at)
                VALUES (?, ?, ?, ?, 'profit_share', ?, ?, ?, ?, datetime('now'))`
@@ -10198,7 +11024,7 @@ export async function handleApiRequest(
           );
         }
 
-        // Record Partner 1 & Partner 2 settlement disposition (payout | reinvest | carry_forward)
+        // Record Partner 1, Partner 2, and any additional active partners (>2) settlement disposition
         const partnerSettlementRows = [
           {
             active: split.partner1Active,
@@ -10218,6 +11044,15 @@ export async function handleApiRequest(
             deducted: p2EffectiveDeduction,
             tag: 'p2',
           },
+          ...extraPartnerAccts.map((ep, idx) => ({
+            active: ep.active,
+            id: ep.personId,
+            name: ep.personName,
+            percent: ep.sharePercent,
+            payable: ep.netPayableThisWeek,
+            deducted: Math.max(0, ep.withdrawalsThisWeek - Math.min(0, ep.previousCarryForward)),
+            tag: `ep${idx + 3}`,
+          })),
         ];
 
         for (const pr of partnerSettlementRows) {
@@ -10332,7 +11167,7 @@ export async function handleApiRequest(
                COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
              FROM orders
-             WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled'
+             WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed')
              GROUP BY date_key`
           )
             .bind(startDate, endDate)
@@ -10442,7 +11277,7 @@ export async function handleApiRequest(
             .bind(startDate, endDate)
             .first<{ total_peshgi: number }>(),
           env.DB.prepare(
-            `SELECT items_json FROM orders WHERE date_key >= ? AND date_key <= ? AND status != 'cancelled' LIMIT 2000`
+            `SELECT items_json FROM orders WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed') LIMIT 2000`
           )
             .bind(startDate, endDate)
             .all<{ items_json: string }>(),
@@ -10508,6 +11343,7 @@ export async function handleApiRequest(
           onlineCreditTotal += Number(r.credit_sales || 0);
         }
 
+        const archivedOrderItemLists: OrderItem[][] = [];
         for (const r of archRows.results ?? []) {
           const day = ensureDay(String(r.date_key));
           let activeCount = 0;
@@ -10520,10 +11356,24 @@ export async function handleApiRequest(
               const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
               if (Array.isArray(parsed)) {
                 for (const item of parsed) {
-                  if (item.st !== 'cancelled') {
+                  if (item.st !== 'cancelled' && item.st !== 'failed') {
                     const amt = Number(item.t || 0);
                     activeCount += 1;
                     activeSales += amt;
+                    if (Array.isArray(item.it) && item.it.length > 0) {
+                      archivedOrderItemLists.push(
+                        item.it.map((it) => ({
+                          productId: String(it.productId || ''),
+                          nameEn: String(it.nameEn || ''),
+                          nameUr: String(it.nameUr || ''),
+                          unit: (it.unit === 'dozen' || it.unit === 'bunch' ? it.unit : 'kg') as ProductUnit,
+                          qty: Number(it.qty || 0),
+                          pricePerUnit: Number(it.pricePerUnit || 0),
+                          lineTotal: Number(it.lineTotal || Math.round(Number(it.pricePerUnit || 0) * Number(it.qty || 0))),
+                          ...(Number(it.costPrice || 0) > 0 ? { costPrice: Number(it.costPrice) } : {}),
+                        }))
+                      );
+                    }
                     if (item.ps === 'paid') {
                       const pcm = String(item.pcm ?? '');
                       const pm = String(item.pm ?? '');
@@ -10556,19 +11406,6 @@ export async function handleApiRequest(
           onlineCreditTotal += activeCredit;
         }
 
-        for (const rf of refundRows.results ?? []) {
-          const refAmt = Number(rf.total_refund || 0);
-          if (refAmt <= 0) continue;
-          const day = ensureDay(String(rf.date_key));
-          day.totalSales = Math.max(0, day.totalSales - refAmt);
-          onlineOrdersTotal = Math.max(0, onlineOrdersTotal - refAmt);
-          if (String(rf.refund_mode) === 'cash') {
-            onlinePaidCash = Math.max(0, onlinePaidCash - refAmt);
-          } else if (String(rf.refund_mode) === 'bank') {
-            onlinePaidBank = Math.max(0, onlinePaidBank - refAmt);
-          }
-        }
-
         let dukaanNaqad = 0;
         let phadiNaqad = 0;
         for (const r of channelRows.results ?? []) {
@@ -10585,6 +11422,36 @@ export async function handleApiRequest(
           const day = ensureDay(String(r.date_key));
           day.totalSales += amt;
           manualUdhaarSales += amt;
+        }
+
+        // Subtract refunds AFTER adding all sales channels (online + dukaan + mandi + manual udhaar) so offline/mandi sales aren't inflated by premature 0 clamping
+        for (const rf of refundRows.results ?? []) {
+          const refAmt = Number(rf.total_refund || 0);
+          if (refAmt <= 0) continue;
+          const day = ensureDay(String(rf.date_key));
+          day.totalSales = Math.max(0, day.totalSales - refAmt);
+          let rem = refAmt;
+          const fromOnline = Math.min(onlineOrdersTotal, rem);
+          onlineOrdersTotal -= fromOnline;
+          rem -= fromOnline;
+          if (rem > 0) {
+            const fromDukaan = Math.min(dukaanNaqad, rem);
+            dukaanNaqad -= fromDukaan;
+            rem -= fromDukaan;
+          }
+          if (rem > 0) {
+            const fromPhadi = Math.min(phadiNaqad, rem);
+            phadiNaqad -= fromPhadi;
+            rem -= fromPhadi;
+          }
+          if (rem > 0) {
+            manualUdhaarSales = Math.max(0, manualUdhaarSales - rem);
+          }
+          if (String(rf.refund_mode) === 'cash') {
+            onlinePaidCash = Math.max(0, onlinePaidCash - refAmt);
+          } else if (String(rf.refund_mode) === 'bank') {
+            onlinePaidBank = Math.max(0, onlinePaidBank - refAmt);
+          }
         }
 
         let mandiPurchasesTotal = 0;
@@ -10712,7 +11579,7 @@ export async function handleApiRequest(
           else manualDukaanUdhaar += amt;
         }
 
-        const parsedOrderItemLists: OrderItem[][] = [];
+        const parsedOrderItemLists: OrderItem[][] = [...archivedOrderItemLists];
         for (const r of orderItemsRes.results ?? []) {
           if (!r.items_json) continue;
           try {
@@ -10782,7 +11649,7 @@ export async function handleApiRequest(
         }
         const [ordAgg, archRow, purAgg, expAgg, payAgg] = await Promise.all([
           env.DB.prepare(
-            "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status != 'cancelled'"
+            "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status NOT IN ('cancelled', 'failed')"
           )
             .bind(dateKey)
             .first<{ orders_count: number; total_sales: number }>(),
@@ -10813,7 +11680,7 @@ export async function handleApiRequest(
             const parsed = JSON.parse(archRow.compressed_payload) as CompactArchivedOrder[];
             if (Array.isArray(parsed)) {
               for (const item of parsed) {
-                if (item.st !== 'cancelled') {
+                if (item.st !== 'cancelled' && item.st !== 'failed') {
                   archivedActiveCount += 1;
                   archivedActiveSales += Number(item.t || 0);
                 }
@@ -10939,46 +11806,49 @@ export async function handleApiRequest(
 
       // Data Export & Danger Zone Reset (100% static SQL literals; zero table-name interpolation; never exposes password hashes or recovery codes)
       const EXPORT_SQL_BY_KEY: Record<string, string> = {
-        orders: 'SELECT * FROM orders LIMIT ?',
-        archivedOrders: 'SELECT * FROM archived_orders LIMIT ?',
+        orders: 'SELECT * FROM orders ORDER BY created_at DESC LIMIT ?',
+        archivedOrders: 'SELECT * FROM archived_orders ORDER BY date_key DESC LIMIT ?',
+        archivedCustomerOrders: 'SELECT * FROM archived_customer_orders ORDER BY date_key DESC LIMIT ?',
         customers:
-          'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers LIMIT ?',
-        suppliers: 'SELECT * FROM suppliers LIMIT ?',
-        purchases: 'SELECT * FROM purchases LIMIT ?',
-        supplierPayments: 'SELECT * FROM supplier_payments LIMIT ?',
-        expenses: 'SELECT * FROM expenses LIMIT ?',
-        customerCredit: 'SELECT * FROM customer_credit LIMIT ?',
-        customerCreditPayments: 'SELECT * FROM customer_credit_payments LIMIT ?',
-        channelSales: 'SELECT * FROM channel_sales LIMIT ?',
-        cashbookEntries: 'SELECT * FROM cashbook_entries LIMIT ?',
-        capitalTransactions: 'SELECT * FROM capital_transactions LIMIT ?',
-        capitalLoans: 'SELECT * FROM capital_loans LIMIT ?',
-        capitalRepayments: 'SELECT * FROM capital_repayments LIMIT ?',
-        ownerLoans: 'SELECT * FROM owner_loans LIMIT ?',
-        ownerLoanRepayments: 'SELECT * FROM owner_loan_repayments LIMIT ?',
-        partnerLedgerEntries: 'SELECT * FROM partner_ledger_entries LIMIT ?',
-        staffPartners: 'SELECT * FROM staff_partners LIMIT ?',
-        staffAttendance: 'SELECT * FROM staff_attendance LIMIT ?',
-        equityPayouts: 'SELECT * FROM equity_payouts LIMIT ?',
-        bankTransfers: 'SELECT * FROM bank_transfers LIMIT ?',
-        investmentFundEntries: 'SELECT * FROM investment_fund_entries LIMIT ?',
-        allahFundEntries: 'SELECT * FROM allah_fund_entries LIMIT ?',
-        peshgiAdvances: 'SELECT * FROM peshgi_advances LIMIT ?',
-        fridaySettlements: 'SELECT * FROM friday_settlements LIMIT ?',
-        refunds: 'SELECT * FROM refunds LIMIT ?',
-        orderSequences: 'SELECT * FROM order_sequences LIMIT ?',
-        auditLog: 'SELECT * FROM audit_log LIMIT ?',
-        dailySummaries: 'SELECT * FROM daily_summary LIMIT ?',
-        products: 'SELECT * FROM products LIMIT ?',
+          'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?',
+        suppliers: 'SELECT * FROM suppliers ORDER BY name ASC LIMIT ?',
+        purchases: 'SELECT * FROM purchases ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        supplierPayments: 'SELECT * FROM supplier_payments ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        expenses: 'SELECT * FROM expenses ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        customerCredit: 'SELECT * FROM customer_credit ORDER BY date_key DESC, updated_at DESC LIMIT ?',
+        customerCreditPayments: 'SELECT * FROM customer_credit_payments ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        channelSales: 'SELECT * FROM channel_sales ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        cashbookEntries: 'SELECT * FROM cashbook_entries ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        capitalTransactions: 'SELECT * FROM capital_transactions ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        capitalLoans: 'SELECT * FROM capital_loans ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        capitalRepayments: 'SELECT * FROM capital_repayments ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        ownerLoans: 'SELECT * FROM owner_loans ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        ownerLoanRepayments: 'SELECT * FROM owner_loan_repayments ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        partnerLedgerEntries: 'SELECT * FROM partner_ledger_entries ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        staffPartners: 'SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT ?',
+        staffAttendance: 'SELECT * FROM staff_attendance ORDER BY date_key DESC LIMIT ?',
+        equityPayouts: 'SELECT * FROM equity_payouts ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        bankTransfers: 'SELECT * FROM bank_transfers ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        investmentFundEntries: 'SELECT * FROM investment_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        allahFundEntries: 'SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        peshgiAdvances: 'SELECT * FROM peshgi_advances ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        fridaySettlements: 'SELECT * FROM friday_settlements ORDER BY period_end DESC LIMIT ?',
+        refunds: 'SELECT * FROM refunds ORDER BY date_key DESC, created_at DESC LIMIT ?',
+        riderCashSettlements: 'SELECT * FROM rider_cash_settlements ORDER BY created_at DESC LIMIT ?',
+        orderSequences: 'SELECT * FROM order_sequences ORDER BY month_key DESC LIMIT ?',
+        auditLog: 'SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?',
+        dailySummaries: 'SELECT * FROM daily_summary ORDER BY date_key DESC LIMIT ?',
+        products: 'SELECT * FROM products ORDER BY sort_order ASC LIMIT ?',
         settings:
-          'SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_qr_code, online_till_id, updated_at FROM business_settings LIMIT ?',
-        riders: 'SELECT id, uid, name, username, phone, active, created_at FROM riders LIMIT ?',
-        reviews: 'SELECT * FROM reviews LIMIT ?',
+          'SELECT id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url, delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee, online_payment_enabled, online_payment_mode, online_account_name, online_account_number, online_business_name, online_qr_code, online_till_id, updated_at FROM business_settings LIMIT ?',
+        riders: 'SELECT id, uid, name, username, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT ?',
+        reviews: 'SELECT * FROM reviews ORDER BY created_at DESC LIMIT ?',
       };
 
       const RESET_SQL_BY_KEY: Record<string, string> = {
         orders: 'DELETE FROM orders',
         archivedOrders: 'DELETE FROM archived_orders',
+        archivedCustomerOrders: 'DELETE FROM archived_customer_orders',
         customers: 'DELETE FROM customers',
         suppliers: 'DELETE FROM suppliers',
         purchases: 'DELETE FROM purchases',
@@ -11003,6 +11873,7 @@ export async function handleApiRequest(
         peshgiAdvances: 'DELETE FROM peshgi_advances',
         fridaySettlements: 'DELETE FROM friday_settlements',
         refunds: 'DELETE FROM refunds',
+        riderCashSettlements: 'DELETE FROM rider_cash_settlements',
         orderSequences: 'DELETE FROM order_sequences',
         auditLog: 'DELETE FROM audit_log',
         dailySummaries: 'DELETE FROM daily_summary',
@@ -11036,6 +11907,10 @@ export async function handleApiRequest(
 
       return errorResponse('Admin endpoint not found', 404);
       })();
+
+      if (method !== 'GET' && adminResponse.status >= 200 && adminResponse.status < 300) {
+        invalidateLiveWalletCache(env.DB);
+      }
 
       if (
         !explicitAuditRecorded &&

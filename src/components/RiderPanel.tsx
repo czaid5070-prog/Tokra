@@ -192,7 +192,6 @@ export const RiderPanel: React.FC = () => {
       try {
         const list = await fetchRiderAssignedOrders(userUid);
         setOrders(list);
-        void loadSettlements();
 
         if (knownOrderIdsRef.current === null) {
           knownOrderIdsRef.current = new Set(list.map((o) => o.id));
@@ -228,8 +227,13 @@ export const RiderPanel: React.FC = () => {
         setRefreshing(false);
       }
     },
-    [userUid, loadSettlements]
+    [userUid]
   );
+
+  // Fetch cash settlement summary on mount (and after completing deliveries), not every 25s poll
+  useEffect(() => {
+    void loadSettlements();
+  }, [loadSettlements]);
 
   // Reliable foreground + background polling & immediate wake/visibility/online reconnect
   useEffect(() => {
@@ -765,7 +769,11 @@ export const RiderPanel: React.FC = () => {
                                 ? 'Udhaar (Customer Credit)'
                                 : 'Naqad (Cash Collected)'}
                               {order.transactionId ? ` · Txn: ${order.transactionId}` : ''}
-                              {order.paymentCollectedNote ? ` · ${order.paymentCollectedNote}` : ''}
+                              {order.paymentCollectedNote &&
+                              (!order.transactionId ||
+                                !order.paymentCollectedNote.includes(order.transactionId))
+                                ? ` · ${order.paymentCollectedNote}`
+                                : ''}
                             </span>
                           </div>
                         ) : order.status === 'failed' ? (

@@ -97,6 +97,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           changed = true;
           continue;
         }
+        let nextQty = item.qty;
+        if (live.stockQty != null && Number.isFinite(Number(live.stockQty))) {
+          const avail = Number(live.stockQty);
+          if (avail <= 0) {
+            changed = true;
+            continue;
+          }
+          if (nextQty > avail) {
+            nextQty = Number(avail.toFixed(3));
+            changed = true;
+          }
+        }
         if (
           live.pricePerUnit !== item.product.pricePerUnit ||
           live.nameEn !== item.product.nameEn ||
@@ -106,7 +118,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ) {
           changed = true;
         }
-        next.push({ product: live, qty: item.qty });
+        next.push({ product: live, qty: nextQty });
       }
       return changed ? next : prev;
     });

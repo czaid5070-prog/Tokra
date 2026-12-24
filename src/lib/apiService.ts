@@ -272,29 +272,38 @@ function delayMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 async function fetchWithSilentRetry(
   url: string,
   init: RequestInit,
   maxRetries = MAX_SILENT_RETRIES
 ): Promise<Response> {
+  const method = String(init.method || 'GET').toUpperCase();
+  const effectiveMaxRetries = IDEMPOTENT_METHODS.has(method) ? maxRetries : 0;
   let lastErr: unknown = null;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  for (let attempt = 0; attempt <= effectiveMaxRetries; attempt++) {
     try {
       const res = await fetch(url, init);
-      if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < maxRetries) {
+      if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < effectiveMaxRetries) {
         await delayMs(RETRY_BACKOFF_MS * (attempt + 1));
         continue;
       }
       return res;
     } catch (err) {
       lastErr = err;
-      if (attempt < maxRetries) {
+      if (attempt < effectiveMaxRetries) {
         await delayMs(RETRY_BACKOFF_MS * (attempt + 1));
         continue;
       }
     }
   }
   throw lastErr ?? new Error('Temporary connection hiccup');
+}
+
+function notifyApiConnectivity(online: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(online ? 'tokra:api-online' : 'tokra:api-offline'));
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -320,7 +329,14 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: 'same-origin',
     });
   } catch {
+    notifyApiConnectivity(false);
     throw new ApiError('Request timed out. Please try again in a moment.', 0);
+  }
+
+  if (RETRYABLE_HTTP_STATUSES.has(res.status)) {
+    notifyApiConnectivity(false);
+  } else {
+    notifyApiConnectivity(true);
   }
 
   const contentType = res.headers.get('content-type') || '';
@@ -1405,11 +1421,13 @@ export async function deleteManualCashbookEntry(id: string): Promise<void> {
 
 export async function fetchStaffAttendance(options?: {
   dateKey?: string;
+  month?: string;
   start?: string;
   end?: string;
 }): Promise<StaffAttendance[]> {
   const params = new URLSearchParams();
   if (options?.dateKey) params.set('dateKey', options.dateKey);
+  if (options?.month) params.set('month', options.month);
   if (options?.start) params.set('start', options.start);
   if (options?.end) params.set('end', options.end);
   const qs = params.toString();
@@ -1417,6 +1435,10 @@ export async function fetchStaffAttendance(options?: {
     `/api/admin/staff-attendance${qs ? `?${qs}` : ''}`
   );
   return res.records ?? [];
+}
+
+export async function fetchFullBackupPayload(): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/api/admin/backup/full');
 }
 
 export async function saveStaffAttendance(data: {

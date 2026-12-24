@@ -523,12 +523,18 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                       </div>
                     </div>
 
-                    {/* Earned vs Peshgi Inline Strip */}
-                    <div className="grid grid-cols-2 divide-x divide-gray-100 rounded-lg bg-gray-50/70 py-2 text-xs">
+                    {/* Earned vs Paid vs Peshgi Inline Strip */}
+                    <div className="grid grid-cols-3 divide-x divide-gray-100 rounded-lg bg-gray-50/70 py-2 text-xs">
                       <div className="px-3">
                         <span className="text-slate-500 block text-[11px]">Earned ({monthPrefix})</span>
                         <span className="font-bold text-slate-900 tabular-nums">
                           {formatRs(summary.earnedSalary)}
+                        </span>
+                      </div>
+                      <div className="px-3">
+                        <span className="text-slate-500 block text-[11px]">Already Paid</span>
+                        <span className="font-bold text-[#16A34A] tabular-nums">
+                          {formatRs(summary.salaryAlreadyPaid)}
                         </span>
                       </div>
                       <div className="px-3">
@@ -599,13 +605,21 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const remainingUnpaid = Math.max(
+                            0,
+                            summary.earnedSalary - summary.salaryAlreadyPaid
+                          );
                           openActionModal(
                             'salary',
                             member,
-                            summary.earnedSalary > 0 ? summary.earnedSalary : member.sharePercentOrSalary
-                          )
-                        }
+                            remainingUnpaid > 0
+                              ? remainingUnpaid
+                              : summary.earnedSalary > 0
+                              ? 0
+                              : member.sharePercentOrSalary
+                          );
+                        }}
                         className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#16A34A] px-3 py-2 text-xs font-bold text-white hover:bg-green-700"
                       >
                         <Banknote className="h-4 w-4" />

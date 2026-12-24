@@ -1,7 +1,7 @@
 // Cohesive Refunds & Returns Route Handler (Khata-integrated, zero sales corruption)
 import type { AuthTokenPayload, D1DatabaseLike, D1PreparedStatementLike } from '../../apiHandler';
 import type { PaymentChannel, RefundMode, RefundRecord } from '../../types';
-import { getTodayDateKey } from '../../utils/calculations';
+import { getTodayDateKey, normalizeCustomerKhataKey, normalizePakistaniPhone } from '../../utils/calculations';
 import { recordAuditLog } from '../audit';
 
 export interface RefundRouteDeps {
@@ -30,6 +30,7 @@ export interface RefundRouteDeps {
   buildDeleteCashbookStmt: (db: D1DatabaseLike, refId: string) => D1PreparedStatementLike;
   sanitizePlainText: (val: unknown, maxLen: number) => string;
   adminJsonMaxBytes: number;
+  onWalletMutated?: () => void;
 }
 
 function mapRefundRow(row: Record<string, unknown>): RefundRecord {
@@ -50,11 +51,6 @@ function mapRefundRow(row: Record<string, unknown>): RefundRecord {
   };
 }
 
-function buildCustomerKey(phone: string, name: string): string {
-  const digits = phone.replace(/\D/g, '').slice(-10);
-  return digits || name.trim().toLowerCase();
-}
-
 export async function handleAdminRefundRoutes(
   path: string,
   method: string,
@@ -72,6 +68,7 @@ export async function handleAdminRefundRoutes(
     buildDeleteCashbookStmt,
     sanitizePlainText,
     adminJsonMaxBytes,
+    onWalletMutated,
   } = deps;
 
   if (path === '/api/admin/refunds' && method === 'GET') {
@@ -111,7 +108,7 @@ export async function handleAdminRefundRoutes(
     let orderId = sanitizePlainText(body?.orderId ?? '', 80);
     let orderNumber = sanitizePlainText(body?.orderNumber ?? '', 60);
     let customerName = sanitizePlainText(body?.customerName ?? '', 100);
-    let customerPhone = sanitizePlainText(body?.customerPhone ?? '', 32);
+    let customerPhone = normalizePakistaniPhone(sanitizePlainText(body?.customerPhone ?? '', 32)) || sanitizePlainText(body?.customerPhone ?? '', 32);
     const reason = sanitizePlainText(body?.reason ?? '', 300);
 
     // If orderId or orderNumber provided, hydrate order info safely when available
@@ -129,7 +126,10 @@ export async function handleAdminRefundRoutes(
         orderId = ordRow.id;
         orderNumber = ordRow.order_number;
         if (!customerName) customerName = sanitizePlainText(ordRow.customer_name, 100);
-        if (!customerPhone) customerPhone = sanitizePlainText(ordRow.customer_phone, 32);
+        if (!customerPhone) {
+          const ordPh = sanitizePlainText(ordRow.customer_phone, 32);
+          customerPhone = normalizePakistaniPhone(ordPh) || ordPh;
+        }
       }
     }
 
@@ -169,22 +169,21 @@ export async function handleAdminRefundRoutes(
       );
     } else if (refundMode === 'customer_credit') {
       // Reduces open customer udhaar balance cleanly without moving physical Cash or Bank
+      const targetKey = normalizeCustomerKhataKey(customerPhone, customerName);
+      const phoneDigits = normalizePakistaniPhone(customerPhone).replace(/\D/g, '');
+      const phoneMatchSuffix = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : '';
       const openCreditsRes = await db
         .prepare(
           `SELECT id, amount_due, amount_paid, balance, customer_name, customer_phone
            FROM customer_credit
            WHERE balance > 0
              AND (
-               (? != '' AND REPLACE(REPLACE(customer_phone, '-', ''), ' ', '') LIKE '%' || ?)
+               (? != '' AND REPLACE(REPLACE(REPLACE(customer_phone, '-', ''), ' ', ''), '+', '') LIKE '%' || ?)
                OR LOWER(TRIM(customer_name)) = LOWER(TRIM(?))
              )
            ORDER BY date_key ASC, updated_at ASC`
         )
-        .bind(
-          customerPhone.replace(/\D/g, '').slice(-10),
-          customerPhone.replace(/\D/g, '').slice(-10),
-          customerName
-        )
+        .bind(phoneMatchSuffix, phoneMatchSuffix, customerName)
         .all<{
           id: string;
           amount_due: number;
@@ -199,19 +198,22 @@ export async function handleAdminRefundRoutes(
       const creditPaymentsToInsert: Array<{ creditId: string; applied: number; suffix: string }> = [];
       for (const row of openCreditsRes.results ?? []) {
         if (remaining <= 0) break;
+        const rowKey = normalizeCustomerKhataKey(String(row.customer_phone ?? ''), String(row.customer_name ?? ''));
+        if (phoneMatchSuffix && rowKey !== targetKey) continue;
         const rowBal = Math.max(0, Number(row.balance ?? 0));
         if (rowBal <= 0) continue;
         const applyAmt = Math.min(rowBal, remaining);
-        const nextPaid = Number(row.amount_paid ?? 0) + applyAmt;
-        const nextBal = Math.max(0, Number(row.amount_due ?? 0) - nextPaid);
+        // Atomic relative SQL adjustment avoids stale overwrite under concurrent updates
         stmts.push(
           db
             .prepare(
               `UPDATE customer_credit
-               SET amount_paid = ?, balance = ?, updated_at = datetime('now')
-               WHERE id = ?`
+               SET amount_paid = MIN(amount_due, amount_paid + ?),
+                   balance = MAX(0, balance - ?),
+                   updated_at = datetime('now')
+               WHERE id = ? AND balance > 0`
             )
-            .bind(nextPaid, nextBal, row.id)
+            .bind(applyAmt, applyAmt, row.id)
         );
         creditPaymentsToInsert.push({
           creditId: row.id,
@@ -241,7 +243,7 @@ export async function handleAdminRefundRoutes(
             .bind(
               payId,
               cp.creditId,
-              buildCustomerKey(customerPhone, customerName),
+              targetKey,
               customerName,
               customerPhone,
               cp.applied,
@@ -254,6 +256,7 @@ export async function handleAdminRefundRoutes(
     }
 
     await db.batch(stmts);
+    onWalletMutated?.();
 
     await recordAuditLog(db, {
       actorId: user.username || user.uid,
@@ -302,8 +305,13 @@ export async function handleAdminRefundRoutes(
       .first<Record<string, unknown>>();
     if (!existing) return errorResponse('Refund record not found.', 404);
 
+    // Atomically delete the refund row first; if changes === 0, another concurrent request already deleted it
+    const delRes = await db.prepare('DELETE FROM refunds WHERE id = ?').bind(id).run();
+    if (Number(delRes.meta?.changes ?? 1) === 0) {
+      return errorResponse('Refund record was already deleted.', 409);
+    }
+
     const stmts: D1PreparedStatementLike[] = [
-      db.prepare('DELETE FROM refunds WHERE id = ?').bind(id),
       buildDeleteCashbookStmt(db, `refund_${id}`),
     ];
 
@@ -337,6 +345,7 @@ export async function handleAdminRefundRoutes(
     }
 
     await db.batch(stmts);
+    onWalletMutated?.();
 
     await recordAuditLog(db, {
       actorId: user.username || user.uid,

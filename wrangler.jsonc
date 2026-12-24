@@ -21,5 +21,8 @@
       "database_name": "tazasabzi-db",
       "database_id": "be3ad70e-31bc-4a25-975a-1e69ede899c7"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["15 19 * * *"]
+  }
 }

@@ -40,7 +40,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const activeQty = cartQty > 0 ? cartQty : selectedQty;
   const presets = isKg ? KG_PRESETS : UNIT_PRESETS;
   const unitSuffix =
-    product.unit === 'kg' ? 'per kg' : product.unit === 'dozen' ? 'per dozen' : 'per bunch';
+    product.unit === 'kg' ? 'kg' : product.unit === 'dozen' ? 'dozen' : 'bunch';
 
   const applyCustomWeight = () => {
     setCustomError('');

@@ -92,6 +92,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   const [ownerQarzPayMode, setOwnerQarzPayMode] = useState<PaymentChannel>('cash');
   const [settlementNote, setSettlementNote] = useState('');
   const [settling, setSettling] = useState(false);
+  const [confirmSettleFriday, setConfirmSettleFriday] = useState(false);
   const [settleSuccess, setSettleSuccess] = useState('');
   const [settleError, setSettleError] = useState('');
   const [showReport, setShowReport] = useState(false);
@@ -988,18 +989,47 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             />
           </div>
 
-          <button
-            type="button"
-            disabled={settling || fridayHisab.split.netProfit <= 0}
-            onClick={() => void handleSettleFriday()}
-            className="w-full min-h-[46px] rounded-lg bg-[#16A34A] py-3 text-sm font-extrabold text-white hover:bg-green-700 disabled:opacity-50"
-          >
-            {settling
-              ? 'Settling...'
-              : fridayHisab.split.netProfit <= 0
-              ? 'No Positive Weekly Profit Yet to Settle'
-              : 'Lock & Settle Weekly Friday'}
-          </button>
+          {confirmSettleFriday ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2.5">
+              <p className="text-xs font-bold text-amber-950">
+                Lock &amp; settle {formatRs(fridayHisab.split.netProfit)} weekly profit now? This permanently locks the Friday period, records partner payouts/reinvestments, and updates Galla/Bank balances.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={settling}
+                  onClick={() => {
+                    setConfirmSettleFriday(false);
+                    void handleSettleFriday();
+                  }}
+                  className="flex-1 min-h-[42px] rounded-lg bg-[#16A34A] px-3 py-2 text-xs font-extrabold text-white hover:bg-green-700 disabled:opacity-50"
+                >
+                  {settling ? 'Settling...' : 'Confirm Lock & Settle'}
+                </button>
+                <button
+                  type="button"
+                  disabled={settling}
+                  onClick={() => setConfirmSettleFriday(false)}
+                  className="min-h-[42px] rounded-lg bg-white border border-gray-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={settling || fridayHisab.split.netProfit <= 0}
+              onClick={() => setConfirmSettleFriday(true)}
+              className="w-full min-h-[46px] rounded-lg bg-[#16A34A] py-3 text-sm font-extrabold text-white hover:bg-green-700 disabled:opacity-50"
+            >
+              {settling
+                ? 'Settling...'
+                : fridayHisab.split.netProfit <= 0
+                ? 'No Positive Weekly Profit Yet to Settle'
+                : 'Lock & Settle Weekly Friday'}
+            </button>
+          )}
         </div>
 
         {/* Past Locked Friday Settlements */}

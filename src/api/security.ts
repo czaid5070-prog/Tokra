@@ -155,8 +155,9 @@ export async function isAuthTokenRevoked(db: D1DatabaseLike, rawToken: string): 
       .bind(tokenHash)
       .first<{ token_hash: string }>();
     return Boolean(row?.token_hash);
-  } catch {
-    return false;
+  } catch (err) {
+    console.error('[Tokra Auth] Revocation lookup failed; failing closed:', err instanceof Error ? err.message : String(err));
+    return true;
   }
 }
 
