@@ -105,6 +105,7 @@ import {
 import { listAuditLogs, recordAuditLog } from './api/audit';
 import { handleAdminRefundRoutes } from './api/routes/refunds';
 import {
+  clearWatchdogSecurityLogs,
   compileWatchdogReport,
   dispatchWatchdogReport,
   maskEmailForDisplay,
@@ -515,7 +516,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 6;
+const CURRENT_SCHEMA_VERSION = 7;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1202,6 +1203,30 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
       last_sent_at_ms INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`
+  );
+
+  // Schema v7: Order cancellation requests, extended rider profile, customer blocking, featured reviews, site security controls
+  await safeRun(db, 'ALTER TABLE orders ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE orders ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE orders ADD COLUMN cancel_requested_at TEXT');
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN cnic TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN vehicle_type TEXT NOT NULL DEFAULT 'Motorcycle (Bike)'");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN vehicle_plate TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN zone TEXT NOT NULL DEFAULT 'Arifwala Central'");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN emergency_contact TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN cnic_photo TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE riders ADD COLUMN license_photo TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE customers ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN blocked_reason TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, "ALTER TABLE customers ADD COLUMN zone TEXT NOT NULL DEFAULT 'Arifwala'");
+  await safeRun(db, 'ALTER TABLE reviews ADD COLUMN featured INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE business_settings ADD COLUMN backup_last_sent_at TEXT NOT NULL DEFAULT ''");
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN turnstile_enabled INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN rate_limit_enabled INTEGER NOT NULL DEFAULT 1');
+  await safeRun(db, 'ALTER TABLE business_settings ADD COLUMN maintenance_mode INTEGER NOT NULL DEFAULT 0');
+  await safeRun(
+    db,
+    "ALTER TABLE business_settings ADD COLUMN maintenance_message TEXT NOT NULL DEFAULT 'Tokra is temporarily paused for maintenance. Please try again shortly.'"
   );
 
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
@@ -2011,6 +2036,7 @@ function mapPublicReviewRow(row: Record<string, unknown>): CustomerReview {
     customerName: String(row.customer_name ?? 'Tokra Customer'),
     rating: Math.max(1, Math.min(5, Math.round(Number(row.rating ?? 5)))),
     comment: String(row.comment ?? ''),
+    featured: Boolean(row.featured),
     adminReply: String(row.admin_reply ?? ''),
     repliedAt: String(row.replied_at ?? ''),
     createdAt: String(row.created_at ?? ''),
@@ -2576,6 +2602,9 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     urgentFee: Number(row.urgent_fee ?? 0),
     status: normalizeLegacyOrderStatus(row.status),
     failedReason: String(row.failed_reason ?? ''),
+    cancelRequested: Boolean(row.cancel_requested),
+    cancelReason: String(row.cancel_reason ?? ''),
+    cancelRequestedAt: row.cancel_requested_at ? String(row.cancel_requested_at) : null,
     riderSettledAt: row.rider_settled_at ? String(row.rider_settled_at) : null,
     riderId: String(row.rider_id ?? ''),
     riderName: String(row.rider_name ?? ''),
@@ -2594,6 +2623,13 @@ function mapRiderRow(row: Record<string, unknown>): Rider {
     username: uname,
     email: String(row.email ?? uname),
     phone: String(row.phone ?? ''),
+    cnic: String(row.cnic ?? ''),
+    vehicleType: String(row.vehicle_type ?? 'Motorcycle (Bike)'),
+    vehiclePlate: String(row.vehicle_plate ?? ''),
+    zone: String(row.zone ?? 'Arifwala Central'),
+    emergencyContact: String(row.emergency_contact ?? ''),
+    cnicPhoto: String(row.cnic_photo ?? ''),
+    licensePhoto: String(row.license_photo ?? ''),
     active: Boolean(row.active),
     createdAt: row.created_at,
   };
@@ -2606,6 +2642,9 @@ function mapCustomerRow(row: Record<string, unknown>): Customer {
     phone: String(row.phone),
     username: row.username ? String(row.username) : undefined,
     email: row.email ? String(row.email) : undefined,
+    blocked: Boolean(row.blocked),
+    blockedReason: String(row.blocked_reason ?? ''),
+    zone: String(row.zone ?? 'Arifwala'),
     lastHouseNo: String(row.last_house_no ?? ''),
     lastLat: row.last_lat == null ? null : Number(row.last_lat),
     lastLng: row.last_lng == null ? null : Number(row.last_lng),
@@ -4299,6 +4338,12 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
     onlineBusinessName: String(row.online_business_name ?? ''),
     onlineQrCode: String(row.online_qr_code ?? ''),
     onlineTillId: String(row.online_till_id ?? ''),
+    turnstileEnabled: row.turnstile_enabled == null ? true : Boolean(row.turnstile_enabled),
+    rateLimitEnabled: row.rate_limit_enabled == null ? true : Boolean(row.rate_limit_enabled),
+    maintenanceMode: Boolean(row.maintenance_mode),
+    maintenanceMessage:
+      String(row.maintenance_message ?? '').trim() ||
+      'Tokra is temporarily paused for maintenance. Please try again shortly.',
     updatedAt: row.updated_at,
   };
 }
@@ -4315,6 +4360,31 @@ export async function handleApiRequest(
 
   const response = await (async (): Promise<Response> => {
   try {
+    // ---------- PUBLIC HEALTH CHECK ENDPOINT (UptimeRobot / Cloudflare Stack Liveness) ----------
+    if (path === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+      const pingStart = Date.now();
+      let dbOk = false;
+      try {
+        const res = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
+        dbOk = Number(res?.ok ?? 0) === 1;
+      } catch {
+        dbOk = false;
+      }
+      const latencyMs = Math.max(0, Date.now() - pingStart);
+      const status = dbOk ? 'ok' : 'degraded';
+      const healthRes = jsonResponse(
+        {
+          status,
+          db_ok: dbOk,
+          latency_ms: latencyMs,
+          timestamp: new Date().toISOString(),
+        },
+        dbOk ? 200 : 503
+      );
+      healthRes.headers.set('Cache-Control', 'no-store');
+      return healthRes;
+    }
+
     // Run safe idempotent migrations once per D1 instance
     const schemaCaps = await ensureSchemaMigrations(env.DB);
 
@@ -4477,9 +4547,20 @@ export async function handleApiRequest(
         password?: string;
         turnstileToken?: unknown;
       }>(request, AUTH_JSON_MAX_BYTES);
-      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
-      if (!turnstileCheck.ok) {
-        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      const loginSecCtrl = await env.DB.prepare(
+        'SELECT turnstile_enabled, rate_limit_enabled FROM business_settings WHERE id = ? LIMIT 1'
+      )
+        .bind('business')
+        .first<{ turnstile_enabled?: number; rate_limit_enabled?: number }>()
+        .catch(() => null);
+      const loginTurnstileEnabled = loginSecCtrl?.turnstile_enabled == null ? true : Boolean(loginSecCtrl.turnstile_enabled);
+      const loginRateLimitEnabled = loginSecCtrl?.rate_limit_enabled == null ? true : Boolean(loginSecCtrl.rate_limit_enabled);
+
+      if (loginTurnstileEnabled) {
+        const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+        if (!turnstileCheck.ok) {
+          return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+        }
       }
       const username = normalizeUsername(body?.username ?? body?.email);
       const password = typeof body?.password === 'string' ? body.password : '';
@@ -4500,7 +4581,7 @@ export async function handleApiRequest(
 
       const ipFailKey = `login_ip:${clientIp}`;
       const accountKey = `login::${username}`;
-      if (!authLoginIpLimiter.isAllowed(ipFailKey) || !authAccountLimiter.isAllowed(accountKey)) {
+      if (loginRateLimitEnabled && (!authLoginIpLimiter.isAllowed(ipFailKey) || !authAccountLimiter.isAllowed(accountKey))) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -4523,8 +4604,10 @@ export async function handleApiRequest(
         if (adminUsername && username === adminUsername) {
           const valid = await verifyPassword(password, adminRow.password_hash);
           if (!valid) {
-            authAccountLimiter.record(accountKey);
-            authLoginIpLimiter.record(ipFailKey);
+            if (loginRateLimitEnabled) {
+              authAccountLimiter.record(accountKey);
+              authLoginIpLimiter.record(ipFailKey);
+            }
             await recordSecurityAuditEvent(
               env,
               {
@@ -4536,7 +4619,7 @@ export async function handleApiRequest(
               },
               ctx
             );
-            if (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey)) {
+            if (loginRateLimitEnabled && (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey))) {
               await recordSecurityAuditEvent(
                 env,
                 {
@@ -4585,8 +4668,10 @@ export async function handleApiRequest(
         if (username === envAdminUsername) {
           const valid = await timingSafeCompareStrings(password, env.ADMIN_PASSWORD);
           if (!valid) {
-            authAccountLimiter.record(accountKey);
-            authLoginIpLimiter.record(ipFailKey);
+            if (loginRateLimitEnabled) {
+              authAccountLimiter.record(accountKey);
+              authLoginIpLimiter.record(ipFailKey);
+            }
             await recordSecurityAuditEvent(
               env,
               {
@@ -4598,7 +4683,7 @@ export async function handleApiRequest(
               },
               ctx
             );
-            if (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey)) {
+            if (loginRateLimitEnabled && (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey))) {
               await recordSecurityAuditEvent(
                 env,
                 {
@@ -4646,7 +4731,7 @@ export async function handleApiRequest(
 
       // 2. Check Riders table (uses idx_riders_username since usernames are stored lowercase)
       const riderRow = await env.DB.prepare(
-        'SELECT id, uid, name, username, email, phone, password_hash, active, token_version, created_at FROM riders WHERE username = ? LIMIT 1'
+        'SELECT id, uid, name, username, email, phone, cnic, vehicle_type, vehicle_plate, zone, emergency_contact, cnic_photo, license_photo, password_hash, active, token_version, created_at FROM riders WHERE username = ? LIMIT 1'
       )
         .bind(username)
         .first<{
@@ -4656,6 +4741,13 @@ export async function handleApiRequest(
           username: string;
           email: string;
           phone: string;
+          cnic?: string;
+          vehicle_type?: string;
+          vehicle_plate?: string;
+          zone?: string;
+          emergency_contact?: string;
+          cnic_photo?: string;
+          license_photo?: string;
           password_hash: string;
           active: number;
           token_version?: number;
@@ -4665,9 +4757,11 @@ export async function handleApiRequest(
       if (riderRow) {
         const valid = await verifyPassword(password, riderRow.password_hash);
         if (!valid) {
-          authAccountLimiter.record(accountKey);
-          authLoginIpLimiter.record(ipFailKey);
-          if (!authAccountLimiter.isAllowed(accountKey)) {
+          if (loginRateLimitEnabled) {
+            authAccountLimiter.record(accountKey);
+            authLoginIpLimiter.record(ipFailKey);
+          }
+          if (loginRateLimitEnabled && !authAccountLimiter.isAllowed(accountKey)) {
             await recordSecurityAuditEvent(
               env,
               {
@@ -4716,9 +4810,11 @@ export async function handleApiRequest(
       if (customerRow) {
         const valid = await verifyPassword(password, String(customerRow.password_hash ?? ''));
         if (!valid) {
-          authAccountLimiter.record(accountKey);
-          authLoginIpLimiter.record(ipFailKey);
-          if (!authAccountLimiter.isAllowed(accountKey)) {
+          if (loginRateLimitEnabled) {
+            authAccountLimiter.record(accountKey);
+            authLoginIpLimiter.record(ipFailKey);
+          }
+          if (loginRateLimitEnabled && !authAccountLimiter.isAllowed(accountKey)) {
             await recordSecurityAuditEvent(
               env,
               {
@@ -4732,6 +4828,9 @@ export async function handleApiRequest(
             );
           }
           return errorResponse('Invalid username or password.', 401);
+        }
+        if (Number(customerRow.blocked ?? 0) === 1) {
+          return errorResponse('Your account has been restricted by store admin. Please contact Tokra support.', 403);
         }
         authAccountLimiter.reset(accountKey);
         const custUsername = normalizeUsername(customerRow.username);
@@ -4756,8 +4855,10 @@ export async function handleApiRequest(
         });
       }
 
-      authAccountLimiter.record(accountKey);
-      authLoginIpLimiter.record(ipFailKey);
+      if (loginRateLimitEnabled) {
+        authAccountLimiter.record(accountKey);
+        authLoginIpLimiter.record(ipFailKey);
+      }
       if (!authAccountLimiter.isAllowed(accountKey)) {
         await recordSecurityAuditEvent(
           env,
@@ -5545,7 +5646,7 @@ export async function handleApiRequest(
 
       if (authUser.role === 'rider') {
         const riderRow = await env.DB.prepare(
-          'SELECT id, uid, name, username, email, phone, active, token_version, created_at FROM riders WHERE uid = ? AND active = 1'
+          'SELECT id, uid, name, username, email, phone, cnic, vehicle_type, vehicle_plate, zone, emergency_contact, active, token_version, created_at FROM riders WHERE uid = ? AND active = 1'
         )
           .bind(authUser.uid)
           .first();
@@ -6390,18 +6491,45 @@ export async function handleApiRequest(
 
     if (path === '/api/orders' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
+      const secCtrl = await env.DB.prepare(
+        'SELECT turnstile_enabled, maintenance_mode, maintenance_message FROM business_settings WHERE id = ? LIMIT 1'
+      )
+        .bind('business')
+        .first<{ turnstile_enabled?: number; maintenance_mode?: number; maintenance_message?: string }>()
+        .catch(() => null);
+      if (secCtrl?.maintenance_mode) {
+        return errorResponse(
+          String(secCtrl.maintenance_message || '').trim() ||
+            'Tokra is temporarily paused for maintenance. Please try again shortly.',
+          503
+        );
+      }
       const body = await readJsonBody<
         { id?: string; turnstileToken?: unknown } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>
       >(request, PUBLIC_JSON_MAX_BYTES);
-      const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
-      if (!turnstileCheck.ok) {
-        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+      if (secCtrl?.turnstile_enabled == null || Boolean(secCtrl.turnstile_enabled)) {
+        const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
+        if (!turnstileCheck.ok) {
+          return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+        }
       }
       if (!body || typeof body.id !== 'string' || !ORDER_ID_REGEX.test(body.id)) {
         return errorResponse('Valid unguessable order ID is required.');
       }
       const customerName = sanitizePlainText(body.customerName, 101);
       const customerPhoneRaw = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
+      const normalizedOrderPhone = normalizePakistaniPhone(customerPhoneRaw);
+      if (normalizedOrderPhone) {
+        const blockedRow = await env.DB.prepare(
+          'SELECT blocked FROM customers WHERE phone = ? AND blocked = 1 LIMIT 1'
+        )
+          .bind(normalizedOrderPhone)
+          .first<{ blocked?: number }>()
+          .catch(() => null);
+        if (blockedRow?.blocked) {
+          return errorResponse('Your account has been restricted. Please contact Tokra support.', 403);
+        }
+      }
       const houseNo = sanitizePlainText(body.houseNo, 201);
       const note = sanitizePlainText(body.note, 301, { preserveNewlines: true });
       const pktNow = getPktNowParts();
@@ -6949,6 +7077,95 @@ export async function handleApiRequest(
       return errorResponse('No matching order found for that order number and phone number.', 404);
     }
 
+    // Buyer Order Cancellation Request (flags order as cancel_requested=1 until Admin approves or keeps)
+    if (path === '/api/orders/cancel-request' && method === 'POST') {
+      const clientIp = resolveClientIp(request, env);
+      if (!orderTrackIpLimiter.allow(`cancelreq:${clientIp}`)) {
+        return errorResponse('Too many cancellation requests. Please wait a moment.', 429);
+      }
+      const body = await readJsonBody<{
+        orderId?: string;
+        orderNumber?: string;
+        phone?: string;
+        reason?: string;
+      }>(request, AUTH_JSON_MAX_BYTES);
+
+      const reason = sanitizePlainText(body?.reason ?? '', 240);
+      if (!reason || reason.length < 3) {
+        return errorResponse('Please provide a valid reason for cancellation (at least 3 characters).', 400);
+      }
+
+      const authUser = await authenticateRequest(request, env).catch(() => null);
+      const orderIdRaw = String(body?.orderId ?? '').trim();
+      const orderNumRaw = String(body?.orderNumber ?? '').trim().replace(/^#/, '');
+      const phoneClean = normalizePakistaniPhone(String(body?.phone ?? ''));
+
+      let orderRow: Record<string, unknown> | null = null;
+      if (orderIdRaw && ORDER_ID_REGEX.test(orderIdRaw)) {
+        orderRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ? LIMIT 1')
+          .bind(orderIdRaw)
+          .first<Record<string, unknown>>();
+      } else if (orderNumRaw && orderNumRaw.length <= 40) {
+        const upperNum = orderNumRaw.toUpperCase();
+        const cand = await env.DB.prepare(
+          'SELECT * FROM orders WHERE order_number IN (?, ?, ?, ?) LIMIT 5'
+        )
+          .bind(orderNumRaw, upperNum, `#${orderNumRaw}`, `#${upperNum}`)
+          .all<Record<string, unknown>>();
+        orderRow = (cand.results ?? []).find((r) => {
+          if (authUser && authUser.role === 'customer' && String(r.customer_id ?? '') === authUser.uid) {
+            return true;
+          }
+          if (PHONE_REGEX.test(phoneClean)) {
+            const ph = normalizePakistaniPhone(String(r.customer_phone ?? ''));
+            return ph === phoneClean || sanitizePhone(ph) === sanitizePhone(phoneClean);
+          }
+          return false;
+        }) ?? null;
+      }
+
+      if (!orderRow) {
+        return errorResponse('Active order not found.', 404);
+      }
+
+      // Verify caller owns this order (authenticated customer OR matching phone number)
+      const rowCustomerId = String(orderRow.customer_id ?? '');
+      const rowPhoneNorm = normalizePakistaniPhone(String(orderRow.customer_phone ?? ''));
+      const ownsByAuth = Boolean(authUser && authUser.role === 'customer' && rowCustomerId && rowCustomerId === authUser.uid);
+      const ownsByPhone = Boolean(
+        PHONE_REGEX.test(phoneClean) &&
+          (rowPhoneNorm === phoneClean || sanitizePhone(rowPhoneNorm) === sanitizePhone(phoneClean))
+      );
+      if (!ownsByAuth && !ownsByPhone) {
+        return errorResponse('Please verify with the phone number used to place this order.', 403);
+      }
+
+      const curStatus = String(orderRow.status ?? 'pending');
+      if (curStatus === 'delivered' || curStatus === 'cancelled' || curStatus === 'failed') {
+        return errorResponse(`Cannot request cancellation for an order that is already ${curStatus}.`, 409);
+      }
+
+      await env.DB.prepare(
+        `UPDATE orders
+         SET cancel_requested = 1,
+             cancel_reason = ?,
+             cancel_requested_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ? AND status IN ('pending', 'confirmed')`
+      )
+        .bind(reason, String(orderRow.id))
+        .run();
+
+      const updatedRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ? LIMIT 1')
+        .bind(String(orderRow.id))
+        .first<Record<string, unknown>>();
+
+      return jsonResponse({
+        ok: true,
+        order: updatedRow ? { ...mapPublicOrderRow(updatedRow), houseNo: '' } : null,
+      });
+    }
+
     if (path.startsWith('/api/orders/') && method === 'GET') {
       const clientIp = resolveClientIp(request, env);
       if (!orderLookupIpLimiter.allow(`lookup:${clientIp}`)) {
@@ -7405,6 +7622,187 @@ export async function handleApiRequest(
         return jsonResponse({ ok: true, delivery, report });
       }
 
+      if (path === '/api/admin/security-controls' && method === 'GET') {
+        const row = await env.DB.prepare(
+          'SELECT turnstile_enabled, rate_limit_enabled, maintenance_mode, maintenance_message FROM business_settings WHERE id = ? LIMIT 1'
+        )
+          .bind('business')
+          .first<Record<string, unknown>>()
+          .catch(() => null);
+        return jsonResponse({
+          turnstileEnabled: row?.turnstile_enabled == null ? true : Boolean(row.turnstile_enabled),
+          rateLimitEnabled: row?.rate_limit_enabled == null ? true : Boolean(row.rate_limit_enabled),
+          maintenanceMode: Boolean(row?.maintenance_mode),
+          maintenanceMessage:
+            String(row?.maintenance_message ?? '').trim() ||
+            'Tokra is temporarily paused for maintenance. Please try again shortly.',
+        });
+      }
+
+      if (path === '/api/admin/security-controls' && method === 'PUT') {
+        const body = await readJsonBody<{
+          turnstileEnabled?: boolean;
+          rateLimitEnabled?: boolean;
+          maintenanceMode?: boolean;
+          maintenanceMessage?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+        if (!body) return errorResponse('Invalid security controls payload.', 400);
+
+        const existing = await env.DB.prepare(
+          'SELECT turnstile_enabled, rate_limit_enabled, maintenance_mode, maintenance_message FROM business_settings WHERE id = ? LIMIT 1'
+        )
+          .bind('business')
+          .first<Record<string, unknown>>()
+          .catch(() => null);
+
+        const nextTurnstile =
+          body.turnstileEnabled !== undefined
+            ? Boolean(body.turnstileEnabled)
+            : existing?.turnstile_enabled == null
+            ? true
+            : Boolean(existing.turnstile_enabled);
+        const nextRateLimit =
+          body.rateLimitEnabled !== undefined
+            ? Boolean(body.rateLimitEnabled)
+            : existing?.rate_limit_enabled == null
+            ? true
+            : Boolean(existing.rate_limit_enabled);
+        const nextMaintenance =
+          body.maintenanceMode !== undefined
+            ? Boolean(body.maintenanceMode)
+            : Boolean(existing?.maintenance_mode);
+        const nextMessage =
+          body.maintenanceMessage !== undefined
+            ? sanitizePlainText(body.maintenanceMessage, 240) ||
+              'Tokra is temporarily paused for maintenance. Please try again shortly.'
+            : String(existing?.maintenance_message ?? '').trim() ||
+              'Tokra is temporarily paused for maintenance. Please try again shortly.';
+
+        await env.DB.prepare(
+          `INSERT INTO business_settings (id, turnstile_enabled, rate_limit_enabled, maintenance_mode, maintenance_message, updated_at)
+           VALUES ('business', ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(id) DO UPDATE SET
+             turnstile_enabled = excluded.turnstile_enabled,
+             rate_limit_enabled = excluded.rate_limit_enabled,
+             maintenance_mode = excluded.maintenance_mode,
+             maintenance_message = excluded.maintenance_message,
+             updated_at = datetime('now')`
+        )
+          .bind(nextTurnstile ? 1 : 0, nextRateLimit ? 1 : 0, nextMaintenance ? 1 : 0, nextMessage)
+          .run();
+
+        await invalidateSettingsCache(env.DB, url.origin);
+        await recordAuditLog(env.DB, {
+          actorId: user.username || user.uid,
+          actorRole: 'admin',
+          action: 'security_controls_update',
+          entityType: 'security_controls',
+          entityId: 'main',
+          details: {
+            turnstileEnabled: nextTurnstile,
+            rateLimitEnabled: nextRateLimit,
+            maintenanceMode: nextMaintenance,
+          },
+        });
+
+        return jsonResponse({
+          ok: true,
+          controls: {
+            turnstileEnabled: nextTurnstile,
+            rateLimitEnabled: nextRateLimit,
+            maintenanceMode: nextMaintenance,
+            maintenanceMessage: nextMessage,
+          },
+        });
+      }
+
+      if (path === '/api/admin/sessions/revoke-all' && method === 'POST') {
+        const credRow = await env.DB.prepare(
+          'SELECT id, username, token_version FROM admin_credentials LIMIT 1'
+        )
+          .first<{ id: string; username: string; token_version?: number }>()
+          .catch(() => null);
+
+        const nextVersion = Math.max(1, Number(credRow?.token_version ?? 1)) + 1;
+        const adminUsername = String(credRow?.username || user.username || env.ADMIN_USERNAME || 'admintokra');
+        if (credRow?.id) {
+          await env.DB.prepare(
+            "UPDATE admin_credentials SET token_version = ?, updated_at = datetime('now') WHERE id = ?"
+          )
+            .bind(nextVersion, credRow.id)
+            .run();
+        } else if (env.ADMIN_PASSWORD) {
+          const passwordHash = await hashPassword(env.ADMIN_PASSWORD);
+          await env.DB.prepare(
+            `INSERT INTO admin_credentials (id, username, email, password_hash, token_version, updated_at)
+             VALUES ('primary', ?, ?, ?, ?, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET token_version = excluded.token_version, updated_at = datetime('now')`
+          )
+            .bind(adminUsername, adminUsername, passwordHash, nextVersion)
+            .run();
+        }
+        if (user.jti) {
+          const safeExp = Math.min(Number(user.exp) || Date.now() + 3600_000, Date.now() + 86400_000);
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)"
+          )
+            .bind(user.jti, safeExp)
+            .run()
+            .catch(() => {});
+        }
+
+        const freshToken = await signAuthToken(
+          {
+            uid: 'admin',
+            username: adminUsername,
+            email: adminUsername,
+            role: 'admin',
+            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            tv: nextVersion,
+            jti: crypto.randomUUID(),
+          },
+          await getSigningSecret(request, env)
+        );
+
+        await recordAuditLog(env.DB, {
+          actorId: adminUsername,
+          actorRole: 'admin',
+          action: 'admin_sessions_revoke_all',
+          entityType: 'admin_account',
+          entityId: 'primary',
+          details: { nextTokenVersion: nextVersion },
+        });
+
+        return jsonResponse({
+          ok: true,
+          token: freshToken,
+          user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
+          revokedOtherSessions: true,
+        });
+      }
+
+      if (path === '/api/admin/watchdog-logs' && method === 'DELETE') {
+        const deleted = await clearWatchdogSecurityLogs(env.DB);
+        await recordAuditLog(env.DB, {
+          actorId: user.username || user.uid,
+          actorRole: 'admin',
+          action: 'watchdog_logs_clear',
+          entityType: 'security_logs',
+          entityId: 'watchdog',
+          details: { deletedCount: deleted },
+        });
+        return jsonResponse({ ok: true, deleted });
+      }
+
+      if (path === '/api/admin/watchdog-diagnostics' && method === 'POST') {
+        const report = await compileWatchdogReport(env, { forceFreshUptime: true });
+        return jsonResponse({
+          ok: true,
+          ranAt: new Date().toISOString(),
+          report,
+        });
+      }
+
       // Refunds & Returns (modular Khata-integrated route handler)
       if (path === '/api/admin/refunds' || path.startsWith('/api/admin/refunds/')) {
         const refundRes = await handleAdminRefundRoutes(path, method, request, {
@@ -7698,9 +8096,17 @@ export async function handleApiRequest(
       }
 
       if (path === '/api/admin/rider-settlements' && method === 'POST') {
-        const body = await readJsonBody<{ riderId?: string; note?: string }>(request, AUTH_JSON_MAX_BYTES);
+        const body = await readJsonBody<{
+          riderId?: string;
+          note?: string;
+          amount?: number;
+          receivedIn?: 'cash' | 'bank';
+          receivedBy?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
         const riderId = String(body?.riderId ?? '').trim();
-        const note = sanitizePlainText(body?.note ?? '', 200);
+        const rawNote = sanitizePlainText(body?.note ?? '', 200);
+        const receivedIn: 'cash' | 'bank' = body?.receivedIn === 'bank' ? 'bank' : 'cash';
+        const receivedBy = sanitizePlainText(body?.receivedBy ?? '', 80) || user.username || user.uid;
         if (!riderId) {
           return errorResponse('riderId is required.', 400);
         }
@@ -7725,7 +8131,8 @@ export async function handleApiRequest(
         const claimedRows = await env.DB.prepare(
           `SELECT id, rider_name, total
            FROM orders
-           WHERE rider_id = ? AND rider_settled_at = ?`
+           WHERE rider_id = ? AND rider_settled_at = ?
+           ORDER BY created_at ASC`
         )
           .bind(riderId, claimToken)
           .all<{ id: string; rider_name: string; total: number }>();
@@ -7735,17 +8142,58 @@ export async function handleApiRequest(
           return errorResponse('No unsettled cash deliveries found for this rider.', 400);
         }
 
-        const totalAmount = rows.reduce((s, r) => s + Math.round(Number(r.total ?? 0)), 0);
-        const orderIds = rows.map((r) => String(r.id));
+        const fullAmount = rows.reduce((s, r) => s + Math.round(Number(r.total ?? 0)), 0);
+        const requestedAmt =
+          body?.amount != null && Number.isFinite(Number(body.amount)) && Number(body.amount) > 0
+            ? Math.round(Number(body.amount))
+            : fullAmount;
+        const totalAmount = Math.min(fullAmount, requestedAmt);
+        const isPartial = totalAmount < fullAmount;
+
+        // If partial settlement, only keep oldest orders covered by partial amount settled; release the rest
+        let settledRows = rows;
+        if (isPartial) {
+          let running = 0;
+          const keptIds: string[] = [];
+          const releaseIds: string[] = [];
+          for (const r of rows) {
+            const ordTotal = Math.round(Number(r.total ?? 0));
+            if (running + ordTotal <= totalAmount || keptIds.length === 0) {
+              keptIds.push(String(r.id));
+              running += ordTotal;
+            } else {
+              releaseIds.push(String(r.id));
+            }
+          }
+          if (releaseIds.length > 0) {
+            const ph = releaseIds.map(() => '?').join(',');
+            await env.DB.prepare(
+              `UPDATE orders SET rider_settled_at = NULL WHERE id IN (${ph}) AND rider_settled_at = ?`
+            )
+              .bind(...releaseIds, claimToken)
+              .run();
+          }
+          settledRows = rows.filter((r) => keptIds.includes(String(r.id)));
+        }
+
+        const orderIds = settledRows.map((r) => String(r.id));
         const riderName = String(rows[0].rider_name || '');
         const dateKey = getTodayDateKey();
+        const note = [
+          rawNote,
+          receivedIn === 'bank' ? 'Direct Bank Deposit' : '',
+          isPartial ? `Partial (${totalAmount}/${fullAmount})` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 200);
 
         try {
-          await env.DB.prepare(
-            `INSERT INTO rider_cash_settlements (id, rider_id, rider_name, amount, date_key, order_ids_json, note, settled_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-          )
-            .bind(
+          const stmts: D1PreparedStatementLike[] = [
+            env.DB.prepare(
+              `INSERT INTO rider_cash_settlements (id, rider_id, rider_name, amount, date_key, order_ids_json, note, settled_by, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+            ).bind(
               settlementId,
               riderId,
               riderName,
@@ -7753,9 +8201,21 @@ export async function handleApiRequest(
               dateKey,
               JSON.stringify(orderIds),
               note,
-              user.username || user.uid
-            )
-            .run();
+              receivedBy
+            ),
+          ];
+          // If rider deposited cash directly into Business Bank Account, record an automatic Cash -> Bank transfer so Galla/Bank balances stay exact
+          if (receivedIn === 'bank' && totalAmount > 0) {
+            const btId = `bt_${settlementId}`;
+            stmts.push(
+              env.DB.prepare(
+                `INSERT INTO bank_transfers (id, amount, date_key, note, created_at)
+                 VALUES (?, ?, ?, ?, datetime('now'))`
+              ).bind(btId, totalAmount, dateKey, `Rider COD Bank Deposit (${riderName})`)
+            );
+          }
+          await env.DB.batch(stmts);
+          invalidateLiveWalletCache(env.DB);
         } catch (err) {
           await env.DB.prepare('UPDATE orders SET rider_settled_at = NULL WHERE rider_id = ? AND rider_settled_at = ?')
             .bind(riderId, claimToken)
@@ -7769,7 +8229,7 @@ export async function handleApiRequest(
           action: 'rider_cash_settle',
           entityType: 'rider_settlement',
           entityId: settlementId,
-          details: { riderId, riderName, amount: totalAmount, orderCount: orderIds.length },
+          details: { riderId, riderName, amount: totalAmount, receivedIn, orderCount: orderIds.length },
         });
 
         return jsonResponse(
@@ -7780,10 +8240,11 @@ export async function handleApiRequest(
               riderId,
               riderName,
               amount: totalAmount,
+              receivedIn,
               dateKey,
               orderIds,
               note,
-              settledBy: user.username || user.uid,
+              settledBy: receivedBy,
             },
           },
           201
@@ -7830,6 +8291,11 @@ export async function handleApiRequest(
           );
         }
         const result = await postBackupToWebhook(env.DB, targetUrl, 'manual');
+        await env.DB.prepare(
+          "UPDATE business_settings SET backup_last_sent_at = datetime('now') WHERE id = 'business'"
+        )
+          .run()
+          .catch(() => {});
         return jsonResponse({ ok: true, ...result });
       }
 
@@ -7981,8 +8447,13 @@ export async function handleApiRequest(
           riderId?: string;
           riderName?: string;
           paymentStatus?: PaymentStatus;
+          cancelAction?: 'approve' | 'keep';
         }>(request, ADMIN_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid update payload');
+
+        if (body.cancelAction === 'approve') {
+          body.status = 'cancelled';
+        }
 
         const existingOrderForStats = await env.DB.prepare(
           'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, total, items_json, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
@@ -8009,12 +8480,21 @@ export async function handleApiRequest(
         const sets: string[] = ["updated_at = datetime('now')"];
         const vals: unknown[] = [];
 
+        if (body.cancelAction === 'keep') {
+          sets.push('cancel_requested = 0', "cancel_reason = ''", 'cancel_requested_at = NULL');
+        } else if (body.cancelAction === 'approve') {
+          sets.push('cancel_requested = 0');
+        }
+
         if (body.status !== undefined) {
           if (!VALID_ORDER_STATUSES.has(body.status)) {
             return errorResponse('Invalid order status (allowed: pending, confirmed, delivered, failed, cancelled)', 400);
           }
           sets.push('status = ?');
           vals.push(body.status);
+          if (body.status === 'cancelled') {
+            sets.push('cancel_requested = 0');
+          }
           if (existingOrderForStats.status === 'failed' && body.status !== 'failed') {
             sets.push("failed_reason = ''");
           }
@@ -8477,23 +8957,41 @@ export async function handleApiRequest(
         });
       }
 
-      // Riders management (Admin creates riders with custom usernames & resets rider passwords)
+      // Riders management (Admin creates riders with custom usernames, credentials & fleet metadata)
       if (path === '/api/admin/riders' && method === 'GET') {
         const res = await env.DB.prepare(
-          'SELECT id, uid, name, username, email, phone, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
+          'SELECT id, uid, name, username, email, phone, cnic, vehicle_type, vehicle_plate, zone, emergency_contact, active, created_at FROM riders ORDER BY created_at DESC LIMIT 100'
         ).all();
         return jsonResponse({ riders: (res.results ?? []).map(mapRiderRow) });
       }
 
       if (path === '/api/admin/riders' && method === 'POST') {
-        const body = await readJsonBody<{ name?: string; username?: string; email?: string; password?: string; phone?: string }>(
-          request,
-          AUTH_JSON_MAX_BYTES
-        );
+        const body = await readJsonBody<{
+          name?: string;
+          username?: string;
+          email?: string;
+          password?: string;
+          phone?: string;
+          cnic?: string;
+          vehicleType?: string;
+          vehiclePlate?: string;
+          zone?: string;
+          emergencyContact?: string;
+          cnicPhoto?: string;
+          licensePhoto?: string;
+        }>(request, ADMIN_JSON_MAX_BYTES);
         const name = body?.name?.trim() ?? '';
         const usernameClean = normalizeUsername(body?.username ?? body?.email);
         const password = typeof body?.password === 'string' ? body.password : '';
         const phone = body?.phone?.trim() ?? '';
+        const cnic = sanitizePlainText(body?.cnic ?? '', 32);
+        const vehicleType = sanitizePlainText(body?.vehicleType ?? '', 50) || 'Motorcycle (Bike)';
+        const vehiclePlate = sanitizePlainText(body?.vehiclePlate ?? '', 40);
+        const zone = sanitizePlainText(body?.zone ?? '', 80) || 'Arifwala Central';
+        const emergencyContact = sanitizePlainText(body?.emergencyContact ?? '', 80);
+        const cnicPhoto = typeof body?.cnicPhoto === 'string' ? body.cnicPhoto.trim() : '';
+        const licensePhoto = typeof body?.licensePhoto === 'string' ? body.licensePhoto.trim() : '';
+
         if (
           !name ||
           name.length > 100 ||
@@ -8506,6 +9004,12 @@ export async function handleApiRequest(
             'Name, valid username (3-50 letters, numbers, or _ . -), and password (6-128 chars) are required.'
           );
         }
+        if (cnicPhoto && (!isSafeImageUrl(cnicPhoto) || cnicPhoto.length > 350_000)) {
+          return errorResponse('CNIC photo must be a safe JPG/PNG image under 350 KB.', 400);
+        }
+        if (licensePhoto && (!isSafeImageUrl(licensePhoto) || licensePhoto.length > 350_000)) {
+          return errorResponse('License photo must be a safe JPG/PNG image under 350 KB.', 400);
+        }
 
         if (await isUsernameTakenAnywhere(env, usernameClean)) {
           return errorResponse('This username is already in use by another account.', 409);
@@ -8517,9 +9021,27 @@ export async function handleApiRequest(
         const passwordHash = await hashPassword(password);
 
         await env.DB.prepare(
-          "INSERT INTO riders (id, uid, name, username, email, phone, password_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))"
+          `INSERT INTO riders (
+             id, uid, name, username, email, phone, cnic, vehicle_type, vehicle_plate, zone,
+             emergency_contact, cnic_photo, license_photo, password_hash, active, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))`
         )
-          .bind(uid, uid, name, usernameClean, usernameClean, phone.slice(0, 32), passwordHash)
+          .bind(
+            uid,
+            uid,
+            name,
+            usernameClean,
+            usernameClean,
+            phone.slice(0, 32),
+            cnic,
+            vehicleType,
+            vehiclePlate,
+            zone,
+            emergencyContact,
+            cnicPhoto,
+            licensePhoto,
+            passwordHash
+          )
           .run();
 
         return jsonResponse({ ok: true, uid }, 201);
@@ -8544,6 +9066,11 @@ export async function handleApiRequest(
           username?: string;
           phone?: string;
           password?: string;
+          cnic?: string;
+          vehicleType?: string;
+          vehiclePlate?: string;
+          zone?: string;
+          emergencyContact?: string;
         }>(request, AUTH_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid update payload', 400);
 
@@ -8576,6 +9103,27 @@ export async function handleApiRequest(
         if (body.phone !== undefined) {
           sets.push('phone = ?');
           vals.push(String(body.phone ?? '').trim().slice(0, 32));
+        }
+
+        if (body.cnic !== undefined) {
+          sets.push('cnic = ?');
+          vals.push(sanitizePlainText(body.cnic, 32));
+        }
+        if (body.vehicleType !== undefined) {
+          sets.push('vehicle_type = ?');
+          vals.push(sanitizePlainText(body.vehicleType, 50));
+        }
+        if (body.vehiclePlate !== undefined) {
+          sets.push('vehicle_plate = ?');
+          vals.push(sanitizePlainText(body.vehiclePlate, 40));
+        }
+        if (body.zone !== undefined) {
+          sets.push('zone = ?');
+          vals.push(sanitizePlainText(body.zone, 80));
+        }
+        if (body.emergencyContact !== undefined) {
+          sets.push('emergency_contact = ?');
+          vals.push(sanitizePlainText(body.emergencyContact, 80));
         }
 
         if (body.password !== undefined && body.password !== '') {
@@ -8612,15 +9160,59 @@ export async function handleApiRequest(
         return jsonResponse({ ok: true });
       }
 
-      // Customers directory
+      // Customers directory + Block/Unblock + Customer Order History
       if (path === '/api/admin/customers' && method === 'GET') {
-        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 60, 1, 200);
+        const limitVal = parseBoundedInt(url.searchParams.get('limit'), 150, 1, 500);
         const res = await env.DB.prepare(
-          'SELECT id, name, phone, username, email, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
+          'SELECT id, name, phone, username, email, blocked, blocked_reason, zone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
         )
           .bind(limitVal)
           .all();
         return jsonResponse({ customers: (res.results ?? []).map(mapCustomerRow) });
+      }
+
+      const custBlockMatch = path.match(/^\/api\/admin\/customers\/([^/]+)\/block$/);
+      if (custBlockMatch && method === 'PATCH') {
+        const custId = decodeURIComponent(custBlockMatch[1]).trim();
+        if (!custId || custId.length > 100) return errorResponse('Invalid customer ID', 400);
+        const body = await readJsonBody<{ blocked?: boolean; reason?: string }>(request, AUTH_JSON_MAX_BYTES);
+        if (!body || typeof body.blocked !== 'boolean') {
+          return errorResponse('blocked boolean is required.', 400);
+        }
+        const reason = body.blocked ? sanitizePlainText(body.reason ?? '', 200) : '';
+        const res = await env.DB.prepare(
+          `UPDATE customers
+           SET blocked = ?,
+               blocked_reason = ?,
+               token_version = CASE WHEN ? = 1 THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
+               updated_at = datetime('now')
+           WHERE id = ?`
+        )
+          .bind(body.blocked ? 1 : 0, reason, body.blocked ? 1 : 0, custId)
+          .run();
+        if (Number(res.meta?.changes ?? 0) === 0) {
+          return errorResponse('Customer not found', 404);
+        }
+        return jsonResponse({ ok: true, blocked: body.blocked, blockedReason: reason });
+      }
+
+      const custOrdersMatch = path.match(/^\/api\/admin\/customers\/([^/]+)\/orders$/);
+      if (custOrdersMatch && method === 'GET') {
+        const custId = decodeURIComponent(custOrdersMatch[1]).trim();
+        if (!custId || custId.length > 100) return errorResponse('Invalid customer ID', 400);
+        const custRow = await env.DB.prepare('SELECT id, phone FROM customers WHERE id = ? LIMIT 1')
+          .bind(custId)
+          .first<{ id: string; phone: string }>();
+        const cleanPhone = normalizePakistaniPhone(String(custRow?.phone ?? ''));
+        const activeRes = await env.DB.prepare(
+          `SELECT * FROM orders
+           WHERE customer_id = ? OR (? != '' AND customer_phone = ?)
+           ORDER BY created_at DESC LIMIT 60`
+        )
+          .bind(custId, cleanPhone, cleanPhone)
+          .all<Record<string, unknown>>();
+        const orders = (activeRes.results ?? []).map(mapOrderRow);
+        return jsonResponse({ orders });
       }
 
       if (path === '/api/admin/customers/sync' && method === 'POST') {
@@ -12163,6 +12755,26 @@ export async function handleApiRequest(
           replied_at: repliedAtIso,
         });
         return jsonResponse({ review: updated });
+      }
+
+      if (path.startsWith('/api/admin/reviews/') && path.endsWith('/feature') && method === 'PATCH') {
+        const idSegment = path.slice('/api/admin/reviews/'.length, -'/feature'.length);
+        const reviewId = decodeURIComponent(idSegment).trim();
+        if (!reviewId || reviewId.length > 100 || reviewId.includes('/')) {
+          return errorResponse('Invalid review ID', 400);
+        }
+        const body = await readJsonBody<{ featured?: boolean }>(request, AUTH_JSON_MAX_BYTES);
+        const existing = await env.DB.prepare('SELECT * FROM reviews WHERE id = ? LIMIT 1')
+          .bind(reviewId)
+          .first<Record<string, unknown>>();
+        if (!existing) {
+          return errorResponse('Review not found', 404);
+        }
+        const nextFeatured = body?.featured !== undefined ? Boolean(body.featured) : !Boolean(existing.featured);
+        await env.DB.prepare('UPDATE reviews SET featured = ? WHERE id = ?')
+          .bind(nextFeatured ? 1 : 0, reviewId)
+          .run();
+        return jsonResponse({ review: mapAdminReviewRow({ ...existing, featured: nextFeatured ? 1 : 0 }) });
       }
 
       if (path.startsWith('/api/admin/reviews/') && method === 'DELETE') {

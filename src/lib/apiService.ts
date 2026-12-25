@@ -50,6 +50,7 @@ import type {
   RiderCashSettlement,
   SalesChannel,
   SalesProfitOverview,
+  SiteSecurityControls,
   StaffAttendance,
   StaffAttendanceStatus,
   StaffPartner,
@@ -895,11 +896,28 @@ export async function fetchAdminRiderSettlements(): Promise<{
 
 export async function settleRiderCash(
   riderId: string,
-  note?: string
+  noteOrOpts?:
+    | string
+    | {
+        note?: string;
+        amount?: number;
+        receivedIn?: 'cash' | 'bank';
+        receivedBy?: string;
+      }
 ): Promise<{ ok: boolean; settlement: RiderCashSettlement }> {
+  const payload =
+    typeof noteOrOpts === 'string'
+      ? { riderId, note: noteOrOpts.trim() }
+      : {
+          riderId,
+          note: noteOrOpts?.note?.trim() || '',
+          ...(noteOrOpts?.amount !== undefined ? { amount: noteOrOpts.amount } : {}),
+          ...(noteOrOpts?.receivedIn ? { receivedIn: noteOrOpts.receivedIn } : {}),
+          ...(noteOrOpts?.receivedBy ? { receivedBy: noteOrOpts.receivedBy } : {}),
+        };
   return apiRequest('/api/admin/rider-settlements', {
     method: 'POST',
-    body: JSON.stringify({ riderId, note: note?.trim() || '' }),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -933,6 +951,13 @@ export async function createRiderAccount(data: {
   username: string;
   password: string;
   phone?: string;
+  cnic?: string;
+  vehicleType?: string;
+  vehiclePlate?: string;
+  zone?: string;
+  emergencyContact?: string;
+  cnicPhoto?: string;
+  licensePhoto?: string;
 }): Promise<string> {
   const res = await apiRequest<{ ok: boolean; uid: string }>('/api/admin/riders', {
     method: 'POST',
@@ -949,6 +974,11 @@ export async function updateRiderAccount(
     phone?: string;
     password?: string;
     active?: boolean;
+    cnic?: string;
+    vehicleType?: string;
+    vehiclePlate?: string;
+    zone?: string;
+    emergencyContact?: string;
   }
 ): Promise<void> {
   await apiRequest(`/api/admin/riders/${encodeURIComponent(uid)}`, {
@@ -1838,5 +1868,122 @@ export async function sendWatchdogReportNow(): Promise<{
   return apiRequest('/api/admin/watchdog-report/send', {
     method: 'POST',
     body: JSON.stringify({}),
+  });
+}
+
+export async function fetchSiteHealthPing(): Promise<{
+  status: 'ok' | 'degraded';
+  db_ok: boolean;
+  latency_ms: number;
+  timestamp: string;
+}> {
+  const res = await fetch('/api/health', { cache: 'no-store' });
+  const data = (await res.json()) as {
+    status: 'ok' | 'degraded';
+    db_ok: boolean;
+    latency_ms: number;
+    timestamp: string;
+  };
+  return data;
+}
+
+export async function fetchSecurityControls(): Promise<SiteSecurityControls> {
+  return apiRequest<SiteSecurityControls>('/api/admin/security-controls');
+}
+
+export async function saveSecurityControls(
+  controls: Partial<SiteSecurityControls>
+): Promise<{ ok: boolean; controls: SiteSecurityControls }> {
+  return apiRequest('/api/admin/security-controls', {
+    method: 'PUT',
+    body: JSON.stringify(controls),
+  });
+}
+
+export async function revokeAllAdminSessions(): Promise<{
+  ok: boolean;
+  token: string;
+  user: { uid: string; username: string; email: string; role: 'admin' };
+  revokedOtherSessions: boolean;
+}> {
+  const res = await apiRequest<{
+    ok: boolean;
+    token: string;
+    user: { uid: string; username: string; email: string; role: 'admin' };
+    revokedOtherSessions: boolean;
+  }>('/api/admin/sessions/revoke-all', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  if (res.token && res.user) {
+    setApiAuthSession({ token: res.token, user: res.user });
+  }
+  return res;
+}
+
+export async function clearWatchdogSecurityLogsApi(): Promise<{ ok: boolean; deleted: number }> {
+  return apiRequest('/api/admin/watchdog-logs', {
+    method: 'DELETE',
+  });
+}
+
+export async function runWatchdogSystemDiagnostic(): Promise<{
+  ok: boolean;
+  ranAt: string;
+  report: WatchdogReportPayload;
+}> {
+  return apiRequest('/api/admin/watchdog-diagnostics', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function requestOrderCancellation(payload: {
+  orderId?: string;
+  orderNumber?: string;
+  phone?: string;
+  reason: string;
+}): Promise<{ ok: boolean; order: Order | null }> {
+  return apiRequest('/api/orders/cancel-request', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminResolveOrderCancelRequest(
+  orderId: string,
+  cancelAction: 'approve' | 'keep'
+): Promise<void> {
+  await apiRequest(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ cancelAction }),
+  });
+}
+
+export async function toggleCustomerBlocked(
+  customerId: string,
+  blocked: boolean,
+  reason = ''
+): Promise<{ ok: boolean; blocked: boolean; blockedReason: string }> {
+  return apiRequest(`/api/admin/customers/${encodeURIComponent(customerId)}/block`, {
+    method: 'PATCH',
+    body: JSON.stringify({ blocked, reason }),
+  });
+}
+
+export async function fetchCustomerOrdersByAdmin(customerId: string): Promise<Order[]> {
+  const res = await apiRequest<{ orders: Order[] }>(
+    `/api/admin/customers/${encodeURIComponent(customerId)}/orders`
+  );
+  return res.orders ?? [];
+}
+
+export async function toggleAdminReviewFeatured(
+  reviewId: string,
+  featured: boolean
+): Promise<{ review: AdminReview }> {
+  return apiRequest(`/api/admin/reviews/${encodeURIComponent(reviewId)}/feature`, {
+    method: 'PATCH',
+    body: JSON.stringify({ featured }),
   });
 }

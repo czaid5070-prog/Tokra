@@ -21,6 +21,7 @@ import {
   saveStaffPartner,
 } from '../../../lib/apiService';
 import { KhataPartnersSubTab } from './KhataPartnersSubTab';
+import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 
 interface KhataStaffBookTabProps {
   staffMembers: StaffPartner[];
@@ -51,13 +52,15 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [attendanceDate, setAttendanceDate] = useState(today);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
-  // Add / Edit Staff Modal
+  // Add / Edit Team Member (Staff or Partner) Modal (Pages 13-14)
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [memberRole, setMemberRole] = useState<'staff' | 'partner'>('staff');
   const [staffName, setStaffName] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffCycle, setStaffCycle] = useState<StaffPayCycle>('monthly');
   const [staffSalary, setStaffSalary] = useState('');
+  const [partnerSharePct, setPartnerSharePct] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
   const [staffErr, setStaffErr] = useState('');
 
@@ -204,33 +207,55 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     }
   };
 
-  const handleCreateStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const sal = Math.round(Number(staffSalary));
-    if (!staffName.trim() || !Number.isFinite(sal) || sal <= 0) {
-      setStaffErr('Enter a name and positive salary amount.');
+  const handleCreateStaff = async () => {
+    if (!staffName.trim()) {
+      setStaffErr('Full name is required.');
       return;
     }
     setSavingStaff(true);
     setStaffErr('');
     try {
-      await saveStaffPartner({
-        id: editingStaffId || undefined,
-        personName: staffName.trim(),
-        role: 'staff',
-        payType: 'fixed_salary',
-        sharePercentOrSalary: sal,
-        payCycle: staffCycle,
-        phone: staffPhone.trim(),
-      });
+      if (memberRole === 'partner' && !editingStaffId) {
+        const share = Number(partnerSharePct);
+        if (!Number.isFinite(share) || share <= 0 || share > 100) {
+          setStaffErr('Enter a valid profit share percentage (1–100%).');
+          setSavingStaff(false);
+          return;
+        }
+        await saveStaffPartner({
+          personName: staffName.trim(),
+          role: 'partner',
+          payType: 'profit_share',
+          sharePercentOrSalary: share,
+          phone: staffPhone.trim(),
+        });
+        setSubTab('partners');
+      } else {
+        const sal = Math.round(Number(staffSalary));
+        if (!Number.isFinite(sal) || sal <= 0) {
+          setStaffErr('Enter a name and positive salary amount.');
+          setSavingStaff(false);
+          return;
+        }
+        await saveStaffPartner({
+          id: editingStaffId || undefined,
+          personName: staffName.trim(),
+          role: 'staff',
+          payType: 'fixed_salary',
+          sharePercentOrSalary: sal,
+          payCycle: staffCycle,
+          phone: staffPhone.trim(),
+        });
+      }
       setEditingStaffId(null);
       setStaffName('');
       setStaffPhone('');
       setStaffSalary('');
+      setPartnerSharePct('');
       setShowAddStaff(false);
       await onRefresh();
     } catch (err) {
-      setStaffErr(err instanceof Error ? err.message : 'Failed to save staff member.');
+      setStaffErr(err instanceof Error ? err.message : 'Failed to save team member.');
     } finally {
       setSavingStaff(false);
     }
@@ -246,8 +271,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setActionErr('');
   };
 
-  const handleSaveAction = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveAction = async () => {
     if (!modalMode || !activeMember) return;
     const amt = Math.round(Number(amtInput));
     if (!Number.isFinite(amt) || amt <= 0) {
@@ -662,50 +686,107 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         </div>
       )}
 
-      {/* Add / Edit Staff Modal */}
-      {showAddStaff && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
-          <form
-            onSubmit={handleCreateStaff}
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h4 className="text-base font-extrabold text-slate-900">
-                {editingStaffId ? 'Edit Staff / Rider' : 'Add Staff / Rider'}
-              </h4>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingStaffId(null);
-                  setShowAddStaff(false);
-                }}
-                className="rounded-lg p-2 text-slate-400 hover:bg-gray-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* Add / Edit Team Member / Partner Flat Bottom Sheet (Pages 13-14) */}
+      <FlatBottomSheet
+        open={showAddStaff}
+        title={editingStaffId ? 'Edit Team Member' : 'Add Team Member / Partner'}
+        onClose={() => {
+          setEditingStaffId(null);
+          setShowAddStaff(false);
+        }}
+        onSubmit={handleCreateStaff}
+        submitLabel={
+          editingStaffId
+            ? 'Save Changes'
+            : memberRole === 'partner'
+            ? 'Add Partner'
+            : 'Add Staff Member'
+        }
+        saving={savingStaff}
+      >
+        <div className="space-y-4">
+          {staffErr && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {staffErr}
             </div>
-            {staffErr && (
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#DC2626]">{staffErr}</div>
-            )}
+          )}
+
+          {!editingStaffId && (
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Role Type
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMemberRole('staff')}
+                  className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                    memberRole === 'staff'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
+                >
+                  Staff / Employee
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemberRole('partner')}
+                  className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                    memberRole === 'partner'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
+                >
+                  Partner (Shareholder)
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Full Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={staffName}
+              onChange={(e) => setStaffName(e.target.value)}
+              placeholder={
+                memberRole === 'partner' ? 'e.g. Tariq Mahmood' : 'e.g. Bilal Rider / Shop Helper'
+              }
+              className="flat-input"
+            />
+          </div>
+
+          {memberRole === 'partner' && !editingStaffId ? (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Profit Share (%) *
+              </label>
               <input
-                type="text"
+                type="number"
+                inputMode="decimal"
+                min={1}
+                max={100}
+                step="any"
                 required
-                value={staffName}
-                onChange={(e) => setStaffName(e.target.value)}
-                placeholder="e.g. Bilal Rider / Shop Helper"
-                className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm"
+                value={partnerSharePct}
+                onChange={(e) => setPartnerSharePct(e.target.value)}
+                placeholder="e.g. 20"
+                className="flat-input tabular-nums"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Pay Cycle</label>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Payment Cycle
+                </label>
                 <select
                   value={staffCycle}
                   onChange={(e) => setStaffCycle(e.target.value as StaffPayCycle)}
-                  className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm"
+                  className="flat-input"
                 >
                   <option value="monthly">Monthly</option>
                   <option value="weekly">Weekly</option>
@@ -713,8 +794,8 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Salary Rate (Rs)
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Salary Rate (Rs) *
                 </label>
                 <input
                   type="number"
@@ -724,127 +805,114 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                   value={staffSalary}
                   onChange={(e) => setStaffSalary(e.target.value)}
                   placeholder="25000"
-                  className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm tabular-nums"
+                  className="flat-input tabular-nums"
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Phone (Optional)
-              </label>
-              <input
-                type="tel"
-                value={staffPhone}
-                onChange={(e) => setStaffPhone(e.target.value)}
-                placeholder="03001234567"
-                className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm tabular-nums"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={savingStaff}
-              className="flex w-full min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#16A34A] py-2.5 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              {savingStaff ? 'Saving...' : editingStaffId ? 'Save Changes' : 'Add Staff Member'}
-            </button>
-          </form>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Phone (Optional)
+            </label>
+            <input
+              type="tel"
+              value={staffPhone}
+              onChange={(e) => setStaffPhone(e.target.value)}
+              placeholder="03001234567"
+              className="flat-input tabular-nums"
+            />
+          </div>
         </div>
-      )}
+      </FlatBottomSheet>
 
-      {/* Peshgi / Pay Salary Modal (Cash or Bank ONLY) */}
-      {modalMode && activeMember && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
-          <form
-            onSubmit={handleSaveAction}
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h4 className="text-base font-extrabold text-slate-900">
-                  {modalMode === 'peshgi' ? 'Give Staff Peshgi' : 'Pay Salary'} · {activeMember.personName}
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Deducts from {payMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} &amp; appears in Daily Activity
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalMode(null)}
-                className="rounded-lg p-2 text-slate-400 hover:bg-gray-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* Peshgi / Pay Salary Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(modalMode && activeMember)}
+        title={
+          modalMode === 'peshgi'
+            ? `Give Advance · ${activeMember?.personName ?? ''}`
+            : `Pay Salary · ${activeMember?.personName ?? ''}`
+        }
+        subtitle={`Deducts from ${payMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} & syncs to Daily Khata`}
+        onClose={() => setModalMode(null)}
+        onSubmit={handleSaveAction}
+        submitLabel="Save Entry"
+        saving={savingAction}
+      >
+        <div className="space-y-4">
+          {actionErr && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {actionErr}
             </div>
+          )}
 
-            {actionErr && (
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#DC2626]">{actionErr}</div>
-            )}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              {modalMode === 'peshgi' ? 'Advance Amount (Rs) *' : 'Gross Salary Amount (Rs) *'}
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              autoFocus
+              value={amtInput}
+              onChange={(e) => setAmtInput(e.target.value)}
+              placeholder="0"
+              className="flat-input text-2xl font-extrabold tabular-nums"
+            />
+          </div>
 
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              Paid From
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {PAYMENT_MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setPayMode(m.value)}
+                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    payMode === m.value
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                {modalMode === 'peshgi' ? 'Peshgi Advance Amount (Rs)' : 'Gross Salary Amount (Rs)'}
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Date
               </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                required
-                autoFocus
-                value={amtInput}
-                onChange={(e) => setAmtInput(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-2xl font-extrabold tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-600 mb-1.5">Account / Mode</p>
-              <div className="grid grid-cols-2 gap-2">
-                {PAYMENT_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setPayMode(m.value)}
-                    className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-bold ${
-                      payMode === m.value
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-gray-100 text-slate-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="date"
                 value={actionDate}
                 onChange={(e) => setActionDate(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm"
+                className="flat-input"
               />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Note (Optional)
+              </label>
               <input
                 type="text"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="Note (optional)"
-                className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm"
+                placeholder="Optional note..."
+                className="flat-input"
               />
             </div>
-
-            <button
-              type="submit"
-              disabled={savingAction}
-              className="w-full min-h-[44px] rounded-lg bg-[#16A34A] py-2.5 text-sm font-extrabold text-white hover:bg-green-700 disabled:opacity-60"
-            >
-              {savingAction ? 'Saving...' : 'Save Entry'}
-            </button>
-          </form>
+          </div>
         </div>
-      )}
+      </FlatBottomSheet>
     </div>
   );
 };

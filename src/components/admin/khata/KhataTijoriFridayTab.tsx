@@ -34,6 +34,7 @@ import {
   settleFridayHisab,
 } from '../../../lib/apiService';
 import { KhataFridayReportModal } from './KhataFridayReportModal';
+import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 
 interface KhataTijoriFridayTabProps {
   workspace: TijoriWorkspaceSnapshot | null;
@@ -172,8 +173,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
     }
   };
 
-  const handleSaveCapital = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveCapital = async () => {
     if (!capitalModal) return;
     const amt = Math.round(Number(capAmt));
     if (!Number.isFinite(amt) || amt <= 0) {
@@ -209,8 +209,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
     }
   };
 
-  const handleSaveTransfer = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveTransfer = async () => {
     const amt = Math.round(Number(transferAmt));
     if (!Number.isFinite(amt) || amt <= 0) {
       setTransferErr('Enter a valid positive amount.');
@@ -235,8 +234,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
     }
   };
 
-  const handleGiveSadqah = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGiveSadqah = async () => {
     const amt = Math.round(Number(sadqahAmt));
     if (!Number.isFinite(amt) || amt <= 0) {
       setSadqahErr('Enter a valid positive amount.');
@@ -1069,384 +1067,326 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       </section>
 
       {/* ================================================================= */}
-      {/* MODAL: GIVE / DISTRIBUTE SADQAH (CASH OR BANK)                    */}
+      {/* FLAT SHEET: GIVE / DISTRIBUTE SADQAH (Page 17)                    */}
       {/* ================================================================= */}
-      {showSadqahModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Give / Distribute Sadqah"
-        >
-          <form
-            onSubmit={handleGiveSadqah}
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h4 className="text-base font-extrabold text-slate-900">
-                  Give / Distribute Sadqah
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Available Allah&apos;s Share Balance: <strong>{formatRs(allahFundBalance)}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSadqahModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-gray-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      <FlatBottomSheet
+        open={showSadqahModal}
+        title="Give / Distribute Sadqah"
+        subtitle={`Available Allah's Share Balance: ${formatRs(allahFundBalance)}`}
+        onClose={() => setShowSadqahModal(false)}
+        onSubmit={handleGiveSadqah}
+        submitLabel="Confirm Sadqah Distribution"
+        saving={sadqahSaving}
+        disabled={allahFundBalance <= 0}
+      >
+        <div className="space-y-4">
+          {sadqahErr && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {sadqahErr}
             </div>
+          )}
 
-            {sadqahErr && (
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-[#DC2626]">
-                {sadqahErr}
-              </div>
-            )}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Amount (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={Math.max(1, allahFundBalance)}
+              required
+              autoFocus
+              value={sadqahAmt}
+              onChange={(e) => setSadqahAmt(e.target.value)}
+              placeholder="0"
+              className="flat-input text-2xl font-extrabold tabular-nums"
+            />
+          </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Amount (Rs) *</label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={Math.max(1, allahFundBalance)}
-                required
-                autoFocus
-                value={sadqahAmt}
-                onChange={(e) => setSadqahAmt(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-2xl font-extrabold tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <p className="text-xs font-bold text-slate-700 mb-1.5">Pay Out From Account</p>
-              <div className="grid grid-cols-2 gap-2">
-                {PAYMENT_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setSadqahMode(m.value)}
-                    className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-bold ${
-                      sadqahMode === m.value
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-gray-100 text-slate-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                Deducts from Allah&apos;s Share Fund &amp; {sadqahMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'}. Does not count as an operating expense.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Date</label>
-                <input
-                  type="date"
-                  value={sadqahDate}
-                  onChange={(e) => setSadqahDate(e.target.value)}
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Recipient / Note</label>
-                <input
-                  type="text"
-                  value={sadqahNote}
-                  onChange={(e) => setSadqahNote(e.target.value)}
-                  placeholder="e.g., Ration pack, Mosque"
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={sadqahSaving || allahFundBalance <= 0}
-              className="w-full min-h-[44px] rounded-lg bg-[#16A34A] py-2.5 text-sm font-extrabold text-white hover:bg-green-700 disabled:opacity-50"
-            >
-              {sadqahSaving ? 'Saving...' : 'Confirm Sadqah Distribution'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* MODAL: INVESTMENT / CAPITAL TRANSACTION (STRICTLY BANK-ONLY)      */}
-      {/* ================================================================= */}
-      {capitalModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Investment Capital Action"
-        >
-          <form
-            onSubmit={handleSaveCapital}
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h4 className="text-base font-extrabold text-slate-900">
-                  {capitalModal === 'in'
-                    ? 'Add Fresh Investment (Bank Only)'
-                    : capitalModal === 'reinvest'
-                    ? 'Reinvest Profit into Capital'
-                    : capitalModal === 'purchase'
-                    ? 'Buy / Spend from Investment (Bank Only)'
-                    : 'Withdraw from Investment (Bank Only)'}
-                </h4>
-                <p className="text-xs text-slate-500">
-                  {capitalModal === 'in'
-                    ? 'Adds to Invested Capital & Business Bank Balance.'
-                    : capitalModal === 'reinvest'
-                    ? 'Moves profit share into Invested Capital with zero double-counting.'
-                    : capitalModal === 'purchase'
-                    ? 'Deducts from Invested Capital & Bank Balance. Never mixes with daily expenses or profit.'
-                    : `Withdraws strictly from Bank Balance (Available Bank: ${formatRs(bankBalance)}).`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCapitalModal(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-gray-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {capErr && (
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-[#DC2626]">
-                {capErr}
-              </div>
-            )}
-
-            {capitalModal === 'purchase' ? (
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Item / Asset Purchased *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={capTitle}
-                  onChange={(e) => setCapTitle(e.target.value)}
-                  placeholder="e.g., Weighing Scale, Shop Freezer, Delivery Crates"
-                  className="w-full rounded-lg border border-gray-200 px-3.5 py-2.5 text-sm font-medium focus:border-[#16A34A] focus:outline-none"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Owner / Partner
-                </label>
-                <select
-                  value={capPersonId}
-                  onChange={(e) => setCapPersonId(e.target.value)}
-                  className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm font-semibold"
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              Pay Out From Account
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {PAYMENT_MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setSadqahMode(m.value)}
+                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    sadqahMode === m.value
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
                 >
-                  {equityPeople.map((p) => (
-                    <option key={p.personId} value={p.personId}>
-                      {p.personName}
-                      {capitalModal === 'reinvest'
-                        ? ` (Running Bal: ${formatRs(p.runningBal)})`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-gray-400">
+              Deducts from Allah&apos;s Share Fund &amp; {sadqahMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'}. Does not count as an operating expense.
+            </p>
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Amount (Rs) *</label>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Date
+              </label>
               <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                required
-                autoFocus={capitalModal !== 'purchase'}
-                value={capAmt}
-                onChange={(e) => setCapAmt(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-2xl font-extrabold tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
+                type="date"
+                value={sadqahDate}
+                onChange={(e) => setSadqahDate(e.target.value)}
+                className="flat-input"
               />
             </div>
-
-            {/* Locked Bank-Only Indicator (Zero Cash Option) */}
-            {capitalModal !== 'reinvest' && (
-              <div className="flex items-center justify-between rounded-lg bg-blue-50/70 px-3.5 py-2.5 text-xs">
-                <div className="flex items-center gap-2 font-bold text-blue-800">
-                  <Landmark className="h-4 w-4 shrink-0" />
-                  <span>Account: Business Bank Account Only</span>
-                </div>
-                <span className="font-extrabold text-blue-900 tabular-nums">
-                  {formatRs(bankBalance)}
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Date</label>
-                <input
-                  type="date"
-                  value={capDate}
-                  onChange={(e) => setCapDate(e.target.value)}
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Note</label>
-                <input
-                  type="text"
-                  value={capNote}
-                  onChange={(e) => setCapNote(e.target.value)}
-                  placeholder="Optional details..."
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Recipient / Note
+              </label>
+              <input
+                type="text"
+                value={sadqahNote}
+                onChange={(e) => setSadqahNote(e.target.value)}
+                placeholder="e.g., Ration pack, Mosque"
+                className="flat-input"
+              />
             </div>
-
-            {capitalModal === 'purchase' && (
-              <div>
-                <label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-gray-50 cursor-pointer">
-                  <Camera className="h-4 w-4 text-slate-500" />
-                  {capReceipt ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handleCapitalReceiptUpload}
-                    className="hidden"
-                  />
-                </label>
-                {capReceipt && (
-                  <div className="mt-2 flex items-center gap-3">
-                    <img
-                      src={capReceipt}
-                      alt="Capital receipt preview"
-                      className="h-12 w-12 rounded border border-gray-200 object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCapReceipt('')}
-                      className="text-xs font-semibold text-[#DC2626] hover:underline"
-                    >
-                      Remove Photo
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={capSaving}
-              className={`w-full min-h-[44px] rounded-lg py-2.5 text-sm font-extrabold text-white disabled:opacity-60 ${
-                capitalModal === 'out'
-                  ? 'bg-[#DC2626] hover:bg-red-700'
-                  : capitalModal === 'purchase'
-                  ? 'bg-slate-900 hover:bg-slate-800'
-                  : 'bg-[#16A34A] hover:bg-green-700'
-              }`}
-            >
-              {capSaving
-                ? 'Saving...'
-                : capitalModal === 'in'
-                ? 'Save Fresh Investment'
-                : capitalModal === 'reinvest'
-                ? 'Confirm Profit Reinvestment'
-                : capitalModal === 'purchase'
-                ? 'Save Investment Purchase'
-                : 'Confirm Capital Withdrawal'}
-            </button>
-          </form>
+          </div>
         </div>
-      )}
+      </FlatBottomSheet>
 
       {/* ================================================================= */}
-      {/* MODAL: CASH -> BANK TRANSFER                                      */}
+      {/* FLAT SHEET: INVESTMENT / CAPITAL TRANSACTION (Pages 18-21)        */}
       {/* ================================================================= */}
-      {showTransferModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Cash to Bank Transfer"
-        >
-          <form
-            onSubmit={handleSaveTransfer}
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h4 className="text-base font-extrabold text-slate-900">Cash → Bank Transfer</h4>
-                <p className="text-xs text-slate-500">
-                  Moves physical Cash in Hand into your Business Bank Account.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowTransferModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-gray-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      <FlatBottomSheet
+        open={Boolean(capitalModal)}
+        title={
+          capitalModal === 'in'
+            ? 'Add Fresh Investment'
+            : capitalModal === 'reinvest'
+            ? 'Reinvest Profit'
+            : capitalModal === 'purchase'
+            ? 'Buy / Spend from Investment'
+            : 'Withdraw from Investment'
+        }
+        subtitle={
+          capitalModal === 'in'
+            ? 'Bank-only: Adds to Invested Capital & Business Bank Balance.'
+            : capitalModal === 'reinvest'
+            ? 'Moves profit share into Invested Capital with zero double-counting.'
+            : capitalModal === 'purchase'
+            ? 'Bank-only: Deducts from Invested Capital & Bank Balance. Never mixes with daily expenses.'
+            : `Bank-only withdrawal (Available Bank: ${formatRs(bankBalance)}).`
+        }
+        onClose={() => setCapitalModal(null)}
+        onSubmit={handleSaveCapital}
+        submitLabel={
+          capitalModal === 'in'
+            ? 'Save Fresh Investment'
+            : capitalModal === 'reinvest'
+            ? 'Confirm Profit Reinvestment'
+            : capitalModal === 'purchase'
+            ? 'Save Investment Purchase'
+            : 'Confirm Capital Withdrawal'
+        }
+        submitTone={capitalModal === 'out' ? 'crimson' : 'green'}
+        saving={capSaving}
+      >
+        <div className="space-y-4">
+          {capErr && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {capErr}
             </div>
-            {transferErr && (
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
-                {transferErr}
-              </div>
-            )}
+          )}
+
+          {capitalModal === 'purchase' ? (
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Amount (Rs)</label>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Item / Asset Purchased *
+              </label>
               <input
-                type="number"
-                inputMode="numeric"
-                min={1}
+                type="text"
                 required
-                autoFocus
-                value={transferAmt}
-                onChange={(e) => setTransferAmt(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-2xl font-extrabold tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
+                value={capTitle}
+                onChange={(e) => setCapTitle(e.target.value)}
+                placeholder="e.g., Weighing Scale, Shop Freezer, Delivery Crates"
+                className="flat-input"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+          ) : (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Owner / Partner
+              </label>
+              <select
+                value={capPersonId}
+                onChange={(e) => setCapPersonId(e.target.value)}
+                className="flat-input font-semibold"
+              >
+                {equityPeople.map((p) => (
+                  <option key={p.personId} value={p.personId}>
+                    {p.personName}
+                    {capitalModal === 'reinvest'
+                      ? ` (Running Bal: ${formatRs(p.runningBal)})`
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Amount (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              autoFocus={capitalModal !== 'purchase'}
+              value={capAmt}
+              onChange={(e) => setCapAmt(e.target.value)}
+              placeholder="0"
+              className="flat-input text-2xl font-extrabold tabular-nums"
+            />
+          </div>
+
+          {capitalModal !== 'reinvest' && (
+            <div className="flex items-center justify-between border-y border-[#E5E7EB] py-2.5 text-xs">
+              <div className="flex items-center gap-2 font-bold text-[#0D6E3E]">
+                <Landmark className="h-4 w-4 shrink-0" />
+                <span>Business Bank Account Only</span>
+              </div>
+              <span className="font-extrabold text-gray-900 tabular-nums">
+                {formatRs(bankBalance)}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Date
+              </label>
+              <input
+                type="date"
+                value={capDate}
+                onChange={(e) => setCapDate(e.target.value)}
+                className="flat-input"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Note
+              </label>
+              <input
+                type="text"
+                value={capNote}
+                onChange={(e) => setCapNote(e.target.value)}
+                placeholder="Optional details..."
+                className="flat-input"
+              />
+            </div>
+          </div>
+
+          {capitalModal === 'purchase' && (
+            <div>
+              <label className="inline-flex items-center gap-2 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] hover:bg-[#E8F5EE]/40 cursor-pointer">
+                <Camera className="h-4 w-4" />
+                {capReceipt ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleCapitalReceiptUpload}
+                  className="hidden"
+                />
+              </label>
+              {capReceipt && (
+                <div className="mt-2 flex items-center gap-3">
+                  <img
+                    src={capReceipt}
+                    alt="Capital receipt preview"
+                    className="h-12 w-12 rounded-lg border border-[#E5E7EB] object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCapReceipt('')}
+                    className="text-xs font-semibold text-[#C62828] hover:underline"
+                  >
+                    Remove Photo
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </FlatBottomSheet>
+
+      {/* ================================================================= */}
+      {/* FLAT SHEET: CASH -> BANK TRANSFER                                 */}
+      {/* ================================================================= */}
+      <FlatBottomSheet
+        open={showTransferModal}
+        title="Cash ↔ Bank Transfer"
+        subtitle="Moves physical Cash in Hand into your Business Bank Account."
+        onClose={() => setShowTransferModal(false)}
+        onSubmit={handleSaveTransfer}
+        submitLabel="Transfer Cash to Bank"
+        saving={transferSaving}
+      >
+        <div className="space-y-4">
+          {transferErr && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {transferErr}
+            </div>
+          )}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Amount (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              autoFocus
+              value={transferAmt}
+              onChange={(e) => setTransferAmt(e.target.value)}
+              placeholder="0"
+              className="flat-input text-2xl font-extrabold tabular-nums"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Date
+              </label>
               <input
                 type="date"
                 value={transferDate}
                 onChange={(e) => setTransferDate(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs font-semibold"
+                className="flat-input"
               />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Note
+              </label>
               <input
                 type="text"
                 value={transferNote}
                 onChange={(e) => setTransferNote(e.target.value)}
-                placeholder="Note (optional)"
-                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-xs"
+                placeholder="Optional note..."
+                className="flat-input"
               />
             </div>
-            <button
-              type="submit"
-              disabled={transferSaving}
-              className="w-full min-h-[44px] rounded-lg bg-slate-900 py-2.5 text-sm font-extrabold text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {transferSaving ? 'Transferring...' : 'Transfer Cash to Bank'}
-            </button>
-          </form>
+          </div>
         </div>
-      )}
+      </FlatBottomSheet>
 
       {/* Fullscreen Receipt Lightbox */}
       {zoomReceipt && (

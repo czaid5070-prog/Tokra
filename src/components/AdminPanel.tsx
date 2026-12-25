@@ -37,6 +37,9 @@ const AdminReviews = lazy(() =>
 const AdminCustomersSettings = lazy(() =>
   import('./admin/AdminCustomersSettings').then((m) => ({ default: m.AdminCustomersSettings }))
 );
+const AdminCustomers = lazy(() =>
+  import('./admin/AdminCustomers').then((m) => ({ default: m.AdminCustomers }))
+);
 const AdminWatchdog = lazy(() =>
   import('./admin/AdminWatchdog').then((m) => ({ default: m.AdminWatchdog }))
 );
@@ -48,11 +51,14 @@ export type AdminTab =
   | 'reports'
   | 'riders'
   | 'reviews'
+  | 'customers'
   | 'watchdog'
   | 'settings';
 
 interface AdminPanelProps {
   activeTab: AdminTab;
+  onSelectTab?: (tab: AdminTab) => void;
+  refreshNonce?: number;
   products: Product[];
   settings: BusinessSettings;
   onRefreshPublic: () => Promise<void>;
@@ -85,6 +91,8 @@ const TabLoadingFallback: React.FC = () => (
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   activeTab,
+  onSelectTab,
+  refreshNonce = 0,
   products,
   settings,
   onRefreshPublic,
@@ -107,6 +115,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
   const [yesterdayKey, setYesterdayKey] = useState<string>(() => getYesterdayDateKey());
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [khataSubTab, setKhataSubTab] = useState<'parties' | 'daily' | 'team' | 'tijori'>('parties');
 
   // Initial recovery codes copy state
   const [copiedInitCodes, setCopiedInitCodes] = useState(false);
@@ -323,43 +332,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const ADMIN_TAB_TITLES: Record<AdminTab, string> = {
-    orders: 'Orders',
-    items: 'Items',
-    expenses: 'Khata Book',
-    reports: 'Sales & Profit',
-    riders: 'Riders',
-    reviews: 'Customer Reviews',
-    watchdog: 'Site Health & Security',
-    settings: 'Settings',
-  };
+  useEffect(() => {
+    if (refreshNonce > 0 && role === 'admin') {
+      void loadInitialOrdersAndRiders();
+    }
+  }, [refreshNonce, role, loadInitialOrdersAndRiders]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pb-3 mb-2 border-b border-gray-100">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="/tokra-icon.png"
-            alt={settings.businessNameEn || 'Tokra'}
-            width={34}
-            height={34}
-            className="w-8 h-8 object-contain shrink-0 select-none"
-          />
-          <div className="min-w-0">
-            <p className="text-sm sm:text-base font-extrabold text-gray-900 tracking-tight leading-none truncate">
-              {settings.businessNameEn || 'Tokra'} Admin
-            </p>
-            <p className="text-[11px] font-medium text-gray-500 mt-0.5 leading-none">
-              {ADMIN_TAB_TITLES[activeTab]}
-            </p>
-          </div>
-        </div>
-      </div>
-
+    <div className="w-full max-w-4xl mx-auto">
       {panelError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mb-3 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-red-700"
+          className="mx-4 sm:mx-6 mb-3 rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#C62828]"
         >
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -369,7 +353,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             type="button"
             onClick={() => setPanelError(null)}
             aria-label="Dismiss error"
-            className="p-1 rounded-lg hover:bg-red-100"
+            className="p-1 rounded hover:bg-red-100"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -392,17 +376,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <AdminProducts products={products} onRefresh={onRefreshPublic} />
         )}
 
-        {activeTab === 'expenses' && <KhataBook />}
-
-        {activeTab === 'reports' && <AdminSalesProfit />}
-
-        {activeTab === 'riders' && (
-          <AdminRiders riders={riders} onRefresh={reloadRiders} />
+        {activeTab === 'expenses' && (
+          <KhataBook
+            key={refreshNonce > 0 ? `khata-${refreshNonce}` : 'khata'}
+            initialSubTab={khataSubTab}
+          />
         )}
 
-        {activeTab === 'reviews' && <AdminReviews />}
+        {activeTab === 'reports' && (
+          <AdminSalesProfit
+            refreshNonce={refreshNonce}
+            onOpenTijori={
+              onSelectTab
+                ? () => {
+                    setKhataSubTab('tijori');
+                    onSelectTab('expenses');
+                  }
+                : undefined
+            }
+          />
+        )}
 
-        {activeTab === 'watchdog' && <AdminWatchdog />}
+        {activeTab === 'riders' && (
+          <AdminRiders
+            riders={riders}
+            orders={orders}
+            refreshNonce={refreshNonce}
+            onRefresh={async () => {
+              await reloadRiders();
+              await loadInitialOrdersAndRiders();
+            }}
+            onOpenOrders={onSelectTab ? () => onSelectTab('orders') : undefined}
+          />
+        )}
+
+        {activeTab === 'reviews' && <AdminReviews refreshNonce={refreshNonce} />}
+
+        {activeTab === 'customers' && <AdminCustomers refreshNonce={refreshNonce} />}
+
+        {activeTab === 'watchdog' && (
+          <AdminWatchdog
+            refreshNonce={refreshNonce}
+            onOpenSettings={onSelectTab ? () => onSelectTab('settings') : undefined}
+          />
+        )}
 
         {activeTab === 'settings' && (
           <AdminCustomersSettings

@@ -1,18 +1,23 @@
-// v5 - Flat modern 2-day "Your Orders" timeline with hairline dividers and English + Urdu product names
+// Pages 3 & 4 - 100% Flat "Your Orders" (My Orders | Track Order) with 5-Step Live Timeline & Order Cancellation Request
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Banknote,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
   CreditCard,
+  Hash,
   Lock,
   MapPin,
+  Phone,
   RotateCcw,
-  Search,
   ShoppingBag,
   Sprout,
+  Target,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -21,6 +26,7 @@ import {
   changeCustomerPassword,
   fetchCustomerOrders,
   fetchOrderById,
+  requestOrderCancellation,
   trackOrderByNumberAndPhone,
 } from '../lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
@@ -47,10 +53,10 @@ interface OrderHistoryPageProps {
 
 const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
   pending: 'bg-amber-50 text-amber-800',
-  confirmed: 'bg-sky-50 text-sky-800',
-  delivered: 'bg-emerald-50 text-[#1B7F4B]',
-  failed: 'bg-red-50 text-red-700',
-  cancelled: 'bg-red-50 text-red-700',
+  confirmed: 'bg-[#E8F5EE] text-[#0D6E3E]',
+  delivered: 'bg-[#E8F5EE] text-[#0D6E3E]',
+  failed: 'bg-red-50 text-[#C62828]',
+  cancelled: 'bg-red-50 text-[#C62828]',
 };
 
 function formatDisplayOrderNumber(num: string): string {
@@ -82,9 +88,54 @@ function orderToLocalRecord(o: Order): LocalOrderRecord {
     isUrgent: o.isUrgent,
     urgentFee: o.urgentFee,
     status: o.status,
+    cancelRequested: Boolean(o.cancelRequested),
+    cancelReason: o.cancelReason || '',
     dateKey: o.dateKey,
     createdAtIso: typeof o.createdAt === 'string' ? o.createdAt : `${o.dateKey}T00:00:00.000Z`,
   };
+}
+
+function buildTimelineSteps(order: LocalOrderRecord & { riderId?: string; riderName?: string }) {
+  const st = order.status;
+  const hasRider = Boolean(order.riderId || order.riderName);
+  const isDelivered = st === 'delivered';
+  const isConfirmed = st === 'confirmed' || isDelivered;
+  const slotLabel = getDeliverySlotDisplayLabel(order.deliverySlot);
+
+  type StepState = 'done' | 'active' | 'pending';
+  const s1: StepState = 'done';
+  const s2: StepState = isConfirmed ? 'done' : 'active';
+  const s3: StepState = isDelivered ? 'done' : isConfirmed ? (hasRider ? 'done' : 'active') : 'pending';
+  const s4: StepState = isDelivered ? 'done' : hasRider ? 'active' : 'pending';
+  const s5: StepState = isDelivered ? 'done' : 'pending';
+
+  return [
+    {
+      label: 'Order Placed',
+      sub: `${order.dateKey} · Received`,
+      state: s1,
+    },
+    {
+      label: 'Confirmed by Store',
+      sub: isConfirmed ? 'Approved' : 'Awaiting store confirmation',
+      state: s2,
+    },
+    {
+      label: 'Preparing / Packing',
+      sub: isConfirmed ? `In Progress · ${slotLabel}` : `Expected ${slotLabel}`,
+      state: s3,
+    },
+    {
+      label: 'Out with Rider',
+      sub: hasRider ? `Assigned to ${order.riderName || 'Tokra Rider'}` : `Expected ${slotLabel}`,
+      state: s4,
+    },
+    {
+      label: 'Delivered',
+      sub: isDelivered ? 'Completed' : 'Expected upon arrival',
+      state: s5,
+    },
+  ];
 }
 
 export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
@@ -95,13 +146,26 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
 }) => {
   const { role, user, updateSessionFromAuth } = useAuth();
   const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
+
+  const [activeTab, setActiveTab] = useState<'my_orders' | 'track_order'>('my_orders');
   const [serverOrders, setServerOrders] = useState<LocalOrderRecord[]>([]);
   const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
-  const [trackedOrders, setTrackedOrders] = useState<LocalOrderRecord[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+
+  // Track Order & Cancel Request state (Page 4)
   const [trackOrderNum, setTrackOrderNum] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
   const [trackBusy, setTrackBusy] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [activeTrackedOrder, setActiveTrackedOrder] = useState<
+    (LocalOrderRecord & { riderId?: string; riderName?: string }) | null
+  >(null);
+
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
+
   const [expandedPaymentIds, setExpandedPaymentIds] = useState<Record<string, boolean>>({});
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -163,13 +227,38 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const combinedOrders = useMemo(() => {
+    const map = new Map<string, LocalOrderRecord>();
+    for (const o of orderHistory) map.set(o.id, o);
+    for (const o of serverOrders) map.set(o.id, o);
+    if (activeTrackedOrder) {
+      const existing = map.get(activeTrackedOrder.id);
+      map.set(activeTrackedOrder.id, existing ? { ...existing, ...activeTrackedOrder } : activeTrackedOrder);
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      String(b.createdAtIso || b.dateKey).localeCompare(String(a.createdAtIso || a.dateKey))
+    );
+  }, [orderHistory, serverOrders, activeTrackedOrder]);
+
+  const recentOrders = useMemo(
+    () => combinedOrders.filter((o) => o.dateKey >= yesterdayKey || o.deliveryDate >= yesterdayKey),
+    [combinedOrders, yesterdayKey]
+  );
+  const olderArchivedOrders = useMemo(
+    () => combinedOrders.filter((o) => o.dateKey < yesterdayKey && o.deliveryDate < yesterdayKey),
+    [combinedOrders, yesterdayKey]
+  );
+  const displayedOrders = showArchived || recentOrders.length === 0 ? combinedOrders : recentOrders;
+
   const handleTrackOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setTrackError(null);
+    setCancelError(null);
+    setCancelSuccess(null);
     const numClean = trackOrderNum.trim();
     const phoneNorm = normalizePakistaniPhone(trackPhone);
     if (!numClean) {
-      setTrackError('Please enter your order number (e.g. TK-1223-0001).');
+      setTrackError('Please enter your order number (e.g. TK-1225-0001).');
       return;
     }
     if (!/^03\d{9}$/.test(phoneNorm)) {
@@ -179,8 +268,12 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     setTrackBusy(true);
     try {
       const res = await trackOrderByNumberAndPhone({ orderNumber: numClean, phone: phoneNorm });
-      const rec = orderToLocalRecord(res.order);
-      setTrackedOrders((prev) => [rec, ...prev.filter((o) => o.id !== rec.id)]);
+      const rec = {
+        ...orderToLocalRecord(res.order),
+        riderId: res.order.riderId,
+        riderName: res.order.riderName,
+      };
+      setActiveTrackedOrder(rec);
       setTrackPhone(phoneNorm);
     } catch (err) {
       setTrackError(err instanceof Error ? err.message : 'Order not found.');
@@ -189,22 +282,51 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     }
   };
 
-  // Combine tracked orders, local orders, and full customer history (including archived summaries beyond 2 days)
-  const combinedOrders = useMemo(() => {
-    const map = new Map<string, LocalOrderRecord>();
-    for (const o of orderHistory) {
-      map.set(o.id, o);
+  const openOrderInTracker = (ord: LocalOrderRecord) => {
+    setActiveTrackedOrder(ord);
+    setTrackOrderNum(ord.orderNumber.replace(/^#/, ''));
+    setTrackPhone(ord.customerPhone || '');
+    setCancelReason('');
+    setCancelError(null);
+    setCancelSuccess(null);
+    setActiveTab('track_order');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitCancelRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTrackedOrder) return;
+    setCancelError(null);
+    setCancelSuccess(null);
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 3) {
+      setCancelError('Please provide a valid reason for cancellation.');
+      return;
     }
-    for (const o of serverOrders) {
-      map.set(o.id, o);
+    setCancelBusy(true);
+    try {
+      const res = await requestOrderCancellation({
+        orderId: activeTrackedOrder.id,
+        orderNumber: activeTrackedOrder.orderNumber,
+        phone: trackPhone || activeTrackedOrder.customerPhone,
+        reason: trimmed,
+      });
+      const updated = {
+        ...activeTrackedOrder,
+        ...(res.order ? orderToLocalRecord(res.order) : {}),
+        cancelRequested: true,
+        cancelReason: trimmed,
+      };
+      setActiveTrackedOrder(updated);
+      setServerOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setCancelReason('');
+      setCancelSuccess('Cancellation request submitted. Your order will remain pending until Admin reviews it.');
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Could not submit cancellation request.');
+    } finally {
+      setCancelBusy(false);
     }
-    for (const o of trackedOrders) {
-      map.set(o.id, o);
-    }
-    return Array.from(map.values()).sort((a, b) =>
-      String(b.createdAtIso || b.dateKey).localeCompare(String(a.createdAtIso || a.dateKey))
-    );
-  }, [orderHistory, serverOrders, trackedOrders]);
+  };
 
   const togglePaymentDetails = (orderId: string) => {
     setExpandedPaymentIds((prev) => ({
@@ -213,373 +335,585 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     }));
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(null);
+    if (newPassword.length < 8) {
+      setPwError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await changeCustomerPassword({ currentPassword, newPassword });
+      if (res.token && user) {
+        updateSessionFromAuth({ token: res.token, user });
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setPwSuccess('Password updated successfully.');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Failed to update password.');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
   return (
     <div
       data-testid="your-orders-page"
-      className="max-w-2xl mx-auto bg-white pt-4 pb-24 px-4 sm:px-6"
+      className="max-w-xl mx-auto bg-white pt-4 pb-24 px-4 sm:px-6 space-y-5"
     >
-      {/* Clean Page Header */}
-      <div className="pb-4 border-b border-gray-100 space-y-1.5">
+      {/* Page Header */}
+      <div className="space-y-2">
         {onBackToShop && (
           <button
             type="button"
             onClick={onBackToShop}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B7F4B] hover:text-[#15663C]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D6E3E] hover:text-[#0A5A32]"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Shop</span>
           </button>
         )}
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">Your Orders</h1>
-          <span className="text-xs font-medium text-gray-500">Recent &amp; archived order history</span>
+        <div>
+          <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight">
+            {activeTab === 'my_orders' ? 'Your Orders' : 'Track Order'}
+          </h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+            {activeTab === 'my_orders'
+              ? 'Recent & archived order history'
+              : 'Track your live order status or view progress'}
+          </p>
         </div>
       </div>
 
-      {/* Guest & Quick Order Tracker (Order # + Phone Verification) */}
-      <form
-        onSubmit={handleTrackOrder}
-        className="py-4 border-b border-gray-100 space-y-2.5"
-        data-testid="guest-order-tracker"
-      >
-        <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-          <Search className="w-3.5 h-3.5 text-[#1B7F4B]" />
-          <span>Track an Order (Guest or Older Order)</span>
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
-          <input
-            type="text"
-            placeholder="Order # (e.g. TK-1223-0001)"
-            value={trackOrderNum}
-            onChange={(e) => setTrackOrderNum(e.target.value)}
-            className="min-h-[42px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-          />
-          <input
-            type="tel"
-            placeholder="Phone (e.g. 03001234567)"
-            value={trackPhone}
-            onChange={(e) => setTrackPhone(e.target.value)}
-            onBlur={() => {
-              const norm = normalizePakistaniPhone(trackPhone);
-              if (/^03\d{9}$/.test(norm)) setTrackPhone(norm);
-            }}
-            className="min-h-[42px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white px-3 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-          />
-          <button
-            type="submit"
-            disabled={trackBusy}
-            className="min-h-[42px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold transition disabled:opacity-60"
-          >
-            {trackBusy ? 'Searching...' : 'Track'}
-          </button>
-        </div>
-        {trackError && <p className="text-xs font-medium text-red-600">{trackError}</p>}
-      </form>
+      {/* Underline Tab Bar: My Orders | Track Order */}
+      <div className="grid grid-cols-2 border-b border-[#E5E7EB]">
+        <button
+          type="button"
+          onClick={() => setActiveTab('my_orders')}
+          className={`pb-3 text-sm font-bold text-center transition-colors border-b-2 -mb-px ${
+            activeTab === 'my_orders'
+              ? 'border-[#0D6E3E] text-[#0D6E3E]'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          My Orders
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('track_order')}
+          className={`pb-3 text-sm font-bold text-center transition-colors border-b-2 -mb-px ${
+            activeTab === 'track_order'
+              ? 'border-[#0D6E3E] text-[#0D6E3E]'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          Track Order
+        </button>
+      </div>
 
-      {ordersLoadError && (
-        <div role="alert" className="my-3 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700">
-          {ordersLoadError}
-        </div>
-      )}
+      {activeTab === 'my_orders' ? (
+        <div className="space-y-4">
+          {ordersLoadError && (
+            <div role="alert" className="py-2.5 px-3 rounded-lg bg-red-50 text-xs font-semibold text-[#C62828]">
+              {ordersLoadError}
+            </div>
+          )}
 
-      {combinedOrders.length === 0 ? (
-        <div className="py-16 text-center space-y-3">
-          <div className="w-14 h-14 rounded-full bg-gray-50 text-gray-300 flex items-center justify-center mx-auto">
-            <ShoppingBag className="w-7 h-7" />
-          </div>
-          <h2 className="text-base font-bold text-gray-900">No orders found yet</h2>
-          <p className="text-sm text-gray-500 max-w-xs mx-auto">
-            Orders you place will appear here, or use the tracker above with your order number and phone number.
-          </p>
-          {onBackToShop && (
-            <button
-              type="button"
-              onClick={onBackToShop}
-              className="mt-2 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition-colors"
-            >
-              <Sprout className="w-4 h-4" />
-              <span>Browse Fresh Produce</span>
-            </button>
+          {displayedOrders.length === 0 ? (
+            <div className="py-16 text-center space-y-3">
+              <div className="w-14 h-14 rounded-full bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center mx-auto">
+                <ShoppingBag className="w-7 h-7" />
+              </div>
+              <h2 className="text-base font-bold text-gray-900">No orders found yet</h2>
+              <p className="text-sm text-gray-500 max-w-xs mx-auto">
+                Orders you place will appear here, or switch to Track Order to look up a guest order.
+              </p>
+              {onBackToShop && (
+                <button
+                  type="button"
+                  onClick={onBackToShop}
+                  className="mt-2 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#0D6E3E] text-white text-sm font-bold hover:bg-[#0A5A32] transition-colors"
+                >
+                  <Sprout className="w-4 h-4" />
+                  <span>Browse Fresh Produce</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#E5E7EB]">
+              {displayedOrders.map((ord) => {
+                const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
+                const isPaymentExpanded = Boolean(expandedPaymentIds[ord.id]);
+                const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod);
+                const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
+                const dayBadge =
+                  ord.dateKey === todayKey
+                    ? 'Today'
+                    : ord.dateKey === yesterdayKey
+                    ? 'Yesterday'
+                    : '';
+                const canRequestCancel =
+                  (ord.status === 'pending' || ord.status === 'confirmed') && !ord.cancelRequested;
+
+                return (
+                  <article key={ord.id} className="py-5 first:pt-2 space-y-3.5">
+                    {/* Header row */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base font-extrabold text-gray-950 font-mono">
+                            {formatDisplayOrderNumber(ord.orderNumber)}
+                          </span>
+                          {dayBadge && (
+                            <span className="text-xs font-medium text-gray-400">{dayBadge}</span>
+                          )}
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                              ord.cancelRequested
+                                ? 'bg-red-50 text-[#C62828]'
+                                : STATUS_BADGE_STYLES[ord.status] ?? 'bg-gray-100 text-gray-700'
+                            }`}
+                          >
+                            {ord.cancelRequested ? 'Cancel Requested' : getOrderStatusLabel(ord.status)}
+                          </span>
+                          {ord.isUrgent && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#C62828]">
+                              <Zap className="w-3 h-3" />
+                              Urgent
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-xs text-gray-500 flex flex-wrap items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                          <span>{ord.deliveryDate || ord.dateKey}</span>
+                          <span>·</span>
+                          <span>{getDeliverySlotDisplayLabel(ord.deliverySlot)}</span>
+                        </div>
+
+                        {(houseAddress || (ord.lat != null && ord.lng != null)) && (
+                          <div className="text-xs text-gray-500 flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                            <span className="truncate max-w-[280px] sm:max-w-[400px]">
+                              {houseAddress || 'GPS Pin Location'}
+                              {landmark ? ` (${landmark})` : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <span className="text-base font-extrabold text-gray-950 tabular-nums shrink-0">
+                        {formatRs(ord.total)}
+                      </span>
+                    </div>
+
+                    {/* Zero-Dabba Itemized Rows */}
+                    <div className="border-t border-[#E5E7EB] pt-2.5 space-y-1.5">
+                      {ord.items.map((item, idx) => (
+                        <div
+                          key={`${item.productId}-${idx}`}
+                          className="flex items-center justify-between gap-2 text-xs sm:text-sm"
+                        >
+                          <span className="text-gray-800 font-medium min-w-0 truncate">
+                            {item.nameEn}{' '}
+                            <span className="text-gray-400 font-normal">
+                              ({formatQtyLabel(item.qty, item.unit)})
+                            </span>
+                          </span>
+                          <span className="font-semibold text-gray-950 tabular-nums shrink-0">
+                            {formatRs(item.lineTotal)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-xs text-gray-500 pt-1 border-t border-[#E5E7EB]">
+                      Subtotal {formatRs(ord.subtotal)} · Delivery{' '}
+                      {ord.deliveryFee === 0 ? 'Free' : formatRs(ord.deliveryFee)} · {methodLabel}
+                    </p>
+
+                    {ord.cancelRequested && ord.cancelReason && (
+                      <p className="border-l-2 border-[#C62828] pl-2.5 text-xs text-[#C62828]">
+                        Cancel requested: {ord.cancelReason}
+                      </p>
+                    )}
+
+                    {/* Action Row: Repeat Order | Request Cancel / Track */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          loadRepeatOrder(ord, products);
+                          onRepeatToCart();
+                        }}
+                        className="min-h-[38px] px-4 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Repeat Order</span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        {isOnline && (
+                          <button
+                            type="button"
+                            onClick={() => togglePaymentDetails(ord.id)}
+                            className="min-h-[38px] px-3 rounded-lg border border-[#E5E7EB] text-xs font-semibold text-gray-700 inline-flex items-center gap-1"
+                          >
+                            <CreditCard className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                            <span>Payment</span>
+                            {isPaymentExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        {canRequestCancel ? (
+                          <button
+                            type="button"
+                            onClick={() => openOrderInTracker(ord)}
+                            className="min-h-[38px] px-3.5 rounded-lg border border-[#C62828]/50 text-[#C62828] hover:bg-red-50 text-xs font-semibold transition-colors"
+                          >
+                            Request Cancel
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openOrderInTracker(ord)}
+                            className="min-h-[38px] px-3 rounded-lg border border-[#E5E7EB] text-xs font-semibold text-gray-600 hover:text-gray-900"
+                          >
+                            Track
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isOnline && isPaymentExpanded && (
+                      <div className="space-y-2 pt-1">
+                        <OnlinePaymentDetailsCard settings={settings} />
+                        <p className="text-xs text-amber-800">
+                          You can transfer online when the rider arrives at your doorstep.
+                        </p>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {olderArchivedOrders.length > 0 && (
+            <div className="pt-2 text-center border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className="py-3 text-xs sm:text-sm font-semibold text-[#0D6E3E] hover:text-[#0A5A32]"
+              >
+                {showArchived
+                  ? 'Hide Archived Orders'
+                  : `View Archived Orders (${olderArchivedOrders.length})`}
+              </button>
+            </div>
           )}
         </div>
       ) : (
-        <div className="divide-y divide-gray-100">
-          {combinedOrders.map((ord) => {
-            const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
-            const isPaymentExpanded = Boolean(expandedPaymentIds[ord.id]);
-            const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod);
-            const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
-            const dayBadge =
-              ord.dateKey === todayKey
-                ? 'Today'
-                : ord.dateKey === yesterdayKey
-                ? 'Yesterday'
-                : ord.dateKey;
+        /* Page 4: Track Order & Cancellation Request Tab */
+        <div className="space-y-6">
+          <form
+            onSubmit={handleTrackOrder}
+            className="space-y-4 pb-5 border-b border-[#E5E7EB]"
+            data-testid="guest-order-tracker"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+              Track Guest or Existing Order
+            </p>
 
-            return (
-              <article key={ord.id} className="py-6 space-y-3.5">
-                {/* Order header row */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-extrabold text-gray-900 font-mono">
-                        {formatDisplayOrderNumber(ord.orderNumber)}
+            <div>
+              <label htmlFor="track-order-num" className="block text-xs font-semibold text-gray-600 mb-1">
+                Order Number
+              </label>
+              <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E] pb-1.5">
+                <Hash className="w-4 h-4 text-gray-400 shrink-0" />
+                <input
+                  id="track-order-num"
+                  type="text"
+                  placeholder="e.g. TK-1225-0001"
+                  value={trackOrderNum}
+                  onChange={(e) => setTrackOrderNum(e.target.value)}
+                  className="w-full bg-transparent text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="track-order-phone" className="block text-xs font-semibold text-gray-600 mb-1">
+                Phone Number
+              </label>
+              <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E] pb-1.5">
+                <Phone className="w-4 h-4 text-gray-400 shrink-0" />
+                <input
+                  id="track-order-phone"
+                  type="tel"
+                  placeholder="e.g. 03257300909"
+                  value={trackPhone}
+                  onChange={(e) => setTrackPhone(e.target.value)}
+                  onBlur={() => {
+                    const norm = normalizePakistaniPhone(trackPhone);
+                    if (/^03\d{9}$/.test(norm)) setTrackPhone(norm);
+                  }}
+                  className="w-full bg-transparent text-sm tabular-nums text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {trackError && (
+              <p role="alert" className="text-xs font-medium text-[#C62828]">
+                {trackError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={trackBusy}
+              className="min-h-[42px] px-5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60"
+            >
+              <Target className="w-4 h-4" />
+              <span>{trackBusy ? 'Tracking...' : 'Track Order'}</span>
+            </button>
+          </form>
+
+          {activeTrackedOrder && (
+            <div className="space-y-5">
+              {/* Order Header */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-extrabold text-gray-950 font-mono">
+                    {formatDisplayOrderNumber(activeTrackedOrder.orderNumber)}
+                  </span>
+                  {activeTrackedOrder.dateKey === todayKey && (
+                    <span className="text-xs text-gray-400">· Today</span>
+                  )}
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      activeTrackedOrder.cancelRequested
+                        ? 'bg-red-50 text-[#C62828]'
+                        : activeTrackedOrder.status === 'pending'
+                        ? 'bg-amber-50 text-amber-800'
+                        : STATUS_BADGE_STYLES[activeTrackedOrder.status]
+                    }`}
+                  >
+                    {activeTrackedOrder.cancelRequested
+                      ? 'Cancel Requested'
+                      : activeTrackedOrder.status === 'pending'
+                      ? 'Pending Approval'
+                      : getOrderStatusLabel(activeTrackedOrder.status)}
+                  </span>
+                </div>
+                <span className="text-base font-extrabold text-gray-950 tabular-nums">
+                  {formatRs(activeTrackedOrder.total)}
+                </span>
+              </div>
+
+              {/* 5-Step Vertical Live Timeline (Page 4) */}
+              {activeTrackedOrder.status === 'cancelled' || activeTrackedOrder.status === 'failed' ? (
+                <div className="border-l-2 border-[#C62828] pl-3.5 py-1 text-xs text-[#C62828] font-medium">
+                  Order status: {getOrderStatusLabel(activeTrackedOrder.status)}
+                </div>
+              ) : (
+                <ol className="space-y-3.5 pl-1">
+                  {buildTimelineSteps(activeTrackedOrder).map((step, idx, arr) => (
+                    <li key={step.label} className="relative flex items-start gap-3">
+                      {idx < arr.length - 1 && (
+                        <span
+                          className={`absolute left-[9px] top-5 w-0.5 h-6 ${
+                            step.state === 'done' ? 'bg-[#0D6E3E]' : 'bg-gray-200'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={`relative z-10 mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                          step.state === 'done'
+                            ? 'bg-[#0D6E3E] text-white'
+                            : step.state === 'active'
+                            ? 'bg-amber-100 border-2 border-amber-500'
+                            : 'bg-white border-2 border-gray-200'
+                        }`}
+                      >
+                        {step.state === 'done' && <Check className="w-3 h-3 stroke-[3]" />}
+                        {step.state === 'active' && <span className="w-2 h-2 rounded-full bg-amber-500" />}
                       </span>
-                      <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md">
-                        {dayBadge}
-                      </span>
-                      {ord.isUrgent && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 px-2 py-0.5 text-[10px] font-bold">
-                          <Zap className="w-3 h-3" />
-                          <span>Urgent</span>
-                        </span>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-bold leading-snug ${
+                            step.state === 'pending' ? 'text-gray-400' : 'text-gray-950'
+                          }`}
+                        >
+                          {step.label}
+                        </p>
+                        <p className="text-xs text-gray-400">{step.sub}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {/* Meta Details */}
+              <div className="space-y-1.5 text-xs text-gray-600 pt-2 border-t border-[#E5E7EB]">
+                <p className="flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span>
+                    GPS Pin Location:{' '}
+                    <span className="text-gray-900 font-medium">
+                      {splitHouseAndLandmark(activeTrackedOrder.houseNo).houseAddress || 'Arifwala GPS Pin'}
+                    </span>
+                  </span>
+                </p>
+                <p className="flex items-start gap-2">
+                  <ShoppingBag className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
+                  <span>
+                    {activeTrackedOrder.items.length} Items:{' '}
+                    {activeTrackedOrder.items
+                      .map((i) => `${i.nameEn} (${formatQtyLabel(i.qty, i.unit)})`)
+                      .join(', ')}
+                  </span>
+                </p>
+                <p className="flex items-center gap-2">
+                  <Banknote className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span>
+                    {getPaymentMethodDisplayLabel(activeTrackedOrder.paymentMethod)}
+                    {!isOnlinePaymentMethod(activeTrackedOrder.paymentMethod) ? ' · Pay rider on arrival' : ''}
+                  </span>
+                </p>
+              </div>
+
+              {/* Request Order Cancellation Form (Page 4) */}
+              {(activeTrackedOrder.status === 'pending' || activeTrackedOrder.status === 'confirmed') && (
+                <div className="pt-4 border-t border-[#E5E7EB] space-y-3">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-gray-950 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-gray-700" />
+                      <span>Request Order Cancellation</span>
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      If you need to cancel, provide a valid reason. Subject to Admin approval.
+                    </p>
+                  </div>
+
+                  {activeTrackedOrder.cancelRequested ? (
+                    <div className="border-l-2 border-[#C62828] pl-3 py-1 space-y-1">
+                      <p className="text-xs font-bold text-[#C62828]">
+                        Cancellation Requested — Pending Admin Review
+                      </p>
+                      {activeTrackedOrder.cancelReason && (
+                        <p className="text-xs text-gray-700">Reason: {activeTrackedOrder.cancelReason}</p>
                       )}
                     </div>
-
-                    <div className="text-xs text-gray-500 flex flex-wrap items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 shrink-0 text-gray-400" />
-                      <span>{ord.deliveryDate || ord.dateKey}</span>
-                      <span>·</span>
-                      <span>{getDeliverySlotDisplayLabel(ord.deliverySlot)}</span>
-                    </div>
-
-                    {(houseAddress || (ord.lat != null && ord.lng != null)) && (
-                      <div className="text-xs text-gray-500 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 shrink-0 text-[#1B7F4B]" />
-                        <span className="truncate max-w-[280px] sm:max-w-[400px]">
-                          {houseAddress || 'GPS Pin Location'}
-                          {landmark ? ` (${landmark})` : ''}
-                        </span>
+                  ) : (
+                    <form onSubmit={handleSubmitCancelRequest} className="space-y-2.5">
+                      <div>
+                        <input
+                          type="text"
+                          required
+                          maxLength={240}
+                          value={cancelReason}
+                          onChange={(e) => setCancelReason(e.target.value)}
+                          placeholder="Reason for cancellation (e.g., ordered wrong items, mistake, emergency...)"
+                          className="w-full min-h-[42px] px-3 rounded-lg border border-[#E5E7EB] focus:border-[#C62828] text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                        />
+                        <p className="text-[11px] text-gray-400 mt-1">Required</p>
                       </div>
-                    )}
-                  </div>
 
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        STATUS_BADGE_STYLES[ord.status] ?? 'bg-gray-100 text-gray-700'
-                      }`}
-                    >
-                      {getOrderStatusLabel(ord.status)}
-                    </span>
-                    <span className="text-base font-extrabold text-[#1B7F4B] tabular-nums">
-                      {formatRs(ord.total)}
-                    </span>
-                  </div>
-                </div>
+                      {cancelError && (
+                        <p role="alert" className="text-xs font-medium text-[#C62828]">
+                          {cancelError}
+                        </p>
+                      )}
+                      {cancelSuccess && (
+                        <p role="status" className="text-xs font-medium text-[#0D6E3E]">
+                          {cancelSuccess}
+                        </p>
+                      )}
 
-                {/* Flat Itemized Strip */}
-                <div className="rounded-xl bg-gray-50/70 px-3.5 py-3 space-y-2">
-                  <div className="divide-y divide-gray-200/60">
-                    {ord.items.map((item, idx) => (
-                      <div
-                        key={`${item.productId}-${idx}`}
-                        className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs sm:text-sm"
-                      >
-                        <span className="text-gray-900 font-medium min-w-0 truncate">
-                          {item.nameEn}{' '}
-                          <span className="text-gray-500 font-normal">
-                            ({formatQtyLabel(item.qty, item.unit)})
-                          </span>
-                        </span>
-                        <span className="font-semibold text-gray-900 tabular-nums shrink-0">
-                          {formatRs(item.lineTotal)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="pt-2 border-t border-gray-200/70 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                    <span>
-                      Subtotal {formatRs(ord.subtotal)} · Delivery{' '}
-                      {ord.deliveryFee === 0 ? 'Free' : formatRs(ord.deliveryFee)}
-                      {ord.isUrgent && (ord.urgentFee ?? 0) > 0
-                        ? ` · Urgent +${formatRs(ord.urgentFee ?? 0)}`
-                        : ''}
-                    </span>
-                    <span className="font-bold text-gray-900 tabular-nums">
-                      Total {formatRs(ord.total)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Payment row + Repeat button */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {isOnline ? (
                       <button
-                        type="button"
-                        onClick={() => togglePaymentDetails(ord.id)}
-                        aria-expanded={isPaymentExpanded}
-                        className="min-h-[38px] px-3 rounded-lg bg-emerald-50/70 hover:bg-emerald-50 inline-flex items-center gap-2 text-xs font-semibold text-emerald-900 transition-colors"
+                        type="submit"
+                        disabled={cancelBusy}
+                        className="min-h-[40px] px-4 rounded-lg border border-[#C62828] text-[#C62828] hover:bg-red-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition disabled:opacity-50"
                       >
-                        <CreditCard className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
-                        <span>{methodLabel}</span>
-                        {isPaymentExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-[#1B7F4B]" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-[#1B7F4B]" />
-                        )}
+                        <AlertCircle className="w-4 h-4" />
+                        <span>{cancelBusy ? 'Submitting...' : 'Submit Cancellation Request'}</span>
                       </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
-                        <Banknote className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
-                        <span>{methodLabel}</span>
-                      </span>
-                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loadRepeatOrder(ord, products);
-                        onRepeatToCart();
-                      }}
-                      className="min-h-[38px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Repeat Order</span>
-                    </button>
-                  </div>
-
-                  {isOnline && isPaymentExpanded && (
-                    <div className="space-y-2 pt-1">
-                      <OnlinePaymentDetailsCard settings={settings} />
-                      <p className="rounded-xl bg-amber-50 px-3.5 py-2 text-xs text-amber-900 font-medium">
-                        You can transfer online when the rider arrives at your doorstep.
+                      <p className="text-[11px] text-gray-400">
+                        Your order will remain pending until Admin reviews and approves.
                       </p>
-                    </div>
+                    </form>
                   )}
                 </div>
-              </article>
-            );
-          })}
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {role === 'customer' && (
-        <section className="pt-4 border-t border-gray-100">
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-[#1A201C]">Account Security</h2>
-                  <p className="text-xs text-[#5C665F]">Update your customer account password.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowChangePassword((prev) => !prev);
-                  setPwError(null);
-                  setPwSuccess(null);
-                }}
-                className="text-xs font-semibold text-[#1B7F4B] hover:underline"
-              >
-                {showChangePassword ? 'Close' : 'Change Password'}
-              </button>
-            </div>
+      {/* Authenticated Customer Change Password (Clean Flat Collapsible) */}
+      {role === 'customer' && user && (
+        <section className="pt-5 border-t border-[#E5E7EB] space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowChangePassword((v) => !v)}
+            className="w-full flex items-center justify-between text-xs font-bold text-gray-700 hover:text-gray-950"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <span>Account Security · Change Password</span>
+            </span>
+            {showChangePassword ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
 
-            {showChangePassword && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setPwError(null);
-                  setPwSuccess(null);
-                  if (newPassword.length < 6) {
-                    setPwError('New password must be at least 6 characters.');
-                    return;
-                  }
-                  if (newPassword !== confirmNewPassword) {
-                    setPwError('New passwords do not match.');
-                    return;
-                  }
-                  setPwBusy(true);
-                  try {
-                    const res = await changeCustomerPassword({ currentPassword, newPassword });
-                    if (res.token && user) {
-                      updateSessionFromAuth({ token: res.token, user });
-                    }
-                    setCurrentPassword('');
-                    setNewPassword('');
-                    setConfirmNewPassword('');
-                    setPwSuccess('Password updated successfully.');
-                  } catch (err) {
-                    setPwError(err instanceof Error ? err.message : 'Could not update password.');
-                  } finally {
-                    setPwBusy(false);
-                  }
-                }}
-                className="space-y-3 pt-2 border-t border-gray-100"
+          {showChangePassword && (
+            <form onSubmit={handleChangePassword} className="space-y-3 pt-1">
+              <input
+                type="password"
+                required
+                placeholder="Current password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="flat-input text-sm"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                placeholder="New password (min 8 characters)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="flat-input text-sm"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                placeholder="Confirm new password"
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                className="flat-input text-sm"
+              />
+              {pwError && <p className="text-xs font-medium text-[#C62828]">{pwError}</p>}
+              {pwSuccess && <p className="text-xs font-medium text-[#0D6E3E]">{pwSuccess}</p>}
+              <button
+                type="submit"
+                disabled={pwBusy}
+                className="min-h-[40px] px-4 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold disabled:opacity-50"
               >
-                <div>
-                  <label htmlFor="cp-current" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                    Current Password
-                  </label>
-                  <input
-                    id="cp-current"
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="cp-new" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      New Password
-                    </label>
-                    <input
-                      id="cp-new"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cp-confirm" className="block text-xs font-semibold text-[#5C665F] mb-1">
-                      Confirm New Password
-                    </label>
-                    <input
-                      id="cp-confirm"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      value={confirmNewPassword}
-                      onChange={(e) => setConfirmNewPassword(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-                    />
-                  </div>
-                </div>
-                {pwError && (
-                  <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700">
-                    {pwError}
-                  </div>
-                )}
-                {pwSuccess && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-[#1B7F4B]">
-                    {pwSuccess}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  disabled={pwBusy}
-                  className="min-h-[42px] px-5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-semibold transition disabled:opacity-60"
-                >
-                  {pwBusy ? 'Updating...' : 'Update Password'}
-                </button>
-              </form>
-            )}
-          </div>
+                {pwBusy ? 'Updating...' : 'Update Password'}
+              </button>
+            </form>
+          )}
         </section>
       )}
     </div>

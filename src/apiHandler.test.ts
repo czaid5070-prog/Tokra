@@ -6006,3 +6006,373 @@ test('Watchdog 8 PM Site Health & Security Report: Zero Business Clutter, 2-Moni
     globalThis.fetch = origFetch;
   }
 });
+
+test('33-Page Upgrade: /api/health, Cancel Requests (Keep & Approve), Customer Block/Orders & Review Feature/Delete', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.241');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Public /api/health fast liveness + D1 ping
+  const healthRes = await handleApiRequest(new Request('https://tokra.test/api/health'), env);
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.headers.get('Cache-Control'), 'no-store');
+  const healthBody = (await healthRes.json()) as { status: string; db_ok: boolean; latency_ms: number };
+  assert.equal(healthBody.status, 'ok');
+  assert.equal(healthBody.db_ok, true);
+  assert.ok(typeof healthBody.latency_ms === 'number' && healthBody.latency_ms >= 0);
+
+  // 2. Place an order, submit guest cancel request, keep it, then approve cancel
+  const orderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.81' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_CancelFlowTest12345678',
+          customerName: 'Usman Cancel Test',
+          customerPhone: '03005551122',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(orderRes.status, 201);
+  const createdOrder = (await orderRes.json()) as { id: string; orderNumber: string };
+
+  // Missing reason fails with 400
+  const badCancelRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/cancel-request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.81' },
+      body: JSON.stringify({ orderNumber: createdOrder.orderNumber, phone: '03005551122', reason: 'no' }),
+    }),
+    env
+  );
+  assert.equal(badCancelRes.status, 400);
+
+  // Valid guest cancel request sets cancel_requested = 1
+  const reqCancelRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders/cancel-request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.81' },
+      body: JSON.stringify({
+        orderNumber: createdOrder.orderNumber,
+        phone: '+923005551122',
+        reason: 'Ordered wrong quantity by mistake',
+      }),
+    }),
+    env
+  );
+  assert.equal(reqCancelRes.status, 200);
+  const flaggedRow = sqliteDb
+    .prepare('SELECT cancel_requested, cancel_reason, status FROM orders WHERE id = ?')
+    .get(createdOrder.id) as { cancel_requested: number; cancel_reason: string; status: string };
+  assert.equal(flaggedRow.cancel_requested, 1);
+  assert.equal(flaggedRow.cancel_reason, 'Ordered wrong quantity by mistake');
+  assert.equal(flaggedRow.status, 'pending');
+
+  // Admin clicks "Keep Order"
+  const keepRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/orders/${createdOrder.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ cancelAction: 'keep' }),
+    }),
+    env
+  );
+  assert.equal(keepRes.status, 200);
+  const keptRow = sqliteDb
+    .prepare('SELECT cancel_requested, status FROM orders WHERE id = ?')
+    .get(createdOrder.id) as { cancel_requested: number; status: string };
+  assert.equal(keptRow.cancel_requested, 0);
+  assert.equal(keptRow.status, 'pending');
+
+  // Admin clicks "Approve Cancel" -> cancels order
+  const approveRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/orders/${createdOrder.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ cancelAction: 'approve' }),
+    }),
+    env
+  );
+  assert.equal(approveRes.status, 200);
+  const cancelledRow = sqliteDb
+    .prepare('SELECT cancel_requested, status FROM orders WHERE id = ?')
+    .get(createdOrder.id) as { cancel_requested: number; status: string };
+  assert.equal(cancelledRow.cancel_requested, 0);
+  assert.equal(cancelledRow.status, 'cancelled');
+
+  // 3. Customer Directory: register customer, view admin orders, block -> blocks checkout & login, unblock -> works
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.82' },
+      body: JSON.stringify({
+        name: 'Tariq Block Test',
+        username: 'tariq_block_test',
+        email: 'tariq.block@example.com',
+        phone: '03005551122',
+        password: 'CustomerPassword123!',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regData = (await regRes.json()) as { user: { uid: string } };
+  const custId = regData.user.uid;
+
+  const custOrdersRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/customers/${custId}/orders`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(custOrdersRes.status, 200);
+  const custOrdersBody = (await custOrdersRes.json()) as { orders: { id: string }[] };
+  assert.ok(custOrdersBody.orders.length >= 1);
+
+  // Block customer
+  const blockRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/customers/${custId}/block`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ blocked: true, reason: 'Fake orders' }),
+    }),
+    env
+  );
+  assert.equal(blockRes.status, 200);
+
+  // Blocked customer cannot login (403)
+  const blockedLogin = await loginAs(env, 'tariq_block_test', 'CustomerPassword123!', '203.0.113.82');
+  assert.equal(blockedLogin.status, 403);
+
+  // Blocked phone cannot place order (403)
+  const blockedOrderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.82' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_BlockedOrderTest123456',
+          customerName: 'Tariq Block Test',
+          customerPhone: '03005551122',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(blockedOrderRes.status, 403);
+
+  // Unblock restores login
+  const unblockRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/customers/${custId}/block`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ blocked: false }),
+    }),
+    env
+  );
+  assert.equal(unblockRes.status, 200);
+  const unblockedLogin = await loginAs(env, 'tariq_block_test', 'CustomerPassword123!', '203.0.113.82');
+  assert.equal(unblockedLogin.status, 200);
+
+  // 4. Review feature toggle & crimson delete
+  sqliteDb
+    .prepare(
+      "INSERT INTO reviews (id, order_id, customer_name, phone, rating, comment, admin_reply, created_at) VALUES ('rev_feat_1', ?, 'Usman', '03005551122', 5, 'Super fresh produce!', '', datetime('now'))"
+    )
+    .run(createdOrder.id);
+
+  const featRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/reviews/rev_feat_1/feature', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ featured: true }),
+    }),
+    env
+  );
+  assert.equal(featRes.status, 200);
+  const revFeaturedRow = sqliteDb
+    .prepare('SELECT featured FROM reviews WHERE id = ?')
+    .get('rev_feat_1') as { featured: number };
+  assert.equal(revFeaturedRow.featured, 1);
+
+  const delRevRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/reviews/rev_feat_1', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(delRevRes.status, 200);
+  const revGone = sqliteDb
+    .prepare('SELECT COUNT(*) AS cnt FROM reviews WHERE id = ?')
+    .get('rev_feat_1') as { cnt: number };
+  assert.equal(revGone.cnt, 0);
+});
+
+test('33-Page Upgrade: Extended Riders, Bank Rider Settlement, Security Controls, Maintenance Gate, Session Revoke & Diagnostics', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.242');
+  assert.equal(adminLogin.status, 200);
+  let adminToken = adminLogin.data.token!;
+
+  // 1. Create Rider with full Page 25 login credentials + CNIC/vehicle/zone fields
+  const createRiderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Bilal Fleet Rider',
+        phone: '03009998877',
+        username: 'rider_bilal_fleet',
+        password: 'RiderPass123!',
+        cnic: '36401-7654321-1',
+        vehicleType: 'Motorcycle / Bike',
+        vehiclePlate: 'AWL-7788',
+        zone: 'Central Town',
+        emergencyContact: '03001112233',
+      }),
+    }),
+    env
+  );
+  assert.equal(createRiderRes.status, 201);
+  const riderLogin = await loginAs(env, 'rider_bilal_fleet', 'RiderPass123!', '203.0.113.85');
+  assert.equal(riderLogin.status, 200);
+  const riderProfile = (riderLogin.data as { riderProfile?: { uid: string; zone?: string; vehiclePlate?: string } }).riderProfile;
+  assert.equal(riderProfile?.zone, 'Central Town');
+  assert.equal(riderProfile?.vehiclePlate, 'AWL-7788');
+  const riderUid = riderProfile!.uid;
+
+  // Assign a delivered unpaid COD order to rider and settle into Bank Account
+  const today = getTodayDateKey();
+  sqliteDb
+    .prepare(
+      `INSERT INTO orders (id, order_number, customer_name, customer_phone, house_no, delivery_slot, delivery_date, items_json, subtotal, delivery_fee, total, status, payment_method, payment_status, payment_collected_method, rider_id, rider_name, date_key, created_at)
+       VALUES ('ord_settle_bank_1', 'TK-1225-9001', 'Bilal Customer', '03007776655', 'Street 2', 'morning', ?, '[]', 1000, 0, 1000, 'delivered', 'cod', 'paid', 'cash', ?, 'Bilal Fleet Rider', ?, datetime('now'))`
+    )
+    .run(today, riderUid, today);
+
+  const settleBankRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/rider-settlements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        riderId: riderUid,
+        amount: 1000,
+        receivedIn: 'bank',
+        receivedBy: 'Zaid Admin',
+        note: 'Evening bank deposit',
+      }),
+    }),
+    env
+  );
+  assert.equal(settleBankRes.status, 201);
+  const bankTransferRow = sqliteDb
+    .prepare("SELECT COUNT(*) AS cnt FROM bank_transfers WHERE note LIKE '%Rider COD Bank Deposit%'")
+    .get() as { cnt: number };
+  assert.ok(bankTransferRow.cnt >= 1, 'Bank rider settlement must record a Cash->Bank transfer');
+
+  // 2. Site Security Controls & Maintenance Mode 503 checkout gate
+  const putCtrlRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/security-controls', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        maintenanceMode: true,
+        maintenanceMessage: 'Restocking fresh mandi produce, back in 15 mins.',
+      }),
+    }),
+    env
+  );
+  assert.equal(putCtrlRes.status, 200);
+
+  const maintOrderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.86' },
+      body: JSON.stringify({
+        customerName: 'Maint Test',
+        customerPhone: '03004443322',
+        houseNo: 'Street 9',
+        deliverySlot: 'morning',
+        paymentMethod: 'cod',
+        lat: 30.2906,
+        lng: 73.0658,
+        items: [{ productId: 'tomato', qty: 1 }],
+      }),
+    }),
+    env
+  );
+  assert.equal(maintOrderRes.status, 503);
+
+  // Turn maintenance back off
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/security-controls', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ maintenanceMode: false }),
+    }),
+    env
+  );
+
+  // 3. Watchdog Diagnostics & Clear Logs
+  const diagRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-diagnostics', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(diagRes.status, 200);
+  const diagBody = (await diagRes.json()) as {
+    ok: boolean;
+    report: { storageAndRecovery?: { d1Healthy: boolean; activeRidersCount: number } };
+  };
+  assert.equal(diagBody.ok, true);
+  assert.equal(diagBody.report.storageAndRecovery?.d1Healthy, true);
+  assert.ok((diagBody.report.storageAndRecovery?.activeRidersCount ?? 0) >= 1);
+
+  const clearLogsRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-logs', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(clearLogsRes.status, 200);
+
+  // 4. Revoke All Admin Sessions rotates token_version & invalidates old adminToken
+  const oldToken = adminToken;
+  const revokeRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/sessions/revoke-all', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${oldToken}` },
+    }),
+    env
+  );
+  assert.equal(revokeRes.status, 200);
+  const revokeBody = (await revokeRes.json()) as { ok: boolean; token: string };
+  assert.equal(revokeBody.ok, true);
+  assert.ok(revokeBody.token && revokeBody.token !== oldToken);
+  adminToken = revokeBody.token;
+
+  const oldTokenCheck = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/security-controls', {
+      headers: { Authorization: `Bearer ${oldToken}` },
+    }),
+    env
+  );
+  assert.equal(oldTokenCheck.status, 401);
+
+  const newTokenCheck = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/security-controls', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(newTokenCheck.status, 200);
+});
+

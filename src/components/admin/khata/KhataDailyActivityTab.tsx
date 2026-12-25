@@ -41,6 +41,7 @@ import {
   fetchRefunds,
   updateExpense,
 } from '../../../lib/apiService';
+import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 
 interface KhataDailyActivityTabProps {
   refreshSignal: number;
@@ -48,8 +49,8 @@ interface KhataDailyActivityTabProps {
 }
 
 const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'bank', label: 'Bank' },
+  { value: 'cash', label: 'Cash Drawer' },
+  { value: 'bank', label: 'Bank / Easypaisa' },
 ];
 
 export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
@@ -200,8 +201,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     if (!activeModal) return;
     const amt = Math.round(Number(amount));
     if (!Number.isFinite(amt) || amt <= 0) {
@@ -286,11 +286,11 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
       )}
       {/* Primary Daily Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 px-4 sm:px-6 py-4 border-b border-gray-100">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
         <button
           type="button"
           onClick={() => openModal('expense')}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#DC2626] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-red-700 transition"
+          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#C62828] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition"
         >
           <Receipt className="h-4 w-4 shrink-0" />
           + Add Expense
@@ -298,36 +298,36 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         <button
           type="button"
           onClick={() => openModal('sale')}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-green-700 transition"
+          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#0D6E3E] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition"
         >
           <Store className="h-4 w-4 shrink-0" />
-          + Add Offline / Mandi Sale
+          + Add Offline Sale
         </button>
         <button
           type="button"
           onClick={() => openModal('refund')}
           data-testid="record-refund-btn"
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-amber-700 transition"
+          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] px-4 py-2 text-xs sm:text-sm font-bold text-gray-800 transition"
         >
-          <RotateCcw className="h-4 w-4 shrink-0" />
+          <RotateCcw className="h-4 w-4 shrink-0 text-[#0D6E3E]" />
           Record Refund / Return
         </button>
       </div>
 
       {/* Date Picker & Cash/Bank Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-gray-100">
-        <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-          <Calendar className="h-4 w-4 text-[#16A34A]" />
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
+        <label className="inline-flex min-h-[36px] items-center gap-2 border-b border-[#E5E7EB] pb-1 text-xs font-semibold text-gray-700">
+          <Calendar className="h-4 w-4 text-[#0D6E3E]" />
           <span>Date:</span>
           <input
             type="date"
             value={dateKey}
             onChange={(e) => setDateKey(e.target.value)}
-            className="bg-transparent font-bold text-slate-900 focus:outline-none"
+            className="bg-transparent font-bold text-gray-900 focus:outline-none"
           />
         </label>
 
-        <div className="inline-flex rounded-lg bg-gray-100 p-1">
+        <div className="flex items-center gap-1.5">
           {(
             [
               { id: '', label: 'All' },
@@ -339,10 +339,10 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               key={f.id || 'all'}
               type="button"
               onClick={() => setModeFilter(f.id)}
-              className={`min-h-[32px] rounded-md px-3.5 py-1 text-xs font-bold transition ${
+              className={`min-h-[30px] rounded-full px-3.5 py-1 text-xs font-bold transition ${
                 modeFilter === f.id
-                  ? 'bg-white text-slate-900'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                  : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
               }`}
             >
               {f.label}
@@ -352,33 +352,30 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       </div>
 
       {/* Selected Day Cash & Bank Summary Strip (Flat Hairlines) */}
-      <div className="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100">
+      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
         <div className="px-3 py-3.5 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Money In</p>
-          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#16A34A] tabular-nums">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money In</p>
+          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums">
             +{formatRs(cashIn)}
           </p>
         </div>
         <div className="px-3 py-3.5 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Money Out</p>
-          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#DC2626] tabular-nums">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money Out</p>
+          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#C62828] tabular-nums">
             -{formatRs(cashOut)}
           </p>
         </div>
         <div className="px-3 py-3.5 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Day Net</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Day Net</p>
           <p
             className={`mt-1 text-sm sm:text-lg font-extrabold tabular-nums ${
-              netDay >= 0 ? 'text-slate-900' : 'text-[#DC2626]'
+              netDay >= 0 ? 'text-gray-900' : 'text-[#C62828]'
             }`}
           >
             {formatRs(netDay)}
           </p>
         </div>
       </div>
-
-      {/* Slim Flat Section Divider Band */}
-      <div className="h-1.5 bg-gray-100" />
 
       {/* Read-Only Unified Daily Cash & Bank Activity Feed */}
       <div>
@@ -636,289 +633,282 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </>
       )}
 
-      {/* Add Expense / Add Offline or Mandi Sale / Record Refund Modal */}
-      {activeModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
-          <form
-            onSubmit={handleSubmit}
-            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-base font-extrabold text-slate-900">
-                  {activeModal === 'expense'
-                    ? editingExpenseId
-                      ? 'Edit Expense'
-                      : 'Add Daily Expense'
-                    : activeModal === 'sale'
-                    ? 'Add Offline / Mandi Sale'
-                    : 'Record Refund / Return'}
-                </h4>
-                <p className="text-xs text-slate-500">
-                  {activeModal === 'refund'
-                    ? refundMode === 'customer_credit'
-                      ? 'Reduces open customer Udhaar balance cleanly'
-                      : `Deducts from ${refundMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} without changing sales totals`
-                    : `Updates ${paymentMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} automatically`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingExpenseId(null);
-                  setActiveModal(null);
-                }}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* Add Expense / Add Offline Sale / Record Refund Flat Bottom Sheet (Pages 10-11) */}
+      <FlatBottomSheet
+        open={Boolean(activeModal)}
+        title={
+          activeModal === 'expense'
+            ? editingExpenseId
+              ? 'Edit Expense'
+              : 'Add Expense'
+            : activeModal === 'sale'
+            ? 'Add Offline Sale'
+            : 'Record Refund / Return'
+        }
+        subtitle={
+          activeModal === 'refund'
+            ? refundMode === 'customer_credit'
+              ? 'Reduces open customer Udhaar balance cleanly'
+              : `Deducts from ${refundMode === 'bank' ? 'Bank Balance' : 'Cash Drawer'}`
+            : `Updates ${paymentMode === 'bank' ? 'Bank / Easypaisa' : 'Cash Drawer'} automatically`
+        }
+        onClose={() => {
+          setEditingExpenseId(null);
+          setActiveModal(null);
+        }}
+        onSubmit={handleSubmit}
+        submitLabel={
+          activeModal === 'expense'
+            ? 'Save Expense'
+            : activeModal === 'refund'
+            ? 'Save Refund'
+            : 'Save Offline Sale'
+        }
+        submitTone={activeModal === 'expense' ? 'crimson' : 'green'}
+        saving={saving}
+      >
+        <div className="space-y-4">
+          {errorMsg && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {errorMsg}
             </div>
+          )}
 
-            {errorMsg && (
-              <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
-                {errorMsg}
+          {activeModal === 'expense' ? (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Expense Category
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {EXPENSE_CATEGORY_OPTIONS.filter((c) => c.value !== 'rider_salary').map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setExpenseCategory(opt.value)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      expenseCategory === opt.value
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
-            )}
-
-            {activeModal === 'expense' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Expense Category
-                </label>
-                <select
-                  value={expenseCategory}
-                  onChange={(e) => setExpenseCategory(e.target.value as ExpenseCategory)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-[#16A34A] focus:outline-none"
+            </div>
+          ) : activeModal === 'sale' ? (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Sales Channel
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaleChannel('offline_dukaan')}
+                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    saleChannel === 'offline_dukaan'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
                 >
-                  {EXPENSE_CATEGORY_OPTIONS.filter((c) => c.value !== 'rider_salary').map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  Offline Shop Sale
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSaleChannel('mandi_phadi')}
+                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    saleChannel === 'mandi_phadi'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
+                >
+                  Mandi Stall Sale
+                </button>
               </div>
-            ) : activeModal === 'sale' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Sales Channel
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSaleChannel('offline_dukaan')}
-                    className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                      saleChannel === 'offline_dukaan'
-                        ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#16A34A]'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    Offline Shop Sale
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSaleChannel('mandi_phadi')}
-                    className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                      saleChannel === 'mandi_phadi'
-                        ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#16A34A]'
-                        : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    Mandi Stall Sale
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label htmlFor="refund-customer-name" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Customer Name *
-                    </label>
-                    <input
-                      id="refund-customer-name"
-                      type="text"
-                      value={refundCustomerName}
-                      onChange={(e) => setRefundCustomerName(e.target.value)}
-                      placeholder="e.g. Bilal Ahmed"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="refund-order-number" className="block text-xs font-semibold text-slate-600 mb-1">
-                      Order # (optional)
-                    </label>
-                    <input
-                      id="refund-order-number"
-                      type="text"
-                      value={refundOrderNumber}
-                      onChange={(e) => setRefundOrderNumber(e.target.value)}
-                      placeholder="e.g. TK-1234"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="refund-customer-phone" className="block text-xs font-semibold text-slate-600 mb-1">
-                    Customer Phone (optional)
+                  <label
+                    htmlFor="refund-customer-name"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  >
+                    Customer Name *
                   </label>
                   <input
-                    id="refund-customer-phone"
-                    type="tel"
-                    value={refundCustomerPhone}
-                    onChange={(e) => setRefundCustomerPhone(e.target.value)}
-                    placeholder="03001234567"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                    id="refund-customer-name"
+                    type="text"
+                    value={refundCustomerName}
+                    onChange={(e) => setRefundCustomerName(e.target.value)}
+                    placeholder="e.g. Bilal Ahmed"
+                    className="flat-input"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="refund-order-number"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  >
+                    Order # (optional)
+                  </label>
+                  <input
+                    id="refund-order-number"
+                    type="text"
+                    value={refundOrderNumber}
+                    onChange={(e) => setRefundOrderNumber(e.target.value)}
+                    placeholder="e.g. TK-1225-0001"
+                    className="flat-input"
                   />
                 </div>
               </div>
-            )}
+              <div>
+                <label
+                  htmlFor="refund-customer-phone"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                >
+                  Customer Phone (optional)
+                </label>
+                <input
+                  id="refund-customer-phone"
+                  type="tel"
+                  value={refundCustomerPhone}
+                  onChange={(e) => setRefundCustomerPhone(e.target.value)}
+                  placeholder="03001234567"
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </div>
+          )}
 
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Amount (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              autoFocus={activeModal !== 'refund'}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0"
+              className="flat-input text-2xl font-extrabold tabular-nums"
+            />
+          </div>
+
+          {activeModal === 'refund' ? (
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (Rs)</label>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Refund Method
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: 'cash', label: 'Cash' },
+                    { value: 'bank', label: 'Bank' },
+                    { value: 'customer_credit', label: 'Udhaar Credit' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    onClick={() => setRefundMode(m.value)}
+                    className={`min-h-[38px] rounded-full px-2 py-1.5 text-xs font-bold transition ${
+                      refundMode === m.value
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                {activeModal === 'expense' ? 'Paid From' : 'Received In'}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {PAYMENT_MODES.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    onClick={() => setPaymentMode(m.value)}
+                    className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                      paymentMode === m.value
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Date
+              </label>
               <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                required
-                autoFocus={activeModal !== 'refund'}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-2xl font-extrabold text-slate-900 tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
+                type="date"
+                value={entryDate}
+                onChange={(e) => setEntryDate(e.target.value)}
+                className="flat-input"
               />
             </div>
-
-            {activeModal === 'refund' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Refund Method / Account
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { value: 'cash', label: 'Cash' },
-                      { value: 'bank', label: 'Bank' },
-                      { value: 'customer_credit', label: 'Udhaar Credit' },
-                    ] as const
-                  ).map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      onClick={() => setRefundMode(m.value)}
-                      className={`min-h-[42px] rounded-xl border px-2 py-2 text-xs font-bold transition ${
-                        refundMode === m.value
-                          ? 'border-slate-900 bg-slate-900 text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Account / Payment Mode
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {PAYMENT_MODES.map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      onClick={() => setPaymentMode(m.value)}
-                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                        paymentMode === m.value
-                          ? 'border-slate-900 bg-slate-900 text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Date</label>
-                <input
-                  type="date"
-                  value={entryDate}
-                  onChange={(e) => setEntryDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  {activeModal === 'refund' ? 'Reason' : 'Note'}
-                </label>
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={activeModal === 'refund' ? 'e.g. Damaged produce / return' : 'Optional details...'}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                {activeModal === 'refund' ? 'Reason' : activeModal === 'expense' ? 'Paid To / Notes' : 'Optional Note'}
+              </label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={activeModal === 'refund' ? 'e.g. Damaged produce / return' : 'Optional details...'}
+                className="flat-input"
+              />
             </div>
+          </div>
 
-            {activeModal !== 'refund' && (
-              <div>
-                <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
-                  <Camera className="h-4 w-4 text-slate-500" />
-                  {receiptImage ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
+          {activeModal !== 'refund' && (
+            <div>
+              <label className="inline-flex items-center gap-2 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] hover:bg-[#E8F5EE]/40 cursor-pointer">
+                <Camera className="h-4 w-4" />
+                {receiptImage ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+              </label>
+              {receiptImage && (
+                <div className="mt-2 flex items-center gap-3">
+                  <img
+                    src={receiptImage}
+                    alt="Receipt preview"
+                    className="h-14 w-14 rounded-lg border border-[#E5E7EB] object-cover"
                   />
-                </label>
-                {receiptImage && (
-                  <div className="mt-2 flex items-center gap-3">
-                    <img
-                      src={receiptImage}
-                      alt="Receipt preview"
-                      className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setReceiptImage('')}
-                      className="text-xs font-semibold text-[#DC2626] hover:underline"
-                    >
-                      Remove Photo
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={saving}
-              className={`w-full min-h-[46px] rounded-xl py-3 text-sm font-extrabold text-white transition disabled:opacity-60 ${
-                activeModal === 'expense'
-                  ? 'bg-[#DC2626] hover:bg-red-700'
-                  : activeModal === 'refund'
-                  ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-[#16A34A] hover:bg-green-700'
-              }`}
-            >
-              {saving
-                ? 'Saving...'
-                : activeModal === 'expense'
-                ? 'Save Expense'
-                : activeModal === 'refund'
-                ? 'Save Refund / Return'
-                : 'Save Offline / Mandi Sale'}
-            </button>
-          </form>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptImage('')}
+                    className="text-xs font-semibold text-[#C62828] hover:underline"
+                  >
+                    Remove Photo
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </FlatBottomSheet>
 
       {/* Fullscreen Photo Lightbox */}
       {zoomImg && (

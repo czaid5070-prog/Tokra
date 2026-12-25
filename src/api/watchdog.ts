@@ -4,6 +4,7 @@ import type { D1DatabaseLike, WorkerEnv } from '../apiHandler';
 import type {
   SecurityAuditEventRecord,
   SecurityAuditEventType,
+  SiteSecurityControls,
   UptimeRobotIncident,
   UptimeRobotMonitorSummary,
   UptimeRobotReportSection,
@@ -14,6 +15,7 @@ import type {
   WatchdogReportPayload,
   WatchdogSevenDaySummaryRow,
   WatchdogSlowEndpoint,
+  WatchdogStorageAndRecovery,
   WatchdogTopViewedItem,
 } from '../types';
 import { getTodayDateKey } from '../utils/calculations';
@@ -208,8 +210,8 @@ export function getWatchdogAlertRecipientEmail(env: WorkerEnv): string {
  */
 export function shouldExcludeFromApiLatency(rawPath: string): boolean {
   const path = String(rawPath || '').split('?')[0].trim();
-  if (path === '/api/telemetry/beacon') return true;
-  if (path === '/api/admin/watchdog-report' || path.startsWith('/api/admin/watchdog-report/')) return true;
+  if (path === '/api/telemetry/beacon' || path === '/api/health') return true;
+  if (path.startsWith('/api/admin/watchdog')) return true;
   if (path === '/api/admin/backup/send' || path === '/api/admin/backup/full') return true;
   return false;
 }
@@ -992,6 +994,30 @@ export async function pruneWatchdogTables(db: D1DatabaseLike): Promise<void> {
   }
 }
 
+export async function clearWatchdogSecurityLogs(db: D1DatabaseLike): Promise<number> {
+  const today = getTodayDateKey();
+  await flushApiPerfBuffer(db);
+  const delRes = await db
+    .prepare(
+      `DELETE FROM security_audit_events
+       WHERE event_type IN ('admin_login_failed', 'admin_lockout', 'customer_lockout', 'rate_limit_block', 'server_500')`
+    )
+    .run();
+  try {
+    await db
+      .prepare(
+        `UPDATE daily_site_metrics
+         SET server_500_count = 0, rate_limit_blocks = 0, updated_at = datetime('now')
+         WHERE date_key = ?`
+      )
+      .bind(today)
+      .run();
+  } catch {
+    // non-fatal
+  }
+  return Number(delRes.meta?.changes ?? 0);
+}
+
 // ---------- UPTIMEROBOT READ-ONLY INTEGRATION ----------
 
 function formatUptimeRobotReason(reason?: { code?: string | number; detail?: string }): string {
@@ -1031,6 +1057,7 @@ function emptyUptimeRobotSection(
     monitorsPaused: 0,
     uptime24hPercent: null,
     uptime7dPercent: null,
+    uptime30dPercent: null,
     avgPingMs: null,
     monitors: [],
     downtimeIncidents24h: [],
@@ -1063,7 +1090,7 @@ export async function fetchUptimeRobotSection(
     const form = new URLSearchParams();
     form.set('api_key', apiKey);
     form.set('format', 'json');
-    form.set('custom_uptime_ratios', '1-7');
+    form.set('custom_uptime_ratios', '1-7-30');
     form.set('response_times', '1');
     form.set('response_times_limit', '12');
     form.set('logs', '1');
@@ -1122,6 +1149,8 @@ export async function fetchUptimeRobotSection(
     let count24h = 0;
     let sum7d = 0;
     let count7d = 0;
+    let sum30d = 0;
+    let count30d = 0;
     let sumPing = 0;
     let countPing = 0;
     let monitorsUp = 0;
@@ -1162,6 +1191,10 @@ export async function fetchUptimeRobotSection(
         ratioParts.length >= 2 && Number.isFinite(ratioParts[1])
           ? Math.round(ratioParts[1] * 100) / 100
           : uptime24h;
+      const uptime30d =
+        ratioParts.length >= 3 && Number.isFinite(ratioParts[2])
+          ? Math.round(ratioParts[2] * 100) / 100
+          : uptime7d;
 
       if (uptime24h !== null) {
         sum24h += uptime24h;
@@ -1170,6 +1203,10 @@ export async function fetchUptimeRobotSection(
       if (uptime7d !== null) {
         sum7d += uptime7d;
         count7d += 1;
+      }
+      if (uptime30d !== null) {
+        sum30d += uptime30d;
+        count30d += 1;
       }
 
       let latestResp: number | null = null;
@@ -1210,6 +1247,7 @@ export async function fetchUptimeRobotSection(
         statusLabel,
         uptime24hPercent: uptime24h,
         uptime7dPercent: uptime7d,
+        uptime30dPercent: uptime30d,
         avgResponseTimeMs: avgResp,
         latestResponseTimeMs: latestResp,
       });
@@ -1331,6 +1369,7 @@ export async function fetchUptimeRobotSection(
       monitorsPaused,
       uptime24hPercent: count24h > 0 ? Math.round((sum24h / count24h) * 100) / 100 : null,
       uptime7dPercent: count7d > 0 ? Math.round((sum7d / count7d) * 100) / 100 : null,
+      uptime30dPercent: count30d > 0 ? Math.round((sum30d / count30d) * 100) / 100 : null,
       avgPingMs: countPing > 0 ? Math.round(sumPing / countPing) : null,
       monitors,
       downtimeIncidents24h,
@@ -1481,8 +1520,10 @@ export async function compileWatchdogReport(
   const sevenDayStartKey = shiftPktDateKey(todayKey, -6);
   const recipientEmail = getWatchdogAlertRecipientEmail(env);
 
-  // Strictly read-only, lightweight queries — zero Orders, Sales, Khata, or Rider reads!
+  // Strictly read-only, lightweight queries — zero Orders/Sales/Khata row dumps!
+  const d1PingStart = Date.now();
   const [
+    d1PingOk,
     uptimeRobot,
     productsRes,
     newSignupsRow,
@@ -1490,7 +1531,11 @@ export async function compileWatchdogReport(
     securityTodayRes,
     passwordResetsTodayRow,
     security7dAggRes,
+    settingsCtrlRow,
+    storageCountsRow,
+    adminCredRow,
   ] = await Promise.all([
+    env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>().then(() => true).catch(() => false),
     fetchUptimeRobotSection(env, todayKey, Boolean(opts.forceFreshUptime)),
     env.DB.prepare('SELECT id, name_en, in_stock, stock_qty FROM products ORDER BY sort_order ASC, name_en ASC').all<{
       id: string;
@@ -1528,7 +1573,27 @@ export async function compileWatchdogReport(
     )
       .bind(sevenDayStartKey)
       .all<{ date_key: string; failed_admin: number; lockouts: number }>(),
+    env.DB.prepare(
+      'SELECT backup_webhook_url, backup_last_sent_at, turnstile_enabled, rate_limit_enabled, maintenance_mode, maintenance_message, admin_recovery_codes_json FROM business_settings WHERE id = ? LIMIT 1'
+    )
+      .bind('business')
+      .first<Record<string, unknown>>()
+      .catch(() => null),
+    env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM orders) AS orders_cnt,
+        (SELECT COUNT(*) FROM archived_orders) AS arch_days_cnt,
+        (SELECT COUNT(*) FROM cashbook_entries) AS khata_cnt,
+        (SELECT COUNT(*) FROM friday_settlements) AS fri_cnt,
+        (SELECT COUNT(*) FROM riders WHERE active = 1) AS active_riders_cnt`
+    )
+      .first<Record<string, unknown>>()
+      .catch(() => null),
+    env.DB.prepare('SELECT username, recovery_codes_json FROM admin_credentials LIMIT 1')
+      .first<{ username?: string; recovery_codes_json?: string }>()
+      .catch(() => null),
   ]);
+  const d1PingMs = Math.max(1, Date.now() - d1PingStart);
 
   // Storefront product map for Top 5 Most-Viewed names + Out-of-Stock count/names
   const productsById = new Map<string, { id: string; nameEn: string; inStock: boolean; stockQty: number | null }>();
@@ -1719,6 +1784,46 @@ export async function compileWatchdogReport(
   );
   const discordConfigured = Boolean((env.DISCORD_WEBHOOK_URL ?? '').trim());
 
+  let recoveryCodesRemaining = 0;
+  try {
+    const rawRecJson = String(
+      adminCredRow?.recovery_codes_json || settingsCtrlRow?.admin_recovery_codes_json || '[]'
+    );
+    const parsedCodes = JSON.parse(rawRecJson) as unknown[];
+    if (Array.isArray(parsedCodes)) {
+      recoveryCodesRemaining = parsedCodes.filter((c) => typeof c === 'string' && c.trim().length > 0).length;
+    }
+  } catch {
+    recoveryCodesRemaining = 0;
+  }
+
+  const securityControls: SiteSecurityControls = {
+    turnstileEnabled: settingsCtrlRow?.turnstile_enabled == null ? true : Boolean(settingsCtrlRow.turnstile_enabled),
+    rateLimitEnabled: settingsCtrlRow?.rate_limit_enabled == null ? true : Boolean(settingsCtrlRow.rate_limit_enabled),
+    maintenanceMode: Boolean(settingsCtrlRow?.maintenance_mode),
+    maintenanceMessage:
+      String(settingsCtrlRow?.maintenance_message ?? '').trim() ||
+      'Tokra is temporarily paused for maintenance. Please try again shortly.',
+  };
+
+  const storageAndRecovery: WatchdogStorageAndRecovery = {
+    d1PingMs,
+    d1Healthy: d1PingOk,
+    activeOrdersCount: Number(storageCountsRow?.orders_cnt ?? 0),
+    productsCount: productsRes.results?.length ?? 0,
+    archivedDaysCount: Number(storageCountsRow?.arch_days_cnt ?? 0),
+    khataEntriesCount: Number(storageCountsRow?.khata_cnt ?? 0),
+    fridaySettlementsCount: Number(storageCountsRow?.fri_cnt ?? 0),
+    backupWebhookConfigured: Boolean(String(settingsCtrlRow?.backup_webhook_url ?? '').trim()),
+    backupLastSentAt: String(settingsCtrlRow?.backup_last_sent_at ?? ''),
+    brevoConfigured: emailConfigured,
+    turnstileConfigured: Boolean((env.TURNSTILE_SECRET_KEY ?? '').trim()),
+    adminUsername: String(adminCredRow?.username || env.ADMIN_USERNAME || 'admintokra'),
+    recoveryCodesRemaining,
+    recoveryCodesTotal: 8,
+    activeRidersCount: Number(storageCountsRow?.active_riders_cnt ?? 0),
+  };
+
   return {
     generatedAtIso: now.toISOString(),
     generatedAtPkt: formatNowPktDateTime(now),
@@ -1738,6 +1843,8 @@ export async function compileWatchdogReport(
       failedAdminLoginsCount: failedAdminLoginsToday.length,
     },
     uptimeRobot,
+    securityControls,
+    storageAndRecovery,
     performance: {
       avgPageLoadSec,
       pageLoadSamples,

@@ -1,4 +1,4 @@
-// v1 - Tokra Admin Reviews & Replies Moderation Screen (Flat Borderless Design)
+// Flat zero-dabba Admin Reviews & Ratings (Page 27) with Feature toggle & crimson Delete on every row
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -6,8 +6,9 @@ import {
   CornerDownRight,
   MessageSquare,
   Phone,
-  RefreshCw,
+  Search,
   Send,
+  Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -15,11 +16,16 @@ import {
   deleteAdminReview,
   fetchAdminReviews,
   replyToAdminReview,
+  toggleAdminReviewFeatured,
 } from '../../lib/apiService';
 import type { AdminReview } from '../../types';
 import { computeReviewSummary } from '../../utils/calculations';
 
-type FilterMode = 'all' | 'unanswered' | 'replied';
+interface AdminReviewsProps {
+  refreshNonce?: number;
+}
+
+type FilterMode = 'all' | 'pending' | 'critical';
 
 function formatReviewDate(isoOrSql: string): string {
   if (!isoOrSql) return '';
@@ -47,26 +53,24 @@ const StarRow: React.FC<{ rating: number }> = ({ rating }) => (
   </span>
 );
 
-export const AdminReviews: React.FC = () => {
+export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) => {
   const [reviews, setReviews] = useState<AdminReview[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [search, setSearch] = useState<string>('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
 
-  // Inline reply state
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState<string>('');
   const [savingReply, setSavingReply] = useState<boolean>(false);
 
-  // Two-step inline delete confirmation (no window.confirm)
+  const [featuringId, setFeaturingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const loadReviews = useCallback(async (isManual = false) => {
+  const loadReviews = useCallback(async () => {
     setErrorMsg('');
-    if (isManual) setRefreshing(true);
     try {
       const res = await fetchAdminReviews();
       setReviews(res.reviews);
@@ -74,25 +78,41 @@ export const AdminReviews: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load customer reviews.');
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadReviews(false);
-  }, [loadReviews]);
+    void loadReviews();
+  }, [loadReviews, refreshNonce]);
 
   const summary = useMemo(() => computeReviewSummary(reviews), [reviews]);
   const unansweredCount = useMemo(
     () => reviews.filter((r) => !r.adminReply.trim()).length,
     [reviews]
   );
+  const criticalCount = useMemo(
+    () => reviews.filter((r) => r.rating <= 3).length,
+    [reviews]
+  );
+  const positiveSplitPct = useMemo(() => {
+    if (reviews.length === 0) return 0;
+    const positive = reviews.filter((r) => r.rating >= 4).length;
+    return Math.round((positive / reviews.length) * 100);
+  }, [reviews]);
 
   const visibleReviews = useMemo(() => {
-    if (filterMode === 'unanswered') return reviews.filter((r) => !r.adminReply.trim());
-    if (filterMode === 'replied') return reviews.filter((r) => Boolean(r.adminReply.trim()));
-    return reviews;
-  }, [reviews, filterMode]);
+    const q = search.trim().toLowerCase();
+    return reviews.filter((r) => {
+      if (filterMode === 'pending' && r.adminReply.trim()) return false;
+      if (filterMode === 'critical' && r.rating > 3) return false;
+      if (!q) return true;
+      return (
+        r.customerName.toLowerCase().includes(q) ||
+        r.comment.toLowerCase().includes(q) ||
+        (r.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [reviews, filterMode, search]);
 
   const openReplyEditor = (rev: AdminReview) => {
     setErrorMsg('');
@@ -125,6 +145,24 @@ export const AdminReviews: React.FC = () => {
     }
   };
 
+  const handleToggleFeatured = async (rev: AdminReview) => {
+    setFeaturingId(rev.id);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const next = !rev.featured;
+      await toggleAdminReviewFeatured(rev.id, next);
+      setReviews((prev) =>
+        prev.map((r) => (r.id === rev.id ? { ...r, featured: next } : r))
+      );
+      setSuccessMsg(next ? 'Review featured on storefront.' : 'Review removed from featured.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update featured status.');
+    } finally {
+      setFeaturingId(null);
+    }
+  };
+
   const handleDeleteReview = async (reviewId: string) => {
     setDeletingId(reviewId);
     setErrorMsg('');
@@ -137,7 +175,7 @@ export const AdminReviews: React.FC = () => {
         setReplyingId(null);
         setReplyDraft('');
       }
-      setSuccessMsg('Review deleted.');
+      setSuccessMsg('Review deleted permanently.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete review.');
     } finally {
@@ -146,92 +184,102 @@ export const AdminReviews: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 pb-12">
+    <div className="bg-white pb-12">
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-4">
-        <div className="space-y-0.5">
-          <h1 className="text-xl sm:text-2xl font-bold text-[#111827] tracking-tight">
-            Customer Reviews
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500">
-            Answer customer feedback with official Tokra replies or remove spam.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void loadReviews(true)}
-          disabled={refreshing}
-          aria-label="Refresh reviews"
-          className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200/70 text-[#111827] flex items-center justify-center shrink-0 transition-colors"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-        </button>
+      <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+          Tokra Admin
+        </p>
+        <h2 className="text-xl font-extrabold text-gray-900 mt-0.5">
+          Reviews &amp; Ratings
+        </h2>
       </div>
 
-      {/* 3-Metric Tinted Summary Strip */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-        <div className="rounded-2xl bg-emerald-50/70 px-3.5 py-3 space-y-0.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#1B7F4B]">
-            Average
+      {/* 3-Column Flat Hairline KPI Strip (Page 27) */}
+      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Average Rating
           </p>
-          <p className="text-lg sm:text-xl font-extrabold text-[#111827] tabular-nums flex items-center gap-1">
+          <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums inline-flex items-center gap-1">
             <span>{summary.totalReviews > 0 ? summary.averageRating.toFixed(1) : '—'}</span>
             <Star className="w-4 h-4 fill-amber-400 text-amber-400" aria-hidden="true" />
           </p>
-        </div>
-
-        <div className="rounded-2xl bg-gray-50/80 px-3.5 py-3 space-y-0.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-            Total
-          </p>
-          <p className="text-lg sm:text-xl font-extrabold text-[#111827] tabular-nums">
-            {summary.totalReviews}
+          <p className="text-[10px] text-gray-400 tabular-nums">
+            {summary.totalReviews} reviews
           </p>
         </div>
 
-        <div className="rounded-2xl bg-amber-50/70 px-3.5 py-3 space-y-0.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
-            Needs Reply
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Rating Split
           </p>
-          <p className="text-lg sm:text-xl font-extrabold text-[#111827] tabular-nums">
+          <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+            {positiveSplitPct}%
+          </p>
+          <p className="text-[10px] text-gray-400">4–5★ positive</p>
+        </div>
+
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Unreplied
+          </p>
+          <p
+            className={`mt-1 text-lg sm:text-xl font-extrabold tabular-nums ${
+              unansweredCount > 0 ? 'text-amber-700' : 'text-gray-900'
+            }`}
+          >
             {unansweredCount}
           </p>
+          <p className="text-[10px] text-gray-400">need reply</p>
         </div>
       </div>
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 pb-3.5">
-        {(
-          [
-            { id: 'all', label: `All (${reviews.length})` },
-            { id: 'unanswered', label: `Needs Reply (${unansweredCount})` },
-            { id: 'replied', label: `Replied (${reviews.length - unansweredCount})` },
-          ] as { id: FilterMode; label: string }[]
-        ).map((tab) => {
-          const active = filterMode === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterMode(tab.id)}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-[#1B7F4B] text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200/70'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Search + Underline Filter Tabs (All | Pending | Critical 1-3★) */}
+      <div className="px-4 sm:px-6 pt-3 space-y-3 border-b border-[#E5E7EB]">
+        <div className="flex items-center border-b border-[#E5E7EB] pb-1">
+          <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search customer name, phone, or review text..."
+            className="w-full py-1.5 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+          />
+        </div>
+
+        <div className="flex items-center gap-5">
+          {(
+            [
+              { id: 'all', label: `All (${reviews.length})` },
+              { id: 'pending', label: `Pending (${unansweredCount})` },
+              { id: 'critical', label: `Critical 1-3★ (${criticalCount})` },
+            ] as { id: FilterMode; label: string }[]
+          ).map((tab) => {
+            const active = filterMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterMode(tab.id)}
+                className={`pb-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#0D6E3E] text-[#0D6E3E]'
+                    : 'border-transparent text-gray-500 hover:text-gray-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Feedback alerts */}
+      {/* Feedback Alerts */}
       {errorMsg && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-700"
+          className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
@@ -241,16 +289,16 @@ export const AdminReviews: React.FC = () => {
       {successMsg && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-[#1B7F4B] font-medium"
+          className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Reviews List */}
+      {/* Flat Borderless Reviews List */}
       {loading ? (
-        <div className="divide-y divide-gray-100 animate-pulse">
+        <div className="divide-y divide-[#E5E7EB] px-4 sm:px-6 animate-pulse">
           {[1, 2, 3].map((i) => (
             <div key={i} className="py-5 space-y-2.5">
               <div className="h-4 bg-gray-100 rounded w-36" />
@@ -260,33 +308,39 @@ export const AdminReviews: React.FC = () => {
           ))}
         </div>
       ) : visibleReviews.length === 0 ? (
-        <div className="rounded-2xl bg-gray-50/70 p-8 text-center space-y-1.5">
-          <MessageSquare className="w-7 h-7 text-gray-400 mx-auto" aria-hidden="true" />
-          <p className="text-sm font-semibold text-[#111827]">No reviews in this view</p>
+        <div className="px-4 sm:px-6 py-12 text-center space-y-1.5">
+          <MessageSquare className="w-7 h-7 text-gray-300 mx-auto" aria-hidden="true" />
+          <p className="text-sm font-semibold text-gray-900">No reviews in this view</p>
           <p className="text-xs text-gray-500">
             Verified customer reviews will appear here as shoppers share their feedback.
           </p>
         </div>
       ) : (
-        <div data-testid="admin-reviews-list" className="divide-y divide-gray-100">
+        <div data-testid="admin-reviews-list" className="divide-y divide-[#E5E7EB]">
           {visibleReviews.map((rev) => {
             const isReplying = replyingId === rev.id;
             const isConfirmingDelete = confirmDeleteId === rev.id;
             const hasReply = Boolean(rev.adminReply.trim());
 
             return (
-              <article key={rev.id} className="py-5 space-y-3">
+              <article key={rev.id} className="px-4 sm:px-6 py-5 space-y-3 bg-white">
                 {/* Top Meta Row */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm sm:text-base font-bold text-[#111827]">
+                      <span className="text-sm sm:text-base font-bold text-gray-900">
                         {rev.customerName}
                       </span>
                       <StarRow rating={rev.rating} />
                       <span className="text-xs font-semibold text-gray-600 tabular-nums">
                         {rev.rating}.0
                       </span>
+                      {rev.featured && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[10px] font-bold">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Featured
+                        </span>
+                      )}
                     </div>
 
                     {rev.phone && (
@@ -303,20 +357,20 @@ export const AdminReviews: React.FC = () => {
                 </div>
 
                 {/* Review Comment */}
-                <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line">
                   {rev.comment}
                 </p>
 
                 {/* Existing Official Tokra Reply */}
                 {hasReply && !isReplying && (
-                  <div className="ms-2 sm:ms-4 rounded-xl bg-emerald-50/60 border-s-2 border-[#1B7F4B] px-3.5 py-2.5 space-y-1">
+                  <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1B7F4B]">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E]">
                         <CornerDownRight className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Tokra Reply</span>
                       </span>
                       {rev.repliedAt && (
-                        <time className="text-[11px] text-emerald-700/70 tabular-nums">
+                        <time className="text-[11px] text-gray-400 tabular-nums">
                           {formatReviewDate(rev.repliedAt)}
                         </time>
                       )}
@@ -329,10 +383,10 @@ export const AdminReviews: React.FC = () => {
 
                 {/* Inline Reply Composer */}
                 {isReplying && (
-                  <div className="rounded-2xl bg-gray-50/80 p-3.5 space-y-2.5">
+                  <div className="border-t border-[#E5E7EB] pt-3 space-y-3">
                     <label
                       htmlFor={`admin-reply-${rev.id}`}
-                      className="block text-xs font-semibold text-[#111827]"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-gray-500"
                     >
                       Official Tokra Reply
                     </label>
@@ -344,7 +398,7 @@ export const AdminReviews: React.FC = () => {
                       value={replyDraft}
                       onChange={(e) => setReplyDraft(e.target.value)}
                       placeholder="Write a warm, helpful reply from Tokra..."
-                      className="w-full rounded-xl bg-white border border-gray-200 px-3 py-2 text-sm text-[#111827] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent resize-none"
+                      className="w-full border-b border-[#E5E7EB] focus:border-[#0D6E3E] bg-transparent py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none resize-none"
                     />
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
@@ -353,7 +407,7 @@ export const AdminReviews: React.FC = () => {
                           setReplyingId(null);
                           setReplyDraft('');
                         }}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gray-200/70 hover:bg-gray-200 text-xs font-semibold text-gray-700 transition-colors"
+                        className="min-h-[36px] px-3.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
                       >
                         Cancel
                       </button>
@@ -362,7 +416,7 @@ export const AdminReviews: React.FC = () => {
                         disabled={savingReply}
                         data-testid={`admin-reply-save-${rev.id}`}
                         onClick={() => void handleSaveReply(rev.id)}
-                        className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] disabled:opacity-60 text-white text-xs font-bold"
                       >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{savingReply ? 'Saving...' : 'Save Reply'}</span>
@@ -371,50 +425,76 @@ export const AdminReviews: React.FC = () => {
                   </div>
                 )}
 
-                {/* Action Row */}
+                {/* Action Row — Right-Aligned Crimson Delete Button on EVERY Row (Page 27) */}
                 {!isReplying && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
                       data-testid={`answer-review-btn-${rev.id}`}
                       onClick={() => openReplyEditor(rev)}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold transition-colors"
                     >
                       <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{hasReply ? 'Edit Reply' : 'Answer Review'}</span>
+                      <span>{hasReply ? 'Edit Reply' : 'Reply'}</span>
                     </button>
 
-                    {isConfirmingDelete ? (
-                      <div className="inline-flex items-center gap-2">
-                        <span className="text-xs font-medium text-red-700">Delete review?</span>
-                        <button
-                          type="button"
-                          disabled={deletingId === rev.id}
-                          data-testid={`confirm-delete-review-${rev.id}`}
-                          onClick={() => void handleDeleteReview(rev.id)}
-                          className="min-h-[34px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
-                        >
-                          {deletingId === rev.id ? 'Deleting...' : 'Confirm'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-semibold text-gray-700"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid={`delete-review-btn-${rev.id}`}
-                        onClick={() => setConfirmDeleteId(rev.id)}
-                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-colors"
+                    <button
+                      type="button"
+                      disabled={featuringId === rev.id}
+                      onClick={() => void handleToggleFeatured(rev)}
+                      className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                        rev.featured
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                          : 'border border-[#E5E7EB] text-gray-700 hover:border-[#0D6E3E]'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{rev.featured ? 'Featured' : 'Feature Review'}</span>
+                    </button>
+
+                    {rev.phone && (
+                      <a
+                        href={`tel:${rev.phone.replace(/[^\d+]/g, '')}`}
+                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete</span>
-                      </button>
+                        <Phone className="w-3.5 h-3.5 text-[#0D6E3E]" aria-hidden="true" />
+                        <span>Call Customer</span>
+                      </a>
                     )}
+
+                    {/* Right-Aligned Crimson Red Delete Button */}
+                    <div className="ms-auto">
+                      {isConfirmingDelete ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingId === rev.id}
+                            data-testid={`confirm-delete-review-${rev.id}`}
+                            onClick={() => void handleDeleteReview(rev.id)}
+                            className="min-h-[32px] px-3 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold"
+                          >
+                            {deletingId === rev.id ? 'Deleting...' : 'Confirm Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[32px] px-2.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`delete-review-btn-${rev.id}`}
+                          onClick={() => setConfirmDeleteId(rev.id)}
+                          className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-bold transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </article>

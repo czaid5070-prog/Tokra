@@ -1,6 +1,23 @@
-// v7 - English-only Admin Riders with Cash Settlement Tracking
-import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Pencil, Plus, Save, Trash2, UserCheck, UserX, Wallet, X } from 'lucide-react';
+// Flat zero-dabba Admin Riders & Deliveries (Pages 24-26) with Login Credentials & Collect Cash Bottom Sheets
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  MapPin,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  Truck,
+  UserCheck,
+  UserX,
+  Wallet,
+  X,
+} from 'lucide-react';
 import {
   ApiError,
   createRiderAccount,
@@ -9,41 +26,105 @@ import {
   settleRiderCash,
   updateRiderAccount,
 } from '../../lib/apiService';
-import type { Rider, RiderCashSettlement } from '../../types';
+import type { Order, Rider, RiderCashSettlement } from '../../types';
+import { compressImageFile } from '../../utils/imageCompress';
 import { formatRs, formatShortDate } from '../../utils/labels';
+import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
 interface AdminRidersProps {
   riders: Rider[];
+  orders?: Order[];
+  refreshNonce?: number;
   onRefresh: () => Promise<void>;
+  onOpenOrders?: () => void;
 }
 
 const USERNAME_REGEX = /^[a-z0-9_.-]{3,50}$/;
+const VEHICLE_TYPES = ['Motorcycle / Bike', 'Loader Rickshaw', 'Van / Car'];
+const DELIVERY_ZONES = [
+  'All Arifwala',
+  'Central Town',
+  'Railway Road',
+  'Bypass & Colonies',
+  'Chak Areas',
+];
 
-export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) => {
+type RiderFilterTab = 'all' | 'active' | 'cash_holding';
+
+function generateRiderCredentials(fullName: string): { username: string; password: string } {
+  const base =
+    fullName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 14) || 'rider';
+  const suffix = String(Math.floor(100 + Math.random() * 900));
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let pwd = 'Tk';
+  for (let i = 0; i < 6; i++) {
+    pwd += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return { username: `rider_${base}_${suffix}`.slice(0, 32), password: pwd };
+}
+
+export const AdminRiders: React.FC<AdminRidersProps> = ({
+  riders,
+  orders = [],
+  refreshNonce = 0,
+  onRefresh,
+  onOpenOrders,
+}) => {
+  const [search, setSearch] = useState('');
+  const [filterTab, setFilterTab] = useState<RiderFilterTab>('all');
+
+  // Add New Rider Bottom Sheet (Page 25)
+  const [showAddSheet, setShowAddSheet] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [cnic, setCnic] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showCreatePwd, setShowCreatePwd] = useState(false);
-
+  const [vehicleType, setVehicleType] = useState('Motorcycle / Bike');
+  const [vehiclePlate, setVehiclePlate] = useState('');
+  const [zone, setZone] = useState('All Arifwala');
+  const [emergencyContact, setEmergencyContact] = useState('');
+  const [cnicPhoto, setCnicPhoto] = useState('');
+  const [licensePhoto, setLicensePhoto] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Edit Rider Bottom Sheet
+  const [editingRider, setEditingRider] = useState<Rider | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editCnic, setEditCnic] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [editPassword, setEditPassword] = useState('');
+  const [editVehicleType, setEditVehicleType] = useState('Motorcycle / Bike');
+  const [editVehiclePlate, setEditVehiclePlate] = useState('');
+  const [editZone, setEditZone] = useState('All Arifwala');
+  const [editEmergencyContact, setEditEmergencyContact] = useState('');
+  const [showEditPwd, setShowEditPwd] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Collect Cash Bottom Sheet (Page 26)
+  const [collectRider, setCollectRider] = useState<Rider | null>(null);
+  const [collectMode, setCollectMode] = useState<'full' | 'partial'>('full');
+  const [collectAmount, setCollectAmount] = useState('');
+  const [collectReceivedIn, setCollectReceivedIn] = useState<'cash' | 'bank'>('cash');
+  const [collectReceivedBy, setCollectReceivedBy] = useState('Admin');
+  const [collectNote, setCollectNote] = useState('');
+  const [collectingCash, setCollectingCash] = useState(false);
+
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
-  const [confirmSettleUid, setConfirmSettleUid] = useState<string | null>(null);
   const [unsettledByRider, setUnsettledByRider] = useState<
     Record<string, { unsettledCashTotal: number; orderCount: number }>
   >({});
   const [settlementHistory, setSettlementHistory] = useState<RiderCashSettlement[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  const [editingRider, setEditingRider] = useState<Rider | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [editUsername, setEditUsername] = useState('');
-  const [editPassword, setEditPassword] = useState('');
-  const [showEditPwd, setShowEditPwd] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadSettlements = useCallback(async () => {
     try {
@@ -58,41 +139,129 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
       setUnsettledByRider(map);
       setSettlementHistory(data.settlements || []);
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : 'Could not load rider cash settlements.');
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Could not load rider cash settlements.'
+      );
     }
   }, []);
 
   useEffect(() => {
     void loadSettlements();
-  }, [loadSettlements, riders.length]);
+  }, [loadSettlements, riders.length, refreshNonce]);
 
-  const handleSettleCash = async (rider: Rider) => {
-    setBusyUid(rider.uid);
+  const transitCountByRider = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.riderId && (o.status === 'pending' || o.status === 'confirmed')) {
+        map[o.riderId] = (map[o.riderId] || 0) + 1;
+      }
+    }
+    return map;
+  }, [orders]);
+
+  const activeRidersCount = useMemo(() => riders.filter((r) => r.active).length, [riders]);
+  const totalOrdersInTransit = useMemo(
+    () => Object.values(transitCountByRider).reduce((s, n) => s + n, 0),
+    [transitCountByRider]
+  );
+  const totalCodWithRiders = useMemo(
+    () =>
+      Object.values(unsettledByRider).reduce(
+        (s, row) => s + Math.max(0, row.unsettledCashTotal),
+        0
+      ),
+    [unsettledByRider]
+  );
+
+  const filteredRiders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return riders.filter((r) => {
+      if (filterTab === 'active' && !r.active) return false;
+      if (filterTab === 'cash_holding' && (unsettledByRider[r.uid]?.unsettledCashTotal || 0) <= 0) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.phone.toLowerCase().includes(q) ||
+        (r.username || '').toLowerCase().includes(q) ||
+        (r.zone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [riders, search, filterTab, unsettledByRider]);
+
+  const openCollectSheet = (rider: Rider) => {
+    const pending = unsettledByRider[rider.uid]?.unsettledCashTotal || 0;
+    setCollectRider(rider);
+    setCollectMode('full');
+    setCollectAmount(String(pending));
+    setCollectReceivedIn('cash');
+    setCollectReceivedBy('Admin');
+    setCollectNote('');
+    setErrorMsg(null);
+  };
+
+  const handleConfirmCollectCash = async () => {
+    if (!collectRider) return;
+    const pending = unsettledByRider[collectRider.uid]?.unsettledCashTotal || 0;
+    const amt = collectMode === 'full' ? pending : Math.round(Number(collectAmount));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setErrorMsg('Enter a valid amount to collect.');
+      return;
+    }
+    setCollectingCash(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const res = await settleRiderCash(rider.uid);
-      setConfirmSettleUid(null);
-      setSuccessMsg(`Settled ${formatRs(res.settlement.amount)} cash from ${rider.name}.`);
+      const res = await settleRiderCash(collectRider.uid, {
+        amount: amt,
+        receivedIn: collectReceivedIn,
+        receivedBy: collectReceivedBy.trim() || 'Admin',
+        note: collectNote.trim(),
+      });
+      setCollectRider(null);
+      setSuccessMsg(
+        `Collected ${formatRs(res.settlement.amount)} from ${collectRider.name} (${
+          collectReceivedIn === 'bank' ? 'Business Bank' : 'Cash Galla'
+        }).`
+      );
       await loadSettlements();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Failed to settle rider cash.');
     } finally {
-      setBusyUid(null);
+      setCollectingCash(false);
     }
   };
 
-  const handleCreateRider = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePhotoPick = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'cnic' | 'license'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 720, 220_000);
+      if (target === 'cnic') setCnicPhoto(compressed);
+      else setLicensePhoto(compressed);
+    } catch {
+      setErrorMsg('Could not process photo. Try a smaller image.');
+    }
+  };
+
+  const handleCreateRider = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
     const cleanUsername = username.trim().toLowerCase();
+    if (!name.trim() || !phone.trim()) {
+      setErrorMsg('Rider full name and mobile phone are required.');
+      return;
+    }
     if (!USERNAME_REGEX.test(cleanUsername)) {
-      setErrorMsg('Username must be 3–50 characters (letters, numbers, _, ., -).');
+      setErrorMsg('Login username must be 3–50 characters (letters, numbers, _, ., -).');
       return;
     }
     if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+      setErrorMsg('Login password must be at least 6 characters.');
       return;
     }
 
@@ -103,12 +272,25 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
         phone: phone.trim(),
         username: cleanUsername,
         password,
+        cnic: cnic.trim(),
+        vehicleType,
+        vehiclePlate: vehiclePlate.trim(),
+        zone,
+        emergencyContact: emergencyContact.trim(),
+        cnicPhoto,
+        licensePhoto,
       });
       setName('');
       setPhone('');
+      setCnic('');
       setUsername('');
       setPassword('');
-      setSuccessMsg(`Rider "${cleanUsername}" created successfully.`);
+      setVehiclePlate('');
+      setEmergencyContact('');
+      setCnicPhoto('');
+      setLicensePhoto('');
+      setShowAddSheet(false);
+      setSuccessMsg(`Rider "${cleanUsername}" added to fleet.`);
       await onRefresh();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Could not create rider account.');
@@ -123,17 +305,20 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
     setEditingRider(rider);
     setEditName(rider.name);
     setEditPhone(rider.phone);
+    setEditCnic(rider.cnic || '');
     setEditUsername(rider.username || '');
     setEditPassword('');
+    setEditVehicleType(rider.vehicleType || 'Motorcycle / Bike');
+    setEditVehiclePlate(rider.vehiclePlate || '');
+    setEditZone(rider.zone || 'All Arifwala');
+    setEditEmergencyContact(rider.emergencyContact || '');
     setShowEditPwd(false);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveEdit = async () => {
     if (!editingRider) return;
     setErrorMsg(null);
     setSuccessMsg(null);
-
     const cleanUsername = editUsername.trim().toLowerCase();
     if (!USERNAME_REGEX.test(cleanUsername)) {
       setErrorMsg('Please enter a valid username (3–50 letters, numbers, _, ., -).');
@@ -150,6 +335,11 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
         name: editName.trim(),
         phone: editPhone.trim(),
         username: cleanUsername,
+        cnic: editCnic.trim(),
+        vehicleType: editVehicleType,
+        vehiclePlate: editVehiclePlate.trim(),
+        zone: editZone,
+        emergencyContact: editEmergencyContact.trim(),
         ...(editPassword ? { password: editPassword } : {}),
       });
       setEditingRider(null);
@@ -192,300 +382,246 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
     }
   };
 
+  const collectPendingTotal = collectRider
+    ? unsettledByRider[collectRider.uid]?.unsettledCashTotal || 0
+    : 0;
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <h2 className="text-lg sm:text-xl font-extrabold text-[#1A201C]">Delivery Riders</h2>
-        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] tabular-nums">
-          {riders.length}
-        </span>
-      </div>
-
-      <form
-        onSubmit={handleCreateRider}
-        className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 shadow-xs"
-      >
-        <h3 className="text-sm font-bold text-[#1A201C]">Add New Rider</h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label htmlFor="rider-name" className="block text-xs font-semibold text-[#1A201C] mb-1">
-              Rider Name *
-            </label>
-            <input
-              id="rider-name"
-              type="text"
-              required
-              placeholder="e.g. Ali Ahmad"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="rider-phone" className="block text-xs font-semibold text-[#1A201C] mb-1">
-              Phone Number *
-            </label>
-            <input
-              id="rider-phone"
-              type="tel"
-              required
-              placeholder="03001234567"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="rider-username" className="block text-xs font-semibold text-[#1A201C] mb-1">
-              Username *
-            </label>
-            <input
-              id="rider-username"
-              type="text"
-              required
-              autoComplete="off"
-              placeholder="e.g. rider_ali"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="rider-password" className="block text-xs font-semibold text-[#1A201C] mb-1">
-              Password *
-            </label>
-            <div className="relative">
-              <input
-                id="rider-password"
-                type={showCreatePwd ? 'text' : 'password'}
-                required
-                minLength={6}
-                autoComplete="new-password"
-                placeholder="Min 6 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 pe-10 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
-              />
-              <button
-                type="button"
-                aria-label={showCreatePwd ? 'Hide rider password' : 'Show rider password'}
-                onClick={() => setShowCreatePwd((v) => !v)}
-                className="absolute inset-y-0 end-0 px-3 flex items-center text-stone-500 hover:text-[#1A201C]"
-              >
-                {showCreatePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
+    <div className="bg-white pb-12">
+      {/* Flat Header + Add New Rider CTA */}
+      <div className="flex items-end justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB]">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+            Tokra Admin
+          </p>
+          <h2 className="text-xl font-extrabold text-gray-900 mt-0.5">
+            Riders &amp; Deliveries
+          </h2>
         </div>
-
-        {errorMsg && (
-          <div role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-            {errorMsg}
-          </div>
-        )}
-        {successMsg && (
-          <div className="text-xs font-semibold text-[#1B7F4B] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-            {successMsg}
-          </div>
-        )}
 
         <button
-          type="submit"
-          disabled={creating}
-          className="min-h-[42px] px-5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+          type="button"
+          onClick={() => {
+            setErrorMsg(null);
+            setShowAddSheet(true);
+          }}
+          className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>{creating ? '...' : 'Create Rider Account'}</span>
+          <span>Add New Rider</span>
         </button>
-      </form>
+      </div>
 
-      {editingRider && (
-        <form
-          onSubmit={handleSaveEdit}
-          className="bg-white rounded-2xl border border-emerald-300 p-4 sm:p-5 space-y-3 shadow-sm"
+      {/* 3-Column Flat Hairline KPI Strip (Page 24) */}
+      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Active Riders
+          </p>
+          <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
+            {activeRidersCount}
+            <span className="text-xs font-normal text-gray-400"> / {riders.length}</span>
+          </p>
+        </div>
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            In Transit
+          </p>
+          <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+            {totalOrdersInTransit}
+          </p>
+        </div>
+        <div className="px-3 sm:px-5 py-4">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            COD with Riders
+          </p>
+          <p
+            className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+              totalCodWithRiders > 0 ? 'text-[#C62828]' : 'text-gray-900'
+            }`}
+          >
+            {formatRs(totalCodWithRiders)}
+          </p>
+        </div>
+      </div>
+
+      {/* Feedback Alerts */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
         >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-1.5">
-              <KeyRound className="w-4 h-4 text-[#1B7F4B]" />
-              <span>Edit / Reset Password: {editingRider.name}</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => setEditingRider(null)}
-              aria-label="Close edit rider form"
-              className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Name *</label>
-              <input
-                type="text"
-                required
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Phone *</label>
-              <input
-                type="tel"
-                required
-                value={editPhone}
-                onChange={(e) => setEditPhone(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Username *</label>
-              <input
-                type="text"
-                required
-                value={editUsername}
-                onChange={(e) => setEditUsername(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">New Password (optional)</label>
-              <div className="relative">
-                <input
-                  type={showEditPwd ? 'text' : 'password'}
-                  minLength={6}
-                  placeholder="Leave blank to keep current"
-                  value={editPassword}
-                  onChange={(e) => setEditPassword(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 pe-10 text-sm"
-                />
-                <button
-                  type="button"
-                  aria-label={showEditPwd ? 'Hide new password' : 'Show new password'}
-                  onClick={() => setShowEditPwd((v) => !v)}
-                  className="absolute inset-y-0 end-0 px-3 flex items-center text-stone-500 hover:text-[#1A201C]"
-                >
-                  {showEditPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setEditingRider(null)}
-              className="min-h-[38px] px-4 rounded-xl border border-stone-300 text-xs font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingEdit}
-              className="min-h-[38px] px-4 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Save className="w-4 h-4" />
-              <span>{savingEdit ? '...' : 'Save Changes'}</span>
-            </button>
-          </div>
-        </form>
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {successMsg && (
+        <div
+          role="status"
+          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            {successMsg}
+          </span>
+          <button type="button" onClick={() => setSuccessMsg(null)} aria-label="Dismiss status">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
 
-      {riders.length === 0 ? (
-        <div className="bg-white rounded-xl border border-stone-200 p-6 text-center text-sm text-[#5C665F]">
-          No riders added yet.
+      {/* Search & Underline Filter Tabs */}
+      <div className="px-4 sm:px-6 pt-3 space-y-3 border-b border-[#E5E7EB]">
+        <div className="flex items-center border-b border-[#E5E7EB] pb-1">
+          <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search rider name, phone, username, or zone..."
+            className="w-full py-1.5 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+          />
+        </div>
+
+        <div className="flex items-center gap-5">
+          {(
+            [
+              { id: 'all', label: `All (${riders.length})` },
+              { id: 'active', label: `Active (${activeRidersCount})` },
+              { id: 'cash_holding', label: 'Cash Holding' },
+            ] as { id: RiderFilterTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setFilterTab(t.id)}
+              className={`pb-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
+                filterTab === t.id
+                  ? 'border-[#0D6E3E] text-[#0D6E3E]'
+                  : 'border-transparent text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Borderless Hairline Rider Fleet Rows */}
+      {filteredRiders.length === 0 ? (
+        <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-400">
+          No riders match this filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {riders.map((r) => {
+        <div className="divide-y divide-[#E5E7EB]">
+          {filteredRiders.map((r) => {
             const isBusy = busyUid === r.uid;
+            const unsettled = unsettledByRider[r.uid];
+            const codBal = unsettled?.unsettledCashTotal || 0;
+            const transit = transitCountByRider[r.uid] || 0;
             return (
-              <article
-                key={r.uid}
-                className="bg-white rounded-xl border border-stone-200 p-3.5 space-y-2.5 shadow-xs"
-              >
-                <div className="flex items-start justify-between gap-2">
+              <article key={r.uid} className="px-4 sm:px-6 py-4 space-y-3 bg-white">
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-[#1A201C] truncate">{r.name}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm sm:text-base font-bold text-gray-900 truncate">
+                        {r.name}
+                      </h3>
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           r.active
-                            ? 'bg-emerald-50 text-[#1B7F4B] border-emerald-200'
-                            : 'bg-stone-100 text-stone-600 border-stone-200'
+                            ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                            : 'bg-gray-100 text-gray-500'
                         }`}
                       >
                         {r.active ? 'Active' : 'Disabled'}
                       </span>
+                      {transit > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[10px] font-bold">
+                          <Truck className="w-3 h-3" />
+                          {transit} in transit
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-[#5C665F] mt-0.5 tabular-nums">
+                    <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
                       @{r.username} · {r.phone}
+                      {r.zone ? ` · ${r.zone}` : ''}
+                    </p>
+                    {(r.vehicleType || r.vehiclePlate) && (
+                      <p className="text-[11px] text-gray-400 mt-0.5">
+                        {[r.vehicleType, r.vehiclePlate].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`text-sm sm:text-base font-extrabold tabular-nums ${
+                        codBal > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                      }`}
+                    >
+                      {formatRs(codBal)}
+                    </p>
+                    <p className="text-[10px] font-semibold text-gray-400">
+                      {codBal > 0
+                        ? `COD (${unsettled?.orderCount || 0})`
+                        : 'Settled'}
                     </p>
                   </div>
                 </div>
 
-                {unsettledByRider[r.uid] && unsettledByRider[r.uid].unsettledCashTotal > 0 && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 tabular-nums">
-                      <Wallet className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        Cash in Hand: {formatRs(unsettledByRider[r.uid].unsettledCashTotal)} (
-                        {unsettledByRider[r.uid].orderCount})
-                      </span>
-                    </span>
-                    {confirmSettleUid === r.uid ? (
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleSettleCash(r)}
-                          className="min-h-[28px] px-2.5 rounded-lg bg-[#1B7F4B] text-white text-[11px] font-bold"
-                        >
-                          Confirm Settled
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmSettleUid(null)}
-                          className="min-h-[28px] px-2 rounded-lg bg-white border border-amber-200 text-[11px] font-semibold text-amber-900"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setConfirmSettleUid(r.uid)}
-                        className="min-h-[28px] px-2.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-[11px] font-bold"
-                      >
-                        Settle Cash
-                      </button>
-                    )}
-                  </div>
-                )}
+                {/* Page 24 Flat Action Pills */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {codBal > 0 && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => openCollectSheet(r)}
+                      className="min-h-[34px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Collect Cash</span>
+                    </button>
+                  )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100">
+                  {onOpenOrders && (
+                    <button
+                      type="button"
+                      onClick={onOpenOrders}
+                      className="min-h-[34px] px-3 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] text-[#0D6E3E] text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Assign Orders</span>
+                    </button>
+                  )}
+
+                  {r.phone && (
+                    <a
+                      href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}
+                      className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                      <span>Call</span>
+                    </a>
+                  )}
+
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => startEdit(r)}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+                    className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold inline-flex items-center gap-1"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-[#1B7F4B]" />
-                    <span>Edit / Reset Password</span>
+                    <Pencil className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                    <span>Edit</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleToggleActive(r)}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-[#1A201C] inline-flex items-center gap-1"
+                    className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold inline-flex items-center gap-1"
                   >
                     {r.active ? (
                       <>
@@ -494,7 +630,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
                       </>
                     ) : (
                       <>
-                        <UserCheck className="w-3.5 h-3.5 text-[#1B7F4B]" />
+                        <UserCheck className="w-3.5 h-3.5 text-[#0D6E3E]" />
                         <span>Enable</span>
                       </>
                     )}
@@ -506,14 +642,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleConfirmDelete(r)}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                        className="min-h-[32px] px-3 rounded-full bg-[#C62828] text-white text-xs font-bold"
                       >
                         Confirm
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteUid(null)}
-                        className="min-h-[34px] px-2 rounded-lg border border-stone-200 text-xs font-semibold text-stone-600"
+                        className="min-h-[32px] px-2.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
                       >
                         No
                       </button>
@@ -524,7 +660,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
                       disabled={isBusy}
                       onClick={() => setConfirmDeleteUid(r.uid)}
                       aria-label={`Delete rider ${r.name}`}
-                      className="min-h-[34px] px-2.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1 ms-auto"
+                      className="min-h-[34px] px-2.5 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1 ms-auto"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete</span>
@@ -537,36 +673,33 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
         </div>
       )}
 
+      {/* Recent Cash Settlements History */}
       {settlementHistory.length > 0 && (
-        <section className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 space-y-3 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-[#1A201C] flex items-center gap-1.5">
-              <Wallet className="w-4 h-4 text-[#1B7F4B]" />
-              <span>Recent Cash Settlements</span>
+        <section className="mt-4 border-t border-[#E5E7EB] px-4 sm:px-6 pt-5 space-y-2">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+              Recent Cash Settlements
             </h3>
-            <span className="text-xs font-semibold text-stone-500 tabular-nums">
+            <span className="text-xs font-semibold text-gray-400 tabular-nums">
               {settlementHistory.length} recorded
             </span>
           </div>
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-[#E5E7EB]">
             {settlementHistory.slice(0, 15).map((s) => (
-              <div
-                key={s.id}
-                className="py-2.5 flex items-center justify-between gap-2 text-xs"
-              >
+              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
-                  <p className="font-bold text-[#1A201C] truncate">
+                  <p className="font-bold text-gray-900 truncate">
                     {s.riderName || 'Rider'}
-                    <span className="font-normal text-stone-500 ms-1.5">
+                    <span className="font-normal text-gray-500 ms-1.5">
                       · {s.orderIds.length} {s.orderIds.length === 1 ? 'order' : 'orders'}
                     </span>
                   </p>
-                  <p className="text-[11px] text-stone-500">
+                  <p className="text-[11px] text-gray-500">
                     {formatShortDate(s.dateKey)}
                     {s.note ? ` · ${s.note}` : ''}
                   </p>
                 </div>
-                <span className="font-extrabold text-[#1B7F4B] tabular-nums shrink-0">
+                <span className="font-extrabold text-[#0D6E3E] tabular-nums shrink-0">
                   {formatRs(s.amount)}
                 </span>
               </div>
@@ -574,6 +707,485 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({ riders, onRefresh }) =
           </div>
         </section>
       )}
+
+      {/* Page 25: Add New Rider Flat Bottom Sheet (WITH LOGIN CREDENTIALS) */}
+      <FlatBottomSheet
+        open={showAddSheet}
+        title="Add New Rider"
+        subtitle="Creates rider profile & app login credentials immediately"
+        onClose={() => setShowAddSheet(false)}
+        onSubmit={handleCreateRider}
+        submitLabel="+ Add Rider to Fleet"
+        saving={creating}
+      >
+        <div className="space-y-5">
+          <div className="space-y-4">
+            <div>
+              <label
+                htmlFor="rider-name"
+                className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+              >
+                Full Name *
+              </label>
+              <input
+                id="rider-name"
+                type="text"
+                required
+                placeholder="e.g. Ali Ahmad"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="flat-input"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="rider-phone"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                >
+                  Mobile Phone *
+                </label>
+                <input
+                  id="rider-phone"
+                  type="tel"
+                  required
+                  placeholder="03001234567"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="rider-cnic"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                >
+                  CNIC Number
+                </label>
+                <input
+                  id="rider-cnic"
+                  type="text"
+                  placeholder="36401-1234567-1"
+                  value={cnic}
+                  onChange={(e) => setCnic(e.target.value)}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* RIDER APP LOGIN CREDENTIALS (Page 25) */}
+          <div className="border-t border-b border-[#E5E7EB] py-4 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0D6E3E]">
+                Rider App Login Credentials
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const gen = generateRiderCredentials(name);
+                  setUsername(gen.username);
+                  setPassword(gen.password);
+                  setShowCreatePwd(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] px-3 py-1 text-[11px] font-bold text-[#0D6E3E]"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Auto-generate</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="rider-username"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                >
+                  Login Username *
+                </label>
+                <input
+                  id="rider-username"
+                  type="text"
+                  required
+                  autoComplete="off"
+                  placeholder="e.g. rider_ali"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="flat-input"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="rider-password"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                >
+                  Login Password *
+                </label>
+                <div className="relative">
+                  <input
+                    id="rider-password"
+                    type={showCreatePwd ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    placeholder="Min 6 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="flat-input pe-9"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showCreatePwd ? 'Hide rider password' : 'Show rider password'}
+                    onClick={() => setShowCreatePwd((v) => !v)}
+                    className="absolute inset-y-0 end-0 px-2 flex items-center text-gray-500 hover:text-gray-900"
+                  >
+                    {showCreatePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Vehicle & Zone */}
+          <div className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Vehicle Type
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {VEHICLE_TYPES.map((vt) => (
+                  <button
+                    key={vt}
+                    type="button"
+                    onClick={() => setVehicleType(vt)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      vehicleType === vt
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {vt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Vehicle Registration / Plate No
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. AWL-4521"
+                  value={vehiclePlate}
+                  onChange={(e) => setVehiclePlate(e.target.value)}
+                  className="flat-input"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Emergency Contact
+                </label>
+                <input
+                  type="tel"
+                  placeholder="03009876543"
+                  value={emergencyContact}
+                  onChange={(e) => setEmergencyContact(e.target.value)}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                Assigned Delivery Area / Zone
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {DELIVERY_ZONES.map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setZone(z)}
+                    className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      zone === z
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {z}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+                <Camera className="w-3.5 h-3.5" />
+                <span>{cnicPhoto ? 'CNIC Photo Added ✓' : 'CNIC Photo (Optional)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handlePhotoPick(e, 'cnic')}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+                <Camera className="w-3.5 h-3.5" />
+                <span>{licensePhoto ? 'License Photo Added ✓' : 'License Photo (Optional)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handlePhotoPick(e, 'license')}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      </FlatBottomSheet>
+
+      {/* Edit Rider Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(editingRider)}
+        title={`Edit Rider · ${editingRider?.name ?? ''}`}
+        onClose={() => setEditingRider(null)}
+        onSubmit={handleSaveEdit}
+        submitLabel="Save Changes"
+        saving={savingEdit}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Full Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="flat-input"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Mobile Phone *
+              </label>
+              <input
+                type="tel"
+                required
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                className="flat-input tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Login Username *
+              </label>
+              <input
+                type="text"
+                required
+                value={editUsername}
+                onChange={(e) => setEditUsername(e.target.value)}
+                className="flat-input"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                New Password (Optional)
+              </label>
+              <div className="relative">
+                <input
+                  type={showEditPwd ? 'text' : 'password'}
+                  minLength={6}
+                  placeholder="Leave blank to keep current"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  className="flat-input pe-9"
+                />
+                <button
+                  type="button"
+                  aria-label={showEditPwd ? 'Hide new password' : 'Show new password'}
+                  onClick={() => setShowEditPwd((v) => !v)}
+                  className="absolute inset-y-0 end-0 px-2 flex items-center text-gray-500"
+                >
+                  {showEditPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                CNIC Number
+              </label>
+              <input
+                type="text"
+                value={editCnic}
+                onChange={(e) => setEditCnic(e.target.value)}
+                className="flat-input tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Vehicle Plate No
+              </label>
+              <input
+                type="text"
+                value={editVehiclePlate}
+                onChange={(e) => setEditVehiclePlate(e.target.value)}
+                className="flat-input"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Assigned Zone
+              </label>
+              <select
+                value={editZone}
+                onChange={(e) => setEditZone(e.target.value)}
+                className="flat-input"
+              >
+                {DELIVERY_ZONES.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Emergency Contact
+              </label>
+              <input
+                type="tel"
+                value={editEmergencyContact}
+                onChange={(e) => setEditEmergencyContact(e.target.value)}
+                className="flat-input tabular-nums"
+              />
+            </div>
+          </div>
+        </div>
+      </FlatBottomSheet>
+
+      {/* Page 26: Collect Cash from Rider Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(collectRider)}
+        title="Collect Cash from Rider"
+        subtitle={
+          collectRider
+            ? `${collectRider.name} · Pending COD: ${formatRs(collectPendingTotal)}`
+            : undefined
+        }
+        onClose={() => setCollectRider(null)}
+        onSubmit={handleConfirmCollectCash}
+        submitLabel="✓ Collect & Confirm Cash"
+        saving={collectingCash}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCollectMode('full');
+                setCollectAmount(String(collectPendingTotal));
+              }}
+              className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                collectMode === 'full'
+                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                  : 'border border-[#E5E7EB] text-gray-600'
+              }`}
+            >
+              Collect Full Amount
+            </button>
+            <button
+              type="button"
+              onClick={() => setCollectMode('partial')}
+              className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                collectMode === 'partial'
+                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                  : 'border border-[#E5E7EB] text-gray-600'
+              }`}
+            >
+              Collect Partial Amount
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Amount Collected (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={Math.max(1, collectPendingTotal)}
+              disabled={collectMode === 'full'}
+              value={collectMode === 'full' ? String(collectPendingTotal) : collectAmount}
+              onChange={(e) => setCollectAmount(e.target.value)}
+              className="flat-input text-2xl font-extrabold tabular-nums disabled:text-[#0D6E3E]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              Received In
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCollectReceivedIn('cash')}
+                className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                  collectReceivedIn === 'cash'
+                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                    : 'border border-[#E5E7EB] text-gray-600'
+                }`}
+              >
+                Cash Galla
+              </button>
+              <button
+                type="button"
+                onClick={() => setCollectReceivedIn('bank')}
+                className={`min-h-[38px] rounded-full text-xs font-bold transition ${
+                  collectReceivedIn === 'bank'
+                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                    : 'border border-[#E5E7EB] text-gray-600'
+                }`}
+              >
+                Business Bank Account
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Received By
+              </label>
+              <input
+                type="text"
+                value={collectReceivedBy}
+                onChange={(e) => setCollectReceivedBy(e.target.value)}
+                placeholder="Admin"
+                className="flat-input"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Remarks (Optional)
+              </label>
+              <input
+                type="text"
+                value={collectNote}
+                onChange={(e) => setCollectNote(e.target.value)}
+                placeholder="Shift handover note..."
+                className="flat-input"
+              />
+            </div>
+          </div>
+        </div>
+      </FlatBottomSheet>
     </div>
   );
 };

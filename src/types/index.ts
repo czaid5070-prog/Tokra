@@ -94,6 +94,9 @@ export interface Order {
   urgentFee: number;
   status: OrderStatus;
   failedReason?: string;
+  cancelRequested?: boolean;
+  cancelReason?: string;
+  cancelRequestedAt?: string | null;
   riderSettledAt?: string | null;
   riderId: string;
   riderName: string;
@@ -128,6 +131,9 @@ export interface Customer {
   phone: string;
   username?: string;
   email?: string;
+  blocked?: boolean;
+  blockedReason?: string;
+  zone?: string;
   lastHouseNo: string;
   lastLat: number | null;
   lastLng: number | null;
@@ -144,6 +150,13 @@ export interface Rider {
   username: string;
   email?: string;
   phone: string;
+  cnic?: string;
+  vehicleType?: string;
+  vehiclePlate?: string;
+  zone?: string;
+  emergencyContact?: string;
+  cnicPhoto?: string;
+  licensePhoto?: string;
   active: boolean;
   createdAt?: unknown;
 }
@@ -586,7 +599,18 @@ export interface BusinessSettings {
   onlineQrCode: string;
   onlineTillId: string;
   backupWebhookUrl?: string;
+  turnstileEnabled?: boolean;
+  rateLimitEnabled?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
   updatedAt?: unknown;
+}
+
+export interface SiteSecurityControls {
+  turnstileEnabled: boolean;
+  rateLimitEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
 }
 
 export interface CartItem {
@@ -627,6 +651,8 @@ export interface LocalOrderRecord {
   isUrgent?: boolean;
   urgentFee?: number;
   status: OrderStatus;
+  cancelRequested?: boolean;
+  cancelReason?: string;
   dateKey: string;
   createdAtIso: string;
 }
@@ -636,6 +662,7 @@ export interface CustomerReview {
   customerName: string;
   rating: number;
   comment: string;
+  featured?: boolean;
   adminReply: string;
   repliedAt: string;
   createdAt: string;
@@ -848,6 +875,7 @@ export interface UptimeRobotMonitorSummary {
   statusLabel: 'UP' | 'DOWN' | 'PAUSED' | 'UNKNOWN';
   uptime24hPercent: number | null;
   uptime7dPercent: number | null;
+  uptime30dPercent?: number | null;
   avgResponseTimeMs: number | null;
   latestResponseTimeMs: number | null;
 }
@@ -863,10 +891,29 @@ export interface UptimeRobotReportSection {
   monitorsPaused: number;
   uptime24hPercent: number | null;
   uptime7dPercent: number | null;
+  uptime30dPercent?: number | null;
   avgPingMs: number | null;
   monitors: UptimeRobotMonitorSummary[];
   downtimeIncidents24h: UptimeRobotIncident[];
   error?: string;
+}
+
+export interface WatchdogStorageAndRecovery {
+  d1PingMs: number;
+  d1Healthy: boolean;
+  activeOrdersCount: number;
+  productsCount: number;
+  archivedDaysCount: number;
+  khataEntriesCount: number;
+  fridaySettlementsCount: number;
+  backupWebhookConfigured: boolean;
+  backupLastSentAt: string;
+  brevoConfigured: boolean;
+  turnstileConfigured: boolean;
+  adminUsername: string;
+  recoveryCodesRemaining: number;
+  recoveryCodesTotal: number;
+  activeRidersCount: number;
 }
 
 export interface WatchdogSlowEndpoint {
@@ -939,6 +986,8 @@ export interface WatchdogReportPayload {
     failedAdminLoginsCount: number;
   };
   uptimeRobot: UptimeRobotReportSection;
+  securityControls?: SiteSecurityControls;
+  storageAndRecovery?: WatchdogStorageAndRecovery;
   performance: {
     avgPageLoadSec: number | null;
     pageLoadSamples: number;

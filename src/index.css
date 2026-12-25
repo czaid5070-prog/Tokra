@@ -1,11 +1,19 @@
-/* v5 - Tokra English-only storefront & admin design with Poppins typography */
+/* v8 - Tokra 100% Flat "Zero-Dabba" Pure-White Hairline Design System */
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --font-display: 'Poppins', system-ui, sans-serif;
-    --font-body: 'Poppins', system-ui, sans-serif;
+    --font-display: 'Poppins', system-ui, -apple-system, sans-serif;
+    --font-body: 'Poppins', system-ui, -apple-system, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --tokra-green: #0D6E3E;
+    --tokra-green-hover: #0A5A32;
+    --tokra-mint: #E8F5EE;
+    --tokra-crimson: #C62828;
+    --tokra-hairline: #E5E7EB;
+    --tokra-bg: #FFFFFF;
+    --tokra-ink: #111827;
+    --tokra-muted: #6B7280;
   }
 
   html {
@@ -17,7 +25,7 @@
     margin: 0;
     font-family: var(--font-body);
     background-color: #FFFFFF;
-    color: #1A201C;
+    color: #111827;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -31,9 +39,50 @@
 
   button,
   a,
-  input {
+  input,
+  select,
+  textarea {
     touch-action: manipulation;
   }
+}
+
+/* Flat hairline-underline form input (Zero-Dabba standard) */
+.flat-input {
+  width: 100%;
+  min-height: 42px;
+  background-color: transparent;
+  border: 0;
+  border-bottom: 1px solid #E5E7EB;
+  border-radius: 0;
+  padding: 8px 2px;
+  font-size: 0.9375rem;
+  color: #111827;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.flat-input::placeholder {
+  color: #9CA3AF;
+}
+
+.flat-input:focus {
+  border-bottom-color: #0D6E3E;
+}
+
+/* Smooth slide-up bottom sheet animation */
+@keyframes tokraSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: tokraSheetUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tabular-nums {

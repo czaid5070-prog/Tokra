@@ -1,6 +1,6 @@
 // v6 - Tokra Flat Modern Storefront: full-bleed banner, circular categories, borderless flat ProductCard grid
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Sprout, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronRight, ShieldCheck, Sprout, X } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
 import { sendSessionTelemetryBeacon } from '../lib/apiService';
 import type { BusinessSettings, Product } from '../types';
@@ -340,8 +340,46 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
               <ProductGrid list={homeFruits} />
             </section>
+
+            {/* Page 1: 100% Freshness & Quality Guarantee Flat Banner */}
+            <section
+              aria-label="Freshness and Quality Guarantee"
+              className="border-y border-[#CBE6D6] bg-[#F4FBF7] px-4 sm:px-6 py-5 sm:py-6"
+            >
+              <div className="flex items-start gap-3.5">
+                <span className="mt-0.5 text-[#0D6E3E] shrink-0" aria-hidden="true">
+                  <ShieldCheck className="w-6 h-6" />
+                </span>
+                <div className="space-y-2 min-w-0">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B4F2C] tracking-tight leading-snug">
+                    100% Freshness &amp; Quality Guarantee
+                  </h2>
+                  <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                    Not fresh or damaged on arrival? Return or replace it immediately — no hassle.
+                  </p>
+                  <div className="pt-0.5">
+                    <span className="inline-flex items-center rounded-full border border-[#A6D8BC] bg-[#E8F5EE] px-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+                      Instant Return &amp; Replacement
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
         </>
+      )}
+
+      {settings.maintenanceMode && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-4 right-4 z-40 max-w-xl mx-auto bg-amber-50 border border-amber-200 px-4 py-3 flex items-center gap-2.5 text-xs font-semibold text-amber-900"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+          <span>
+            {settings.maintenanceMessage ||
+              'Tokra is temporarily paused for maintenance. New orders will resume shortly.'}
+          </span>
+        </div>
       )}
     </div>
   );

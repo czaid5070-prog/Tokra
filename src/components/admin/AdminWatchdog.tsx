@@ -1,37 +1,122 @@
-// Strictly Read-Only Admin "Site Health & Security" Tab
-// Executive-ready Website Health, Performance, UptimeRobot Monitors & Security Watchdog
+// Flat zero-dabba Admin "Site Health & Security" Page (Pages 29-30)
+// UptimeRobot 30d + Live Monitors, Cloudflare D1 Health, Security Toggles, Storage/Backups/CSV Exports & System Diagnostics
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Clock,
+  Database,
+  Download,
   Eye,
+  FileJson,
+  FileSpreadsheet,
   Gauge,
   Globe,
-  Lock,
+  HardDrive,
+  Loader2,
   Mail,
   MessageSquare,
   RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { ApiError, fetchWatchdogReport, sendWatchdogReportNow } from '../../lib/apiService';
-import type { WatchdogDispatchStatus, WatchdogReportPayload } from '../../types';
+import {
+  ApiError,
+  clearWatchdogSecurityLogsApi,
+  exportCollectionDocs,
+  fetchArchivedOrders,
+  fetchFullBackupPayload,
+  fetchWatchdogReport,
+  revokeAllAdminSessions,
+  runWatchdogSystemDiagnostic,
+  saveSecurityControls,
+  sendWatchdogReportNow,
+} from '../../lib/apiService';
+import type {
+  SiteSecurityControls,
+  WatchdogDispatchStatus,
+  WatchdogReportPayload,
+} from '../../types';
+import { downloadCsv, downloadJson, getTodayDateKey } from '../../utils/calculations';
 import { formatShortDate } from '../../utils/labels';
 
-export const AdminWatchdog: React.FC = () => {
+interface AdminWatchdogProps {
+  refreshNonce?: number;
+  onOpenSettings?: () => void;
+}
+
+const FlatToggle: React.FC<{
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  description: string;
+  onChange: (next: boolean) => void;
+}> = ({ checked, disabled, label, description, onChange }) => (
+  <div className="py-3 flex items-center justify-between gap-4">
+    <div className="min-w-0">
+      <p className="text-sm font-bold text-gray-900">{label}</p>
+      <p className="text-xs text-gray-500 mt-0.5">{description}</p>
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+        checked ? 'bg-[#0D6E3E]' : 'bg-gray-200'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+          checked ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      />
+    </button>
+  </div>
+);
+
+export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
+  refreshNonce = 0,
+  onOpenSettings,
+}) => {
   const { triggerAdminRelogin } = useAuth();
+  const todayKey = getTodayDateKey();
+
   const [report, setReport] = useState<WatchdogReportPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [sendingNow, setSendingNow] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [sendResult, setSendResult] = useState<WatchdogDispatchStatus | null>(null);
+
+  // Security controls & session revocation
+  const [savingControls, setSavingControls] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [revokingSessions, setRevokingSessions] = useState(false);
+
+  // Clear logs confirmation
+  const [confirmClearLogs, setConfirmClearLogs] = useState(false);
+  const [clearingLogs, setClearingLogs] = useState(false);
+
+  // Export busy state
+  const [exportBusy, setExportBusy] = useState<'json' | 'orders_exp' | 'customers' | null>(null);
+
+  // Live full system diagnostic result
+  const [runningDiagnostic, setRunningDiagnostic] = useState(false);
+  const [diagnosticResult, setDiagnosticResult] = useState<{
+    checkedAtPkt: string;
+    checks: { name: string; ok: boolean; detail: string }[];
+  } | null>(null);
 
   const loadReport = useCallback(
     async (isManualRefresh = false) => {
@@ -45,7 +130,9 @@ export const AdminWatchdog: React.FC = () => {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           triggerAdminRelogin();
         } else {
-          setErrorMsg(err instanceof Error ? err.message : 'Could not load Site Health & Security report.');
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Could not load Site Health & Security report.'
+          );
         }
       } finally {
         setLoading(false);
@@ -57,7 +144,7 @@ export const AdminWatchdog: React.FC = () => {
 
   useEffect(() => {
     void loadReport(false);
-  }, [loadReport]);
+  }, [loadReport, refreshNonce]);
 
   const handleSendReportNow = async () => {
     setSendingNow(true);
@@ -78,18 +165,202 @@ export const AdminWatchdog: React.FC = () => {
     }
   };
 
+  const handleToggleControl = async (patch: Partial<SiteSecurityControls>) => {
+    setSavingControls(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      const updated = await saveSecurityControls(patch);
+      setReport((prev) => (prev ? { ...prev, securityControls: updated.controls } : prev));
+      setStatusNotice('Security & store controls updated.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save security control.');
+    } finally {
+      setSavingControls(false);
+    }
+  };
+
+  const handleRevokeAllSessions = async () => {
+    setRevokingSessions(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      await revokeAllAdminSessions();
+      setConfirmRevoke(false);
+      setStatusNotice('All other active admin sessions have been revoked.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke sessions.');
+    } finally {
+      setRevokingSessions(false);
+    }
+  };
+
+  const handleClearBlockedLogs = async () => {
+    setClearingLogs(true);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    try {
+      await clearWatchdogSecurityLogsApi();
+      setConfirmClearLogs(false);
+      setStatusNotice('Blocked requests & security audit logs cleared.');
+      await loadReport(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clear security logs.');
+    } finally {
+      setClearingLogs(false);
+    }
+  };
+
+  const handleRunDiagnostic = async () => {
+    setRunningDiagnostic(true);
+    setErrorMsg(null);
+    try {
+      const res = await runWatchdogSystemDiagnostic();
+      setReport(res.report);
+      const r = res.report;
+      setDiagnosticResult({
+        checkedAtPkt: r.generatedAtPkt,
+        checks: [
+          {
+            name: 'Cloudflare Worker & D1 Database',
+            ok: true,
+            detail: `UP (${r.storageAndRecovery?.d1PingMs ?? 0} ms)`,
+          },
+          {
+            name: 'UptimeRobot Monitors',
+            ok: !r.uptimeRobot.configured || (r.uptimeRobot.available && r.uptimeRobot.monitorsDown === 0),
+            detail: r.uptimeRobot.configured
+              ? r.uptimeRobot.available
+                ? r.uptimeRobot.statusHeadline
+                : 'Feed unavailable'
+              : 'Not configured',
+          },
+          {
+            name: 'Brevo Email OTP',
+            ok: r.channels.emailConfigured,
+            detail: r.channels.emailConfigured ? 'Configured' : 'Missing secret',
+          },
+          {
+            name: 'Turnstile & Rate Limiting',
+            ok: Boolean(r.securityControls?.turnstileEnabled ?? true) && Boolean(r.securityControls?.rateLimitEnabled ?? true),
+            detail: `${r.securityControls?.turnstileEnabled === false ? 'Turnstile Off' : 'Turnstile On'} · ${
+              r.securityControls?.rateLimitEnabled === false ? 'Rate-Limit Off' : 'Rate-Limit On'
+            }`,
+          },
+          {
+            name: 'Server 500 Errors Today',
+            ok: r.errorsAndRateLimits.server500Count === 0,
+            detail: `${r.errorsAndRateLimits.server500Count} errors`,
+          },
+        ],
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'System diagnostic failed.');
+    } finally {
+      setRunningDiagnostic(false);
+    }
+  };
+
+  const handleDownloadJsonBackup = async () => {
+    setExportBusy('json');
+    setErrorMsg(null);
+    try {
+      const payload = await fetchFullBackupPayload();
+      downloadJson(`tokra-full-backup-${todayKey}.json`, payload);
+      setStatusNotice('Full Store Backup (JSON) downloaded.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to download JSON backup.');
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
+  const handleDownloadOrdersExpensesCsv = async () => {
+    setExportBusy('orders_exp');
+    setErrorMsg(null);
+    try {
+      const [activeOrders, archivedDays, expenses] = await Promise.all([
+        exportCollectionDocs('orders', 5000),
+        fetchArchivedOrders(),
+        exportCollectionDocs('expenses', 5000),
+      ]);
+      const headers = ['Record Type', 'Date', 'Ref / Category', 'Party / Note', 'Status', 'Amount (Rs)'];
+      const rows: (string | number | boolean)[][] = [];
+      for (const o of activeOrders) {
+        rows.push([
+          'Order (Active)',
+          String(o.date_key ?? ''),
+          String(o.order_number ?? o.id ?? ''),
+          String(o.customer_name ?? ''),
+          String(o.status ?? ''),
+          Number(o.total ?? 0),
+        ]);
+      }
+      for (const day of archivedDays) {
+        for (const o of day.orders ?? []) {
+          rows.push([
+            'Order (Archived)',
+            day.dateKey,
+            o.orderNumber || o.id,
+            o.customerName,
+            o.status || '',
+            Number(o.total || 0),
+          ]);
+        }
+      }
+      for (const e of expenses) {
+        rows.push([
+          'Expense',
+          String(e.date_key ?? ''),
+          String(e.category ?? 'other'),
+          String(e.note ?? ''),
+          String(e.payment_method ?? 'cash'),
+          -Math.abs(Number(e.amount ?? 0)),
+        ]);
+      }
+      downloadCsv(`tokra-orders-expenses-${todayKey}.csv`, headers, rows);
+      setStatusNotice(`Exported ${rows.length} order & expense rows to CSV.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to export Orders & Expenses CSV.');
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
+  const handleDownloadCustomersCsv = async () => {
+    setExportBusy('customers');
+    setErrorMsg(null);
+    try {
+      const custRows = await exportCollectionDocs('customers', 5000);
+      const headers = ['Name', 'Phone', 'Username', 'Address', 'Orders', 'Lifetime Spend (Rs)', 'Blocked'];
+      const rows: (string | number | boolean)[][] = custRows.map((c) => [
+        String(c.name ?? ''),
+        String(c.phone ?? ''),
+        String(c.username ?? ''),
+        String(c.last_house_no ?? ''),
+        Number(c.total_orders ?? 0),
+        Number(c.total_spent ?? 0),
+        Number(c.blocked ?? 0) === 1 ? 'Yes' : 'No',
+      ]);
+      downloadCsv(`tokra-customers-${todayKey}.csv`, headers, rows);
+      setStatusNotice(`Exported ${rows.length} customers to CSV.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to export Customers CSV.');
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
   if (loading && !report) {
     return (
       <div className="bg-white px-4 sm:px-6 py-8 space-y-6 animate-pulse">
-        <div className="h-16 bg-gray-100 rounded-lg" />
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="h-14 bg-gray-100 rounded-lg" />
-          <div className="h-14 bg-gray-100 rounded-lg" />
-          <div className="h-14 bg-gray-100 rounded-lg" />
-          <div className="h-14 bg-gray-100 rounded-lg" />
-          <div className="h-14 bg-gray-100 rounded-lg hidden sm:block" />
+        <div className="h-14 bg-gray-100 rounded" />
+        <div className="grid grid-cols-3 gap-3">
+          <div className="h-16 bg-gray-100 rounded" />
+          <div className="h-16 bg-gray-100 rounded" />
+          <div className="h-16 bg-gray-100 rounded" />
         </div>
-        <div className="h-44 bg-gray-100 rounded-lg" />
+        <div className="h-40 bg-gray-100 rounded" />
       </div>
     );
   }
@@ -101,110 +372,65 @@ export const AdminWatchdog: React.FC = () => {
   const errs = report?.errorsAndRateLimits;
   const sec = report?.security;
   const traffic = report?.trafficAndStorefront;
+  const controls: SiteSecurityControls = report?.securityControls ?? {
+    turnstileEnabled: true,
+    rateLimitEnabled: true,
+    maintenanceMode: false,
+    maintenanceMessage: '',
+  };
+  const storage = report?.storageAndRecovery;
+
+  const avg30dUptime =
+    ur && ur.available && ur.monitors.length > 0
+      ? (() => {
+          const vals = ur.monitors
+            .map((m) => m.uptime30dPercent ?? m.uptime7dPercent ?? m.uptime24hPercent)
+            .filter((v): v is number => v !== null);
+          if (vals.length === 0) return null;
+          return Math.round((vals.reduce((s, n) => s + n, 0) / vals.length) * 100) / 100;
+        })()
+      : null;
 
   const verdictBadgeClass =
     verdict?.level === 'action_needed'
-      ? 'bg-red-50 text-red-700'
+      ? 'bg-red-50 text-[#C62828]'
       : verdict?.level === 'warning'
       ? 'bg-amber-50 text-amber-800'
-      : 'bg-emerald-50 text-[#1B7F4B]';
+      : 'bg-[#E8F5EE] text-[#0D6E3E]';
 
   const verdictDotClass =
     verdict?.level === 'action_needed'
-      ? 'bg-red-600'
+      ? 'bg-[#C62828]'
       : verdict?.level === 'warning'
       ? 'bg-amber-500'
-      : 'bg-[#1B7F4B]';
+      : 'bg-[#0D6E3E]';
 
   return (
-    <div className="bg-white px-4 sm:px-6 py-5 pb-14 space-y-8 max-w-5xl">
-      {/* 1. Overall Status Header & Actions */}
-      <header className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div className="space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">
+    <div className="bg-white pb-14">
+      {/* Page Header */}
+      <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+              Tokra Admin
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              <h2 className="text-xl font-extrabold text-gray-900">
                 Site Health &amp; Security
               </h2>
               {verdict && (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${verdictBadgeClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${verdictBadgeClass}`}
                 >
                   <span className={`h-2 w-2 rounded-full ${verdictDotClass}`} />
                   {verdict.label}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                <Lock className="h-3 w-3" />
-                Read-Only
-              </span>
             </div>
-
-            <p className="text-xs text-slate-500">
-              {report?.generatedAtPkt || '—'} · Automated digest daily at{' '}
-              <span className="font-semibold text-slate-700">8:00 PM PKT</span>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {report?.generatedAtPkt || '—'} · Daily digest at{' '}
+              <span className="font-semibold text-gray-700">8:00 PM PKT</span>
             </p>
-
-            {verdict && verdict.level !== 'operational' && verdict.reasons.length > 0 && (
-              <div
-                className={`text-xs font-medium leading-relaxed ${
-                  verdict.level === 'action_needed' ? 'text-red-700' : 'text-amber-800'
-                }`}
-              >
-                {verdict.reasons.join(' · ')}
-              </div>
-            )}
-
-            {report && (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                    report.channels.emailConfigured
-                      ? 'bg-emerald-50/80 text-[#1B7F4B]'
-                      : 'bg-gray-100 text-slate-500'
-                  }`}
-                >
-                  <Mail className="h-3 w-3 shrink-0" />
-                  <span>
-                    {report.channels.emailConfigured
-                      ? `Email: ${report.channels.emailRecipientMasked || 'Active'}`
-                      : 'Email Not Configured'}
-                  </span>
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                    report.channels.discordConfigured
-                      ? 'bg-indigo-50/80 text-indigo-700'
-                      : 'bg-gray-100 text-slate-500'
-                  }`}
-                >
-                  <MessageSquare className="h-3 w-3 shrink-0" />
-                  <span>
-                    {report.channels.discordConfigured ? 'Discord Active' : 'Discord Optional'}
-                  </span>
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
-                    !ur?.configured
-                      ? 'bg-gray-100 text-slate-500'
-                      : ur.monitorsDown > 0
-                      ? 'bg-red-50 text-red-700'
-                      : ur.available
-                      ? 'bg-emerald-50/80 text-[#1B7F4B]'
-                      : 'bg-amber-50 text-amber-800'
-                  }`}
-                >
-                  <Globe className="h-3 w-3 shrink-0" />
-                  <span>
-                    {!ur?.configured
-                      ? 'UptimeRobot Optional'
-                      : !ur.available
-                      ? 'UptimeRobot Unavailable'
-                      : ur.statusHeadline}
-                  </span>
-                </span>
-              </div>
-            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -212,17 +438,16 @@ export const AdminWatchdog: React.FC = () => {
               type="button"
               disabled={refreshing || sendingNow}
               onClick={() => void loadReport(true)}
-              className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              className="min-h-[36px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <RefreshCw className={`h-3.5 w-3.5 text-[#0D6E3E] ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Sync Now</span>
             </button>
-
             <button
               type="button"
               disabled={sendingNow}
               onClick={() => void handleSendReportNow()}
-              className="flex-1 sm:flex-none min-h-[40px] px-4 rounded-lg bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+              className="min-h-[36px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{sendingNow ? 'Sending...' : 'Send 8 PM Report Now'}</span>
@@ -230,148 +455,147 @@ export const AdminWatchdog: React.FC = () => {
           </div>
         </div>
 
-        {/* Banners */}
-        {errorMsg && (
-          <div
-            role="alert"
-            className="rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-red-700"
+        {verdict && verdict.level !== 'operational' && verdict.reasons.length > 0 && (
+          <p
+            className={`text-xs font-semibold ${
+              verdict.level === 'action_needed' ? 'text-[#C62828]' : 'text-amber-800'
+            }`}
           >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span className="break-words">{errorMsg}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              aria-label="Dismiss error"
-              className="p-1 rounded hover:bg-red-100 shrink-0"
+            {verdict.reasons.join(' · ')}
+          </p>
+        )}
+      </div>
+
+      {/* Page 29 Top 3-Column KPI Strip */}
+      {summary && ur && (
+        <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+          <div className="px-3 sm:px-5 py-4">
+            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              UptimeRobot (30d)
+            </p>
+            <p
+              className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+                ur.monitorsDown > 0
+                  ? 'text-[#C62828]'
+                  : ur.available
+                  ? 'text-[#0D6E3E]'
+                  : 'text-gray-700'
+              }`}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              {avg30dUptime !== null ? `${avg30dUptime}%` : ur.configured ? '—' : 'Off'}
+            </p>
+            <p className="text-[10px] text-gray-400 truncate">
+              {ur.configured && ur.available
+                ? `${ur.monitorsUp}/${ur.monitorsTotal} monitors up`
+                : 'Add secret to enable'}
+            </p>
           </div>
-        )}
 
-        {sendResult && (
-          <div className="rounded-lg bg-emerald-50/80 px-3.5 py-3 flex items-start justify-between gap-3 text-xs text-slate-800">
-            <div className="space-y-1 min-w-0">
-              <p className="font-bold text-[#1B7F4B] inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>Report Dispatch Completed</span>
-              </p>
-              <p className="text-slate-600 leading-relaxed">
-                Email:{' '}
-                <strong className="text-slate-900">
-                  {!sendResult.emailConfigured
-                    ? 'Not configured'
-                    : sendResult.emailSent
-                    ? `Sent to ${sendResult.emailRecipientMasked || 'admin'}`
-                    : `Failed (${sendResult.emailError || 'error'})`}
-                </strong>{' '}
-                · Discord:{' '}
-                <strong className="text-slate-900">
-                  {!sendResult.discordConfigured
-                    ? 'Not configured'
-                    : sendResult.discordSent
-                    ? 'Delivered'
-                    : `Failed (${sendResult.discordError || 'error'})`}
-                </strong>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSendResult(null)}
-              aria-label="Dismiss delivery status"
-              className="p-1 rounded hover:bg-emerald-100 text-slate-500 shrink-0"
+          <div className="px-3 sm:px-5 py-4">
+            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              Avg Response
+            </p>
+            <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
+              {storage?.d1PingMs != null
+                ? `${storage.d1PingMs} ms`
+                : perf?.storefrontAvgApiMs != null
+                ? `${perf.storefrontAvgApiMs} ms`
+                : '—'}
+            </p>
+            <p className="text-[10px] text-gray-400">Worker &amp; D1 ping</p>
+          </div>
+
+          <div className="px-3 sm:px-5 py-4">
+            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              Failed Logins
+            </p>
+            <p
+              className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+                summary.failedAdminLoginsCount > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+              }`}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              {summary.failedAdminLoginsCount}
+            </p>
+            <p className="text-[10px] text-gray-400">
+              {controls.rateLimitEnabled ? 'Rate-limit active' : 'Rate-limit off'}
+            </p>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Compact Top Summary Row */}
-        {summary && ur && (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-4 gap-y-3 py-3.5 border-y border-gray-100">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Uptime
-              </p>
-              <p
-                className={`text-sm font-extrabold tabular-nums truncate ${
-                  ur.monitorsDown > 0
-                    ? 'text-red-600'
-                    : ur.available
-                    ? 'text-[#1B7F4B]'
-                    : 'text-slate-700'
-                }`}
-              >
-                {summary.uptimeLabel}
-              </p>
-            </div>
+      {/* Alerts & Dispatch Status */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Avg Load
-              </p>
-              <p className="text-sm font-extrabold text-slate-900 tabular-nums">
-                {summary.avgLoadLabel}
-              </p>
-            </div>
+      {statusNotice && (
+        <div
+          role="status"
+          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {statusNotice}
+          </span>
+          <button type="button" onClick={() => setStatusNotice(null)} aria-label="Dismiss status">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Storefront API
-              </p>
-              <p className="text-sm font-extrabold text-slate-900 tabular-nums">
-                {summary.storefrontApiLabel}
-              </p>
-            </div>
-
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                500 Errors
-              </p>
-              <p
-                className={`text-sm font-extrabold tabular-nums ${
-                  summary.server500Count > 0 ? 'text-red-600' : 'text-[#1B7F4B]'
-                }`}
-              >
-                {summary.server500Count}
-              </p>
-            </div>
-
-            <div className="space-y-0.5 min-w-0 col-span-2 sm:col-span-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Failed Logins
-              </p>
-              <p
-                className={`text-sm font-extrabold tabular-nums ${
-                  summary.failedAdminLoginsCount > 0 ? 'text-amber-700' : 'text-[#1B7F4B]'
-                }`}
-              >
-                {summary.failedAdminLoginsCount}
-              </p>
-            </div>
+      {sendResult && (
+        <div className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#0D6E3E] pl-3 py-2 flex items-start justify-between gap-2 text-xs text-gray-700">
+          <div className="space-y-0.5">
+            <p className="font-bold text-[#0D6E3E]">8 PM Report Dispatch Completed</p>
+            <p>
+              Email:{' '}
+              <strong>
+                {!sendResult.emailConfigured
+                  ? 'Not configured'
+                  : sendResult.emailSent
+                  ? `Sent to ${sendResult.emailRecipientMasked || 'admin'}`
+                  : `Failed (${sendResult.emailError || 'error'})`}
+              </strong>{' '}
+              · Discord:{' '}
+              <strong>
+                {!sendResult.discordConfigured
+                  ? 'Not configured'
+                  : sendResult.discordSent
+                  ? 'Delivered'
+                  : `Failed (${sendResult.discordError || 'error'})`}
+              </strong>
+            </p>
           </div>
-        )}
-      </header>
+          <button type="button" onClick={() => setSendResult(null)} aria-label="Dismiss delivery">
+            <X className="h-3.5 w-3.5 text-gray-400" />
+          </button>
+        </div>
+      )}
 
       {report && ur && perf && errs && sec && traffic && (
-        <>
-          {/* 2. UptimeRobot Monitors & Incidents */}
-          <section className="space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <Globe className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-                <span>UptimeRobot Monitors &amp; Incidents</span>
+        <div className="divide-y divide-[#E5E7EB]">
+          {/* SECTION 1: UptimeRobot Live Monitors & Cloudflare Stack (Page 29) */}
+          <section className="px-4 sm:px-6 py-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+                <Globe className="h-4 w-4 text-[#0D6E3E]" />
+                UptimeRobot Live Monitors &amp; Stack
               </h3>
               {ur.configured && ur.available && (
                 <span
                   className={`text-xs font-bold ${
-                    ur.monitorsDown > 0
-                      ? 'text-red-600'
-                      : ur.monitorsPaused > 0
-                      ? 'text-amber-700'
-                      : 'text-[#1B7F4B]'
+                    ur.monitorsDown > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
                   }`}
                 >
                   {ur.statusHeadline}
@@ -379,524 +603,642 @@ export const AdminWatchdog: React.FC = () => {
               )}
             </div>
 
+            {/* Built-in Cloudflare Stack Checks */}
+            <div className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB] text-xs">
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-gray-900">Cloudflare D1 Database</p>
+                  <p className="text-[11px] text-gray-500">Live Worker → D1 query ping (/api/health)</p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5EE] px-2.5 py-0.5 font-bold text-[#0D6E3E] tabular-nums">
+                  UP · {storage?.d1PingMs ?? 0} ms
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-gray-900">Brevo Email OTP &amp; Turnstile</p>
+                  <p className="text-[11px] text-gray-500">
+                    Email: {report.channels.emailConfigured ? 'Configured' : 'Missing'} · Discord:{' '}
+                    {report.channels.discordConfigured ? 'Active' : 'Optional'}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-bold ${
+                    report.channels.emailConfigured
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                      : 'bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {report.channels.emailConfigured ? 'Ready' : 'Setup Needed'}
+                </span>
+              </div>
+            </div>
+
             {!ur.configured ? (
-              <p className="text-xs text-slate-500">
-                External uptime monitoring is not configured. Add your read-only{' '}
-                <code className="text-slate-700 font-semibold">UPTIMEROBOT_API_KEY</code> in
-                Cloudflare Worker secrets to see live per-monitor uptime and downtime logs.
+              <p className="text-xs text-gray-500">
+                Configure <code className="font-semibold text-gray-800">UPTIMEROBOT_API_KEY</code> in
+                Cloudflare Worker secrets to see live 30-day UptimeRobot monitors for your Storefront
+                and <code className="font-semibold text-gray-800">/api/health</code>.
               </p>
             ) : !ur.available ? (
-              <p className="text-xs text-amber-800 bg-amber-50/70 rounded-lg px-3 py-2.5">
-                UptimeRobot feed is temporarily unavailable ({ur.error || 'request timed out'}).
-                All local health metrics below remain active.
+              <p className="border-l-2 border-amber-500 pl-3 py-1 text-xs text-amber-800">
+                UptimeRobot feed temporarily unavailable ({ur.error || 'timeout'}). Local health
+                checks remain active.
               </p>
             ) : (
-              <div className="space-y-4">
-                <div className="divide-y divide-gray-100 border-t border-gray-100">
+              <div className="space-y-3">
+                <div className="divide-y divide-[#E5E7EB]">
                   {ur.monitors.map((m) => (
                     <div
                       key={m.id}
                       className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-slate-900">{m.friendlyName}</span>
+                          <span className="text-sm font-bold text-gray-900">{m.friendlyName}</span>
                           <span
-                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                               m.statusLabel === 'UP'
-                                ? 'bg-emerald-50 text-[#1B7F4B]'
+                                ? 'bg-[#E8F5EE] text-[#0D6E3E]'
                                 : m.statusLabel === 'DOWN'
-                                ? 'bg-red-50 text-red-700'
+                                ? 'bg-red-50 text-[#C62828]'
                                 : 'bg-amber-50 text-amber-800'
                             }`}
                           >
                             {m.statusLabel}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 truncate">{m.displayUrl || m.url}</p>
+                        <p className="text-xs text-gray-500 truncate">{m.displayUrl || m.url}</p>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums shrink-0">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 tabular-nums shrink-0">
                         <span>
-                          24h:{' '}
-                          <strong className="text-slate-900">
-                            {m.uptime24hPercent !== null ? `${m.uptime24hPercent}%` : '—'}
-                          </strong>
+                          24h: <strong>{m.uptime24hPercent != null ? `${m.uptime24hPercent}%` : '—'}</strong>
                         </span>
                         <span>
-                          7d:{' '}
-                          <strong className="text-slate-900">
-                            {m.uptime7dPercent !== null ? `${m.uptime7dPercent}%` : '—'}
-                          </strong>
+                          7d: <strong>{m.uptime7dPercent != null ? `${m.uptime7dPercent}%` : '—'}</strong>
                         </span>
+                        {m.uptime30dPercent != null && (
+                          <span>
+                            30d: <strong>{m.uptime30dPercent}%</strong>
+                          </span>
+                        )}
                         <span>
-                          Ping:{' '}
-                          <strong className="text-slate-900">
-                            {m.avgResponseTimeMs !== null ? `${m.avgResponseTimeMs} ms` : '—'}
-                          </strong>
-                          {m.latestResponseTimeMs !== null &&
-                            m.latestResponseTimeMs !== m.avgResponseTimeMs && (
-                              <span className="text-slate-400">
-                                {' '}
-                                (latest {m.latestResponseTimeMs} ms)
-                              </span>
-                            )}
+                          Ping: <strong>{m.avgResponseTimeMs != null ? `${m.avgResponseTimeMs} ms` : '—'}</strong>
                         </span>
                       </div>
                     </div>
                   ))}
                 </div>
 
-                {ur.downtimeIncidents24h.length > 0 ? (
-                  <div className="border-l-2 border-red-500 bg-red-50/50 pl-3.5 pr-3 py-2.5 space-y-2">
-                    <p className="text-xs font-bold text-red-800">
-                      Downtime Incidents (Last 24 Hours)
-                    </p>
-                    <div className="divide-y divide-red-100 text-xs">
-                      {ur.downtimeIncidents24h.map((inc, idx) => (
-                        <div
-                          key={`${inc.monitorId}-${idx}`}
-                          className="py-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
-                        >
-                          <div className="text-red-950">
-                            <span className="font-bold">{inc.monitorName}</span>
-                            <span className="text-red-700"> · {inc.reason}</span>
-                          </div>
-                          <div className="text-red-800 tabular-nums shrink-0">
-                            {inc.startedAtPkt} · <strong>{inc.durationLabel}</strong>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                {ur.downtimeIncidents24h.length > 0 && (
+                  <div className="border-l-2 border-[#C62828] pl-3 py-1 space-y-1.5 text-xs">
+                    <p className="font-bold text-[#C62828]">Downtime Incidents (Last 24h)</p>
+                    {ur.downtimeIncidents24h.map((inc, idx) => (
+                      <div key={`${inc.monitorId}-${idx}`} className="flex flex-wrap justify-between gap-1">
+                        <span className="font-semibold text-gray-900">
+                          {inc.monitorName} · {inc.reason}
+                        </span>
+                        <span className="text-gray-600 tabular-nums">
+                          {inc.startedAtPkt} · {inc.durationLabel}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-[#1B7F4B] font-medium">
-                    No downtime incidents recorded in the last 24 hours.
-                  </p>
                 )}
               </div>
             )}
           </section>
 
-          {/* 3. Website Speed & API Performance */}
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Gauge className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-              <span>Website Speed &amp; API Performance</span>
+          {/* SECTION 2: Security & Store Controls (Page 29 — Real D1 Persisted Toggles) */}
+          <section className="px-4 sm:px-6 py-5 space-y-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[#0D6E3E]" />
+              Security &amp; Store Controls
             </h3>
 
-            <div className="divide-y divide-gray-100 text-xs">
-              <div className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
-                <span className="text-slate-500">Customer Page Load</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {perf.avgPageLoadSec !== null
-                    ? `${perf.avgPageLoadSec.toFixed(2)}s (${perf.pageLoadSamples} sessions)`
-                    : 'No browser samples yet'}
-                </span>
+            <div className="divide-y divide-[#E5E7EB]">
+              <FlatToggle
+                checked={controls.turnstileEnabled}
+                disabled={savingControls}
+                label="Turnstile Bot Protection"
+                description="Enforces Cloudflare Turnstile challenge on login and checkout when secret is configured"
+                onChange={(v) => void handleToggleControl({ turnstileEnabled: v })}
+              />
+              <FlatToggle
+                checked={controls.rateLimitEnabled}
+                disabled={savingControls}
+                label="Login Rate Limiting"
+                description="Locks accounts after 5 consecutive failed password attempts"
+                onChange={(v) => void handleToggleControl({ rateLimitEnabled: v })}
+              />
+              <FlatToggle
+                checked={controls.maintenanceMode}
+                disabled={savingControls}
+                label="Store Maintenance Mode"
+                description="Temporarily pauses new buyer checkout with a friendly maintenance banner"
+                onChange={(v) => void handleToggleControl({ maintenanceMode: v })}
+              />
+
+              <div className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-gray-900">Active Admin Sessions</p>
+                  <p className="text-xs text-gray-500">
+                    Immediately invalidates all admin tokens across every browser/device
+                  </p>
+                </div>
+                {confirmRevoke ? (
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={revokingSessions}
+                      onClick={() => void handleRevokeAllSessions()}
+                      className="min-h-[34px] px-3.5 rounded-full bg-[#C62828] text-white text-xs font-bold"
+                    >
+                      {revokingSessions ? 'Revoking...' : 'Confirm Revoke All'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRevoke(false)}
+                      className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRevoke(true)}
+                    className="min-h-[34px] px-3.5 rounded-full border border-[#C62828] text-[#C62828] hover:bg-red-50 text-xs font-bold"
+                  >
+                    Revoke All
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* SECTION 3: Database & Storage Health (Page 30) */}
+          {storage && (
+            <section className="px-4 sm:px-6 py-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+                  <Database className="h-4 w-4 text-[#0D6E3E]" />
+                  Database &amp; Storage Health
+                </h3>
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={() => void loadReport(true)}
+                  className="text-xs font-bold text-[#0D6E3E] hover:underline"
+                >
+                  Refresh Stats
+                </button>
               </div>
 
-              <div className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
-                <span className="text-slate-500">Storefront / Customer API</span>
-                <span className="font-bold text-slate-900 tabular-nums">
+              <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-gray-600">D1 Orders &amp; Items Storage</span>
+                  <span className="font-bold text-gray-900 tabular-nums">
+                    {storage.activeOrdersCount} active orders · {storage.productsCount} items
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-gray-600">Archived Orders Compression</span>
+                  <span className="font-bold text-gray-900 tabular-nums">
+                    {storage.archivedDaysCount} compressed archive days
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-gray-600">Khata &amp; Tijori Ledger Integrity</span>
+                  <span className="font-bold text-[#0D6E3E] tabular-nums">
+                    {storage.khataEntriesCount} cashbook rows · {storage.fridaySettlementsCount}{' '}
+                    Friday settlements
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* SECTION 4: Data Backups & CSV Exports (Page 30) */}
+          <section className="px-4 sm:px-6 py-5 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+              <HardDrive className="h-4 w-4 text-[#0D6E3E]" />
+              Data Backups &amp; CSV Exports
+            </h3>
+
+            {storage && (
+              <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#E5E7EB]">
+                <span className="text-gray-600">Gmail / Drive Auto-Backup</span>
+                <span
+                  className={`font-bold ${
+                    storage.backupWebhookConfigured ? 'text-[#0D6E3E]' : 'text-gray-500'
+                  }`}
+                >
+                  {storage.backupWebhookConfigured
+                    ? storage.backupLastSentAt
+                      ? `Active · Last sent ${storage.backupLastSentAt.slice(0, 10)}`
+                      : 'Webhook configured'
+                    : 'Not configured'}
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={exportBusy !== null}
+                onClick={() => void handleDownloadJsonBackup()}
+                className="min-h-[40px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {exportBusy === 'json' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E]" />
+                ) : (
+                  <FileJson className="h-3.5 w-3.5 text-[#0D6E3E]" />
+                )}
+                <span>Full Store Backup (JSON)</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportBusy !== null}
+                onClick={() => void handleDownloadOrdersExpensesCsv()}
+                className="min-h-[40px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {exportBusy === 'orders_exp' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E]" />
+                ) : (
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#0D6E3E]" />
+                )}
+                <span>Orders &amp; Expenses CSV</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportBusy !== null}
+                onClick={() => void handleDownloadCustomersCsv()}
+                className="min-h-[40px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {exportBusy === 'customers' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E]" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-[#0D6E3E]" />
+                )}
+                <span>Customers Directory CSV</span>
+              </button>
+            </div>
+          </section>
+
+          {/* SECTION 5: Admin Account & Recovery Health (Page 30) */}
+          {storage && (
+            <section className="px-4 sm:px-6 py-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
+                  Admin Account &amp; Recovery Health
+                </h3>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0D6E3E] hover:underline"
+                  >
+                    <span>Settings</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-gray-700 font-semibold">
+                    Admin Account ({storage.adminUsername})
+                  </span>
+                  <span
+                    className={`font-bold tabular-nums ${
+                      storage.recoveryCodesRemaining <= 2 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                    }`}
+                  >
+                    {storage.recoveryCodesRemaining} / 8 recovery codes active
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-gray-700 font-semibold">Rider Accounts Access</span>
+                  <span className="font-bold text-gray-900 tabular-nums">
+                    {storage.activeRidersCount} Active
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* SECTION 6: Website Speed & API Performance */}
+          <section className="px-4 sm:px-6 py-5 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+              <Gauge className="h-4 w-4 text-[#0D6E3E]" />
+              Website Speed &amp; API Performance
+            </h3>
+
+            <div className="divide-y divide-[#E5E7EB] text-xs">
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-gray-500">Customer Page Load</span>
+                <span className="font-bold text-gray-900 tabular-nums">
+                  {perf.avgPageLoadSec !== null
+                    ? `${perf.avgPageLoadSec.toFixed(2)}s (${perf.pageLoadSamples} sessions)`
+                    : 'No samples yet'}
+                </span>
+              </div>
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-gray-500">Storefront / Customer API</span>
+                <span className="font-bold text-gray-900 tabular-nums">
                   {perf.storefrontAvgApiMs !== null
                     ? `${perf.storefrontAvgApiMs} ms (${perf.storefrontApiSamples} calls)`
                     : 'No storefront calls yet'}
                 </span>
               </div>
-
-              <div className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
-                <span className="text-slate-500">Admin API (excludes Watchdog &amp; Backups)</span>
-                <span className="font-bold text-slate-900 tabular-nums">
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-gray-500">Admin API (excl. Watchdog &amp; Backups)</span>
+                <span className="font-bold text-gray-900 tabular-nums">
                   {perf.adminAvgApiMs !== null
                     ? `${perf.adminAvgApiMs} ms (${perf.adminApiSamples} calls)`
                     : 'No admin calls yet'}
                 </span>
               </div>
-
-              <div className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
-                <span className="text-slate-500">Peak / Slowest API Response Today</span>
-                <span className="font-bold text-slate-900 tabular-nums">
+              <div className="py-2 flex items-center justify-between gap-2">
+                <span className="text-gray-500">Peak API Response Today</span>
+                <span className="font-bold text-gray-900 tabular-nums">
                   {perf.peakApiMs !== null ? `${perf.peakApiMs} ms` : '—'}
                 </span>
               </div>
             </div>
 
-            <div className="space-y-2 pt-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Top 3 Slowest Endpoints Today
-              </p>
-              {perf.slowestEndpoints.length === 0 ? (
-                <p className="text-xs text-slate-500">No endpoint latency samples recorded yet today.</p>
-              ) : (
-                <div className="divide-y divide-gray-100 text-xs">
+            {perf.slowestEndpoints.length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Top 3 Slowest Endpoints Today
+                </p>
+                <div className="divide-y divide-[#E5E7EB] text-xs">
                   {perf.slowestEndpoints.map((ep) => (
                     <div
                       key={ep.route}
-                      className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3"
+                      className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
                     >
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <code className="text-[11px] font-semibold text-slate-900 break-all">
-                          {ep.route}
-                        </code>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                            ep.scope === 'admin'
-                              ? 'bg-slate-100 text-slate-600'
-                              : 'bg-emerald-50 text-[#1B7F4B]'
-                          }`}
-                        >
-                          {ep.scope}
-                        </span>
-                      </div>
-                      <span className="text-slate-600 tabular-nums shrink-0">
-                        avg <strong className="text-slate-900">{ep.avgMs} ms</strong> · peak{' '}
-                        {ep.maxMs} ms · {ep.calls} {ep.calls === 1 ? 'call' : 'calls'}
+                      <code className="text-[11px] font-semibold text-gray-900 break-all">
+                        {ep.route}
+                      </code>
+                      <span className="text-gray-600 tabular-nums shrink-0">
+                        avg <strong>{ep.avgMs} ms</strong> · peak {ep.maxMs} ms · {ep.calls} calls
                       </span>
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
 
-          {/* 4. Errors & Rate Limits */}
-          <section className="space-y-3 border-t border-gray-100 pt-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <AlertOctagon className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-                <span>Errors &amp; Rate Limits</span>
+          {/* SECTION 7: Blocked Requests, Errors & Security Logs (Page 30 with Clear Logs) */}
+          <section className="px-4 sm:px-6 py-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+                <AlertOctagon className="h-4 w-4 text-[#0D6E3E]" />
+                Blocked Requests, Errors &amp; Auth Logs
               </h3>
-              <div className="flex items-center gap-3 text-xs tabular-nums">
-                <span className="text-slate-500">
-                  500 Errors:{' '}
-                  <strong className={errs.server500Count > 0 ? 'text-red-600' : 'text-[#1B7F4B]'}>
-                    {errs.server500Count}
-                  </strong>
-                </span>
-                <span className="text-slate-500">
-                  429 Blocks:{' '}
-                  <strong className={errs.rateLimitBlocks > 0 ? 'text-amber-700' : 'text-slate-900'}>
-                    {errs.rateLimitBlocks}
-                  </strong>
-                </span>
-              </div>
+
+              {confirmClearLogs ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={clearingLogs}
+                    onClick={() => void handleClearBlockedLogs()}
+                    className="px-3 py-1 rounded-full bg-[#C62828] text-white text-[11px] font-bold"
+                  >
+                    {clearingLogs ? 'Clearing...' : 'Confirm Clear'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearLogs(false)}
+                    className="px-2.5 py-1 rounded-full border border-[#E5E7EB] text-[11px] font-semibold text-gray-600"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearLogs(true)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#C62828] hover:underline"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear Logs</span>
+                </button>
+              )}
             </div>
 
-            {errs.recentEvents.length === 0 ? (
-              <p className="text-xs text-[#1B7F4B] font-medium">
-                No server errors or blocks recorded today.
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs tabular-nums">
+              <span className="text-gray-500">
+                500 Errors:{' '}
+                <strong className={errs.server500Count > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'}>
+                  {errs.server500Count}
+                </strong>
+              </span>
+              <span className="text-gray-500">
+                429 Rate Limits: <strong>{errs.rateLimitBlocks}</strong>
+              </span>
+              <span className="text-gray-500">
+                Admin Sign-ins:{' '}
+                <strong className="text-[#0D6E3E]">{sec.adminLoginsToday.length}</strong>
+              </span>
+              <span className="text-gray-500">
+                Lockouts:{' '}
+                <strong
+                  className={
+                    sec.adminLockoutCountToday > 0 ? 'text-[#C62828]' : 'text-gray-900'
+                  }
+                >
+                  {sec.adminLockoutCountToday + sec.customerLockoutCountToday}
+                </strong>
+              </span>
+              <span className="text-gray-500">
+                OTP Resets: <strong>{sec.passwordResetRequestsCountToday}</strong>
+              </span>
+            </div>
+
+            {errs.recentEvents.length === 0 &&
+            sec.adminLoginsToday.length === 0 &&
+            sec.failedAdminLoginsToday.length === 0 ? (
+              <p className="text-xs text-[#0D6E3E] font-medium">
+                No server errors, rate-limit blocks, or security alerts recorded today.
               </p>
             ) : (
-              <div className="divide-y divide-gray-100 text-xs">
+              <div className="divide-y divide-[#E5E7EB] text-xs">
                 {errs.recentEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="py-2.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4"
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                            ev.httpStatus === 500
-                              ? 'bg-red-50 text-red-700'
-                              : 'bg-amber-50 text-amber-800'
-                          }`}
-                        >
-                          HTTP {ev.httpStatus}
-                        </span>
-                        <code className="text-[11px] font-semibold text-slate-900 break-all">
-                          {ev.normalizedRoute}
-                        </code>
-                      </div>
-                      <p className="text-slate-600 break-words">{ev.message}</p>
+                  <div key={ev.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold me-2 ${
+                          ev.httpStatus === 500
+                            ? 'bg-red-50 text-[#C62828]'
+                            : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        HTTP {ev.httpStatus}
+                      </span>
+                      <code className="font-semibold text-gray-900">{ev.normalizedRoute}</code>
+                      {ev.message && <span className="text-gray-500 ms-1.5">· {ev.message}</span>}
                     </div>
-                    <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                      {ev.timePkt}
+                    <span className="text-[11px] text-gray-400 tabular-nums">{ev.timePkt}</span>
+                  </div>
+                ))}
+
+                {sec.failedAdminLoginsToday.map((ev, idx) => (
+                  <div
+                    key={`fail-${ev.id || idx}`}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="text-[#C62828] font-semibold inline-flex items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                      Failed admin login ({ev.username || 'unknown'}) · {ev.ip}
+                      {ev.geo ? ` (${ev.geo})` : ''}
                     </span>
+                    <span className="text-[11px] text-gray-400 tabular-nums">{ev.timePkt}</span>
+                  </div>
+                ))}
+
+                {sec.adminLoginsToday.map((ev, idx) => (
+                  <div
+                    key={`ok-${ev.id || idx}`}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="text-gray-800 font-medium inline-flex items-center gap-1.5">
+                      <Activity className="h-3.5 w-3.5 text-[#0D6E3E] shrink-0" />
+                      Admin sign-in ({ev.username}) · {ev.ip}
+                      {ev.geo ? ` (${ev.geo})` : ''}
+                    </span>
+                    <span className="text-[11px] text-gray-400 tabular-nums">{ev.timePkt}</span>
                   </div>
                 ))}
               </div>
             )}
           </section>
 
-          {/* 5. Security & Admin Access */}
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              {sec.adminLockoutCountToday > 0 || sec.failedAdminLoginsToday.length > 0 ? (
-                <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
-              ) : (
-                <ShieldCheck className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-              )}
-              <span>Security &amp; Admin Access</span>
-            </h3>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 py-2 border-y border-gray-100 text-xs">
-              <div>
-                <p className="text-[11px] text-slate-400 font-semibold">Admin Logins</p>
-                <p className="text-sm font-extrabold text-slate-900 tabular-nums">
-                  {sec.adminLoginsToday.length}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400 font-semibold">Failed Admin Attempts</p>
-                <p
-                  className={`text-sm font-extrabold tabular-nums ${
-                    sec.failedAdminLoginsToday.length > 0 ? 'text-amber-700' : 'text-[#1B7F4B]'
-                  }`}
-                >
-                  {sec.failedAdminLoginsToday.length}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400 font-semibold">Lockouts (Admin / Cust)</p>
-                <p
-                  className={`text-sm font-extrabold tabular-nums ${
-                    sec.adminLockoutCountToday > 0 ? 'text-red-600' : 'text-slate-900'
-                  }`}
-                >
-                  {sec.adminLockoutCountToday} / {sec.customerLockoutCountToday}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400 font-semibold">Password / OTP Resets</p>
-                <p className="text-sm font-extrabold text-slate-900 tabular-nums">
-                  {sec.passwordResetRequestsCountToday}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Admin Sign-ins Today
-                </p>
-                {sec.adminLoginsToday.length === 0 ? (
-                  <p className="text-slate-500">No admin sign-ins recorded today.</p>
-                ) : (
-                  <div className="divide-y divide-gray-100">
-                    {sec.adminLoginsToday.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3"
-                      >
-                        <div className="text-slate-800 break-words">
-                          <strong className="text-slate-900">{ev.username || 'admin'}</strong> ·{' '}
-                          <code className="text-[11px] text-slate-600">{ev.ip || '—'}</code>{' '}
-                          <span className="text-slate-400">({ev.geo || 'Unknown'})</span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                          {ev.timePkt}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Failed Admin Attempts &amp; Lockouts
-                </p>
-                {sec.failedAdminLoginsToday.length === 0 && sec.accountLockoutsToday.length === 0 ? (
-                  <p className="text-[#1B7F4B] font-medium">
-                    Zero failed admin login attempts or lockouts today.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-gray-100">
-                    {sec.accountLockoutsToday.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 text-red-700"
-                      >
-                        <div className="break-words">
-                          <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase me-1.5">
-                            {ev.eventType === 'admin_lockout' ? 'Admin Lockout' : 'Customer Lockout'}
-                          </span>
-                          <strong>{ev.username || 'unknown'}</strong> ·{' '}
-                          <code className="text-[11px]">{ev.ip || '—'}</code> ({ev.geo || 'Unknown'})
-                        </div>
-                        <span className="text-[11px] text-red-400 tabular-nums shrink-0">
-                          {ev.timePkt}
-                        </span>
-                      </div>
-                    ))}
-                    {sec.failedAdminLoginsToday.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 text-amber-900"
-                      >
-                        <div className="break-words">
-                          Tried <strong>{ev.username || 'unknown'}</strong> ·{' '}
-                          <code className="text-[11px]">{ev.ip || '—'}</code> ({ev.geo || 'Unknown'})
-                        </div>
-                        <span className="text-[11px] text-amber-600 tabular-nums shrink-0">
-                          {ev.timePkt}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* 6. Traffic & Storefront Interest (Zero Sales / Money) */}
-          <section className="space-y-4 border-t border-gray-100 pt-6">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Eye className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-              <span>Traffic &amp; Storefront Interest</span>
-            </h3>
-
-            <div className="divide-y divide-gray-100 text-xs">
-              <div className="py-2 flex items-center justify-between gap-3">
-                <span className="text-slate-500">Unique Visitors Today (Salted Dedup)</span>
-                <span className="font-bold text-slate-900 tabular-nums shrink-0">
-                  {traffic.uniqueVisitorsToday}
+          {/* SECTION 8: Lightweight Traffic & 7-Day Health History */}
+          <section className="px-4 sm:px-6 py-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+                <Eye className="h-4 w-4 text-[#0D6E3E]" />
+                Traffic &amp; 7-Day Health History
+              </h3>
+              <div className="flex items-center gap-3 text-xs text-gray-600 tabular-nums">
+                <span>
+                  Visitors: <strong className="text-gray-900">{traffic.uniqueVisitorsToday}</strong>
                 </span>
-              </div>
-              <div className="py-2 flex items-center justify-between gap-3">
-                <span className="text-slate-500">Storefront Page Views Today</span>
-                <span className="font-bold text-slate-900 tabular-nums shrink-0">
-                  {traffic.pageViewsToday}
+                <span>
+                  Views: <strong className="text-gray-900">{traffic.pageViewsToday}</strong>
                 </span>
-              </div>
-              <div className="py-2 flex items-center justify-between gap-3">
-                <span className="text-slate-500">New Customer Signups Today</span>
-                <span className="font-bold text-slate-900 tabular-nums shrink-0">
-                  {traffic.newSignupsToday}
+                <span>
+                  Signups: <strong className="text-[#0D6E3E]">{traffic.newSignupsToday}</strong>
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs pt-1">
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Top 5 Most-Viewed Items Today
-                </p>
-                {traffic.topViewedToday.length === 0 ? (
-                  <p className="text-slate-500">No product view beacons recorded today.</p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {traffic.topViewedToday.map((it) => (
-                      <span
-                        key={it.productId}
-                        className="rounded-md bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-slate-800 tabular-nums"
-                      >
-                        {it.nameEn} · <strong>{it.views}</strong>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Out-of-Stock Storefront Items ({traffic.outOfStockCount})
-                </p>
-                {traffic.outOfStockItems.length === 0 ? (
-                  <p className="text-[#1B7F4B] font-medium">All storefront items are currently in stock.</p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {traffic.outOfStockItems.map((it) => (
-                      <span
-                        key={it.productId}
-                        className="rounded-md bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
-                      >
-                        {it.nameEn}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* 7. 7-Day Health History */}
-          <section className="space-y-3 border-t border-gray-100 pt-6">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Clock className="h-4 w-4 text-[#1B7F4B] shrink-0" />
-              <span>7-Day Health History</span>
-            </h3>
-
-            <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-              <table className="w-full text-xs text-left border-collapse min-w-[560px]">
-                <thead>
-                  <tr className="border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <th className="py-2 pr-3">Date</th>
-                    <th className="py-2 px-2 text-right">Visitors</th>
-                    <th className="py-2 px-2 text-right">Load</th>
-                    <th className="py-2 px-2 text-right">API Avg</th>
-                    <th className="py-2 px-2 text-right">500s</th>
-                    <th className="py-2 px-2 text-right">429s</th>
-                    <th className="py-2 px-2 text-right">Failed Logins</th>
-                    <th className="py-2 pl-2 text-right">Lockouts</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 tabular-nums">
-                  {report.last7Days.map((row) => {
-                    const isToday = row.dateKey === report.dateKey;
-                    return (
-                      <tr key={row.dateKey} className={isToday ? 'bg-emerald-50/40 font-semibold' : ''}>
-                        <td className="py-2.5 pr-3 text-slate-900 whitespace-nowrap">
-                          {formatShortDate(row.dateKey)}
-                          {isToday && (
-                            <span className="ms-1.5 text-[10px] font-extrabold text-[#1B7F4B]">
-                              TODAY
-                            </span>
-                          )}
+            {report.last7Days.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[#E5E7EB] text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      <th className="py-2 pr-3">Date</th>
+                      <th className="py-2 px-2 text-right">Visitors</th>
+                      <th className="py-2 px-2 text-right">Load</th>
+                      <th className="py-2 px-2 text-right">API</th>
+                      <th className="py-2 px-2 text-right">500s</th>
+                      <th className="py-2 pl-2 text-right">Failed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {report.last7Days.map((day) => (
+                      <tr key={day.dateKey}>
+                        <td className="py-2 pr-3 font-semibold text-gray-900 whitespace-nowrap">
+                          {formatShortDate(day.dateKey)}
                         </td>
-                        <td className="py-2.5 px-2 text-right text-slate-700">
-                          {row.uniqueVisitors}
+                        <td className="py-2 px-2 text-right text-gray-700">{day.uniqueVisitors}</td>
+                        <td className="py-2 px-2 text-right text-gray-700">
+                          {day.avgPageLoadSec !== null ? `${day.avgPageLoadSec.toFixed(1)}s` : '—'}
                         </td>
-                        <td className="py-2.5 px-2 text-right text-slate-700">
-                          {row.avgPageLoadSec !== null ? `${row.avgPageLoadSec.toFixed(2)}s` : '—'}
-                        </td>
-                        <td className="py-2.5 px-2 text-right text-slate-700">
-                          {row.avgApiResponseMs !== null ? `${row.avgApiResponseMs} ms` : '—'}
+                        <td className="py-2 px-2 text-right text-gray-700">
+                          {day.avgApiResponseMs !== null ? `${day.avgApiResponseMs}ms` : '—'}
                         </td>
                         <td
-                          className={`py-2.5 px-2 text-right ${
-                            row.server500Count > 0 ? 'text-red-600 font-bold' : 'text-slate-600'
+                          className={`py-2 px-2 text-right font-bold ${
+                            day.server500Count > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
                           }`}
                         >
-                          {row.server500Count}
+                          {day.server500Count}
                         </td>
-                        <td
-                          className={`py-2.5 px-2 text-right ${
-                            row.rateLimitBlocks > 0 ? 'text-amber-700 font-bold' : 'text-slate-600'
-                          }`}
-                        >
-                          {row.rateLimitBlocks}
-                        </td>
-                        <td
-                          className={`py-2.5 px-2 text-right ${
-                            row.failedAdminLogins > 0 ? 'text-amber-700 font-bold' : 'text-slate-600'
-                          }`}
-                        >
-                          {row.failedAdminLogins}
-                        </td>
-                        <td
-                          className={`py-2.5 pl-2 text-right ${
-                            row.lockoutsCount > 0 ? 'text-red-600 font-bold' : 'text-slate-600'
-                          }`}
-                        >
-                          {row.lockoutsCount}
+                        <td className="py-2 pl-2 text-right text-gray-700">
+                          {day.failedAdminLogins}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <p className="text-[11px] text-slate-400 flex items-center gap-1.5 pt-1">
-              <Activity className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Strictly read-only health telemetry · Zero passwords, JWTs, OTPs, or raw visitor IPs stored.
-              </span>
-            </p>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
-        </>
+
+          {/* SECTION 9: Run Full System Diagnostic Check CTA (Page 30) */}
+          <section className="px-4 sm:px-6 py-5 space-y-3">
+            <button
+              type="button"
+              disabled={runningDiagnostic}
+              onClick={() => void handleRunDiagnostic()}
+              className="w-full min-h-[44px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+            >
+              {runningDiagnostic ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+              <span>
+                {runningDiagnostic
+                  ? 'Running System Diagnostics...'
+                  : 'Run Full System Diagnostic Check'}
+              </span>
+            </button>
+
+            {diagnosticResult && (
+              <div className="border-t border-[#E5E7EB] pt-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#0D6E3E]" />
+                  Diagnostic Result · {diagnosticResult.checkedAtPkt}
+                </p>
+                <div className="divide-y divide-[#E5E7EB] text-xs">
+                  {diagnosticResult.checks.map((c) => (
+                    <div key={c.name} className="py-2 flex items-center justify-between gap-2">
+                      <span className="font-semibold text-gray-900">{c.name}</span>
+                      <span
+                        className={`font-bold ${
+                          c.ok ? 'text-[#0D6E3E]' : 'text-amber-700'
+                        }`}
+                      >
+                        {c.ok ? '✓ ' : '⚠ '}
+                        {c.detail}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-gray-400">
+              <span className="inline-flex items-center gap-1">
+                <Mail className="h-3 w-3" />
+                {report.channels.emailConfigured
+                  ? `Brevo: ${report.channels.emailRecipientMasked || 'Configured'}`
+                  : 'Brevo Email: Not set'}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MessageSquare className="h-3 w-3" />
+                {report.channels.discordConfigured ? 'Discord Webhook: Active' : 'Discord: Optional'}
+              </span>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

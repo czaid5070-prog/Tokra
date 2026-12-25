@@ -1,6 +1,6 @@
 // v5 - Tokra Phase 2: sticky header, clean drawer, floating bottom-right cart, no bottom nav bar
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Search, X } from 'lucide-react';
+import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
 import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
@@ -86,6 +86,8 @@ function AppContent() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [returnToReviewsAfterLogin, setReturnToReviewsAfterLogin] = useState(false);
+  const [staffRefreshNonce, setStaffRefreshNonce] = useState(0);
+  const [headerSpinning, setHeaderSpinning] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -209,14 +211,26 @@ function AppContent() {
 
   const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
 
+  const isRiderScreen = route.name === 'rider' && effectiveRole === 'rider';
+
+  const triggerStaffRefresh = useCallback(() => {
+    setStaffRefreshNonce((n) => n + 1);
+    setHeaderSpinning(true);
+    window.setTimeout(() => setHeaderSpinning(false), 700);
+    if (isAdminScreen) {
+      void loadPublicCatalog(true);
+    }
+  }, [isAdminScreen, loadPublicCatalog]);
+
   const adminNavItems: { id: AdminTab; label: string }[] = useMemo(
     () => [
       { id: 'orders', label: 'Orders' },
-      { id: 'items', label: 'Items' },
-      { id: 'expenses', label: 'Khata' },
+      { id: 'items', label: 'Items & Daily Rates' },
+      { id: 'expenses', label: 'Khata Book' },
       { id: 'reports', label: 'Sales & Profit' },
-      { id: 'riders', label: 'Riders' },
-      { id: 'reviews', label: 'Reviews' },
+      { id: 'riders', label: 'Riders & Deliveries' },
+      { id: 'reviews', label: 'Reviews & Ratings' },
+      { id: 'customers', label: 'Customers' },
       { id: 'watchdog', label: 'Site Health & Security' },
       { id: 'settings', label: 'Settings' },
     ],
@@ -224,27 +238,48 @@ function AppContent() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#1A201C]">
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b border-gray-100 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[88px] sm:h-[92px] grid grid-cols-[44px_1fr_44px] items-center gap-2">
-          {/* Left: Green square hamburger menu button */}
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Open menu"
-            aria-expanded={menuOpen}
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] focus-visible:ring-offset-2"
-          >
-            <Menu className="w-5 h-5" aria-hidden="true" />
-          </button>
+    <div className="min-h-screen flex flex-col bg-white text-[#111827]">
+      <header className="sticky top-0 z-50 bg-white border-b border-[#E5E7EB] no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
+          {/* Left: Compact Log Out pill (Rider Panel Page 33 — NO hamburger) OR Green square hamburger (Storefront & Admin) */}
+          <div className="flex items-center justify-start">
+            {isRiderScreen ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  navigateTo('/login', { name: 'login' });
+                }}
+                aria-label="Log Out"
+                className="min-h-[36px] px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-gray-50 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5 text-gray-600" aria-hidden="true" />
+                <span>Log Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+                aria-expanded={menuOpen}
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E3E] focus-visible:ring-offset-2"
+              >
+                <Menu className="w-5 h-5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
 
-          {/* Center: Prominent Tokra Symbol + ONLY FRESH & CLEAN underneath */}
+          {/* Center: Existing Official Tokra Logo Asset (/tokra-icon.png) + FRESH & CLEAN (100% Untouched) */}
           <a
-            href={isAdminScreen ? '/admin' : '/'}
+            href={isAdminScreen ? '/admin' : isRiderScreen ? '/rider' : '/'}
             onClick={(e) => {
               e.preventDefault();
               if (isAdminScreen) {
                 setAdminTab('orders');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+              }
+              if (isRiderScreen) {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
                 return;
               }
@@ -258,31 +293,45 @@ function AppContent() {
             <img
               src="/tokra-icon.png"
               alt={brandName}
-              width={54}
-              height={54}
-              className="h-[54px] w-[54px] object-contain shrink-0 select-none"
+              width={50}
+              height={50}
+              className="h-[50px] w-[50px] object-contain shrink-0 select-none"
             />
-            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#1B7F4B] whitespace-nowrap leading-none">
+            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#0D6E3E] whitespace-nowrap leading-none">
               FRESH &amp; CLEAN
             </span>
           </a>
 
-          {/* Right: Search icon (storefront) or symmetric spacer (staff views) */}
-          <div className="flex items-center justify-end w-11 h-11 shrink-0">
-            {!isAdminScreen && route.name !== 'rider' && (
+          {/* Right: Standalone minimalist dark charcoal Refresh icon (Admin & Rider) OR Search icon (Storefront) */}
+          <div className="flex items-center justify-end">
+            {isAdminScreen || isRiderScreen ? (
               <button
                 type="button"
-                onClick={handleToggleSearch}
-                aria-label="Toggle search"
-                aria-expanded={searchOpen}
-                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B] ${
-                  searchOpen
-                    ? 'bg-emerald-50 text-[#1B7F4B]'
-                    : 'text-[#1A201C] hover:bg-gray-100'
-                }`}
+                onClick={triggerStaffRefresh}
+                aria-label="Refresh data"
+                className="w-10 h-10 flex items-center justify-center text-gray-800 hover:text-gray-950 transition-colors focus-visible:outline-none"
               >
-                {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+                <RefreshCw
+                  className={`w-5 h-5 ${headerSpinning ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
+            ) : (
+              route.name !== 'login' && (
+                <button
+                  type="button"
+                  onClick={handleToggleSearch}
+                  aria-label="Toggle search"
+                  aria-expanded={searchOpen}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none ${
+                    searchOpen
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                      : 'text-gray-800 hover:text-gray-950'
+                  }`}
+                >
+                  {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+                </button>
+              )
             )}
           </div>
         </div>
@@ -578,6 +627,8 @@ function AppContent() {
             <Suspense fallback={<PanelSkeleton />}>
               <LazyAdminPanel
                 activeTab={adminTab}
+                onSelectTab={setAdminTab}
+                refreshNonce={staffRefreshNonce}
                 products={products}
                 settings={settings}
                 onRefreshPublic={() => loadPublicCatalog(true)}
@@ -595,7 +646,7 @@ function AppContent() {
             <PanelSkeleton />
           ) : effectiveRole === 'rider' ? (
             <Suspense fallback={<PanelSkeleton />}>
-              <LazyRiderPanel />
+              <LazyRiderPanel refreshNonce={staffRefreshNonce} />
             </Suspense>
           ) : (
             <Suspense fallback={<PanelSkeleton />}>
