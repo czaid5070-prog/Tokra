@@ -5577,12 +5577,41 @@ test('Watchdog Security Events, Zero-Secret Redaction, Auth Guards & Throttled E
     assert.equal(serializedEvents.includes(adminToken), false);
     assert.equal(serializedEvents.includes('signature12345'), false);
     assert.ok(serializedEvents.includes('Arifwala, PK'));
+
+    // 7. Verify Watchdog report surfaces sanitized recent 500/429 events with normalized routes
+    const wdErrRes = await handleApiRequest(
+      new Request('https://tokra.test/api/admin/watchdog-report', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env
+    );
+    assert.equal(wdErrRes.status, 200);
+    const wdErrBody = (await wdErrRes.json()) as {
+      verdict: { level: string };
+      errorsAndRateLimits: {
+        server500Count: number;
+        rateLimitBlocks: number;
+        recentEvents: Array<{ httpStatus: number; normalizedRoute: string; message: string; timePkt: string }>;
+      };
+    };
+    assert.equal(wdErrBody.verdict.level, 'action_needed');
+    assert.equal(wdErrBody.errorsAndRateLimits.server500Count, 5);
+    assert.ok(wdErrBody.errorsAndRateLimits.rateLimitBlocks >= 1);
+    assert.ok(wdErrBody.errorsAndRateLimits.recentEvents.length > 0 && wdErrBody.errorsAndRateLimits.recentEvents.length <= 5);
+    assert.ok(
+      wdErrBody.errorsAndRateLimits.recentEvents.some(
+        (ev) => ev.httpStatus === 500 && ev.normalizedRoute === 'POST /api/admin/bank-transfers'
+      )
+    );
+    const serializedRecent = JSON.stringify(wdErrBody.errorsAndRateLimits.recentEvents);
+    assert.equal(serializedRecent.includes('SuperSecretLeak123!'), false);
+    assert.equal(serializedRecent.includes('xkeysib-leakedkey999'), false);
   } finally {
     globalThis.fetch = origFetch;
   }
 });
 
-test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Discord/Email Fault Isolation & Dual Cron Pruning', async () => {
+test('Watchdog 8 PM Site Health & Security Report: Zero Business Clutter, 2-Monitor UptimeRobot Incidents, Latency Exclusion, Discord Embed & Dual Cron Pruning', async () => {
   const { default: worker } = await import('./worker');
   const { shiftPktDateKey } = await import('./api/watchdog');
   const { sqliteDb, env } = createTestContext({
@@ -5599,8 +5628,7 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
   assert.equal(adminLogin.status, 200);
   const adminToken = adminLogin.data.token!;
 
-  // Seed today's activity across A-G:
-  // - Telemetry beacon
+  // Seed storefront traffic beacon + storefront API call + admin API call + out-of-stock item
   await handleApiRequest(
     new Request('https://tokra.test/api/telemetry/beacon', {
       method: 'POST',
@@ -5614,98 +5642,26 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
     env
   );
 
-  // - Rider + 1 delivered COD order (unsettled) + 1 failed order with reason
-  const riderRes = await handleApiRequest(
-    new Request('https://tokra.test/api/admin/riders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ name: 'Bilal Rider', username: 'bilal_wd_rider', phone: '03041112233', password: 'RiderPass!123' }),
+  // Storefront API request (tracked under storefrontAvgApiMs)
+  const prodRes = await handleApiRequest(
+    new Request('https://tokra.test/api/products', {
+      headers: { 'cf-connecting-ip': '203.0.113.55' },
     }),
     env
   );
-  const riderUid = ((await riderRes.json()) as { uid: string }).uid;
-  const riderLogin = await loginAs(env, 'bilal_wd_rider', 'RiderPass!123', '198.51.100.241');
-  const riderToken = riderLogin.data.token!;
+  assert.equal(prodRes.status, 200);
 
-  await handleApiRequest(
-    new Request('https://tokra.test/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.242' },
-      body: JSON.stringify(makeOrderPayload({ id: 'ord_WatchdogDelivered001', customerPhone: '03042223344' })),
+  // Admin API request (tracked under adminAvgApiMs)
+  const admOrdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders', {
+      headers: { Authorization: `Bearer ${adminToken}` },
     }),
     env
   );
-  await handleApiRequest(
-    new Request('https://tokra.test/api/admin/orders/ord_WatchdogDelivered001', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ riderId: riderUid, riderName: 'Bilal Rider', status: 'confirmed' }),
-    }),
-    env
-  );
-  await handleApiRequest(
-    new Request('https://tokra.test/api/rider/orders/ord_WatchdogDelivered001/complete-delivery', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
-      body: JSON.stringify({ method: 'cash' }),
-    }),
-    env
-  );
+  assert.equal(admOrdRes.status, 200);
 
-  await handleApiRequest(
-    new Request('https://tokra.test/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.243' },
-      body: JSON.stringify(makeOrderPayload({ id: 'ord_WatchdogFailed000001', customerPhone: '03043334455' })),
-    }),
-    env
-  );
-  await handleApiRequest(
-    new Request('https://tokra.test/api/admin/orders/ord_WatchdogFailed000001', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ riderId: riderUid, riderName: 'Bilal Rider', status: 'confirmed' }),
-    }),
-    env
-  );
-  const failOrdRes = await handleApiRequest(
-    new Request('https://tokra.test/api/rider/orders/ord_WatchdogFailed000001/failed-delivery', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
-      body: JSON.stringify({ reason: 'Customer phone switched off' }),
-    }),
-    env
-  );
-  assert.equal(failOrdRes.status, 200);
-
-  // - Offline shop sale (Rs 800), Refund (Rs 100), Expense (Rs 250)
-  await handleApiRequest(
-    new Request('https://tokra.test/api/admin/channel-sales', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ channel: 'offline_dukaan', amount: 800, paymentMethod: 'cash', dateKey: today }),
-    }),
-    env
-  );
-  await handleApiRequest(
-    new Request('https://tokra.test/api/admin/refunds', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ customerName: 'Test Refund', amount: 100, refundMode: 'cash', dateKey: today }),
-    }),
-    env
-  );
-  await handleApiRequest(
-    new Request('https://tokra.test/api/admin/expenses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({
-        id: 'exp_wd_1',
-        expense: { dateKey: today, category: 'petrol', amount: 250, paymentMethod: 'cash', note: 'Bike petrol' },
-      }),
-    }),
-    env
-  );
+  // Mark one seeded product out of stock to confirm quick storefront availability indicator (no money/sales)
+  sqliteDb.prepare("UPDATE products SET in_stock = 0 WHERE id = 'mango'").run();
 
   const origFetch = globalThis.fetch;
   let uptimeRobotShouldFail = false;
@@ -5718,6 +5674,8 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
     dispatchedCalls.push({ url, body: bodyStr });
 
     if (url === 'https://api.uptimerobot.com/v2/getMonitors') {
+      // Simulate slow external UptimeRobot response to verify Watchdog route is excluded from API latency!
+      await new Promise((r) => setTimeout(r, 45));
       if (uptimeRobotShouldFail) {
         return new Response('Gateway Timeout', { status: 504 });
       }
@@ -5727,18 +5685,29 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
           stat: 'ok',
           monitors: [
             {
-              id: 778899,
-              friendly_name: 'Tokra Fresh Production',
+              id: 778801,
+              friendly_name: 'Tokra Fresh Storefront',
               url: 'https://tokra.pk',
               status: 2,
-              custom_uptime_ratio: '99.95-99.88',
-              average_response_time: '184',
+              custom_uptime_ratio: '99.98-99.95',
+              average_response_time: '165',
+              response_times: [{ datetime: nowEpochSec, value: 142 }],
+              logs: [],
+            },
+            {
+              id: 778802,
+              friendly_name: 'Tokra Products API',
+              url: 'https://tokra.pk/api/products',
+              status: 9,
+              custom_uptime_ratio: '94.20-98.10',
+              average_response_time: '310',
+              response_times: [{ datetime: nowEpochSec - 60, value: 295 }],
               logs: [
                 {
                   type: 1,
-                  datetime: nowEpochSec,
-                  duration: 75,
-                  reason: { code: '502', detail: 'Edge restart' },
+                  datetime: nowEpochSec - 600,
+                  duration: 750, // 12m 30s
+                  reason: { code: '503', detail: 'Service Unavailable' },
                 },
               ],
             },
@@ -5763,7 +5732,7 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
   }) as typeof fetch;
 
   try {
-    // 1. Verify GET /api/admin/watchdog-report?fresh=1 compiles A-G + UptimeRobot + 7-day history accurately
+    // 1. Verify GET /api/admin/watchdog-report?fresh=1 returns clean Health & Security payload (ZERO business/accounting fields)
     const repRes = await handleApiRequest(
       new Request('https://tokra.test/api/admin/watchdog-report?fresh=1', {
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -5771,59 +5740,124 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
       env
     );
     assert.equal(repRes.status, 200);
-    const report = (await repRes.json()) as {
+    const report = (await repRes.json()) as Record<string, unknown> & {
       dateKey: string;
-      ordersAndSales: {
-        totalOrders: number;
-        deliveredCount: number;
-        failedCount: number;
-        failedOrders: Array<{ reason: string }>;
-        onlineSalesTotal: number;
-        offlineMandiSalesTotal: number;
-        refundsTotal: number;
-        netRevenue: number;
+      generatedAtPkt: string;
+      verdict: { level: string; label: string; reasons: string[] };
+      summary: {
+        uptimeLabel: string;
+        avgLoadLabel: string;
+        storefrontApiLabel: string;
+        server500Count: number;
+        failedAdminLoginsCount: number;
       };
-      khataAndCashFlow: { totalExpensesToday: number; liveCashInHand: number };
-      productsAndInventory: { topSellingToday: Array<{ nameEn: string }>; topViewedToday: Array<{ productId: string }> };
-      customersAndTraffic: { uniqueVisitorsToday: number; pageViewsToday: number };
-      riderActivity: { totalDeliveriesCompletedToday: number; totalFailedDeliveriesToday: number; totalUnsettledCashPending: number };
-      speedUptimeAndHealth: {
+      uptimeRobot: {
+        available: boolean;
+        overallStatus: string;
+        statusHeadline: string;
+        monitorsTotal: number;
+        monitorsUp: number;
+        monitorsDown: number;
+        monitors: Array<{
+          friendlyName: string;
+          displayUrl: string;
+          statusLabel: string;
+          uptime24hPercent: number | null;
+          uptime7dPercent: number | null;
+          avgResponseTimeMs: number | null;
+          latestResponseTimeMs: number | null;
+        }>;
+        downtimeIncidents24h: Array<{
+          monitorName: string;
+          startedAtPkt: string;
+          durationSec: number;
+          durationLabel: string;
+          reason: string;
+        }>;
+      };
+      performance: {
         avgPageLoadSec: number | null;
-        uptimeRobot: { available: boolean; overallStatus: string; uptime24hPercent: number | null; avgPingMs: number | null; downtimeIncidentsToday: Array<{ reason: string }> };
+        storefrontApiSamples: number;
+        adminApiSamples: number;
+        peakApiMs: number | null;
+        slowestEndpoints: Array<{ route: string; scope: string; avgMs: number; calls: number }>;
       };
-      securityAndLogins: { adminLoginsToday: Array<{ username: string }> };
-      last7Days: Array<{ dateKey: string }>;
+      errorsAndRateLimits: { server500Count: number; rateLimitBlocks: number; recentEvents: Array<unknown> };
+      security: { adminLoginsToday: Array<{ username: string }> };
+      trafficAndStorefront: {
+        uniqueVisitorsToday: number;
+        pageViewsToday: number;
+        topViewedToday: Array<{ productId: string }>;
+        outOfStockCount: number;
+        outOfStockItems: Array<{ productId: string; nameEn: string }>;
+      };
+      last7Days: Array<Record<string, unknown>>;
     };
 
+    // Confirm removed business/accounting fields do NOT exist in Watchdog payload
+    assert.equal('ordersAndSales' in report, false);
+    assert.equal('khataAndCashFlow' in report, false);
+    assert.equal('riderActivity' in report, false);
+    assert.equal('productsAndInventory' in report, false);
+    assert.equal('totalOrders' in report.last7Days[0], false);
+    assert.equal('netRevenue' in report.last7Days[0], false);
+
     assert.equal(report.dateKey, today);
-    assert.equal(report.ordersAndSales.totalOrders, 2);
-    assert.equal(report.ordersAndSales.deliveredCount, 1);
-    assert.equal(report.ordersAndSales.failedCount, 1);
-    assert.equal(report.ordersAndSales.failedOrders[0].reason, 'Customer phone switched off');
-    // Delivered order (2kg Tomato @ 140 + 100 urgent fee = 380) + offline sale (800) - refund (100) = 1080 (failed order excluded from sales!)
-    assert.equal(report.ordersAndSales.onlineSalesTotal, 380);
-    assert.equal(report.ordersAndSales.offlineMandiSalesTotal, 800);
-    assert.equal(report.ordersAndSales.refundsTotal, 100);
-    assert.equal(report.ordersAndSales.netRevenue, 1080);
-    assert.equal(report.khataAndCashFlow.totalExpensesToday, 250);
-    // Cash in Galla: 380 + 800 - 100 - 250 = 830
-    assert.equal(report.khataAndCashFlow.liveCashInHand, 830);
-    assert.ok(report.productsAndInventory.topSellingToday.some((i) => i.nameEn === 'Tomato'));
-    assert.ok(report.productsAndInventory.topViewedToday.some((i) => i.productId === 'tomato'));
-    assert.equal(report.customersAndTraffic.uniqueVisitorsToday, 1);
-    assert.equal(report.riderActivity.totalDeliveriesCompletedToday, 1);
-    assert.equal(report.riderActivity.totalFailedDeliveriesToday, 1);
-    assert.equal(report.riderActivity.totalUnsettledCashPending, 380);
-    assert.equal(report.speedUptimeAndHealth.avgPageLoadSec, 1.4);
-    assert.equal(report.speedUptimeAndHealth.uptimeRobot.available, true);
-    assert.equal(report.speedUptimeAndHealth.uptimeRobot.overallStatus, 'up');
-    assert.equal(report.speedUptimeAndHealth.uptimeRobot.uptime24hPercent, 99.95);
-    assert.equal(report.speedUptimeAndHealth.uptimeRobot.avgPingMs, 184);
-    assert.equal(report.speedUptimeAndHealth.uptimeRobot.downtimeIncidentsToday.length, 1);
-    assert.equal(report.securityAndLogins.adminLoginsToday.length, 1);
+    assert.match(report.generatedAtPkt, /PKT$/);
+    assert.equal(report.verdict.level, 'action_needed');
+    assert.equal(report.verdict.label, 'Action Needed');
+
+    // Per-monitor UptimeRobot accuracy (2 monitors: 1 UP + 1 DOWN -> "1 of 2 Monitors DOWN")
+    assert.equal(report.uptimeRobot.available, true);
+    assert.equal(report.uptimeRobot.overallStatus, 'down');
+    assert.equal(report.uptimeRobot.statusHeadline, '1 of 2 Monitors DOWN');
+    assert.equal(report.uptimeRobot.monitorsTotal, 2);
+    assert.equal(report.uptimeRobot.monitorsUp, 1);
+    assert.equal(report.uptimeRobot.monitorsDown, 1);
+    const downMon = report.uptimeRobot.monitors.find((m) => m.friendlyName === 'Tokra Products API');
+    const upMon = report.uptimeRobot.monitors.find((m) => m.friendlyName === 'Tokra Fresh Storefront');
+    assert.ok(downMon && upMon);
+    assert.equal(downMon!.statusLabel, 'DOWN');
+    assert.equal(downMon!.displayUrl, 'tokra.pk/api/products');
+    assert.equal(upMon!.statusLabel, 'UP');
+    assert.equal(upMon!.latestResponseTimeMs, 142);
+
+    assert.equal(report.uptimeRobot.downtimeIncidents24h.length, 1);
+    const inc = report.uptimeRobot.downtimeIncidents24h[0];
+    assert.equal(inc.monitorName, 'Tokra Products API');
+    assert.match(inc.startedAtPkt, /PKT$/);
+    assert.equal(inc.durationLabel, '12m 30s');
+    assert.ok(inc.reason.includes('HTTP 503'));
+
+    // Storefront vs Admin API latency tracked, Watchdog route excluded!
+    assert.equal(report.performance.avgPageLoadSec, 1.4);
+    assert.ok(report.performance.storefrontApiSamples >= 2); // /api/login + /api/products
+    assert.equal(report.performance.adminApiSamples, 1); // ONLY /api/admin/orders, NOT /api/admin/watchdog-report!
+    assert.equal(
+      report.performance.slowestEndpoints.some((ep) => ep.route.includes('watchdog-report')),
+      false,
+      '/api/admin/watchdog-report must be excluded from slowestEndpoints'
+    );
+
+    // Call watchdog-report a 2nd time and verify sample counts did NOT grow from the 1st watchdog-report call
+    const repRes2 = await handleApiRequest(
+      new Request('https://tokra.test/api/admin/watchdog-report', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env
+    );
+    assert.equal(repRes2.status, 200);
+    const report2 = (await repRes2.json()) as typeof report;
+    assert.equal(report2.performance.storefrontApiSamples, report.performance.storefrontApiSamples);
+    assert.equal(report2.performance.adminApiSamples, report.performance.adminApiSamples);
+
+    assert.equal(report.trafficAndStorefront.uniqueVisitorsToday, 1);
+    assert.ok(report.trafficAndStorefront.topViewedToday.some((i) => i.productId === 'tomato'));
+    assert.ok(report.trafficAndStorefront.outOfStockItems.some((i) => i.productId === 'mango'));
+    assert.equal(report.security.adminLoginsToday.length, 1);
     assert.equal(report.last7Days.length, 7);
 
-    // 2. Verify 8:00 PM PKT Cron ("0 15 * * *") dispatches Brevo Email + Discord Digest (<= 2000 chars)
+    // 2. Verify 8:00 PM PKT Cron ("0 15 * * *") dispatches Clean Brevo HTML/Text Email + Color-Coded Discord Embed
     dispatchedCalls.length = 0;
     const workerEnv = {
       ...env,
@@ -5834,7 +5868,7 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
     const brevoCronCall = dispatchedCalls.find((c) => c.url === 'https://api.brevo.com/v3/smtp/email');
     const discordCronCall = dispatchedCalls.find((c) => c.url.startsWith('https://discord.com/api/webhooks/'));
     assert.ok(brevoCronCall, 'Expected 8 PM cron to send Brevo report email');
-    assert.ok(discordCronCall, 'Expected 8 PM cron to send Discord webhook digest');
+    assert.ok(discordCronCall, 'Expected 8 PM cron to send Discord webhook embed');
 
     const brevoPayload = JSON.parse(brevoCronCall!.body) as {
       to: Array<{ email: string }>;
@@ -5843,14 +5877,76 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
       textContent: string;
     };
     assert.equal(brevoPayload.to[0].email, 'founder@tokra.pk');
-    assert.ok(brevoPayload.htmlContent.includes('A. Orders &amp; Sales Today'));
-    assert.ok(brevoPayload.htmlContent.includes('G. Security &amp; Admin Logins Today'));
-    assert.ok(brevoPayload.textContent.includes('Customer phone switched off'));
+    assert.ok(brevoPayload.subject.includes('Action Needed'));
+    assert.ok(brevoPayload.htmlContent.includes('1 of 2 Monitors DOWN'));
+    assert.ok(brevoPayload.htmlContent.includes('Tokra Fresh Storefront'));
+    assert.ok(brevoPayload.htmlContent.includes('Tokra Products API'));
+    assert.ok(brevoPayload.htmlContent.includes('12m 30s'));
+    assert.ok(brevoPayload.htmlContent.includes('HTTP 503'));
+    assert.ok(brevoPayload.textContent.includes('UPTIMEROBOT MONITORS & INCIDENTS'));
+    assert.ok(brevoPayload.textContent.includes('SECURITY & ADMIN ACCESS'));
 
-    const discordPayload = JSON.parse(discordCronCall!.body) as { content: string };
-    assert.ok(discordPayload.content.length > 50 && discordPayload.content.length <= 2000);
-    assert.ok(discordPayload.content.includes('A. Orders & Sales:'));
-    assert.ok(discordPayload.content.includes('G. Security:'));
+    // Strictly verify ZERO business/accounting text and ZERO A./B./C. letter prefixes in Email
+    for (const forbidden of [
+      'A. Orders',
+      'B. Khata',
+      'C. Products',
+      'D. Customers',
+      'E. Rider',
+      'F. Website',
+      'G. Security',
+      'Net Revenue',
+      'Live Wallet',
+      'Unsettled Rider',
+      'Best-Selling',
+      'xkeysib-test-daily-report',
+      'ur998877-readonlykey123456',
+    ]) {
+      assert.equal(brevoPayload.htmlContent.includes(forbidden), false, `HTML email must not contain "${forbidden}"`);
+      assert.equal(brevoPayload.textContent.includes(forbidden), false, `Text email must not contain "${forbidden}"`);
+    }
+
+    // Verify Discord payload uses clean Embed within Discord limits and zero business/accounting text
+    const discordPayload = JSON.parse(discordCronCall!.body) as {
+      embeds?: Array<{
+        title: string;
+        description: string;
+        color: number;
+        fields: Array<{ name: string; value: string }>;
+        footer?: { text: string };
+      }>;
+    };
+    assert.ok(Array.isArray(discordPayload.embeds) && discordPayload.embeds.length === 1);
+    const embed = discordPayload.embeds![0];
+    assert.equal(embed.color, 0xdc2626); // Red for Action Needed
+    assert.ok(embed.title.length <= 256);
+    assert.ok(embed.fields.length >= 4 && embed.fields.length <= 25);
+    let totalEmbedChars = embed.title.length + embed.description.length + (embed.footer?.text.length ?? 0);
+    for (const fld of embed.fields) {
+      assert.ok(fld.name.length <= 256);
+      assert.ok(fld.value.length <= 1024, `Field "${fld.name}" exceeded 1024 chars`);
+      totalEmbedChars += fld.name.length + fld.value.length;
+    }
+    assert.ok(totalEmbedChars <= 6000, `Total embed chars (${totalEmbedChars}) exceeded 6000`);
+
+    const serializedEmbed = JSON.stringify(embed);
+    assert.ok(serializedEmbed.includes('1 of 2 Monitors DOWN'));
+    assert.ok(serializedEmbed.includes('Tokra Fresh Storefront'));
+    assert.ok(serializedEmbed.includes('Tokra Products API'));
+    assert.ok(serializedEmbed.includes('12m 30s'));
+    assert.ok(serializedEmbed.includes('HTTP 503'));
+    for (const forbidden of [
+      'A. Orders',
+      'B. Khata',
+      'Net Revenue',
+      'Live Galla',
+      'Unsettled Pending',
+      'Best-Selling',
+      'xkeysib-test-daily-report',
+      'ur998877-readonlykey123456',
+    ]) {
+      assert.equal(serializedEmbed.includes(forbidden), false, `Discord embed must not contain "${forbidden}"`);
+    }
 
     // 3. Fault Isolation: UptimeRobot 504 + Discord 500 must NOT break manual report generation or Brevo delivery!
     uptimeRobotShouldFail = true;
@@ -5866,10 +5962,11 @@ test('Watchdog 8 PM Detailed Report (A-to-Z), UptimeRobot Stats & Fallback, Disc
     const manualBody = (await manualSendRes.json()) as {
       ok: boolean;
       delivery: { emailSent: boolean; discordSent: boolean };
-      report: { speedUptimeAndHealth: { uptimeRobot: { available: boolean } } };
+      report: { uptimeRobot: { available: boolean }; verdict: { level: string } };
     };
     assert.equal(manualBody.ok, true);
-    assert.equal(manualBody.report.speedUptimeAndHealth.uptimeRobot.available, false);
+    assert.equal(manualBody.report.uptimeRobot.available, false);
+    assert.equal(manualBody.report.verdict.level, 'warning');
     assert.equal(manualBody.delivery.emailSent, true);
     assert.equal(manualBody.delivery.discordSent, false);
 

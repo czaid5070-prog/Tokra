@@ -806,7 +806,8 @@ export type SecurityAuditEventType =
   | 'admin_lockout'
   | 'customer_lockout'
   | 'password_reset_requested'
-  | 'server_500';
+  | 'server_500'
+  | 'rate_limit_block';
 
 export interface SecurityAuditEventRecord {
   id: string;
@@ -820,10 +821,21 @@ export interface SecurityAuditEventRecord {
   details: string;
 }
 
+export type WatchdogHealthLevel = 'operational' | 'warning' | 'action_needed';
+
+export interface WatchdogHealthVerdict {
+  level: WatchdogHealthLevel;
+  label: 'All Systems Operational' | 'Warning / Degraded' | 'Action Needed';
+  reasons: string[];
+}
+
 export interface UptimeRobotIncident {
+  monitorId: string;
   monitorName: string;
+  startedAtIso: string;
   startedAtPkt: string;
   durationSec: number;
+  durationLabel: string;
   reason: string;
 }
 
@@ -831,38 +843,46 @@ export interface UptimeRobotMonitorSummary {
   id: string;
   friendlyName: string;
   url: string;
+  displayUrl: string;
   status: 'up' | 'down' | 'seems_down' | 'paused' | 'unknown';
+  statusLabel: 'UP' | 'DOWN' | 'PAUSED' | 'UNKNOWN';
   uptime24hPercent: number | null;
   uptime7dPercent: number | null;
   avgResponseTimeMs: number | null;
+  latestResponseTimeMs: number | null;
 }
 
 export interface UptimeRobotReportSection {
   configured: boolean;
   available: boolean;
-  overallStatus: 'up' | 'down' | 'degraded' | 'unconfigured' | 'unavailable';
+  overallStatus: 'up' | 'down' | 'degraded' | 'paused' | 'unconfigured' | 'unavailable';
+  statusHeadline: string;
+  monitorsTotal: number;
+  monitorsUp: number;
+  monitorsDown: number;
+  monitorsPaused: number;
   uptime24hPercent: number | null;
   uptime7dPercent: number | null;
   avgPingMs: number | null;
   monitors: UptimeRobotMonitorSummary[];
-  downtimeIncidentsToday: UptimeRobotIncident[];
+  downtimeIncidents24h: UptimeRobotIncident[];
   error?: string;
 }
 
-export interface WatchdogFailedOrderItem {
-  orderNumber: string;
-  customerName: string;
-  riderName: string;
-  total: number;
-  reason: string;
+export interface WatchdogSlowEndpoint {
+  route: string;
+  scope: 'storefront' | 'admin';
+  avgMs: number;
+  maxMs: number;
+  calls: number;
 }
 
-export interface WatchdogTopSellingItem {
-  productId: string;
-  nameEn: string;
-  unit: string;
-  qtySold: number;
-  revenue: number;
+export interface WatchdogErrorEventItem {
+  id: string;
+  timePkt: string;
+  httpStatus: 500 | 429;
+  normalizedRoute: string;
+  message: string;
 }
 
 export interface WatchdogTopViewedItem {
@@ -873,31 +893,13 @@ export interface WatchdogTopViewedItem {
   stockQty: number | null;
 }
 
-export interface WatchdogStockAlertItem {
+export interface WatchdogOutOfStockItem {
   productId: string;
   nameEn: string;
-  unit: string;
-  inStock: boolean;
-  stockQty: number | null;
-  alertKind: 'out_of_stock' | 'low_stock';
-}
-
-export interface WatchdogRiderActivityRow {
-  riderId: string;
-  riderName: string;
-  active: boolean;
-  deliveriesCompletedToday: number;
-  failedDeliveriesToday: number;
-  cashCollectedToday: number;
-  unsettledCashPending: number;
 }
 
 export interface WatchdogSevenDaySummaryRow {
   dateKey: string;
-  totalOrders: number;
-  deliveredOrders: number;
-  netRevenue: number;
-  expensesTotal: number;
   uniqueVisitors: number;
   pageViews: number;
   avgPageLoadSec: number | null;
@@ -922,78 +924,53 @@ export interface WatchdogReportPayload {
   generatedAtIso: string;
   generatedAtPkt: string;
   dateKey: string;
+  verdict: WatchdogHealthVerdict;
   channels: {
     emailConfigured: boolean;
     emailRecipientMasked: string;
     discordConfigured: boolean;
     uptimeRobotConfigured: boolean;
   };
-  ordersAndSales: {
-    totalOrders: number;
-    deliveredCount: number;
-    pendingConfirmedCount: number;
-    pendingCount: number;
-    confirmedCount: number;
-    cancelledCount: number;
-    failedCount: number;
-    failedOrders: WatchdogFailedOrderItem[];
-    onlineSalesTotal: number;
-    offlineMandiSalesTotal: number;
-    offlineDukaanSales: number;
-    mandiPhadiSales: number;
-    refundsTotal: number;
-    netRevenue: number;
-    averageOrderValue: number;
+  summary: {
+    uptimeLabel: string;
+    avgLoadLabel: string;
+    storefrontApiLabel: string;
+    server500Count: number;
+    failedAdminLoginsCount: number;
   };
-  khataAndCashFlow: {
-    cashInGallaToday: number;
-    bankOnlineInToday: number;
-    totalExpensesToday: number;
-    stockPurchasesTotalToday: number;
-    stockPurchasesPaidToday: number;
-    stockBillsCountToday: number;
-    newUdhaarGivenToday: number;
-    udhaarVasooliToday: number;
-    liveCashInHand: number;
-    liveBankBalance: number;
-  };
-  productsAndInventory: {
-    topSellingToday: WatchdogTopSellingItem[];
-    topViewedToday: WatchdogTopViewedItem[];
-    stockAlerts: WatchdogStockAlertItem[];
-  };
-  customersAndTraffic: {
-    uniqueVisitorsToday: number;
-    pageViewsToday: number;
-    newSignupsToday: number;
-    returningAccountOrdersToday: number;
-    repeatBuyerOrdersToday: number;
-    guestOrdersToday: number;
-  };
-  riderActivity: {
-    riders: WatchdogRiderActivityRow[];
-    totalDeliveriesCompletedToday: number;
-    totalFailedDeliveriesToday: number;
-    totalCashCollectedToday: number;
-    totalUnsettledCashPending: number;
-  };
-  speedUptimeAndHealth: {
+  uptimeRobot: UptimeRobotReportSection;
+  performance: {
     avgPageLoadSec: number | null;
     pageLoadSamples: number;
-    avgApiResponseMs: number | null;
-    apiSamples: number;
+    storefrontAvgApiMs: number | null;
+    storefrontApiSamples: number;
+    adminAvgApiMs: number | null;
+    adminApiSamples: number;
+    overallAvgApiMs: number | null;
+    totalApiSamples: number;
+    peakApiMs: number | null;
+    slowestEndpoints: WatchdogSlowEndpoint[];
+  };
+  errorsAndRateLimits: {
     server500Count: number;
     rateLimitBlocks: number;
-    uptimeRobot: UptimeRobotReportSection;
+    recentEvents: WatchdogErrorEventItem[];
   };
-  securityAndLogins: {
+  security: {
     adminLoginsToday: SecurityAuditEventRecord[];
     failedAdminLoginsToday: SecurityAuditEventRecord[];
     accountLockoutsToday: SecurityAuditEventRecord[];
     adminLockoutCountToday: number;
     customerLockoutCountToday: number;
     passwordResetRequestsCountToday: number;
-    server500EventsToday: SecurityAuditEventRecord[];
+  };
+  trafficAndStorefront: {
+    uniqueVisitorsToday: number;
+    pageViewsToday: number;
+    newSignupsToday: number;
+    topViewedToday: WatchdogTopViewedItem[];
+    outOfStockCount: number;
+    outOfStockItems: WatchdogOutOfStockItem[];
   };
   last7Days: WatchdogSevenDaySummaryRow[];
 }

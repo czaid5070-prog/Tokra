@@ -1,21 +1,19 @@
-// Strictly Read-Only Tokra Daily 8 PM Watchdog, Detailed Business/Security Reporter,
-// UptimeRobot Read-Only Client, Brevo Email & Discord Webhook Notifier, and Lightweight Telemetry
+// Strictly Read-Only Tokra Site Health, Performance, Uptime & Security Watchdog,
+// UptimeRobot Read-Only Client, Brevo HTML Email & Discord Embed Notifier, and Lightweight Telemetry
 import type { D1DatabaseLike, WorkerEnv } from '../apiHandler';
 import type {
-  LiveWalletSnapshot,
-  OrderItem,
   SecurityAuditEventRecord,
   SecurityAuditEventType,
   UptimeRobotIncident,
   UptimeRobotMonitorSummary,
   UptimeRobotReportSection,
   WatchdogDispatchStatus,
-  WatchdogFailedOrderItem,
+  WatchdogErrorEventItem,
+  WatchdogHealthVerdict,
+  WatchdogOutOfStockItem,
   WatchdogReportPayload,
-  WatchdogRiderActivityRow,
   WatchdogSevenDaySummaryRow,
-  WatchdogStockAlertItem,
-  WatchdogTopSellingItem,
+  WatchdogSlowEndpoint,
   WatchdogTopViewedItem,
 } from '../types';
 import { getTodayDateKey } from '../utils/calculations';
@@ -26,19 +24,38 @@ const EMERGENCY_ALERT_COOLDOWN_MS = 30 * 60 * 1000; // Max 1 emergency alert per
 const API_PERF_FLUSH_INTERVAL_MS = 15_000;
 const UPTIMEROBOT_CACHE_TTL_MS = 45_000;
 const PRODUCT_ID_SAFE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const DISCORD_MAX_CONTENT_LEN = 1950; // Safely below Discord's strict 2000-character limit
+const DISCORD_MAX_FIELD_VALUE = 1000; // Safely below Discord's 1024-char per-field limit
+const DISCORD_MAX_EMBED_TOTAL = 5500; // Safely below Discord's 6000-char total embed limit
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+interface EndpointPerfEntry {
+  sumMs: number;
+  count: number;
+  maxMs: number;
+  scope: 'storefront' | 'admin';
+}
 
 interface ApiPerfBuffer {
   dateKey: string;
   apiTimeSumMs: number;
   apiSamples: number;
+  storefrontApiTimeSumMs: number;
+  storefrontApiSamples: number;
+  adminApiTimeSumMs: number;
+  adminApiSamples: number;
+  apiMaxMs: number;
   rateLimitBlocks: number;
+  endpoints: Map<string, EndpointPerfEntry>;
   lastFlushAtMs: number;
   flushing: boolean;
 }
 
 const apiPerfBufferByDb = new WeakMap<D1DatabaseLike, ApiPerfBuffer>();
 let uptimeRobotCache: { apiKeyHash: string; expiresAtMs: number; section: UptimeRobotReportSection } | null = null;
+
+// Isolate-level flood cap for 429 event row inserts (keeps D1 Free-tier writes safe under abuse floods)
+const rateLimitLogWindow = { windowStartMs: 0, count: 0 };
+const RATE_LIMIT_EVENT_MAX_PER_MIN = 20;
 
 export function shiftPktDateKey(baseDateKey: string, deltaDays: number): string {
   const [y, m, d] = baseDateKey.split('-').map(Number);
@@ -49,29 +66,60 @@ export function shiftPktDateKey(baseDateKey: string, deltaDays: number): string 
   return `${yy}-${mm}-${dd}`;
 }
 
-export function formatUtcToPktTime(rawUtc: string): string {
+function parseUtcDate(rawUtc: string): Date | null {
   const trimmed = String(rawUtc || '').trim();
-  if (!trimmed) return '';
+  if (!trimmed) return null;
   const isoCandidate = trimmed.includes('T')
     ? trimmed.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(trimmed)
       ? trimmed
       : `${trimmed}Z`
     : `${trimmed.replace(' ', 'T')}Z`;
   const parsed = new Date(isoCandidate);
-  if (Number.isNaN(parsed.getTime())) return trimmed.slice(0, 19);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatUtcToPktTime(rawUtc: string, includeSeconds = true): string {
+  const parsed = parseUtcDate(rawUtc);
+  if (!parsed) return String(rawUtc || '').trim().slice(0, 19);
   const pkt = new Date(parsed.getTime() + PKT_OFFSET_MS);
   const h24 = pkt.getUTCHours();
   const mins = String(pkt.getUTCMinutes()).padStart(2, '0');
   const secs = String(pkt.getUTCSeconds()).padStart(2, '0');
   const ampm = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 || 12;
-  return `${String(h12).padStart(2, '0')}:${mins}:${secs} ${ampm} PKT`;
+  return includeSeconds
+    ? `${String(h12).padStart(2, '0')}:${mins}:${secs} ${ampm} PKT`
+    : `${String(h12).padStart(2, '0')}:${mins} ${ampm} PKT`;
 }
 
+/**
+ * Formats an instant into executive PKT date-time string, e.g. "25 Dec 2026 · 08:00 PM PKT".
+ */
 export function formatNowPktDateTime(date: Date = new Date()): string {
-  const dateKey = getTodayDateKey(date);
-  const timeStr = formatUtcToPktTime(date.toISOString());
-  return `${dateKey} · ${timeStr}`;
+  const pkt = new Date(date.getTime() + PKT_OFFSET_MS);
+  const day = String(pkt.getUTCDate()).padStart(2, '0');
+  const mon = MONTHS_SHORT[pkt.getUTCMonth()] || 'Jan';
+  const year = pkt.getUTCFullYear();
+  const h24 = pkt.getUTCHours();
+  const mins = String(pkt.getUTCMinutes()).padStart(2, '0');
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = String(h24 % 12 || 12).padStart(2, '0');
+  return `${day} ${mon} ${year} · ${h12}:${mins} ${ampm} PKT`;
+}
+
+export function formatDurationCompact(durationSec: number, isOngoing = false): string {
+  const secs = Math.max(0, Math.round(Number(durationSec) || 0));
+  if (secs === 0) return isOngoing ? 'Ongoing' : '< 1s';
+  const hrs = Math.floor(secs / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  const remSec = secs % 60;
+  if (hrs > 0) {
+    return mins > 0 ? `${hrs}h ${String(mins).padStart(2, '0')}m` : `${hrs}h`;
+  }
+  if (mins > 0) {
+    return remSec > 0 ? `${mins}m ${String(remSec).padStart(2, '0')}s` : `${mins}m`;
+  }
+  return `${remSec}s`;
 }
 
 /**
@@ -121,10 +169,10 @@ function escapeHtml(raw: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatRsPlain(amount: number): string {
-  const rounded = Math.round(Number(amount) || 0);
-  const sign = rounded < 0 ? '-' : '';
-  return `${sign}Rs ${Math.abs(rounded).toLocaleString('en-US')}`;
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  if (maxLen <= 16) return text.slice(0, maxLen);
+  return `${text.slice(0, maxLen - 15)}\n...(truncated)`;
 }
 
 export function isValidDiscordWebhookUrl(raw: string): boolean {
@@ -150,6 +198,124 @@ export function getWatchdogAlertRecipientEmail(env: WorkerEnv): string {
   const alertEmail = (env.ADMIN_ALERT_EMAIL ?? '').trim();
   if (alertEmail) return alertEmail;
   return (env.BREVO_FROM_EMAIL ?? '').trim();
+}
+
+// ---------- ROUTE CLASSIFICATION & NORMALIZATION ----------
+
+/**
+ * Excludes Watchdog and external-integration / heavy backup export routes from API latency
+ * tracking so slow third-party calls never inflate storefront or admin speed averages.
+ */
+export function shouldExcludeFromApiLatency(rawPath: string): boolean {
+  const path = String(rawPath || '').split('?')[0].trim();
+  if (path === '/api/telemetry/beacon') return true;
+  if (path === '/api/admin/watchdog-report' || path.startsWith('/api/admin/watchdog-report/')) return true;
+  if (path === '/api/admin/backup/send' || path === '/api/admin/backup/full') return true;
+  return false;
+}
+
+export function isAdminApiPath(rawPath: string): boolean {
+  const path = String(rawPath || '').split('?')[0].trim();
+  return path === '/api/admin' || path.startsWith('/api/admin/');
+}
+
+const KNOWN_ID_RESOURCES = new Set([
+  'products',
+  'orders',
+  'riders',
+  'customers',
+  'expenses',
+  'refunds',
+  'purchases',
+  'credits',
+  'owner-loans',
+  'capital',
+  'staff',
+  'reviews',
+  'bank-transfers',
+  'channel-sales',
+  'suppliers',
+  'khata-parties',
+  'parties',
+  'cashbook',
+  'settlements',
+  'rider-settlements',
+  'partners',
+  'friday-hisab',
+]);
+
+const STATIC_SUBACTIONS = new Set([
+  'image',
+  'track',
+  'archive',
+  'complete-delivery',
+  'failed-delivery',
+  'repay',
+  'vasooli',
+  'settle',
+  'pay',
+  'config',
+  'send',
+  'full',
+  'summary',
+  'live',
+  'attendance',
+  'reset',
+  'verify',
+  'status',
+  'cancel',
+  'uncancel',
+]);
+
+function looksLikeDynamicSegment(seg: string): boolean {
+  if (!seg) return false;
+  if (/^\d+$/.test(seg)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return true;
+  if (/^[0-9a-f]{12,}$/i.test(seg)) return true;
+  if (/^(ord|exp|ref|cc|pur|cap|ln|cust|rid|sec|rev|cb|bt|cs|sup|stf|set|tk)[_-][A-Za-z0-9_-]{3,}$/i.test(seg)) {
+    return true;
+  }
+  if (/^TK-\d{4}-\d{4,}$/i.test(seg)) return true;
+  // Long opaque token-like segment
+  if (seg.length >= 20 && /[0-9]/.test(seg)) return true;
+  return false;
+}
+
+/**
+ * Normalizes an API request method + path into a clean cardinality-safe route template
+ * with dynamic IDs, order numbers, and tokens stripped (e.g. "PATCH /api/admin/orders/:id").
+ */
+export function normalizeEndpointRoute(method: string, rawPath: string): string {
+  const cleanMethod = String(method || 'GET').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'GET';
+  const cleanPath = String(rawPath || '/').split('?')[0].replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+  const segments = cleanPath.split('/').filter(Boolean);
+  const out: string[] = [];
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const prev = i > 0 ? segments[i - 1] : '';
+    const isAfterKnownResource = KNOWN_ID_RESOURCES.has(prev) && !STATIC_SUBACTIONS.has(seg);
+
+    if (isAfterKnownResource || looksLikeDynamicSegment(seg)) {
+      out.push(':id');
+    } else {
+      out.push(seg.slice(0, 40));
+    }
+  }
+
+  return `${cleanMethod} /${out.join('/')}`.slice(0, 100);
+}
+
+function cleanDisplayUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const pathPart = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, '');
+    return `${parsed.host}${pathPart}`.slice(0, 100);
+  } catch {
+    return trimmed.replace(/^https?:\/\//i, '').replace(/\/$/, '').slice(0, 100);
+  }
 }
 
 // ---------- TELEMETRY BEACON & BUFFERED API LATENCY / 429 TRACKING ----------
@@ -193,7 +359,7 @@ export async function recordTelemetryBeacon(
 
   try {
     const visRes = await env.DB.prepare(
-      'INSERT OR IGNORE INTO daily_visitor_hashes (date_key, visitor_hash, created_at) VALUES (?, ?, datetime(\'now\'))'
+      "INSERT OR IGNORE INTO daily_visitor_hashes (date_key, visitor_hash, created_at) VALUES (?, ?, datetime('now'))"
     )
       .bind(dateKey, visitorHash)
       .run();
@@ -265,36 +431,146 @@ export async function recordTelemetryBeacon(
   }
 }
 
+function parseEndpointPerfMap(rawJson: unknown): Record<string, EndpointPerfEntry> {
+  const out: Record<string, EndpointPerfEntry> = {};
+  if (!rawJson) return out;
+  try {
+    const parsed = JSON.parse(String(rawJson)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    for (const [route, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue;
+      const obj = val as Record<string, unknown>;
+      const sumMs = Number(obj.sumMs ?? obj.s ?? 0);
+      const count = Number(obj.count ?? obj.c ?? 0);
+      const maxMs = Number(obj.maxMs ?? obj.m ?? 0);
+      const scope = obj.scope === 'admin' || obj.sc === 'a' ? 'admin' : 'storefront';
+      if (Number.isFinite(sumMs) && Number.isFinite(count) && count > 0) {
+        out[route.slice(0, 100)] = {
+          sumMs: Math.max(0, Math.round(sumMs)),
+          count: Math.max(1, Math.floor(count)),
+          maxMs: Number.isFinite(maxMs) ? Math.max(0, Math.round(maxMs)) : 0,
+          scope,
+        };
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return out;
+}
+
 export async function flushApiPerfBuffer(db: D1DatabaseLike): Promise<void> {
   const buf = apiPerfBufferByDb.get(db);
   if (!buf || buf.flushing) return;
-  if (buf.apiSamples === 0 && buf.rateLimitBlocks === 0) return;
+  if (buf.apiSamples === 0 && buf.rateLimitBlocks === 0 && buf.endpoints.size === 0) return;
 
   const dateKey = buf.dateKey;
   const sumMs = buf.apiTimeSumMs;
   const samples = buf.apiSamples;
+  const sfSumMs = buf.storefrontApiTimeSumMs;
+  const sfSamples = buf.storefrontApiSamples;
+  const admSumMs = buf.adminApiTimeSumMs;
+  const admSamples = buf.adminApiSamples;
+  const maxMs = buf.apiMaxMs;
   const blocks = buf.rateLimitBlocks;
+  const pendingEndpoints = new Map(buf.endpoints);
 
   buf.apiTimeSumMs = 0;
   buf.apiSamples = 0;
+  buf.storefrontApiTimeSumMs = 0;
+  buf.storefrontApiSamples = 0;
+  buf.adminApiTimeSumMs = 0;
+  buf.adminApiSamples = 0;
+  buf.apiMaxMs = 0;
   buf.rateLimitBlocks = 0;
+  buf.endpoints.clear();
   buf.lastFlushAtMs = Date.now();
   buf.flushing = true;
 
   try {
-    await db
-      .prepare(
-        `INSERT INTO daily_site_metrics (
-           date_key, api_time_sum_ms, api_samples, rate_limit_blocks, updated_at
-         ) VALUES (?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(date_key) DO UPDATE SET
-           api_time_sum_ms = daily_site_metrics.api_time_sum_ms + excluded.api_time_sum_ms,
-           api_samples = daily_site_metrics.api_samples + excluded.api_samples,
-           rate_limit_blocks = daily_site_metrics.rate_limit_blocks + excluded.rate_limit_blocks,
-           updated_at = datetime('now')`
-      )
-      .bind(dateKey, sumMs, samples, blocks)
-      .run();
+    let mergedEndpointsJson: string | null = null;
+    if (pendingEndpoints.size > 0) {
+      const existingRow = await db
+        .prepare('SELECT endpoint_perf_json FROM daily_site_metrics WHERE date_key = ? LIMIT 1')
+        .bind(dateKey)
+        .first<{ endpoint_perf_json?: string }>();
+      const merged = parseEndpointPerfMap(existingRow?.endpoint_perf_json);
+      for (const [route, delta] of pendingEndpoints.entries()) {
+        const prev = merged[route];
+        if (prev) {
+          prev.sumMs += delta.sumMs;
+          prev.count += delta.count;
+          prev.maxMs = Math.max(prev.maxMs, delta.maxMs);
+          prev.scope = delta.scope;
+        } else {
+          merged[route] = { ...delta };
+        }
+      }
+      // Keep top 40 endpoints (prioritizing slowest average and highest traffic) so D1 row stays tiny
+      const compactEntries = Object.entries(merged)
+        .sort((a, b) => b[1].sumMs / b[1].count - a[1].sumMs / a[1].count || b[1].count - a[1].count)
+        .slice(0, 40)
+        .map(([k, v]) => [k, { s: v.sumMs, c: v.count, m: v.maxMs, sc: v.scope === 'admin' ? 'a' : 'f' }]);
+      mergedEndpointsJson = JSON.stringify(Object.fromEntries(compactEntries));
+    }
+
+    if (mergedEndpointsJson !== null) {
+      await db
+        .prepare(
+          `INSERT INTO daily_site_metrics (
+             date_key, api_time_sum_ms, api_samples,
+             storefront_api_time_sum_ms, storefront_api_samples,
+             admin_api_time_sum_ms, admin_api_samples,
+             api_max_ms, endpoint_perf_json, rate_limit_blocks, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(date_key) DO UPDATE SET
+             api_time_sum_ms = daily_site_metrics.api_time_sum_ms + excluded.api_time_sum_ms,
+             api_samples = daily_site_metrics.api_samples + excluded.api_samples,
+             storefront_api_time_sum_ms = daily_site_metrics.storefront_api_time_sum_ms + excluded.storefront_api_time_sum_ms,
+             storefront_api_samples = daily_site_metrics.storefront_api_samples + excluded.storefront_api_samples,
+             admin_api_time_sum_ms = daily_site_metrics.admin_api_time_sum_ms + excluded.admin_api_time_sum_ms,
+             admin_api_samples = daily_site_metrics.admin_api_samples + excluded.admin_api_samples,
+             api_max_ms = MAX(daily_site_metrics.api_max_ms, excluded.api_max_ms),
+             endpoint_perf_json = excluded.endpoint_perf_json,
+             rate_limit_blocks = daily_site_metrics.rate_limit_blocks + excluded.rate_limit_blocks,
+             updated_at = datetime('now')`
+        )
+        .bind(
+          dateKey,
+          sumMs,
+          samples,
+          sfSumMs,
+          sfSamples,
+          admSumMs,
+          admSamples,
+          maxMs,
+          mergedEndpointsJson,
+          blocks
+        )
+        .run();
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO daily_site_metrics (
+             date_key, api_time_sum_ms, api_samples,
+             storefront_api_time_sum_ms, storefront_api_samples,
+             admin_api_time_sum_ms, admin_api_samples,
+             api_max_ms, rate_limit_blocks, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(date_key) DO UPDATE SET
+             api_time_sum_ms = daily_site_metrics.api_time_sum_ms + excluded.api_time_sum_ms,
+             api_samples = daily_site_metrics.api_samples + excluded.api_samples,
+             storefront_api_time_sum_ms = daily_site_metrics.storefront_api_time_sum_ms + excluded.storefront_api_time_sum_ms,
+             storefront_api_samples = daily_site_metrics.storefront_api_samples + excluded.storefront_api_samples,
+             admin_api_time_sum_ms = daily_site_metrics.admin_api_time_sum_ms + excluded.admin_api_time_sum_ms,
+             admin_api_samples = daily_site_metrics.admin_api_samples + excluded.admin_api_samples,
+             api_max_ms = MAX(daily_site_metrics.api_max_ms, excluded.api_max_ms),
+             rate_limit_blocks = daily_site_metrics.rate_limit_blocks + excluded.rate_limit_blocks,
+             updated_at = datetime('now')`
+        )
+        .bind(dateKey, sumMs, samples, sfSumMs, sfSamples, admSumMs, admSamples, maxMs, blocks)
+        .run();
+    }
   } catch {
     // Non-fatal telemetry flush
   } finally {
@@ -304,10 +580,18 @@ export async function flushApiPerfBuffer(db: D1DatabaseLike): Promise<void> {
 
 export function recordApiRequestMetrics(
   db: D1DatabaseLike,
-  elapsedMs: number,
-  statusCode: number,
+  opts: {
+    method: string;
+    path: string;
+    elapsedMs: number;
+    statusCode: number;
+  },
   ctx?: { waitUntil(promise: Promise<unknown>): void }
 ): void {
+  const excludedFromLatency = shouldExcludeFromApiLatency(opts.path);
+  const isRateLimited = opts.statusCode === 429;
+  if (excludedFromLatency && !isRateLimited) return;
+
   const today = getTodayDateKey();
   const now = Date.now();
   let buf = apiPerfBufferByDb.get(db);
@@ -317,22 +601,53 @@ export function recordApiRequestMetrics(
       dateKey: today,
       apiTimeSumMs: 0,
       apiSamples: 0,
+      storefrontApiTimeSumMs: 0,
+      storefrontApiSamples: 0,
+      adminApiTimeSumMs: 0,
+      adminApiSamples: 0,
+      apiMaxMs: 0,
       rateLimitBlocks: 0,
+      endpoints: new Map(),
       lastFlushAtMs: 0,
       flushing: false,
     };
     apiPerfBufferByDb.set(db, buf);
   } else if (buf.dateKey !== today) {
-    // Day rolled over in PKT — flush previous day asynchronously and reset for today
     const prevFlush = flushApiPerfBuffer(db);
     if (ctx?.waitUntil) ctx.waitUntil(prevFlush);
     buf.dateKey = today;
   }
 
-  const clampedMs = Math.max(0, Math.min(30_000, Math.round(elapsedMs)));
-  buf.apiTimeSumMs += clampedMs;
-  buf.apiSamples += 1;
-  if (statusCode === 429) {
+  if (!excludedFromLatency) {
+    const clampedMs = Math.max(0, Math.min(30_000, Math.round(opts.elapsedMs)));
+    const adminRoute = isAdminApiPath(opts.path);
+    const scope: 'storefront' | 'admin' = adminRoute ? 'admin' : 'storefront';
+
+    buf.apiTimeSumMs += clampedMs;
+    buf.apiSamples += 1;
+    if (adminRoute) {
+      buf.adminApiTimeSumMs += clampedMs;
+      buf.adminApiSamples += 1;
+    } else {
+      buf.storefrontApiTimeSumMs += clampedMs;
+      buf.storefrontApiSamples += 1;
+    }
+    if (clampedMs > buf.apiMaxMs) {
+      buf.apiMaxMs = clampedMs;
+    }
+
+    const normalizedRoute = normalizeEndpointRoute(opts.method, opts.path);
+    const ep = buf.endpoints.get(normalizedRoute);
+    if (ep) {
+      ep.sumMs += clampedMs;
+      ep.count += 1;
+      if (clampedMs > ep.maxMs) ep.maxMs = clampedMs;
+    } else if (buf.endpoints.size < 60) {
+      buf.endpoints.set(normalizedRoute, { sumMs: clampedMs, count: 1, maxMs: clampedMs, scope });
+    }
+  }
+
+  if (isRateLimited) {
     buf.rateLimitBlocks += 1;
   }
 
@@ -342,6 +657,39 @@ export function recordApiRequestMetrics(
       ctx.waitUntil(flushPromise);
     }
   }
+}
+
+export async function recordRateLimitBlockEvent(
+  env: WorkerEnv,
+  input: {
+    method: string;
+    path: string;
+    ip: string;
+    geo: string;
+    message?: string;
+  },
+  ctx?: { waitUntil(promise: Promise<unknown>): void }
+): Promise<void> {
+  const now = Date.now();
+  if (now - rateLimitLogWindow.windowStartMs >= 60_000) {
+    rateLimitLogWindow.windowStartMs = now;
+    rateLimitLogWindow.count = 0;
+  }
+  if (rateLimitLogWindow.count >= RATE_LIMIT_EVENT_MAX_PER_MIN) return;
+  rateLimitLogWindow.count += 1;
+
+  const normalizedRoute = normalizeEndpointRoute(input.method, input.path);
+  const shortMsg = sanitizeSecurityText(input.message || 'Too many requests — rate limit triggered', 160);
+  await recordSecurityAuditEvent(
+    env,
+    {
+      eventType: 'rate_limit_block',
+      ip: input.ip,
+      geo: input.geo,
+      details: `${normalizedRoute} — ${shortMsg}`,
+    },
+    ctx
+  );
 }
 
 // ---------- SECURITY AUDIT EVENTS & INSTANT EMERGENCY ALERTS ----------
@@ -420,9 +768,24 @@ async function sendBrevoWatchdogEmail(
   }
 }
 
-async function sendDiscordWebhookMessage(
+export interface DiscordEmbedField {
+  name: string;
+  value: string;
+  inline?: boolean;
+}
+
+export interface DiscordEmbedPayload {
+  title: string;
+  description?: string;
+  color: number;
+  fields: DiscordEmbedField[];
+  footer?: { text: string };
+  timestamp?: string;
+}
+
+async function sendDiscordWebhookPayload(
   env: WorkerEnv,
-  content: string
+  payload: { content?: string; embeds?: DiscordEmbedPayload[] }
 ): Promise<{ configured: boolean; sent: boolean; error?: string }> {
   const rawUrl = (env.DISCORD_WEBHOOK_URL ?? '').trim();
   if (!rawUrl) {
@@ -433,16 +796,11 @@ async function sendDiscordWebhookMessage(
     return { configured: true, sent: false, error: 'Invalid Discord Webhook URL format' };
   }
 
-  const safeContent =
-    content.length > DISCORD_MAX_CONTENT_LEN
-      ? `${content.slice(0, DISCORD_MAX_CONTENT_LEN - 16)}\n...(truncated)`
-      : content;
-
   try {
     const res = await fetch(rawUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ content: safeContent }),
+      body: JSON.stringify(payload),
       signal: getExternalTimeoutSignal(),
     });
     if (!res.ok) {
@@ -466,7 +824,8 @@ async function dispatchEmergencyAlert(
   const allowed = await tryAcquireEmergencyAlertSlot(env.DB, alertKind, EMERGENCY_ALERT_COOLDOWN_MS);
   if (!allowed) return;
 
-  const nowPkt = formatNowPktDateTime();
+  const now = new Date();
+  const nowPkt = formatNowPktDateTime(now);
   const safeUser = sanitizeSecurityText(context.username, 60) || 'N/A';
   const safeIp = sanitizeSecurityText(context.ip, 64) || 'Unknown';
   const safeGeo = sanitizeSecurityText(context.geo, 80) || 'Unknown';
@@ -510,17 +869,33 @@ async function dispatchEmergencyAlert(
     </div>
   `;
 
-  const discordText = [
-    `🚨 **${subject}**`,
-    `• **Time:** ${nowPkt}`,
-    isLockout ? `• **Username:** \`${safeUser}\`` : `• **500 Count (10m):** \`${context.recentCount ?? 5}\``,
-    `• **IP / Geo:** \`${safeIp}\` (${safeGeo})`,
-    `• **Details:** ${safeDetails}`,
-  ].join('\n');
+  const discordEmbed: DiscordEmbedPayload = {
+    title: truncateText(subject, 250),
+    description: `Time: **${nowPkt}**`,
+    color: 0xdc2626,
+    fields: [
+      {
+        name: isLockout ? 'Target Username' : '500 Errors (Last 10m)',
+        value: isLockout ? `\`${safeUser}\`` : `\`${context.recentCount ?? 5}\``,
+        inline: true,
+      },
+      {
+        name: 'IP & Location',
+        value: `\`${safeIp}\` (${safeGeo})`,
+        inline: true,
+      },
+      {
+        name: 'Details',
+        value: truncateText(safeDetails, 500),
+      },
+    ],
+    footer: { text: 'Tokra Emergency Watchdog · Throttled to 1 per 30 min' },
+    timestamp: now.toISOString(),
+  };
 
   await Promise.allSettled([
     sendBrevoWatchdogEmail(env, subject, htmlContent, textContent),
-    sendDiscordWebhookMessage(env, discordText),
+    sendDiscordWebhookPayload(env, { embeds: [discordEmbed] }),
   ]);
 }
 
@@ -619,6 +994,50 @@ export async function pruneWatchdogTables(db: D1DatabaseLike): Promise<void> {
 
 // ---------- UPTIMEROBOT READ-ONLY INTEGRATION ----------
 
+function formatUptimeRobotReason(reason?: { code?: string | number; detail?: string }): string {
+  const code = String(reason?.code ?? '').trim();
+  const detail = sanitizeSecurityText(reason?.detail ?? '', 100);
+  const numericCode = Number(code);
+  const isHttpStatus = code !== '' && Number.isInteger(numericCode) && numericCode >= 100 && numericCode <= 599;
+
+  if (isHttpStatus) {
+    if (detail && !detail.toLowerCase().includes(String(numericCode))) {
+      return `HTTP ${numericCode} (${detail})`;
+    }
+    return detail ? (detail.toUpperCase().startsWith('HTTP') ? detail : `HTTP ${numericCode} — ${detail}`) : `HTTP ${numericCode}`;
+  }
+  if (detail && code && code !== '0' && !detail.includes(code)) {
+    return `${detail} (Code ${code})`;
+  }
+  if (detail) return detail;
+  if (code) return `Code ${code}`;
+  return 'Downtime detected';
+}
+
+function emptyUptimeRobotSection(
+  configured: boolean,
+  overallStatus: UptimeRobotReportSection['overallStatus'],
+  statusHeadline: string,
+  error?: string
+): UptimeRobotReportSection {
+  return {
+    configured,
+    available: false,
+    overallStatus,
+    statusHeadline,
+    monitorsTotal: 0,
+    monitorsUp: 0,
+    monitorsDown: 0,
+    monitorsPaused: 0,
+    uptime24hPercent: null,
+    uptime7dPercent: null,
+    avgPingMs: null,
+    monitors: [],
+    downtimeIncidents24h: [],
+    ...(error ? { error } : {}),
+  };
+}
+
 export async function fetchUptimeRobotSection(
   env: WorkerEnv,
   todayKey: string,
@@ -626,16 +1045,7 @@ export async function fetchUptimeRobotSection(
 ): Promise<UptimeRobotReportSection> {
   const apiKey = (env.UPTIMEROBOT_API_KEY ?? '').trim();
   if (!apiKey) {
-    return {
-      configured: false,
-      available: false,
-      overallStatus: 'unconfigured',
-      uptime24hPercent: null,
-      uptime7dPercent: null,
-      avgPingMs: null,
-      monitors: [],
-      downtimeIncidentsToday: [],
-    };
+    return emptyUptimeRobotSection(false, 'unconfigured', 'Not Configured');
   }
 
   const keyFingerprint = await sha256HexString(`ur::${apiKey}`);
@@ -657,7 +1067,7 @@ export async function fetchUptimeRobotSection(
     form.set('response_times', '1');
     form.set('response_times_limit', '12');
     form.set('logs', '1');
-    form.set('logs_limit', '5');
+    form.set('logs_limit', '10');
 
     const res = await fetch('https://api.uptimerobot.com/v2/getMonitors', {
       method: 'POST',
@@ -667,17 +1077,12 @@ export async function fetchUptimeRobotSection(
     });
 
     if (!res.ok) {
-      return {
-        configured: true,
-        available: false,
-        overallStatus: 'unavailable',
-        uptime24hPercent: null,
-        uptime7dPercent: null,
-        avgPingMs: null,
-        monitors: [],
-        downtimeIncidentsToday: [],
-        error: `UptimeRobot HTTP ${res.status}`,
-      };
+      return emptyUptimeRobotSection(
+        true,
+        'unavailable',
+        'Temporarily Unavailable',
+        `UptimeRobot HTTP ${res.status}`
+      );
     }
 
     const data = (await res.json()) as {
@@ -701,29 +1106,27 @@ export async function fetchUptimeRobotSection(
     };
 
     if (data?.stat !== 'ok' || !Array.isArray(data.monitors)) {
-      return {
-        configured: true,
-        available: false,
-        overallStatus: 'unavailable',
-        uptime24hPercent: null,
-        uptime7dPercent: null,
-        avgPingMs: null,
-        monitors: [],
-        downtimeIncidentsToday: [],
-        error: sanitizeSecurityText(data?.error?.message || 'UptimeRobot API returned fail status', 120),
-      };
+      return emptyUptimeRobotSection(
+        true,
+        'unavailable',
+        'Temporarily Unavailable',
+        sanitizeSecurityText(data?.error?.message || 'UptimeRobot API returned fail status', 120)
+      );
     }
 
     const monitors: UptimeRobotMonitorSummary[] = [];
-    const downtimeIncidentsToday: UptimeRobotIncident[] = [];
+    const downtimeIncidents24h: UptimeRobotIncident[] = [];
+    const cutoff24hMs = nowMs - 24 * 60 * 60 * 1000;
+
     let sum24h = 0;
     let count24h = 0;
     let sum7d = 0;
     let count7d = 0;
     let sumPing = 0;
     let countPing = 0;
-    let anyDown = false;
-    let anySeemsDown = false;
+    let monitorsUp = 0;
+    let monitorsDown = 0;
+    let monitorsPaused = 0;
 
     for (const m of data.monitors) {
       const code = Number(m.status ?? -1);
@@ -737,8 +1140,18 @@ export async function fetchUptimeRobotSection(
           : code === 0
           ? 'paused'
           : 'unknown';
-      if (status === 'down') anyDown = true;
-      if (status === 'seems_down') anySeemsDown = true;
+      const statusLabel: UptimeRobotMonitorSummary['statusLabel'] =
+        status === 'up'
+          ? 'UP'
+          : status === 'down' || status === 'seems_down'
+          ? 'DOWN'
+          : status === 'paused'
+          ? 'PAUSED'
+          : 'UNKNOWN';
+
+      if (status === 'up') monitorsUp += 1;
+      else if (status === 'down' || status === 'seems_down') monitorsDown += 1;
+      else if (status === 'paused') monitorsPaused += 1;
 
       const ratioParts = String(m.custom_uptime_ratio ?? '')
         .split('-')
@@ -759,6 +1172,15 @@ export async function fetchUptimeRobotSection(
         count7d += 1;
       }
 
+      let latestResp: number | null = null;
+      if (Array.isArray(m.response_times) && m.response_times.length > 0) {
+        const sortedRt = [...m.response_times].sort((a, b) => Number(b.datetime ?? 0) - Number(a.datetime ?? 0));
+        const firstVal = Number(sortedRt[0]?.value ?? 0);
+        if (Number.isFinite(firstVal) && firstVal > 0) {
+          latestResp = Math.round(firstVal);
+        }
+      }
+
       let avgResp: number | null = null;
       const directAvg = Number(m.average_response_time ?? 0);
       if (Number.isFinite(directAvg) && directAvg > 0) {
@@ -776,16 +1198,25 @@ export async function fetchUptimeRobotSection(
         countPing += 1;
       }
 
+      const monitorId = String(m.id ?? '');
       const friendlyName = String(m.friendly_name || 'Tokra Monitor').slice(0, 80);
+      const fullUrl = String(m.url || '').slice(0, 160);
       monitors.push({
-        id: String(m.id ?? ''),
+        id: monitorId,
         friendlyName,
-        url: String(m.url || '').slice(0, 160),
+        url: fullUrl,
+        displayUrl: cleanDisplayUrl(fullUrl),
         status,
+        statusLabel,
         uptime24hPercent: uptime24h,
         uptime7dPercent: uptime7d,
         avgResponseTimeMs: avgResp,
+        latestResponseTimeMs: latestResp,
       });
+
+      const isCurrentlyDown = status === 'down' || status === 'seems_down';
+      let addedIncidentForMonitor = false;
+      let latestDownLog: { epochMs: number; durationSec: number; reason: string } | null = null;
 
       if (Array.isArray(m.logs)) {
         for (const lg of m.logs) {
@@ -803,36 +1234,106 @@ export async function fetchUptimeRobotSection(
                 : Number(rawTs)
               : Date.parse(String(rawTs || ''));
           if (!Number.isFinite(epochMs)) continue;
+
+          const durationSec = Math.max(0, Math.round(Number(lg.duration ?? 0)));
+          const reason = formatUptimeRobotReason(lg.reason);
+          if (!latestDownLog || epochMs > latestDownLog.epochMs) {
+            latestDownLog = { epochMs, durationSec, reason };
+          }
+
           const dt = new Date(epochMs);
-          if (getTodayDateKey(dt) !== todayKey) continue;
-          downtimeIncidentsToday.push({
+          if (epochMs < cutoff24hMs && getTodayDateKey(dt) !== todayKey) continue;
+
+          addedIncidentForMonitor = true;
+          downtimeIncidents24h.push({
+            monitorId,
             monitorName: friendlyName,
-            startedAtPkt: formatUtcToPktTime(dt.toISOString()),
-            durationSec: Math.max(0, Math.round(Number(lg.duration ?? 0))),
-            reason: sanitizeSecurityText(lg.reason?.detail || String(lg.reason?.code || 'Downtime'), 120),
+            startedAtIso: dt.toISOString(),
+            startedAtPkt: formatNowPktDateTime(dt),
+            durationSec,
+            durationLabel: formatDurationCompact(durationSec, isCurrentlyDown),
+            reason,
+          });
+        }
+      }
+
+      // If monitor is currently DOWN but its start log was >24h ago (ongoing outage), still surface it clearly
+      if (isCurrentlyDown && !addedIncidentForMonitor) {
+        if (latestDownLog) {
+          const dt = new Date(latestDownLog.epochMs);
+          const ongoingSec = Math.max(latestDownLog.durationSec, Math.round((nowMs - latestDownLog.epochMs) / 1000));
+          downtimeIncidents24h.push({
+            monitorId,
+            monitorName: friendlyName,
+            startedAtIso: dt.toISOString(),
+            startedAtPkt: formatNowPktDateTime(dt),
+            durationSec: ongoingSec,
+            durationLabel: `${formatDurationCompact(ongoingSec, true)} (ongoing)`,
+            reason: latestDownLog.reason,
+          });
+        } else {
+          const nowDt = new Date(nowMs);
+          downtimeIncidents24h.push({
+            monitorId,
+            monitorName: friendlyName,
+            startedAtIso: nowDt.toISOString(),
+            startedAtPkt: formatNowPktDateTime(nowDt),
+            durationSec: 0,
+            durationLabel: 'Ongoing',
+            reason: 'Monitor currently reporting DOWN',
           });
         }
       }
     }
 
+    downtimeIncidents24h.sort((a, b) => b.startedAtIso.localeCompare(a.startedAtIso));
+    // Sort monitors so DOWN ones always surface first
+    monitors.sort((a, b) => {
+      const rank = (s: UptimeRobotMonitorSummary['statusLabel']) =>
+        s === 'DOWN' ? 0 : s === 'PAUSED' ? 1 : s === 'UNKNOWN' ? 2 : 3;
+      return rank(a.statusLabel) - rank(b.statusLabel) || a.friendlyName.localeCompare(b.friendlyName);
+    });
+
+    const monitorsTotal = monitors.length;
     const overallStatus: UptimeRobotReportSection['overallStatus'] =
-      monitors.length === 0
+      monitorsTotal === 0
         ? 'unavailable'
-        : anyDown
+        : monitorsDown > 0
         ? 'down'
-        : anySeemsDown
+        : monitorsPaused === monitorsTotal
+        ? 'paused'
+        : monitorsPaused > 0 || downtimeIncidents24h.length > 0
         ? 'degraded'
         : 'up';
+
+    let statusHeadline = 'No Monitors Found';
+    if (monitorsTotal > 0) {
+      if (monitorsDown > 0) {
+        statusHeadline = `${monitorsDown} of ${monitorsTotal} ${monitorsTotal === 1 ? 'Monitor' : 'Monitors'} DOWN`;
+      } else if (monitorsPaused === monitorsTotal) {
+        statusHeadline = `All ${monitorsTotal} ${monitorsTotal === 1 ? 'Monitor' : 'Monitors'} Paused`;
+      } else if (monitorsPaused > 0) {
+        statusHeadline = `${monitorsUp} of ${monitorsTotal} Monitors UP (${monitorsPaused} Paused)`;
+      } else {
+        statusHeadline =
+          monitorsTotal === 1 ? '1 Monitor UP' : `All ${monitorsTotal} Monitors UP`;
+      }
+    }
 
     const section: UptimeRobotReportSection = {
       configured: true,
       available: true,
       overallStatus,
+      statusHeadline,
+      monitorsTotal,
+      monitorsUp,
+      monitorsDown,
+      monitorsPaused,
       uptime24hPercent: count24h > 0 ? Math.round((sum24h / count24h) * 100) / 100 : null,
       uptime7dPercent: count7d > 0 ? Math.round((sum7d / count7d) * 100) / 100 : null,
       avgPingMs: countPing > 0 ? Math.round(sumPing / countPing) : null,
       monitors,
-      downtimeIncidentsToday,
+      downtimeIncidents24h,
     };
 
     uptimeRobotCache = {
@@ -846,25 +1347,130 @@ export async function fetchUptimeRobotSection(
       '[Tokra Watchdog] UptimeRobot fetch error:',
       sanitizeSecurityText(err instanceof Error ? err.message : String(err), 160)
     );
-    return {
-      configured: true,
-      available: false,
-      overallStatus: 'unavailable',
-      uptime24hPercent: null,
-      uptime7dPercent: null,
-      avgPingMs: null,
-      monitors: [],
-      downtimeIncidentsToday: [],
-      error: 'UptimeRobot request failed or timed out',
-    };
+    return emptyUptimeRobotSection(
+      true,
+      'unavailable',
+      'Temporarily Unavailable',
+      'UptimeRobot request failed or timed out'
+    );
   }
 }
 
-// ---------- STRICTLY READ-ONLY A-TO-Z REPORT COMPILER ----------
+// ---------- HEALTH VERDICT & ERROR EVENT PARSER ----------
+
+function computeHealthVerdict(input: {
+  uptimeRobot: UptimeRobotReportSection;
+  server500Count: number;
+  rateLimitBlocks: number;
+  adminLockoutCountToday: number;
+  customerLockoutCountToday: number;
+  failedAdminLoginsCount: number;
+  avgPageLoadSec: number | null;
+  storefrontAvgApiMs: number | null;
+}): WatchdogHealthVerdict {
+  const criticalReasons: string[] = [];
+  const warningReasons: string[] = [];
+
+  if (input.uptimeRobot.monitorsDown > 0) {
+    criticalReasons.push(input.uptimeRobot.statusHeadline);
+  }
+  if (input.server500Count > 0) {
+    criticalReasons.push(
+      `${input.server500Count} server 500 ${input.server500Count === 1 ? 'error' : 'errors'} today`
+    );
+  }
+  if (input.adminLockoutCountToday > 0) {
+    criticalReasons.push(
+      `${input.adminLockoutCountToday} admin account ${input.adminLockoutCountToday === 1 ? 'lockout' : 'lockouts'} today`
+    );
+  }
+
+  if (input.uptimeRobot.configured && !input.uptimeRobot.available) {
+    warningReasons.push('UptimeRobot feed temporarily unavailable');
+  } else if (input.uptimeRobot.monitorsDown === 0 && input.uptimeRobot.downtimeIncidents24h.length > 0) {
+    warningReasons.push(
+      `${input.uptimeRobot.downtimeIncidents24h.length} UptimeRobot downtime ${
+        input.uptimeRobot.downtimeIncidents24h.length === 1 ? 'incident' : 'incidents'
+      } in last 24h`
+    );
+  }
+  if (input.uptimeRobot.monitorsPaused > 0) {
+    warningReasons.push(`${input.uptimeRobot.monitorsPaused} monitor(s) paused`);
+  }
+  if (input.failedAdminLoginsCount >= 3) {
+    warningReasons.push(`${input.failedAdminLoginsCount} failed admin login attempts today`);
+  }
+  if (input.customerLockoutCountToday > 0) {
+    warningReasons.push(`${input.customerLockoutCountToday} customer lockout(s) today`);
+  }
+  if (input.rateLimitBlocks >= 10) {
+    warningReasons.push(`${input.rateLimitBlocks} rate-limit (429) blocks today`);
+  }
+  if (input.avgPageLoadSec !== null && input.avgPageLoadSec >= 4) {
+    warningReasons.push(`Slow page load average (${input.avgPageLoadSec.toFixed(2)}s)`);
+  }
+  if (input.storefrontAvgApiMs !== null && input.storefrontAvgApiMs >= 1000) {
+    warningReasons.push(`Elevated storefront API latency (${input.storefrontAvgApiMs} ms)`);
+  }
+
+  if (criticalReasons.length > 0) {
+    return {
+      level: 'action_needed',
+      label: 'Action Needed',
+      reasons: [...criticalReasons, ...warningReasons].slice(0, 5),
+    };
+  }
+  if (warningReasons.length > 0) {
+    return {
+      level: 'warning',
+      label: 'Warning / Degraded',
+      reasons: warningReasons.slice(0, 5),
+    };
+  }
+  return {
+    level: 'operational',
+    label: 'All Systems Operational',
+    reasons: ['No active monitor outages, 500 errors, or admin lockouts recorded today.'],
+  };
+}
+
+function parseErrorEventRecord(rec: SecurityAuditEventRecord): WatchdogErrorEventItem {
+  const httpStatus: 500 | 429 = rec.eventType === 'server_500' ? 500 : 429;
+  const rawDetails = rec.details || '';
+  const sepIdx = rawDetails.indexOf(' — ');
+  let normalizedRoute = 'API';
+  let message = rawDetails;
+
+  if (sepIdx > 0) {
+    const left = rawDetails.slice(0, sepIdx).trim();
+    const right = rawDetails.slice(sepIdx + 3).trim();
+    const match = left.match(/^([A-Z]+)\s+(\/\S*)$/);
+    normalizedRoute = match ? normalizeEndpointRoute(match[1], match[2]) : left.slice(0, 90);
+    message = right;
+  } else {
+    const match = rawDetails.match(/^([A-Z]+)\s+(\/\S*)/);
+    if (match) {
+      normalizedRoute = normalizeEndpointRoute(match[1], match[2]);
+      message = rawDetails.slice(match[0].length).trim();
+    }
+  }
+
+  return {
+    id: rec.id,
+    timePkt: rec.timePkt,
+    httpStatus,
+    normalizedRoute,
+    message: sanitizeSecurityText(
+      message || (httpStatus === 500 ? 'Unhandled server error' : 'Rate limit exceeded'),
+      140
+    ),
+  };
+}
+
+// ---------- STRICTLY READ-ONLY SITE HEALTH & SECURITY COMPILER ----------
 
 export async function compileWatchdogReport(
   env: WorkerEnv,
-  computeLiveWallet: (db: D1DatabaseLike) => Promise<LiveWalletSnapshot>,
   opts: { forceFreshUptime?: boolean } = {}
 ): Promise<WatchdogReportPayload> {
   // Flush any buffered sub-15s API latency / rate-limit samples so numbers are 100% live
@@ -875,69 +1481,20 @@ export async function compileWatchdogReport(
   const sevenDayStartKey = shiftPktDateKey(todayKey, -6);
   const recipientEmail = getWatchdogAlertRecipientEmail(env);
 
+  // Strictly read-only, lightweight queries — zero Orders, Sales, Khata, or Rider reads!
   const [
-    liveWallet,
     uptimeRobot,
-    todayOrdersRes,
-    channelSalesTodayRes,
-    refundsTodayRow,
-    expensesTodayRow,
-    purchasesTodayRow,
-    creditGivenTodayRow,
-    vasooliTodayRow,
     productsRes,
     newSignupsRow,
-    repeatCustomersRes,
-    ridersRes,
-    unsettledRiderOrdersRes,
     metrics7dRes,
     securityTodayRes,
     passwordResetsTodayRow,
-    orders7dAggRes,
-    archived7dRes,
-    channel7dAggRes,
-    refunds7dAggRes,
-    expenses7dAggRes,
     security7dAggRes,
   ] = await Promise.all([
-    computeLiveWallet(env.DB),
     fetchUptimeRobotSection(env, todayKey, Boolean(opts.forceFreshUptime)),
-    env.DB.prepare(
-      `SELECT id, order_number, customer_id, customer_name, customer_phone, items_json, total,
-              payment_method, payment_status, payment_collected_method, status, failed_reason,
-              rider_id, rider_name, rider_settled_at, date_key
-       FROM orders
-       WHERE date_key = ?
-       ORDER BY created_at DESC`
-    )
-      .bind(todayKey)
-      .all<Record<string, unknown>>(),
-    env.DB.prepare('SELECT channel, COALESCE(SUM(amount), 0) AS total_amt FROM channel_sales WHERE date_key = ? GROUP BY channel')
-      .bind(todayKey)
-      .all<{ channel: string; total_amt: number }>(),
-    env.DB.prepare('SELECT COALESCE(SUM(amount), 0) AS total_amt FROM refunds WHERE date_key = ?')
-      .bind(todayKey)
-      .first<{ total_amt: number }>(),
-    env.DB.prepare('SELECT COALESCE(SUM(amount), 0) AS total_amt FROM expenses WHERE date_key = ?')
-      .bind(todayKey)
-      .first<{ total_amt: number }>(),
-    env.DB.prepare(
-      'SELECT COUNT(*) AS cnt, COALESCE(SUM(total_amount), 0) AS total_amt, COALESCE(SUM(amount_paid_now), 0) AS paid_amt FROM purchases WHERE date_key = ?'
-    )
-      .bind(todayKey)
-      .first<{ cnt: number; total_amt: number; paid_amt: number }>(),
-    env.DB.prepare('SELECT COALESCE(SUM(amount_due), 0) AS total_due FROM customer_credit WHERE date_key = ?')
-      .bind(todayKey)
-      .first<{ total_due: number }>(),
-    env.DB.prepare(
-      "SELECT COALESCE(SUM(amount), 0) AS total_paid FROM customer_credit_payments WHERE date_key = ? AND payment_method != 'refund_credit'"
-    )
-      .bind(todayKey)
-      .first<{ total_paid: number }>(),
-    env.DB.prepare('SELECT id, name_en, unit, in_stock, stock_qty FROM products ORDER BY sort_order ASC, name_en ASC').all<{
+    env.DB.prepare('SELECT id, name_en, in_stock, stock_qty FROM products ORDER BY sort_order ASC, name_en ASC').all<{
       id: string;
       name_en: string;
-      unit: string;
       in_stock: number;
       stock_qty: number | null;
     }>(),
@@ -948,29 +1505,6 @@ export async function compileWatchdogReport(
     )
       .bind(todayKey)
       .first<{ cnt: number }>(),
-    env.DB.prepare('SELECT id, phone, total_orders FROM customers WHERE total_orders > 1 LIMIT 5000').all<{
-      id: string;
-      phone: string;
-      total_orders: number;
-    }>(),
-    env.DB.prepare('SELECT uid, name, active FROM riders ORDER BY active DESC, name ASC').all<{
-      uid: string;
-      name: string;
-      active: number;
-    }>(),
-    env.DB.prepare(
-      `SELECT rider_id, rider_name, COALESCE(SUM(total), 0) AS unsettled_cash
-       FROM orders
-       WHERE status = 'delivered'
-         AND rider_id != ''
-         AND rider_settled_at IS NULL
-         AND payment_status = 'paid'
-         AND (
-           payment_collected_method = 'cash'
-           OR (payment_collected_method = '' AND payment_method = 'cod')
-         )
-       GROUP BY rider_id, rider_name`
-    ).all<{ rider_id: string; rider_name: string; unsettled_cash: number }>(),
     env.DB.prepare('SELECT * FROM daily_site_metrics WHERE date_key >= ? ORDER BY date_key DESC')
       .bind(sevenDayStartKey)
       .all<Record<string, unknown>>(),
@@ -986,37 +1520,6 @@ export async function compileWatchdogReport(
       .first<{ cnt: number }>(),
     env.DB.prepare(
       `SELECT date_key,
-              COUNT(*) AS total_orders,
-              SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) AS delivered_orders,
-              COALESCE(SUM(CASE WHEN status NOT IN ('cancelled', 'failed') THEN total ELSE 0 END), 0) AS online_sales
-       FROM orders
-       WHERE date_key >= ?
-       GROUP BY date_key`
-    )
-      .bind(sevenDayStartKey)
-      .all<{ date_key: string; total_orders: number; delivered_orders: number; online_sales: number }>(),
-    env.DB.prepare(
-      'SELECT date_key, order_count, total_sales, compressed_payload FROM archived_orders WHERE date_key >= ?'
-    )
-      .bind(sevenDayStartKey)
-      .all<{ date_key: string; order_count: number; total_sales: number; compressed_payload: string }>(),
-    env.DB.prepare(
-      'SELECT date_key, COALESCE(SUM(amount), 0) AS total_amt FROM channel_sales WHERE date_key >= ? GROUP BY date_key'
-    )
-      .bind(sevenDayStartKey)
-      .all<{ date_key: string; total_amt: number }>(),
-    env.DB.prepare(
-      'SELECT date_key, COALESCE(SUM(amount), 0) AS total_amt FROM refunds WHERE date_key >= ? GROUP BY date_key'
-    )
-      .bind(sevenDayStartKey)
-      .all<{ date_key: string; total_amt: number }>(),
-    env.DB.prepare(
-      'SELECT date_key, COALESCE(SUM(amount), 0) AS total_amt FROM expenses WHERE date_key >= ? GROUP BY date_key'
-    )
-      .bind(sevenDayStartKey)
-      .all<{ date_key: string; total_amt: number }>(),
-    env.DB.prepare(
-      `SELECT date_key,
               SUM(CASE WHEN event_type = 'admin_login_failed' THEN 1 ELSE 0 END) AS failed_admin,
               SUM(CASE WHEN event_type IN ('admin_lockout', 'customer_lockout') THEN 1 ELSE 0 END) AS lockouts
        FROM security_audit_events
@@ -1027,206 +1530,66 @@ export async function compileWatchdogReport(
       .all<{ date_key: string; failed_admin: number; lockouts: number }>(),
   ]);
 
-  // --- Section A: Orders & Sales + Item Sales + Returning/Guest + Rider today counters ---
-  const todayOrderRows = todayOrdersRes.results ?? [];
-  let totalOrders = 0;
-  let deliveredCount = 0;
-  let pendingCount = 0;
-  let confirmedCount = 0;
-  let cancelledCount = 0;
-  let failedCount = 0;
-  let onlineSalesTotal = 0;
-  let validRevenueOrderCount = 0;
-  const failedOrders: WatchdogFailedOrderItem[] = [];
-
-  const repeatCustomerIds = new Set<string>();
-  const repeatPhones = new Set<string>();
-  for (const rc of repeatCustomersRes.results ?? []) {
-    if (rc.id) repeatCustomerIds.add(String(rc.id));
-    if (rc.phone) repeatPhones.add(String(rc.phone));
-  }
-
-  let returningAccountOrdersToday = 0;
-  let repeatBuyerOrdersToday = 0;
-  let guestOrdersToday = 0;
-
-  const itemSalesMap = new Map<string, WatchdogTopSellingItem>();
-  const riderMap = new Map<string, WatchdogRiderActivityRow>();
-  for (const r of ridersRes.results ?? []) {
-    riderMap.set(String(r.uid), {
-      riderId: String(r.uid),
-      riderName: String(r.name || 'Rider'),
-      active: Number(r.active ?? 1) === 1,
-      deliveriesCompletedToday: 0,
-      failedDeliveriesToday: 0,
-      cashCollectedToday: 0,
-      unsettledCashPending: 0,
-    });
-  }
-
-  for (const row of todayOrderRows) {
-    totalOrders += 1;
-    const st = String(row.status || 'pending');
-    const ordTotal = Math.round(Number(row.total ?? 0));
-    const cid = String(row.customer_id || '').trim();
-    const cphone = String(row.customer_phone || '').trim();
-    const rid = String(row.rider_id || '').trim();
-    const rname = String(row.rider_name || 'Rider').trim() || 'Rider';
-
-    if (cid) {
-      returningAccountOrdersToday += 1;
-    } else {
-      guestOrdersToday += 1;
-    }
-    if ((cid && repeatCustomerIds.has(cid)) || (cphone && repeatPhones.has(cphone))) {
-      repeatBuyerOrdersToday += 1;
-    }
-
-    if (st === 'delivered') deliveredCount += 1;
-    else if (st === 'confirmed') confirmedCount += 1;
-    else if (st === 'cancelled') cancelledCount += 1;
-    else if (st === 'failed') {
-      failedCount += 1;
-      failedOrders.push({
-        orderNumber: String(row.order_number || row.id || ''),
-        customerName: String(row.customer_name || 'Customer'),
-        riderName: rname,
-        total: ordTotal,
-        reason: String(row.failed_reason || 'No reason provided'),
-      });
-    } else {
-      pendingCount += 1;
-    }
-
-    if (rid) {
-      const rEntry = riderMap.get(rid) ?? {
-        riderId: rid,
-        riderName: rname,
-        active: true,
-        deliveriesCompletedToday: 0,
-        failedDeliveriesToday: 0,
-        cashCollectedToday: 0,
-        unsettledCashPending: 0,
-      };
-      if (st === 'delivered') {
-        rEntry.deliveriesCompletedToday += 1;
-        const pcm = String(row.payment_collected_method || '');
-        const pm = String(row.payment_method || '');
-        const ps = String(row.payment_status || '');
-        const isCashPaid =
-          ps === 'paid' && (pcm === 'cash' || (!pcm && pm === 'cod'));
-        if (isCashPaid) {
-          rEntry.cashCollectedToday += ordTotal;
-        }
-      } else if (st === 'failed') {
-        rEntry.failedDeliveriesToday += 1;
-      }
-      riderMap.set(rid, rEntry);
-    }
-
-    if (st !== 'cancelled' && st !== 'failed') {
-      onlineSalesTotal += ordTotal;
-      validRevenueOrderCount += 1;
-
-      try {
-        const parsedItems = JSON.parse(String(row.items_json || '[]')) as OrderItem[];
-        if (Array.isArray(parsedItems)) {
-          for (const it of parsedItems) {
-            const key = String(it.productId || it.nameEn || '').trim();
-            if (!key) continue;
-            const prev = itemSalesMap.get(key) ?? {
-              productId: String(it.productId || key),
-              nameEn: String(it.nameEn || key),
-              unit: String(it.unit || 'kg'),
-              qtySold: 0,
-              revenue: 0,
-            };
-            const qty = Number(it.qty ?? 0);
-            const lineTotal = Math.round(
-              Number(it.lineTotal ?? Number(it.pricePerUnit ?? 0) * qty)
-            );
-            prev.qtySold = Math.round((prev.qtySold + qty) * 1000) / 1000;
-            prev.revenue += lineTotal;
-            itemSalesMap.set(key, prev);
-          }
-        }
-      } catch {
-        // ignore malformed items_json
-      }
-    }
-  }
-
-  let offlineDukaanSales = 0;
-  let mandiPhadiSales = 0;
-  for (const cs of channelSalesTodayRes.results ?? []) {
-    const amt = Math.round(Number(cs.total_amt ?? 0));
-    if (cs.channel === 'mandi_phadi') mandiPhadiSales += amt;
-    else offlineDukaanSales += amt;
-  }
-  const offlineMandiSalesTotal = offlineDukaanSales + mandiPhadiSales;
-  const refundsTotal = Math.round(Number(refundsTodayRow?.total_amt ?? 0));
-  const netRevenue = onlineSalesTotal + offlineMandiSalesTotal - refundsTotal;
-  const averageOrderValue =
-    validRevenueOrderCount > 0 ? Math.round(onlineSalesTotal / validRevenueOrderCount) : 0;
-
-  // --- Section B: Khata & Cash Flow Today ---
-  const totalExpensesToday = Math.round(Number(expensesTodayRow?.total_amt ?? 0));
-  const stockPurchasesTotalToday = Math.round(Number(purchasesTodayRow?.total_amt ?? 0));
-  const stockPurchasesPaidToday = Math.round(Number(purchasesTodayRow?.paid_amt ?? 0));
-  const stockBillsCountToday = Number(purchasesTodayRow?.cnt ?? 0);
-  const newUdhaarGivenToday = Math.round(Number(creditGivenTodayRow?.total_due ?? 0));
-  const udhaarVasooliToday = Math.round(Number(vasooliTodayRow?.total_paid ?? 0));
-
-  // --- Section C: Products & Inventory Alerts ---
-  const topSellingToday = Array.from(itemSalesMap.values())
-    .sort((a, b) => b.revenue - a.revenue || b.qtySold - a.qtySold)
-    .slice(0, 5);
-
-  const productsById = new Map<
-    string,
-    { id: string; nameEn: string; unit: string; inStock: boolean; stockQty: number | null }
-  >();
-  const stockAlerts: WatchdogStockAlertItem[] = [];
+  // Storefront product map for Top 5 Most-Viewed names + Out-of-Stock count/names
+  const productsById = new Map<string, { id: string; nameEn: string; inStock: boolean; stockQty: number | null }>();
+  const outOfStockItems: WatchdogOutOfStockItem[] = [];
   for (const p of productsRes.results ?? []) {
     const inStock = Number(p.in_stock ?? 1) === 1;
-    const stockQty =
-      p.stock_qty === null || p.stock_qty === undefined ? null : Number(p.stock_qty);
-    productsById.set(String(p.id), {
-      id: String(p.id),
-      nameEn: String(p.name_en || p.id),
-      unit: String(p.unit || 'kg'),
-      inStock,
-      stockQty,
-    });
-
+    const stockQty = p.stock_qty === null || p.stock_qty === undefined ? null : Number(p.stock_qty);
+    const id = String(p.id);
+    const nameEn = String(p.name_en || p.id);
+    productsById.set(id, { id, nameEn, inStock, stockQty });
     if (!inStock || (stockQty !== null && stockQty <= 0)) {
-      stockAlerts.push({
-        productId: String(p.id),
-        nameEn: String(p.name_en || p.id),
-        unit: String(p.unit || 'kg'),
-        inStock: false,
-        stockQty,
-        alertKind: 'out_of_stock',
-      });
-    } else if (stockQty !== null && stockQty > 0 && stockQty <= 5) {
-      stockAlerts.push({
-        productId: String(p.id),
-        nameEn: String(p.name_en || p.id),
-        unit: String(p.unit || 'kg'),
-        inStock: true,
-        stockQty,
-        alertKind: 'low_stock',
-      });
+      outOfStockItems.push({ productId: id, nameEn });
     }
   }
 
-  // Extract today's daily_site_metrics row
+  // Daily telemetry metrics
   const metricsByDate = new Map<string, Record<string, unknown>>();
   for (const m of metrics7dRes.results ?? []) {
     metricsByDate.set(String(m.date_key), m);
   }
   const todayMetrics = metricsByDate.get(todayKey);
 
+  const uniqueVisitorsToday = Number(todayMetrics?.unique_visitors ?? 0);
+  const pageViewsToday = Number(todayMetrics?.page_views ?? 0);
+  const pageLoadSamples = Number(todayMetrics?.load_time_samples ?? 0);
+  const loadTimeSumMs = Number(todayMetrics?.load_time_sum_ms ?? 0);
+  const avgPageLoadSec =
+    pageLoadSamples > 0 ? Math.round((loadTimeSumMs / pageLoadSamples / 1000) * 100) / 100 : null;
+
+  const storefrontApiSamples = Number(todayMetrics?.storefront_api_samples ?? 0);
+  const storefrontApiTimeSumMs = Number(todayMetrics?.storefront_api_time_sum_ms ?? 0);
+  const storefrontAvgApiMs =
+    storefrontApiSamples > 0 ? Math.round(storefrontApiTimeSumMs / storefrontApiSamples) : null;
+
+  const adminApiSamples = Number(todayMetrics?.admin_api_samples ?? 0);
+  const adminApiTimeSumMs = Number(todayMetrics?.admin_api_time_sum_ms ?? 0);
+  const adminAvgApiMs = adminApiSamples > 0 ? Math.round(adminApiTimeSumMs / adminApiSamples) : null;
+
+  const totalApiSamples = Number(todayMetrics?.api_samples ?? 0);
+  const apiTimeSumMs = Number(todayMetrics?.api_time_sum_ms ?? 0);
+  const overallAvgApiMs = totalApiSamples > 0 ? Math.round(apiTimeSumMs / totalApiSamples) : null;
+
+  const rawPeakApiMs = Number(todayMetrics?.api_max_ms ?? 0);
+  const peakApiMs = totalApiSamples > 0 && rawPeakApiMs > 0 ? Math.round(rawPeakApiMs) : null;
+
+  const endpointMap = parseEndpointPerfMap(todayMetrics?.endpoint_perf_json);
+  const slowestEndpoints: WatchdogSlowEndpoint[] = Object.entries(endpointMap)
+    .map(([route, stats]) => ({
+      route,
+      scope: stats.scope,
+      avgMs: Math.round(stats.sumMs / stats.count),
+      maxMs: stats.maxMs,
+      calls: stats.count,
+    }))
+    .sort((a, b) => b.avgMs - a.avgMs || b.maxMs - a.maxMs || b.calls - a.calls)
+    .slice(0, 3);
+
+  const server500Count = Number(todayMetrics?.server_500_count ?? 0);
+  const rateLimitBlocks = Number(todayMetrics?.rate_limit_blocks ?? 0);
+
+  // Top 5 most-viewed products today
   const topViewedToday: WatchdogTopViewedItem[] = [];
   if (todayMetrics?.top_items_json) {
     try {
@@ -1251,50 +1614,11 @@ export async function compileWatchdogReport(
     }
   }
 
-  // --- Section E: Rider Activity + Unsettled Cash ---
-  let totalUnsettledCashPending = 0;
-  for (const u of unsettledRiderOrdersRes.results ?? []) {
-    const rid = String(u.rider_id || '').trim();
-    const amt = Math.round(Number(u.unsettled_cash ?? 0));
-    totalUnsettledCashPending += amt;
-    if (!rid) continue;
-    const rEntry = riderMap.get(rid) ?? {
-      riderId: rid,
-      riderName: String(u.rider_name || 'Rider'),
-      active: true,
-      deliveriesCompletedToday: 0,
-      failedDeliveriesToday: 0,
-      cashCollectedToday: 0,
-      unsettledCashPending: 0,
-    };
-    rEntry.unsettledCashPending = amt;
-    riderMap.set(rid, rEntry);
-  }
-  const riderList = Array.from(riderMap.values()).sort(
-    (a, b) =>
-      b.deliveriesCompletedToday - a.deliveriesCompletedToday ||
-      b.unsettledCashPending - a.unsettledCashPending ||
-      a.riderName.localeCompare(b.riderName)
-  );
-
-  // --- Section F: Website Speed & Server Health ---
-  const uniqueVisitorsToday = Number(todayMetrics?.unique_visitors ?? 0);
-  const pageViewsToday = Number(todayMetrics?.page_views ?? 0);
-  const pageLoadSamples = Number(todayMetrics?.load_time_samples ?? 0);
-  const loadTimeSumMs = Number(todayMetrics?.load_time_sum_ms ?? 0);
-  const avgPageLoadSec =
-    pageLoadSamples > 0 ? Math.round((loadTimeSumMs / pageLoadSamples / 1000) * 100) / 100 : null;
-  const apiSamples = Number(todayMetrics?.api_samples ?? 0);
-  const apiTimeSumMs = Number(todayMetrics?.api_time_sum_ms ?? 0);
-  const avgApiResponseMs = apiSamples > 0 ? Math.round(apiTimeSumMs / apiSamples) : null;
-  const server500Count = Number(todayMetrics?.server_500_count ?? 0);
-  const rateLimitBlocks = Number(todayMetrics?.rate_limit_blocks ?? 0);
-
-  // --- Section G: Security & Admin Logins ---
+  // Security & error audit events today
   const adminLoginsToday: SecurityAuditEventRecord[] = [];
   const failedAdminLoginsToday: SecurityAuditEventRecord[] = [];
   const accountLockoutsToday: SecurityAuditEventRecord[] = [];
-  const server500EventsToday: SecurityAuditEventRecord[] = [];
+  const recentErrorEvents: WatchdogErrorEventItem[] = [];
   let adminLockoutCountToday = 0;
   let customerLockoutCountToday = 0;
   let resetEventsCount = 0;
@@ -1323,86 +1647,70 @@ export async function compileWatchdogReport(
       accountLockoutsToday.push(rec);
     } else if (et === 'password_reset_requested') {
       resetEventsCount += 1;
-    } else if (et === 'server_500') {
-      server500EventsToday.push(rec);
+    } else if ((et === 'server_500' || et === 'rate_limit_block') && recentErrorEvents.length < 5) {
+      recentErrorEvents.push(parseErrorEventRecord(rec));
     }
   }
+
   const passwordResetRequestsCountToday = Math.max(
     resetEventsCount,
     Number(passwordResetsTodayRow?.cnt ?? 0)
   );
 
-  // --- Last 7 Days Summary ---
-  const activeOrders7d = new Map(
-    (orders7dAggRes.results ?? []).map((r) => [String(r.date_key), r])
-  );
-  const archived7d = new Map(
-    (archived7dRes.results ?? []).map((r) => [String(r.date_key), r])
-  );
-  const channel7d = new Map(
-    (channel7dAggRes.results ?? []).map((r) => [String(r.date_key), Number(r.total_amt ?? 0)])
-  );
-  const refunds7d = new Map(
-    (refunds7dAggRes.results ?? []).map((r) => [String(r.date_key), Number(r.total_amt ?? 0)])
-  );
-  const expenses7d = new Map(
-    (expenses7dAggRes.results ?? []).map((r) => [String(r.date_key), Number(r.total_amt ?? 0)])
-  );
-  const sec7d = new Map(
-    (security7dAggRes.results ?? []).map((r) => [String(r.date_key), r])
-  );
-
+  // 7-day health history (strictly health/traffic/security — zero orders/revenue/khata)
+  const sec7d = new Map((security7dAggRes.results ?? []).map((r) => [String(r.date_key), r]));
   const last7Days: WatchdogSevenDaySummaryRow[] = [];
   for (let offset = 0; offset >= -6; offset--) {
     const dk = shiftPktDateKey(todayKey, offset);
-    const act = activeOrders7d.get(dk);
-    const arch = archived7d.get(dk);
-    let archDelivered = 0;
-    let archTotalOrders = Number(arch?.order_count ?? 0);
-    if (arch?.compressed_payload) {
-      try {
-        const parsed = JSON.parse(arch.compressed_payload) as Array<{ st?: string }>;
-        if (Array.isArray(parsed)) {
-          archTotalOrders = parsed.length;
-          archDelivered = parsed.filter((o) => o.st === 'delivered').length;
-        }
-      } catch {
-        archDelivered = Number(arch?.order_count ?? 0);
-      }
-    }
-    const dayTotalOrders = Number(act?.total_orders ?? 0) + archTotalOrders;
-    const dayDelivered = Number(act?.delivered_orders ?? 0) + archDelivered;
-    const dayOnlineSales = Math.round(
-      Number(act?.online_sales ?? 0) + Number(arch?.total_sales ?? 0)
-    );
-    const dayChannelSales = Math.round(channel7d.get(dk) ?? 0);
-    const dayRefunds = Math.round(refunds7d.get(dk) ?? 0);
-    const dayExpenses = Math.round(expenses7d.get(dk) ?? 0);
     const m = metricsByDate.get(dk);
     const mLoadSamples = Number(m?.load_time_samples ?? 0);
-    const mApiSamples = Number(m?.api_samples ?? 0);
+    const mSfApiSamples = Number(m?.storefront_api_samples ?? 0);
+    const mAllApiSamples = Number(m?.api_samples ?? 0);
     const sec = sec7d.get(dk);
+
+    const dayAvgApiMs =
+      mSfApiSamples > 0
+        ? Math.round(Number(m?.storefront_api_time_sum_ms ?? 0) / mSfApiSamples)
+        : mAllApiSamples > 0
+        ? Math.round(Number(m?.api_time_sum_ms ?? 0) / mAllApiSamples)
+        : null;
 
     last7Days.push({
       dateKey: dk,
-      totalOrders: dayTotalOrders,
-      deliveredOrders: dayDelivered,
-      netRevenue: dayOnlineSales + dayChannelSales - dayRefunds,
-      expensesTotal: dayExpenses,
       uniqueVisitors: Number(m?.unique_visitors ?? 0),
       pageViews: Number(m?.page_views ?? 0),
       avgPageLoadSec:
         mLoadSamples > 0
           ? Math.round((Number(m?.load_time_sum_ms ?? 0) / mLoadSamples / 1000) * 100) / 100
           : null,
-      avgApiResponseMs:
-        mApiSamples > 0 ? Math.round(Number(m?.api_time_sum_ms ?? 0) / mApiSamples) : null,
+      avgApiResponseMs: dayAvgApiMs,
       server500Count: Number(m?.server_500_count ?? 0),
       rateLimitBlocks: Number(m?.rate_limit_blocks ?? 0),
       failedAdminLogins: Number(sec?.failed_admin ?? 0),
       lockoutsCount: Number(sec?.lockouts ?? 0),
     });
   }
+
+  const verdict = computeHealthVerdict({
+    uptimeRobot,
+    server500Count,
+    rateLimitBlocks,
+    adminLockoutCountToday,
+    customerLockoutCountToday,
+    failedAdminLoginsCount: failedAdminLoginsToday.length,
+    avgPageLoadSec,
+    storefrontAvgApiMs,
+  });
+
+  const uptimeLabel = !uptimeRobot.configured
+    ? 'Not Configured'
+    : !uptimeRobot.available
+    ? 'Unavailable'
+    : uptimeRobot.monitorsDown > 0
+    ? `${uptimeRobot.monitorsDown}/${uptimeRobot.monitorsTotal} DOWN`
+    : uptimeRobot.uptime24hPercent !== null
+    ? `${uptimeRobot.monitorsUp}/${uptimeRobot.monitorsTotal} UP (${uptimeRobot.uptime24hPercent}%)`
+    : uptimeRobot.statusHeadline;
 
   const emailConfigured = Boolean(
     (env.BREVO_API_KEY ?? '').trim() &&
@@ -1415,376 +1723,489 @@ export async function compileWatchdogReport(
     generatedAtIso: now.toISOString(),
     generatedAtPkt: formatNowPktDateTime(now),
     dateKey: todayKey,
+    verdict,
     channels: {
       emailConfigured,
       emailRecipientMasked: maskEmailForDisplay(recipientEmail),
       discordConfigured,
       uptimeRobotConfigured: uptimeRobot.configured,
     },
-    ordersAndSales: {
-      totalOrders,
-      deliveredCount,
-      pendingConfirmedCount: pendingCount + confirmedCount,
-      pendingCount,
-      confirmedCount,
-      cancelledCount,
-      failedCount,
-      failedOrders,
-      onlineSalesTotal,
-      offlineMandiSalesTotal,
-      offlineDukaanSales,
-      mandiPhadiSales,
-      refundsTotal,
-      netRevenue,
-      averageOrderValue,
+    summary: {
+      uptimeLabel,
+      avgLoadLabel: avgPageLoadSec !== null ? `${avgPageLoadSec.toFixed(2)}s` : 'No samples',
+      storefrontApiLabel: storefrontAvgApiMs !== null ? `${storefrontAvgApiMs} ms` : 'No samples',
+      server500Count,
+      failedAdminLoginsCount: failedAdminLoginsToday.length,
     },
-    khataAndCashFlow: {
-      cashInGallaToday: Math.round(liveWallet.todayGallaIn),
-      bankOnlineInToday: Math.round(liveWallet.todayBankIn),
-      totalExpensesToday,
-      stockPurchasesTotalToday,
-      stockPurchasesPaidToday,
-      stockBillsCountToday,
-      newUdhaarGivenToday,
-      udhaarVasooliToday,
-      liveCashInHand: Math.round(liveWallet.gallaCashInHand),
-      liveBankBalance: Math.round(liveWallet.totalBankBalance),
-    },
-    productsAndInventory: {
-      topSellingToday,
-      topViewedToday,
-      stockAlerts,
-    },
-    customersAndTraffic: {
-      uniqueVisitorsToday,
-      pageViewsToday,
-      newSignupsToday: Number(newSignupsRow?.cnt ?? 0),
-      returningAccountOrdersToday,
-      repeatBuyerOrdersToday,
-      guestOrdersToday,
-    },
-    riderActivity: {
-      riders: riderList,
-      totalDeliveriesCompletedToday: riderList.reduce((s, r) => s + r.deliveriesCompletedToday, 0),
-      totalFailedDeliveriesToday: riderList.reduce((s, r) => s + r.failedDeliveriesToday, 0),
-      totalCashCollectedToday: riderList.reduce((s, r) => s + r.cashCollectedToday, 0),
-      totalUnsettledCashPending,
-    },
-    speedUptimeAndHealth: {
+    uptimeRobot,
+    performance: {
       avgPageLoadSec,
       pageLoadSamples,
-      avgApiResponseMs,
-      apiSamples,
+      storefrontAvgApiMs,
+      storefrontApiSamples,
+      adminAvgApiMs,
+      adminApiSamples,
+      overallAvgApiMs,
+      totalApiSamples,
+      peakApiMs,
+      slowestEndpoints,
+    },
+    errorsAndRateLimits: {
       server500Count,
       rateLimitBlocks,
-      uptimeRobot,
+      recentEvents: recentErrorEvents,
     },
-    securityAndLogins: {
+    security: {
       adminLoginsToday,
       failedAdminLoginsToday,
       accountLockoutsToday,
       adminLockoutCountToday,
       customerLockoutCountToday,
       passwordResetRequestsCountToday,
-      server500EventsToday,
+    },
+    trafficAndStorefront: {
+      uniqueVisitorsToday,
+      pageViewsToday,
+      newSignupsToday: Number(newSignupsRow?.cnt ?? 0),
+      topViewedToday,
+      outOfStockCount: outOfStockItems.length,
+      outOfStockItems,
     },
     last7Days,
   };
 }
 
-// ---------- A-TO-Z EMAIL (HTML + TEXT) & DISCORD DIGEST FORMATTERS ----------
+// ---------- BREVO EMAIL (HTML + PLAIN TEXT) & DISCORD EMBED FORMATTERS ----------
 
 export function formatWatchdogEmailReport(
   report: WatchdogReportPayload,
   trigger: 'scheduled_8pm' | 'manual_test'
 ): { subject: string; htmlContent: string; textContent: string } {
-  const a = report.ordersAndSales;
-  const b = report.khataAndCashFlow;
-  const c = report.productsAndInventory;
-  const d = report.customersAndTraffic;
-  const e = report.riderActivity;
-  const f = report.speedUptimeAndHealth;
-  const g = report.securityAndLogins;
+  const { verdict, summary, uptimeRobot: ur, performance: perf, errorsAndRateLimits: errs, security: sec, trafficAndStorefront: traffic } = report;
 
-  const hasAlerts =
-    f.server500Count > 0 ||
-    g.adminLockoutCountToday > 0 ||
-    g.failedAdminLoginsToday.length > 0 ||
-    f.uptimeRobot.overallStatus === 'down';
+  const subjectPrefix = trigger === 'manual_test' ? '[Tokra Health Snapshot]' : '[Tokra 8 PM Health & Security]';
+  const subject = `${subjectPrefix} ${verdict.label} · ${report.dateKey}`;
 
-  const subjectPrefix = trigger === 'manual_test' ? '[Tokra Report Now]' : '[Tokra 8 PM Daily Report]';
-  const subject = `${subjectPrefix} ${report.dateKey} · Net ${formatRsPlain(a.netRevenue)} · ${a.totalOrders} Orders${
-    hasAlerts ? ' · Security/Health Notice' : ''
-  }`;
+  const bannerBg =
+    verdict.level === 'action_needed'
+      ? '#DC2626'
+      : verdict.level === 'warning'
+      ? '#D97706'
+      : '#1B7F4B';
+  const bannerPillBg =
+    verdict.level === 'action_needed'
+      ? '#991B1B'
+      : verdict.level === 'warning'
+      ? '#92400E'
+      : '#14532D';
 
-  const loadStr = f.avgPageLoadSec !== null ? `${f.avgPageLoadSec.toFixed(2)}s (${f.pageLoadSamples} sessions)` : 'No browser samples yet';
-  const apiStr = f.avgApiResponseMs !== null ? `${f.avgApiResponseMs} ms (${f.apiSamples} calls)` : 'No API samples yet';
-  const urStr = !f.uptimeRobot.configured
-    ? 'Not configured (UPTIMEROBOT_API_KEY optional)'
-    : !f.uptimeRobot.available
-    ? `Unavailable (${f.uptimeRobot.error || 'timeout'})`
-    : `${f.uptimeRobot.overallStatus.toUpperCase()} · 24h: ${f.uptimeRobot.uptime24hPercent ?? 'N/A'}% · 7d: ${
-        f.uptimeRobot.uptime7dPercent ?? 'N/A'
-      }% · Avg Ping: ${f.uptimeRobot.avgPingMs !== null ? `${f.uptimeRobot.avgPingMs} ms` : 'N/A'}`;
+  const loadStr =
+    perf.avgPageLoadSec !== null
+      ? `${perf.avgPageLoadSec.toFixed(2)}s (${perf.pageLoadSamples} sessions)`
+      : 'No browser samples yet';
+  const sfApiStr =
+    perf.storefrontAvgApiMs !== null
+      ? `${perf.storefrontAvgApiMs} ms (${perf.storefrontApiSamples} calls)`
+      : 'No storefront calls yet';
+  const admApiStr =
+    perf.adminAvgApiMs !== null
+      ? `${perf.adminAvgApiMs} ms (${perf.adminApiSamples} calls)`
+      : 'No admin calls yet';
+  const peakApiStr = perf.peakApiMs !== null ? `${perf.peakApiMs} ms` : '—';
 
-  // Plain-text A-to-Z Report
+  // ---- Plain-Text Fallback (Clean, Zero Letter Prefixes, Zero Business/Accounting Data) ----
   const textLines: string[] = [
-    `TOKRA DAILY 8:00 PM DETAILED REPORT (${report.dateKey})`,
+    `TOKRA SITE HEALTH & SECURITY REPORT — ${verdict.label.toUpperCase()}`,
     `Generated: ${report.generatedAtPkt}`,
+    `Summary: Uptime ${summary.uptimeLabel} | Avg Load ${summary.avgLoadLabel} | Storefront API ${summary.storefrontApiLabel} | 500 Errors ${summary.server500Count} | Failed Admin Logins ${summary.failedAdminLoginsCount}`,
+    ...(verdict.reasons.length > 0 ? [`Status Notes: ${verdict.reasons.join(' · ')}`] : []),
     '============================================================',
     '',
-    'A. ORDERS & SALES TODAY',
-    `- Total Orders Placed: ${a.totalOrders} (Delivered: ${a.deliveredCount}, Pending/Confirmed: ${a.pendingConfirmedCount}, Cancelled: ${a.cancelledCount}, Failed: ${a.failedCount})`,
-    ...(a.failedOrders.length > 0
-      ? a.failedOrders.map(
-          (fo) => `  * Failed #${fo.orderNumber} (${fo.customerName}, Rider: ${fo.riderName}): ${fo.reason}`
+    'UPTIMEROBOT MONITORS & INCIDENTS',
+    ...(!ur.configured
+      ? ['- UptimeRobot is not configured (optional UPTIMEROBOT_API_KEY).']
+      : !ur.available
+      ? [`- Temporarily unavailable: ${ur.error || 'Request timed out'}`]
+      : [
+          `- Status: ${ur.statusHeadline}`,
+          ...ur.monitors.map(
+            (m) =>
+              `  * [${m.statusLabel}] ${m.friendlyName} (${m.displayUrl || m.url}) — 24h: ${
+                m.uptime24hPercent ?? 'N/A'
+              }% | 7d: ${m.uptime7dPercent ?? 'N/A'}% | Ping: ${
+                m.avgResponseTimeMs !== null ? `${m.avgResponseTimeMs} ms` : 'N/A'
+              }${m.latestResponseTimeMs !== null ? ` (latest ${m.latestResponseTimeMs} ms)` : ''}`
+          ),
+          ...(ur.downtimeIncidents24h.length > 0
+            ? [
+                '- Downtime Incidents (Last 24h):',
+                ...ur.downtimeIncidents24h.map(
+                  (inc) => `  * ${inc.monitorName} — ${inc.startedAtPkt} · Duration: ${inc.durationLabel} · Reason: ${inc.reason}`
+                ),
+              ]
+            : ['- No downtime incidents recorded in the last 24 hours.']),
+        ]),
+    '',
+    'WEBSITE SPEED & API PERFORMANCE',
+    `- Customer Page Load: ${loadStr}`,
+    `- Storefront / Customer API: ${sfApiStr}`,
+    `- Admin API: ${admApiStr}`,
+    `- Peak / Slowest API Response Today: ${peakApiStr}`,
+    '- Top 3 Slowest Endpoints Today:',
+    ...(perf.slowestEndpoints.length > 0
+      ? perf.slowestEndpoints.map(
+          (ep, idx) =>
+            `  ${idx + 1}. ${ep.route} [${ep.scope}] — avg ${ep.avgMs} ms (max ${ep.maxMs} ms, ${ep.calls} calls)`
         )
+      : ['  No API endpoint timing samples recorded yet today.']),
+    '',
+    'ERRORS & RATE LIMITS',
+    `- Server 500 Errors Today: ${errs.server500Count} | Rate-Limit Blocks (429): ${errs.rateLimitBlocks}`,
+    ...(errs.recentEvents.length > 0
+      ? errs.recentEvents.map(
+          (ev) => `  * [HTTP ${ev.httpStatus}] ${ev.timePkt} · ${ev.normalizedRoute} — ${ev.message}`
+        )
+      : ['- No server errors or blocks recorded today.']),
+    '',
+    'SECURITY & ADMIN ACCESS',
+    `- Successful Admin Logins: ${sec.adminLoginsToday.length} | Failed Admin Attempts: ${sec.failedAdminLoginsToday.length}`,
+    `- Account Lockouts: Admin ${sec.adminLockoutCountToday}, Customer ${sec.customerLockoutCountToday} | Password Reset / OTP Requests: ${sec.passwordResetRequestsCountToday}`,
+    ...(sec.adminLoginsToday.length > 0
+      ? [
+          '- Admin Sign-ins Today:',
+          ...sec.adminLoginsToday.map((ev) => `  * ${ev.timePkt} — ${ev.username} — IP ${ev.ip} (${ev.geo})`),
+        ]
+      : ['- Admin Sign-ins Today: None']),
+    ...(sec.failedAdminLoginsToday.length > 0
+      ? [
+          '- Failed Admin Login Attempts Today:',
+          ...sec.failedAdminLoginsToday.map(
+            (ev) => `  * ${ev.timePkt} — user="${ev.username}" — IP ${ev.ip} (${ev.geo})`
+          ),
+        ]
+      : ['- Failed Admin Login Attempts Today: None']),
+    ...(sec.accountLockoutsToday.length > 0
+      ? [
+          '- Lockouts Today:',
+          ...sec.accountLockoutsToday.map(
+            (ev) => `  * ${ev.timePkt} — [${ev.eventType}] user="${ev.username}" — IP ${ev.ip} (${ev.geo})`
+          ),
+        ]
       : []),
-    `- Online Sales Total: ${formatRsPlain(a.onlineSalesTotal)} (Avg Order Value: ${formatRsPlain(a.averageOrderValue)})`,
-    `- Offline / Mandi Sales Total: ${formatRsPlain(a.offlineMandiSalesTotal)} (Shop: ${formatRsPlain(a.offlineDukaanSales)}, Mandi: ${formatRsPlain(a.mandiPhadiSales)})`,
-    `- Refunds Total: ${formatRsPlain(a.refundsTotal)}`,
-    `- NET REVENUE TODAY: ${formatRsPlain(a.netRevenue)}`,
     '',
-    'B. KHATA & CASH FLOW TODAY',
-    `- Cash In (Galla Today): ${formatRsPlain(b.cashInGallaToday)}`,
-    `- Bank / Online In Today: ${formatRsPlain(b.bankOnlineInToday)}`,
-    `- Total Expenses Today: ${formatRsPlain(b.totalExpensesToday)}`,
-    `- Stock Purchases / Bills Today: ${formatRsPlain(b.stockPurchasesTotalToday)} (${b.stockBillsCountToday} bills, Paid now: ${formatRsPlain(b.stockPurchasesPaidToday)})`,
-    `- New Udhaar Given Today: ${formatRsPlain(b.newUdhaarGivenToday)}`,
-    `- Udhaar Vasooli Today: ${formatRsPlain(b.udhaarVasooliToday)}`,
-    `- LIVE WALLET SNAPSHOT: Galla Cash ${formatRsPlain(b.liveCashInHand)} | Bank Balance ${formatRsPlain(b.liveBankBalance)}`,
-    '',
-    'C. PRODUCTS & INVENTORY ALERTS',
-    '- Top 5 Best-Selling Items Today:',
-    ...(c.topSellingToday.length > 0
-      ? c.topSellingToday.map(
-          (it, idx) => `  ${idx + 1}. ${it.nameEn} — ${it.qtySold} ${it.unit} (${formatRsPlain(it.revenue)})`
-        )
-      : ['  None today']),
-    '- Top 5 Most-Viewed Items Today:',
-    ...(c.topViewedToday.length > 0
-      ? c.topViewedToday.map((it, idx) => `  ${idx + 1}. ${it.nameEn} — ${it.views} views`)
-      : ['  No product view beacons recorded today']),
-    '- Low Stock / Out-of-Stock Alerts:',
-    ...(c.stockAlerts.length > 0
-      ? c.stockAlerts.map((al) =>
-          al.alertKind === 'out_of_stock'
-            ? `  * [OUT OF STOCK] ${al.nameEn}`
-            : `  * [LOW STOCK: ${al.stockQty} ${al.unit}] ${al.nameEn}`
-        )
-      : ['  All tracked items have healthy stock']),
-    '',
-    'D. CUSTOMERS & WEBSITE TRAFFIC',
-    `- Unique Visitors Today: ${d.uniqueVisitorsToday} | Total Page Views: ${d.pageViewsToday}`,
-    `- New Customer Signups Today: ${d.newSignupsToday}`,
-    `- Orders Breakdown: Returning/Account Orders: ${d.returningAccountOrdersToday} (Repeat Buyers: ${d.repeatBuyerOrdersToday}) | Guest Orders: ${d.guestOrdersToday}`,
-    '',
-    'E. RIDER ACTIVITY',
-    `- Unsettled Rider Cash Pending Across All Riders: ${formatRsPlain(e.totalUnsettledCashPending)}`,
-    ...(e.riders.length > 0
-      ? e.riders.map(
-          (r) =>
-            `  * ${r.riderName}: Delivered ${r.deliveriesCompletedToday}, Failed ${r.failedDeliveriesToday}, Cash Collected Today ${formatRsPlain(
-              r.cashCollectedToday
-            )}, Unsettled Pending ${formatRsPlain(r.unsettledCashPending)}`
-        )
-      : ['  No riders configured']),
-    '',
-    'F. WEBSITE SPEED, UPTIMEROBOT & SERVER HEALTH',
-    `- Avg Customer Page Load Time: ${loadStr}`,
-    `- Avg API Response Time: ${apiStr}`,
-    `- UptimeRobot: ${urStr}`,
-    ...(f.uptimeRobot.downtimeIncidentsToday.length > 0
-      ? f.uptimeRobot.downtimeIncidentsToday.map(
-          (inc) =>
-            `  * Downtime Incident: ${inc.monitorName} at ${inc.startedAtPkt} (${Math.round(inc.durationSec / 60)}m ${inc.durationSec % 60}s) — ${inc.reason}`
-        )
-      : []),
-    `- Server 500 Errors Today: ${f.server500Count} | Rate-Limit Blocks (429): ${f.rateLimitBlocks}`,
-    '',
-    'G. SECURITY & ADMIN LOGINS TODAY',
-    `- Admin Successful Logins (${g.adminLoginsToday.length}):`,
-    ...(g.adminLoginsToday.length > 0
-      ? g.adminLoginsToday.map((ev) => `  * ${ev.timePkt} — ${ev.username} — IP ${ev.ip} (${ev.geo})`)
-      : ['  None today']),
-    `- Failed Admin Login Attempts (${g.failedAdminLoginsToday.length}):`,
-    ...(g.failedAdminLoginsToday.length > 0
-      ? g.failedAdminLoginsToday.map(
-          (ev) => `  * ${ev.timePkt} — user="${ev.username}" — IP ${ev.ip} (${ev.geo}) — ${ev.details}`
-        )
-      : ['  None today']),
-    `- Account Lockouts Today: Admin=${g.adminLockoutCountToday}, Customer=${g.customerLockoutCountToday}`,
-    `- Password Reset / OTP Requests Today: ${g.passwordResetRequestsCountToday}`,
+    'TRAFFIC & STOREFRONT INTEREST',
+    `- Unique Visitors: ${traffic.uniqueVisitorsToday} | Page Views: ${traffic.pageViewsToday} | New Customer Signups: ${traffic.newSignupsToday}`,
+    `- Top 5 Most-Viewed Items Today: ${
+      traffic.topViewedToday.length > 0
+        ? traffic.topViewedToday.map((it) => `${it.nameEn} (${it.views})`).join(', ')
+        : 'No product view beacons recorded today'
+    }`,
+    `- Out-of-Stock Items (${traffic.outOfStockCount}): ${
+      traffic.outOfStockItems.length > 0
+        ? traffic.outOfStockItems.slice(0, 10).map((it) => it.nameEn).join(', ')
+        : 'All storefront items available'
+    }`,
   ];
 
-  // Clean HTML Email
-  const sectionStyle = 'margin:18px 0 0;border:1px solid #E5E7EB;border-radius:10px;overflow:hidden;';
-  const sectionHdrStyle =
-    'background:#F9FAFB;padding:10px 14px;border-bottom:1px solid #E5E7EB;font-size:13px;font-weight:800;color:#111827;text-transform:uppercase;letter-spacing:0.04em;';
-  const cellLbl = 'padding:7px 14px;font-size:13px;color:#4B5563;border-bottom:1px solid #F3F4F6;';
-  const cellVal = 'padding:7px 14px;font-size:13px;font-weight:700;color:#111827;text-align:right;border-bottom:1px solid #F3F4F6;';
+  // ---- Modern, Crisp, Mobile-Friendly HTML Email ----
+  const h2Style =
+    'margin:24px 0 10px;padding-bottom:6px;border-bottom:1px solid #E5E7EB;font-size:13px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#374151;';
+  const thStyle =
+    'padding:7px 8px;text-align:left;font-size:11px;font-weight:700;color:#6B7280;text-transform:uppercase;border-bottom:1px solid #E5E7EB;';
+  const tdStyle = 'padding:8px;font-size:12px;color:#1F2937;border-bottom:1px solid #F3F4F6;vertical-align:top;';
+  const tdRightStyle = `${tdStyle}text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;`;
+
+  const monitorBadge = (label: UptimeRobotMonitorSummary['statusLabel']) => {
+    const style =
+      label === 'UP'
+        ? 'background:#ECFDF5;color:#047857;'
+        : label === 'DOWN'
+        ? 'background:#FEF2F2;color:#B91C1C;'
+        : 'background:#FEF3C7;color:#92400E;';
+    return `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:0.04em;${style}">${escapeHtml(
+      label
+    )}</span>`;
+  };
 
   const htmlContent = `
-  <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:680px;margin:0 auto;color:#111827;background:#FFFFFF;padding:12px;">
-    <div style="background:#1B7F4B;color:#FFFFFF;padding:18px 20px;border-radius:12px;">
-      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Tokra Daily 8:00 PM Watchdog &amp; Business Report</div>
-      <h1 style="margin:4px 0 0;font-size:20px;">${escapeHtml(report.dateKey)} · Net Revenue ${escapeHtml(formatRsPlain(a.netRevenue))}</h1>
-      <div style="margin-top:4px;font-size:12px;opacity:0.9;">Generated ${escapeHtml(report.generatedAtPkt)} (Read-Only Snapshot)</div>
+  <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:640px;margin:0 auto;background:#FFFFFF;color:#111827;padding:16px;">
+    <!-- Overall Status Header -->
+    <div style="background:${bannerBg};color:#FFFFFF;padding:20px 22px;border-radius:12px;">
+      <div style="display:inline-block;background:${bannerPillBg};padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">
+        Tokra Site Health &amp; Security
+      </div>
+      <h1 style="margin:10px 0 4px;font-size:21px;line-height:1.25;font-weight:800;">${escapeHtml(verdict.label)}</h1>
+      <div style="font-size:12px;opacity:0.92;">${escapeHtml(report.generatedAtPkt)} · Read-Only Automated Watchdog</div>
+      ${
+        verdict.level !== 'operational' && verdict.reasons.length > 0
+          ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.25);font-size:12px;line-height:1.45;">
+               ${verdict.reasons.map((r) => `• ${escapeHtml(r)}`).join('<br />')}
+             </div>`
+          : ''
+      }
     </div>
 
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">A. Orders &amp; Sales Today</div>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="${cellLbl}">Total Orders Placed</td><td style="${cellVal}">${a.totalOrders} (Delivered: ${a.deliveredCount}, Pending/Confirmed: ${a.pendingConfirmedCount})</td></tr>
-        <tr><td style="${cellLbl}">Cancelled / Failed Orders</td><td style="${cellVal}">Cancelled: ${a.cancelledCount} · Failed: ${a.failedCount}</td></tr>
-        <tr><td style="${cellLbl}">Online Sales Total (AOV: ${escapeHtml(formatRsPlain(a.averageOrderValue))})</td><td style="${cellVal}">${escapeHtml(formatRsPlain(a.onlineSalesTotal))}</td></tr>
-        <tr><td style="${cellLbl}">Offline Shop &amp; Mandi Sales</td><td style="${cellVal}">${escapeHtml(formatRsPlain(a.offlineMandiSalesTotal))}</td></tr>
-        <tr><td style="${cellLbl}">Refunds Deducted</td><td style="${cellVal};color:#DC2626;">-${escapeHtml(formatRsPlain(a.refundsTotal))}</td></tr>
-        <tr><td style="${cellLbl};font-weight:700;color:#111827;">Net Revenue Today</td><td style="${cellVal};color:#1B7F4B;font-size:15px;">${escapeHtml(formatRsPlain(a.netRevenue))}</td></tr>
-      </table>
-      ${
-        a.failedOrders.length > 0
-          ? `<div style="padding:10px 14px;background:#FEF2F2;font-size:12px;color:#991B1B;">
-               <strong>Failed Delivery Reasons:</strong>
-               <ul style="margin:4px 0 0;padding-left:18px;">
-                 ${a.failedOrders
+    <!-- Compact Top KPI Strip -->
+    <table style="width:100%;border-collapse:collapse;margin-top:14px;border-top:1px solid #E5E7EB;border-bottom:1px solid #E5E7EB;">
+      <tr>
+        <td style="padding:10px 6px;text-align:center;width:20%;">
+          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Uptime</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${ur.monitorsDown > 0 ? '#DC2626' : '#111827'};">${escapeHtml(summary.uptimeLabel)}</div>
+        </td>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
+          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Avg Load</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#111827;">${escapeHtml(summary.avgLoadLabel)}</div>
+        </td>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
+          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Storefront API</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#111827;">${escapeHtml(summary.storefrontApiLabel)}</div>
+        </td>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
+          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">500 Errors</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.server500Count > 0 ? '#DC2626' : '#1B7F4B'};">${summary.server500Count}</div>
+        </td>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
+          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Failed Logins</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.failedAdminLoginsCount > 0 ? '#D97706' : '#1B7F4B'};">${summary.failedAdminLoginsCount}</div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- UptimeRobot Monitors & Incidents -->
+    <h2 style="${h2Style}">UptimeRobot Monitors &amp; Incidents</h2>
+    ${
+      !ur.configured
+        ? `<p style="margin:0;font-size:12px;color:#6B7280;">UptimeRobot monitoring is not configured (optional <code>UPTIMEROBOT_API_KEY</code>).</p>`
+        : !ur.available
+        ? `<p style="margin:0;font-size:12px;color:#B45309;">UptimeRobot feed temporarily unavailable (${escapeHtml(
+            ur.error || 'request timed out'
+          )}).</p>`
+        : `
+          <div style="margin-bottom:8px;font-size:13px;font-weight:800;color:${
+            ur.monitorsDown > 0 ? '#DC2626' : ur.monitorsPaused > 0 ? '#B45309' : '#1B7F4B'
+          };">${escapeHtml(ur.statusHeadline)}</div>
+          <table style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr>
+                <th style="${thStyle}">Monitor</th>
+                <th style="${thStyle}">Status</th>
+                <th style="${thStyle}text-align:right;">24h / 7d</th>
+                <th style="${thStyle}text-align:right;">Ping</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ur.monitors
+                .map(
+                  (m) => `
+                  <tr>
+                    <td style="${tdStyle}">
+                      <div style="font-weight:700;color:#111827;">${escapeHtml(m.friendlyName)}</div>
+                      <div style="font-size:11px;color:#6B7280;">${escapeHtml(m.displayUrl || m.url)}</div>
+                    </td>
+                    <td style="${tdStyle}">${monitorBadge(m.statusLabel)}</td>
+                    <td style="${tdRightStyle}">${m.uptime24hPercent ?? '—'}% / ${m.uptime7dPercent ?? '—'}%</td>
+                    <td style="${tdRightStyle}">${
+                      m.avgResponseTimeMs !== null ? `${m.avgResponseTimeMs} ms` : '—'
+                    }</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+          ${
+            ur.downtimeIncidents24h.length > 0
+              ? `<div style="margin-top:10px;padding:10px 12px;background:#FEF2F2;border-left:3px solid #DC2626;border-radius:6px;font-size:12px;color:#7F1D1D;">
+                   <div style="font-weight:800;margin-bottom:4px;">Downtime Incidents (Last 24h)</div>
+                   ${ur.downtimeIncidents24h
+                     .map(
+                       (inc) =>
+                         `<div style="margin-top:3px;"><strong>${escapeHtml(inc.monitorName)}</strong> · ${escapeHtml(
+                           inc.startedAtPkt
+                         )} · Duration: <strong>${escapeHtml(inc.durationLabel)}</strong> · ${escapeHtml(
+                           inc.reason
+                         )}</div>`
+                     )
+                     .join('')}
+                 </div>`
+              : `<p style="margin:8px 0 0;font-size:12px;color:#047857;">No downtime incidents recorded in the last 24 hours.</p>`
+          }
+        `
+    }
+
+    <!-- Website Speed & API Performance -->
+    <h2 style="${h2Style}">Website Speed &amp; API Performance</h2>
+    <table style="width:100%;border-collapse:collapse;">
+      <tr><td style="${tdStyle};color:#4B5563;">Customer Page Load</td><td style="${tdRightStyle};font-weight:700;">${escapeHtml(loadStr)}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Storefront / Customer API</td><td style="${tdRightStyle};font-weight:700;">${escapeHtml(sfApiStr)}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Admin API</td><td style="${tdRightStyle};font-weight:700;">${escapeHtml(admApiStr)}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Peak / Slowest API Response Today</td><td style="${tdRightStyle};font-weight:700;">${escapeHtml(peakApiStr)}</td></tr>
+    </table>
+    ${
+      perf.slowestEndpoints.length > 0
+        ? `<div style="margin-top:10px;">
+             <div style="font-size:11px;font-weight:700;color:#6B7280;text-transform:uppercase;margin-bottom:4px;">Top 3 Slowest Endpoints Today</div>
+             <table style="width:100%;border-collapse:collapse;">
+               <thead>
+                 <tr>
+                   <th style="${thStyle}">Route</th>
+                   <th style="${thStyle}text-align:right;">Avg</th>
+                   <th style="${thStyle}text-align:right;">Peak</th>
+                   <th style="${thStyle}text-align:right;">Calls</th>
+                 </tr>
+               </thead>
+               <tbody>
+                 ${perf.slowestEndpoints
                    .map(
-                     (fo) =>
-                       `<li><strong>#${escapeHtml(fo.orderNumber)}</strong> (${escapeHtml(fo.customerName)} · Rider: ${escapeHtml(
-                         fo.riderName
-                       )}): ${escapeHtml(fo.reason)}</li>`
+                     (ep) => `
+                     <tr>
+                       <td style="${tdStyle}"><code>${escapeHtml(ep.route)}</code> <span style="font-size:10px;color:#6B7280;">(${escapeHtml(ep.scope)})</span></td>
+                       <td style="${tdRightStyle};font-weight:700;">${ep.avgMs} ms</td>
+                       <td style="${tdRightStyle}">${ep.maxMs} ms</td>
+                       <td style="${tdRightStyle}">${ep.calls}</td>
+                     </tr>`
                    )
                    .join('')}
-               </ul>
-             </div>`
-          : ''
-      }
-    </div>
+               </tbody>
+             </table>
+           </div>`
+        : ''
+    }
 
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">B. Khata &amp; Cash Flow Today</div>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="${cellLbl}">Cash In (Galla Today)</td><td style="${cellVal}">${escapeHtml(formatRsPlain(b.cashInGallaToday))}</td></tr>
-        <tr><td style="${cellLbl}">Bank / Online In Today</td><td style="${cellVal}">${escapeHtml(formatRsPlain(b.bankOnlineInToday))}</td></tr>
-        <tr><td style="${cellLbl}">Operating Expenses Today</td><td style="${cellVal};color:#DC2626;">${escapeHtml(formatRsPlain(b.totalExpensesToday))}</td></tr>
-        <tr><td style="${cellLbl}">Stock Purchases / Bills (${b.stockBillsCountToday})</td><td style="${cellVal}">${escapeHtml(formatRsPlain(b.stockPurchasesTotalToday))} (Paid: ${escapeHtml(formatRsPlain(b.stockPurchasesPaidToday))})</td></tr>
-        <tr><td style="${cellLbl}">New Udhaar Given / Udhaar Vasooli</td><td style="${cellVal}">Given: ${escapeHtml(formatRsPlain(b.newUdhaarGivenToday))} · Vasooli: ${escapeHtml(formatRsPlain(b.udhaarVasooliToday))}</td></tr>
-        <tr><td style="${cellLbl};font-weight:700;color:#111827;">Live Wallet Balance Now</td><td style="${cellVal};color:#1B7F4B;">Galla: ${escapeHtml(formatRsPlain(b.liveCashInHand))} · Bank: ${escapeHtml(formatRsPlain(b.liveBankBalance))}</td></tr>
-      </table>
-    </div>
-
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">C. Products &amp; Inventory Alerts</div>
-      <div style="padding:10px 14px;font-size:12px;line-height:1.5;">
-        <div><strong>Top 5 Best-Selling Today:</strong> ${
-          c.topSellingToday.length > 0
-            ? c.topSellingToday
-                .map((it) => `${escapeHtml(it.nameEn)} (${it.qtySold} ${escapeHtml(it.unit)} · ${escapeHtml(formatRsPlain(it.revenue))})`)
-                .join(' · ')
-            : 'None today'
-        }</div>
-        <div style="margin-top:6px;"><strong>Top 5 Most-Viewed Today:</strong> ${
-          c.topViewedToday.length > 0
-            ? c.topViewedToday.map((it) => `${escapeHtml(it.nameEn)} (${it.views})`).join(' · ')
-            : 'No beacon views today'
-        }</div>
-        <div style="margin-top:6px;"><strong>Low / Out-of-Stock Alerts (${c.stockAlerts.length}):</strong> ${
-          c.stockAlerts.length > 0
-            ? c.stockAlerts
-                .map((al) =>
-                  al.alertKind === 'out_of_stock'
-                    ? `<span style="color:#DC2626;font-weight:700;">[OUT] ${escapeHtml(al.nameEn)}</span>`
-                    : `<span style="color:#B45309;font-weight:700;">[LOW ${al.stockQty} ${escapeHtml(al.unit)}] ${escapeHtml(al.nameEn)}</span>`
-                )
-                .join(', ')
-            : '<span style="color:#1B7F4B;">All items stocked</span>'
-        }</div>
-      </div>
-    </div>
-
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">D. Customers &amp; Website Traffic</div>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="${cellLbl}">Unique Visitors / Total Page Views</td><td style="${cellVal}">${d.uniqueVisitorsToday} visitors · ${d.pageViewsToday} views</td></tr>
-        <tr><td style="${cellLbl}">New Customer Signups Today</td><td style="${cellVal}">${d.newSignupsToday}</td></tr>
-        <tr><td style="${cellLbl}">Returning/Account vs. Guest Orders</td><td style="${cellVal}">Account: ${d.returningAccountOrdersToday} (Repeat: ${d.repeatBuyerOrdersToday}) · Guest: ${d.guestOrdersToday}</td></tr>
-      </table>
-    </div>
-
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">E. Rider Activity</div>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="${cellLbl};font-weight:700;">Total Unsettled Rider Cash Pending</td><td style="${cellVal};color:#B45309;">${escapeHtml(formatRsPlain(e.totalUnsettledCashPending))}</td></tr>
-        ${e.riders
-          .map(
-            (r) =>
-              `<tr><td style="${cellLbl}">${escapeHtml(r.riderName)}</td><td style="${cellVal}">Delivered: ${r.deliveriesCompletedToday} · Failed: ${
-                r.failedDeliveriesToday
-              } · Today Cash: ${escapeHtml(formatRsPlain(r.cashCollectedToday))} · Unsettled: ${escapeHtml(
-                formatRsPlain(r.unsettledCashPending)
-              )}</td></tr>`
-          )
-          .join('')}
-      </table>
-    </div>
-
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">F. Website Speed, UptimeRobot &amp; Server Health</div>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="${cellLbl}">Avg Customer Page Load Time</td><td style="${cellVal}">${escapeHtml(loadStr)}</td></tr>
-        <tr><td style="${cellLbl}">Avg API Response Time</td><td style="${cellVal}">${escapeHtml(apiStr)}</td></tr>
-        <tr><td style="${cellLbl}">UptimeRobot External Monitor</td><td style="${cellVal}">${escapeHtml(urStr)}</td></tr>
-        <tr><td style="${cellLbl}">Server 500 Errors / Rate-Limit Blocks</td><td style="${cellVal};color:${
-    f.server500Count > 0 ? '#DC2626' : '#111827'
-  };">500s: ${f.server500Count} · 429 Blocks: ${f.rateLimitBlocks}</td></tr>
-      </table>
-      ${
-        f.uptimeRobot.downtimeIncidentsToday.length > 0
-          ? `<div style="padding:8px 14px;background:#FEF2F2;font-size:12px;color:#991B1B;">
-               <strong>Downtime Incidents Today:</strong>
-               ${f.uptimeRobot.downtimeIncidentsToday
+    <!-- Errors & Rate Limits -->
+    <h2 style="${h2Style}">Errors &amp; Rate Limits</h2>
+    <table style="width:100%;border-collapse:collapse;">
+      <tr>
+        <td style="${tdStyle};color:#4B5563;">Server 500 Errors Today</td>
+        <td style="${tdRightStyle};font-weight:800;color:${errs.server500Count > 0 ? '#DC2626' : '#1B7F4B'};">${errs.server500Count}</td>
+      </tr>
+      <tr>
+        <td style="${tdStyle};color:#4B5563;">Rate-Limit Blocks (429) Today</td>
+        <td style="${tdRightStyle};font-weight:700;">${errs.rateLimitBlocks}</td>
+      </tr>
+    </table>
+    ${
+      errs.recentEvents.length > 0
+        ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;">
+             <thead>
+               <tr>
+                 <th style="${thStyle}">Status</th>
+                 <th style="${thStyle}">Route &amp; Message</th>
+                 <th style="${thStyle}text-align:right;">PKT Time</th>
+               </tr>
+             </thead>
+             <tbody>
+               ${errs.recentEvents
                  .map(
-                   (inc) =>
-                     `<div>• ${escapeHtml(inc.monitorName)} at ${escapeHtml(inc.startedAtPkt)} (${inc.durationSec}s) — ${escapeHtml(inc.reason)}</div>`
+                   (ev) => `
+                   <tr>
+                     <td style="${tdStyle}">
+                       <span style="display:inline-block;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:800;${
+                         ev.httpStatus === 500 ? 'background:#FEF2F2;color:#B91C1C;' : 'background:#FEF3C7;color:#92400E;'
+                       }">${ev.httpStatus}</span>
+                     </td>
+                     <td style="${tdStyle}">
+                       <div><code>${escapeHtml(ev.normalizedRoute)}</code></div>
+                       <div style="font-size:11px;color:#4B5563;margin-top:2px;">${escapeHtml(ev.message)}</div>
+                     </td>
+                     <td style="${tdRightStyle};font-size:11px;color:#6B7280;">${escapeHtml(ev.timePkt)}</td>
+                   </tr>`
                  )
                  .join('')}
-             </div>`
-          : ''
-      }
-    </div>
+             </tbody>
+           </table>`
+        : `<p style="margin:8px 0 0;font-size:12px;color:#047857;">No server errors or blocks recorded today.</p>`
+    }
 
-    <div style="${sectionStyle}">
-      <div style="${sectionHdrStyle}">G. Security &amp; Admin Logins Today</div>
-      <div style="padding:10px 14px;font-size:12px;line-height:1.55;">
-        <div><strong>Admin Logins Today (${g.adminLoginsToday.length}):</strong></div>
-        ${
-          g.adminLoginsToday.length > 0
-            ? `<ul style="margin:4px 0 8px;padding-left:18px;">${g.adminLoginsToday
-                .map(
-                  (ev) =>
-                    `<li>${escapeHtml(ev.timePkt)} — <code>${escapeHtml(ev.username)}</code> — IP <code>${escapeHtml(
-                      ev.ip
-                    )}</code> (${escapeHtml(ev.geo)})</li>`
-                )
-                .join('')}</ul>`
-            : '<div style="color:#6B7280;margin-bottom:8px;">No admin logins recorded today.</div>'
-        }
-        <div><strong>Failed Admin Login Attempts (${g.failedAdminLoginsToday.length}):</strong></div>
-        ${
-          g.failedAdminLoginsToday.length > 0
-            ? `<ul style="margin:4px 0 8px;padding-left:18px;color:#DC2626;">${g.failedAdminLoginsToday
-                .map(
-                  (ev) =>
-                    `<li>${escapeHtml(ev.timePkt)} — tried <code>${escapeHtml(ev.username)}</code> — IP <code>${escapeHtml(
-                      ev.ip
-                    )}</code> (${escapeHtml(ev.geo)})</li>`
-                )
-                .join('')}</ul>`
-            : '<div style="color:#1B7F4B;margin-bottom:8px;">0 failed admin login attempts today.</div>'
-        }
-        <div><strong>Account Lockouts:</strong> Admin: ${g.adminLockoutCountToday} · Customer: ${g.customerLockoutCountToday}</div>
-        <div><strong>Password Reset / OTP Requests:</strong> ${g.passwordResetRequestsCountToday}</div>
-      </div>
+    <!-- Security & Admin Access -->
+    <h2 style="${h2Style}">Security &amp; Admin Access</h2>
+    <table style="width:100%;border-collapse:collapse;">
+      <tr><td style="${tdStyle};color:#4B5563;">Successful Admin Logins</td><td style="${tdRightStyle};font-weight:700;">${sec.adminLoginsToday.length}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Failed Admin Attempts</td><td style="${tdRightStyle};font-weight:700;color:${sec.failedAdminLoginsToday.length > 0 ? '#D97706' : '#1B7F4B'};">${sec.failedAdminLoginsToday.length}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Account Lockouts (Admin / Customer)</td><td style="${tdRightStyle};font-weight:700;color:${sec.adminLockoutCountToday > 0 ? '#DC2626' : '#111827'};">${sec.adminLockoutCountToday} / ${sec.customerLockoutCountToday}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Password Reset / OTP Requests</td><td style="${tdRightStyle};font-weight:700;">${sec.passwordResetRequestsCountToday}</td></tr>
+    </table>
+    ${
+      sec.adminLoginsToday.length > 0
+        ? `<div style="margin-top:8px;font-size:12px;">
+             <div style="font-weight:700;color:#374151;margin-bottom:4px;">Admin Sign-ins Today</div>
+             ${sec.adminLoginsToday
+               .map(
+                 (ev) =>
+                   `<div style="padding:3px 0;color:#1F2937;">• ${escapeHtml(ev.timePkt)} — <code>${escapeHtml(
+                     ev.username
+                   )}</code> · IP <code>${escapeHtml(ev.ip)}</code> (${escapeHtml(ev.geo)})</div>`
+               )
+               .join('')}
+           </div>`
+        : ''
+    }
+    ${
+      sec.failedAdminLoginsToday.length > 0
+        ? `<div style="margin-top:8px;padding:8px 10px;background:#FEF2F2;border-radius:6px;font-size:12px;color:#991B1B;">
+             <div style="font-weight:700;margin-bottom:4px;">Failed Admin Login Attempts</div>
+             ${sec.failedAdminLoginsToday
+               .map(
+                 (ev) =>
+                   `<div style="padding:2px 0;">• ${escapeHtml(ev.timePkt)} — user <code>${escapeHtml(
+                     ev.username
+                   )}</code> · IP <code>${escapeHtml(ev.ip)}</code> (${escapeHtml(ev.geo)})</div>`
+               )
+               .join('')}
+           </div>`
+        : ''
+    }
+
+    <!-- Traffic & Storefront Interest -->
+    <h2 style="${h2Style}">Traffic &amp; Storefront Interest</h2>
+    <table style="width:100%;border-collapse:collapse;">
+      <tr><td style="${tdStyle};color:#4B5563;">Unique Visitors / Page Views</td><td style="${tdRightStyle};font-weight:700;">${traffic.uniqueVisitorsToday} visitors · ${traffic.pageViewsToday} views</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">New Customer Signups Today</td><td style="${tdRightStyle};font-weight:700;">${traffic.newSignupsToday}</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Top Viewed Items Today</td><td style="${tdRightStyle}">${
+        traffic.topViewedToday.length > 0
+          ? traffic.topViewedToday.map((it) => `${escapeHtml(it.nameEn)} (${it.views})`).join(', ')
+          : 'None yet'
+      }</td></tr>
+      <tr><td style="${tdStyle};color:#4B5563;">Out-of-Stock Items (${traffic.outOfStockCount})</td><td style="${tdRightStyle};color:${
+        traffic.outOfStockCount > 0 ? '#B45309' : '#047857'
+      };">${
+        traffic.outOfStockItems.length > 0
+          ? traffic.outOfStockItems.slice(0, 8).map((it) => escapeHtml(it.nameEn)).join(', ')
+          : 'All items available'
+      }</td></tr>
+    </table>
+
+    <!-- 7-Day Health History -->
+    <h2 style="${h2Style}">7-Day Health History</h2>
+    <table style="width:100%;border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th style="${thStyle}">Date</th>
+          <th style="${thStyle}text-align:right;">Visitors</th>
+          <th style="${thStyle}text-align:right;">Load</th>
+          <th style="${thStyle}text-align:right;">API</th>
+          <th style="${thStyle}text-align:right;">500 / 429</th>
+          <th style="${thStyle}text-align:right;">Failed / Lock</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${report.last7Days
+          .map(
+            (row) => `
+            <tr>
+              <td style="${tdStyle};font-weight:${row.dateKey === report.dateKey ? '700' : '400'};">${escapeHtml(row.dateKey)}</td>
+              <td style="${tdRightStyle}">${row.uniqueVisitors}</td>
+              <td style="${tdRightStyle}">${row.avgPageLoadSec !== null ? `${row.avgPageLoadSec.toFixed(2)}s` : '—'}</td>
+              <td style="${tdRightStyle}">${row.avgApiResponseMs !== null ? `${row.avgApiResponseMs}ms` : '—'}</td>
+              <td style="${tdRightStyle}">${row.server500Count} / ${row.rateLimitBlocks}</td>
+              <td style="${tdRightStyle}">${row.failedAdminLogins} / ${row.lockoutsCount}</td>
+            </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+
+    <div style="margin-top:20px;padding-top:12px;border-top:1px solid #F3F4F6;font-size:11px;color:#9CA3AF;text-align:center;">
+      Tokra Fresh Automated Read-Only Watchdog · ${escapeHtml(report.generatedAtPkt)}
     </div>
   </div>`;
 
@@ -1795,82 +2216,140 @@ export function formatWatchdogEmailReport(
   };
 }
 
-export function formatWatchdogDiscordDigest(
+export function formatWatchdogDiscordEmbed(
   report: WatchdogReportPayload,
   trigger: 'scheduled_8pm' | 'manual_test'
-): string {
-  const a = report.ordersAndSales;
-  const b = report.khataAndCashFlow;
-  const c = report.productsAndInventory;
-  const d = report.customersAndTraffic;
-  const e = report.riderActivity;
-  const f = report.speedUptimeAndHealth;
-  const g = report.securityAndLogins;
+): DiscordEmbedPayload {
+  const { verdict, summary, uptimeRobot: ur, performance: perf, errorsAndRateLimits: errs, security: sec, trafficAndStorefront: traffic } = report;
 
-  const topSell =
-    c.topSellingToday.length > 0
-      ? c.topSellingToday
-          .slice(0, 3)
-          .map((i) => `${i.nameEn} (${i.qtySold}${i.unit})`)
-          .join(', ')
-      : 'None';
-  const stockWarn =
-    c.stockAlerts.length > 0
-      ? c.stockAlerts
-          .slice(0, 4)
-          .map((s) => (s.alertKind === 'out_of_stock' ? `${s.nameEn}[OUT]` : `${s.nameEn}[${s.stockQty}]`))
-          .join(', ')
-      : 'All OK';
-  const urShort = !f.uptimeRobot.configured
-    ? 'Off'
-    : !f.uptimeRobot.available
-    ? 'N/A'
-    : `${f.uptimeRobot.overallStatus.toUpperCase()} ${f.uptimeRobot.uptime24hPercent ?? '-'}% (${
-        f.uptimeRobot.avgPingMs ?? '-'
-      }ms)`;
-  const loadShort = f.avgPageLoadSec !== null ? `${f.avgPageLoadSec.toFixed(2)}s` : 'N/A';
-  const apiShort = f.avgApiResponseMs !== null ? `${f.avgApiResponseMs}ms` : 'N/A';
+  const color =
+    verdict.level === 'action_needed'
+      ? 0xdc2626
+      : verdict.level === 'warning'
+      ? 0xd97706
+      : 0x1b7f4b;
 
-  const lines: string[] = [
-    `📊 **Tokra ${trigger === 'manual_test' ? 'Live' : '8 PM'} Daily Report — ${report.dateKey}** (${report.generatedAtPkt})`,
-    `**A. Orders & Sales:** ${a.totalOrders} orders (✅${a.deliveredCount} ⏳${a.pendingConfirmedCount} ❌${a.cancelledCount} ⚠️${a.failedCount}) | Online ${formatRsPlain(a.onlineSalesTotal)} + Shop/Mandi ${formatRsPlain(a.offlineMandiSalesTotal)} - Refunds ${formatRsPlain(a.refundsTotal)} = **Net ${formatRsPlain(a.netRevenue)}** (AOV ${formatRsPlain(a.averageOrderValue)})`,
-    ...(a.failedOrders.length > 0
-      ? [
-          `   ↳ Failed: ${a.failedOrders
-            .slice(0, 3)
-            .map((fo) => `#${fo.orderNumber} (${fo.reason.slice(0, 40)})`)
-            .join('; ')}`,
-        ]
-      : []),
-    `**B. Khata & Wallet:** Galla In ${formatRsPlain(b.cashInGallaToday)} | Bank In ${formatRsPlain(b.bankOnlineInToday)} | Exp ${formatRsPlain(b.totalExpensesToday)} | Stock ${formatRsPlain(b.stockPurchasesTotalToday)} | Udhaar +${formatRsPlain(b.newUdhaarGivenToday)} / -${formatRsPlain(b.udhaarVasooliToday)} | **Live Galla ${formatRsPlain(b.liveCashInHand)} · Bank ${formatRsPlain(b.liveBankBalance)}**`,
-    `**C. Items & Stock:** Top Sold: ${topSell} | Stock Alerts (${c.stockAlerts.length}): ${stockWarn}`,
-    `**D. Traffic & Customers:** ${d.uniqueVisitorsToday} visitors (${d.pageViewsToday} views) | Signups: ${d.newSignupsToday} | Account Orders: ${d.returningAccountOrdersToday} (Repeat: ${d.repeatBuyerOrdersToday}) · Guest: ${d.guestOrdersToday}`,
-    `**E. Riders:** Completed ${e.totalDeliveriesCompletedToday}, Failed ${e.totalFailedDeliveriesToday}, Cash Today ${formatRsPlain(e.totalCashCollectedToday)} | **Unsettled Pending: ${formatRsPlain(e.totalUnsettledCashPending)}**`,
-    `**F. Speed & Uptime:** Load ${loadShort} | API ${apiShort} | UptimeRobot: ${urShort} | 500s: ${f.server500Count} | 429s: ${f.rateLimitBlocks}`,
-    `**G. Security:** Admin Logins: ${g.adminLoginsToday.length} | Failed Admin: ${g.failedAdminLoginsToday.length} | Lockouts: ${g.adminLockoutCountToday} admin / ${g.customerLockoutCountToday} cust | OTP Resets: ${g.passwordResetRequestsCountToday}`,
+  const statusEmoji =
+    verdict.level === 'action_needed' ? '🔴' : verdict.level === 'warning' ? '🟠' : '🟢';
+
+  // 1. UptimeRobot Monitors & Incidents
+  const urLines: string[] = [];
+  if (!ur.configured) {
+    urLines.push('Not configured (`UPTIMEROBOT_API_KEY` optional)');
+  } else if (!ur.available) {
+    urLines.push(`⚠️ Temporarily unavailable (${ur.error || 'timeout'})`);
+  } else {
+    urLines.push(`**${ur.statusHeadline}**`);
+    for (const m of ur.monitors.slice(0, 6)) {
+      const icon = m.statusLabel === 'UP' ? '🟢' : m.statusLabel === 'DOWN' ? '🔴' : '🟡';
+      const u24 = m.uptime24hPercent !== null ? `${m.uptime24hPercent}%` : '—';
+      const u7d = m.uptime7dPercent !== null ? `${m.uptime7dPercent}%` : '—';
+      const ping = m.avgResponseTimeMs !== null ? `${m.avgResponseTimeMs}ms` : '—';
+      urLines.push(`${icon} **${m.friendlyName}** (\`${m.displayUrl || m.url}\`) — **${m.statusLabel}** · 24h ${u24} · 7d ${u7d} · ${ping}`);
+    }
+    if (ur.downtimeIncidents24h.length > 0) {
+      urLines.push('**Downtime Incidents (24h):**');
+      for (const inc of ur.downtimeIncidents24h.slice(0, 4)) {
+        urLines.push(`• ${inc.monitorName}: ${inc.startedAtPkt} (${inc.durationLabel}) — ${inc.reason}`);
+      }
+    }
+  }
+
+  // 2. Speed & API Performance
+  const speedLines: string[] = [
+    `• Page Load: **${perf.avgPageLoadSec !== null ? `${perf.avgPageLoadSec.toFixed(2)}s` : 'No samples'}** (${perf.pageLoadSamples} sessions)`,
+    `• Storefront API: **${perf.storefrontAvgApiMs !== null ? `${perf.storefrontAvgApiMs} ms` : 'No samples'}** (${perf.storefrontApiSamples} calls) | Admin API: **${perf.adminAvgApiMs !== null ? `${perf.adminAvgApiMs} ms` : 'No samples'}** (${perf.adminApiSamples} calls)`,
+    `• Peak API: **${perf.peakApiMs !== null ? `${perf.peakApiMs} ms` : '—'}**`,
   ];
+  if (perf.slowestEndpoints.length > 0) {
+    speedLines.push(
+      `• Slowest: ${perf.slowestEndpoints
+        .map((ep) => `\`${ep.route}\` ${ep.avgMs}ms (${ep.calls}x)`)
+        .join(' · ')}`
+    );
+  }
 
-  if (g.adminLoginsToday.length > 0) {
-    lines.push(
-      `   ↳ Admin Sign-ins: ${g.adminLoginsToday
+  // 3. Errors & Rate Limits
+  const errLines: string[] = [
+    `• Server 500s: **${errs.server500Count}** | Rate-Limit Blocks (429): **${errs.rateLimitBlocks}**`,
+  ];
+  if (errs.recentEvents.length > 0) {
+    for (const ev of errs.recentEvents.slice(0, 4)) {
+      errLines.push(`• \`${ev.httpStatus}\` ${ev.timePkt} \`${ev.normalizedRoute}\` — ${ev.message.slice(0, 70)}`);
+    }
+  } else {
+    errLines.push('No server errors or blocks recorded today.');
+  }
+
+  // 4. Security & Admin Access
+  const secLines: string[] = [
+    `• Admin Logins: **${sec.adminLoginsToday.length}** | Failed Attempts: **${sec.failedAdminLoginsToday.length}** | Lockouts: **${sec.adminLockoutCountToday}** admin / **${sec.customerLockoutCountToday}** cust | OTP Resets: **${sec.passwordResetRequestsCountToday}**`,
+  ];
+  if (sec.adminLoginsToday.length > 0) {
+    secLines.push(
+      `• Sign-ins: ${sec.adminLoginsToday
         .slice(0, 3)
         .map((ev) => `${ev.timePkt} \`${ev.ip}\` (${ev.geo})`)
         .join(' · ')}`
     );
   }
-  if (g.failedAdminLoginsToday.length > 0) {
-    lines.push(
-      `   ↳ ⚠️ Failed Admin: ${g.failedAdminLoginsToday
+  if (sec.failedAdminLoginsToday.length > 0) {
+    secLines.push(
+      `• Failed: ${sec.failedAdminLoginsToday
         .slice(0, 3)
         .map((ev) => `${ev.timePkt} \`${ev.username}\` \`${ev.ip}\` (${ev.geo})`)
         .join(' · ')}`
     );
   }
 
-  const joined = lines.join('\n');
-  return joined.length <= DISCORD_MAX_CONTENT_LEN
-    ? joined
-    : `${joined.slice(0, DISCORD_MAX_CONTENT_LEN - 16)}\n...(truncated)`;
+  // 5. Traffic Snapshot (1-line, zero sales/money)
+  const topViewedShort =
+    traffic.topViewedToday.length > 0
+      ? ` · Top Viewed: ${traffic.topViewedToday
+          .slice(0, 3)
+          .map((i) => `${i.nameEn} (${i.views})`)
+          .join(', ')}`
+      : '';
+  const oosShort = traffic.outOfStockCount > 0 ? ` · Out of Stock: ${traffic.outOfStockCount}` : '';
+  const trafficLine = `${traffic.uniqueVisitorsToday} visitors · ${traffic.pageViewsToday} views · ${traffic.newSignupsToday} new signups${topViewedShort}${oosShort}`;
+
+  const rawFields: DiscordEmbedField[] = [
+    { name: 'UptimeRobot Monitors & Incidents', value: truncateText(urLines.join('\n'), DISCORD_MAX_FIELD_VALUE) },
+    { name: 'Website Speed & API Performance', value: truncateText(speedLines.join('\n'), DISCORD_MAX_FIELD_VALUE) },
+    { name: 'Errors & Rate Limits', value: truncateText(errLines.join('\n'), DISCORD_MAX_FIELD_VALUE) },
+    { name: 'Security & Admin Access', value: truncateText(secLines.join('\n'), DISCORD_MAX_FIELD_VALUE) },
+    { name: 'Traffic & Storefront Interest', value: truncateText(trafficLine, DISCORD_MAX_FIELD_VALUE) },
+  ];
+
+  const title = truncateText(
+    `${statusEmoji} Tokra ${trigger === 'manual_test' ? 'Live' : '8 PM'} Site Health — ${verdict.label}`,
+    250
+  );
+  const description = truncateText(
+    `${report.generatedAtPkt}\n**Uptime:** ${summary.uptimeLabel} · **Load:** ${summary.avgLoadLabel} · **Storefront API:** ${summary.storefrontApiLabel} · **500s:** ${summary.server500Count} · **Failed Logins:** ${summary.failedAdminLoginsCount}`,
+    1000
+  );
+  const footerText = `Tokra Read-Only Health & Security Watchdog · ${report.dateKey}`;
+
+  // Enforce total Discord embed character ceiling strictly
+  let totalChars = title.length + description.length + footerText.length;
+  const fields: DiscordEmbedField[] = [];
+  for (const f of rawFields) {
+    const remaining = DISCORD_MAX_EMBED_TOTAL - totalChars - f.name.length;
+    if (remaining <= 20) break;
+    const val = f.value.length > remaining ? truncateText(f.value, remaining) : f.value;
+    fields.push({ name: f.name, value: val });
+    totalChars += f.name.length + val.length;
+  }
+
+  return {
+    title,
+    description,
+    color,
+    fields,
+    footer: { text: footerText },
+    timestamp: report.generatedAtIso,
+  };
 }
 
 export async function dispatchWatchdogReport(
@@ -1879,7 +2358,7 @@ export async function dispatchWatchdogReport(
   trigger: 'scheduled_8pm' | 'manual_test'
 ): Promise<WatchdogDispatchStatus> {
   const emailFormatted = formatWatchdogEmailReport(report, trigger);
-  const discordDigest = formatWatchdogDiscordDigest(report, trigger);
+  const discordEmbed = formatWatchdogDiscordEmbed(report, trigger);
 
   const [emailRes, discordRes] = await Promise.all([
     sendBrevoWatchdogEmail(
@@ -1888,7 +2367,7 @@ export async function dispatchWatchdogReport(
       emailFormatted.htmlContent,
       emailFormatted.textContent
     ),
-    sendDiscordWebhookMessage(env, discordDigest),
+    sendDiscordWebhookPayload(env, { embeds: [discordEmbed] }),
   ]);
 
   const emailConfigured = Boolean(

@@ -652,6 +652,12 @@ CREATE TABLE IF NOT EXISTS daily_site_metrics (
   load_time_samples INTEGER NOT NULL DEFAULT 0,
   api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
   api_samples INTEGER NOT NULL DEFAULT 0,
+  storefront_api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+  storefront_api_samples INTEGER NOT NULL DEFAULT 0,
+  admin_api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+  admin_api_samples INTEGER NOT NULL DEFAULT 0,
+  api_max_ms INTEGER NOT NULL DEFAULT 0,
+  endpoint_perf_json TEXT NOT NULL DEFAULT '{}',
   server_500_count INTEGER NOT NULL DEFAULT 0,
   rate_limit_blocks INTEGER NOT NULL DEFAULT 0,
   top_items_json TEXT NOT NULL DEFAULT '{}',
@@ -673,7 +679,7 @@ CREATE TABLE IF NOT EXISTS security_audit_events (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   date_key TEXT NOT NULL,
-  event_type TEXT NOT NULL, -- 'admin_login_success' | 'admin_login_failed' | 'admin_lockout' | 'customer_lockout' | 'password_reset_requested' | 'server_500'
+  event_type TEXT NOT NULL, -- 'admin_login_success' | 'admin_login_failed' | 'admin_lockout' | 'customer_lockout' | 'password_reset_requested' | 'server_500' | 'rate_limit_block'
   username TEXT NOT NULL DEFAULT '',
   ip TEXT NOT NULL DEFAULT '',
   geo TEXT NOT NULL DEFAULT '',

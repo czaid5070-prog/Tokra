@@ -108,8 +108,10 @@ import {
   compileWatchdogReport,
   dispatchWatchdogReport,
   maskEmailForDisplay,
+  normalizeEndpointRoute,
   pruneWatchdogTables,
   recordApiRequestMetrics,
+  recordRateLimitBlockEvent,
   recordSecurityAuditEvent,
   recordTelemetryBeacon,
 } from './api/watchdog';
@@ -513,7 +515,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 5;
+const CURRENT_SCHEMA_VERSION = 6;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1141,12 +1143,24 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
       load_time_samples INTEGER NOT NULL DEFAULT 0,
       api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
       api_samples INTEGER NOT NULL DEFAULT 0,
+      storefront_api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+      storefront_api_samples INTEGER NOT NULL DEFAULT 0,
+      admin_api_time_sum_ms INTEGER NOT NULL DEFAULT 0,
+      admin_api_samples INTEGER NOT NULL DEFAULT 0,
+      api_max_ms INTEGER NOT NULL DEFAULT 0,
+      endpoint_perf_json TEXT NOT NULL DEFAULT '{}',
       server_500_count INTEGER NOT NULL DEFAULT 0,
       rate_limit_blocks INTEGER NOT NULL DEFAULT 0,
       top_items_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`
   );
+  await safeRun(db, 'ALTER TABLE daily_site_metrics ADD COLUMN storefront_api_time_sum_ms INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE daily_site_metrics ADD COLUMN storefront_api_samples INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE daily_site_metrics ADD COLUMN admin_api_time_sum_ms INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE daily_site_metrics ADD COLUMN admin_api_samples INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, 'ALTER TABLE daily_site_metrics ADD COLUMN api_max_ms INTEGER NOT NULL DEFAULT 0');
+  await safeRun(db, "ALTER TABLE daily_site_metrics ADD COLUMN endpoint_perf_json TEXT NOT NULL DEFAULT '{}'");
   await safeRun(
     db,
     `CREATE TABLE IF NOT EXISTS daily_visitor_hashes (
@@ -1783,7 +1797,7 @@ export async function runDailyWatchdogReport(
   trigger: 'scheduled_8pm' | 'manual_test' = 'scheduled_8pm'
 ): Promise<{ report: WatchdogReportPayload; delivery: WatchdogDispatchStatus }> {
   await ensureSchemaMigrations(env.DB);
-  const report = await compileWatchdogReport(env, computeLiveWalletSnapshot, {
+  const report = await compileWatchdogReport(env, {
     forceFreshUptime: true,
   });
   const delivery = await dispatchWatchdogReport(env, report, trigger);
@@ -7373,10 +7387,10 @@ export async function handleApiRequest(
         return jsonResponse({ logs });
       }
 
-      // Strictly Read-Only Watchdog Site Health, Business & Security Report + Test Dispatcher
+      // Strictly Read-Only Watchdog Site Health, Performance, Uptime & Security Report + Test Dispatcher
       if (path === '/api/admin/watchdog-report' && method === 'GET') {
         const forceFresh = url.searchParams.get('fresh') === '1';
-        const report = await compileWatchdogReport(env, computeLiveWalletSnapshot, {
+        const report = await compileWatchdogReport(env, {
           forceFreshUptime: forceFresh,
         });
         return jsonResponse(report);
@@ -12311,7 +12325,7 @@ export async function handleApiRequest(
           eventType: 'server_500',
           ip: clientIp,
           geo: reqGeo,
-          details: `${method} ${path} — ${errMsg}`,
+          details: `${normalizeEndpointRoute(method, path)} — ${errMsg}`,
         },
         ctx
       );
@@ -12319,8 +12333,38 @@ export async function handleApiRequest(
     }
   })();
 
-  if (path !== '/api/telemetry/beacon') {
-    recordApiRequestMetrics(env.DB, Date.now() - reqStartMs, response.status, ctx);
+  recordApiRequestMetrics(
+    env.DB,
+    {
+      method,
+      path,
+      elapsedMs: Date.now() - reqStartMs,
+      statusCode: response.status,
+    },
+    ctx
+  );
+
+  if (response.status === 429) {
+    let blockMsg = 'Rate limit exceeded';
+    try {
+      const cloned = response.clone();
+      const parsed = (await cloned.json()) as { error?: string };
+      if (parsed?.error) blockMsg = String(parsed.error);
+    } catch {
+      // ignore non-JSON 429 responses
+    }
+    await recordRateLimitBlockEvent(
+      env,
+      {
+        method,
+        path,
+        ip: resolveClientIp(request, env),
+        geo: extractRequestGeo(request),
+        message: blockMsg,
+      },
+      ctx
+    );
   }
+
   return response;
 }
