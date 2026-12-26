@@ -490,6 +490,8 @@ export interface FridayHisabSummary {
   mandiPurchases: number;
   dailyExpenses: number;
   staffSalaries: number;
+  refundsTotal?: number;
+  totalCosts?: number;
   split: FridaySplitBreakdown;
   unsettledPeshgi: PeshgiAdvance[];
   settlements: FridaySettlement[];
@@ -550,6 +552,7 @@ export interface SalesProfitOverview {
   operatingExpensesTotal?: number;
   fixedStaffSalariesPaid: number;
   totalOperatingExpenses: number;
+  refundsTotal?: number;
   grossProfit: number;
   netBusinessProfit: number;
   ownerDrawingsPaid: number;
@@ -585,6 +588,7 @@ export interface DailySummary {
   totalMandiPurchases: number;
   totalMandiPaid: number;
   totalOtherExpenses: number;
+  totalRefunds?: number;
   grossProfit: number;
   netProfit: number;
   updatedAt?: unknown;
@@ -809,6 +813,14 @@ export interface TijoriWorkspaceSnapshot {
   totalOwnerLoansRemaining: number;
   fridayHisab: FridayHisabSummary;
   liveWallet: LiveWalletSnapshot;
+  unsettledRiderCodTotal?: number;
+  unsettledRidersCount?: number;
+  unsettledRiders?: Array<{
+    riderId: string;
+    riderName: string;
+    unsettledCashTotal: number;
+    orderCount: number;
+  }>;
 }
 
 export interface AuditLogEntry {

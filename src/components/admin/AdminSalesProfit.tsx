@@ -1,7 +1,6 @@
 // Flat zero-dabba Admin Sales & Profit Analytics (Pages 22-23)
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownUp,
   ArrowRight,
   Banknote,
   Calendar,
@@ -20,7 +19,6 @@ import type {
   CategorySalesRow,
   ChannelComparisonRow,
   DailySummary,
-  ItemProfitRow,
   SalesProfitOverview,
 } from '../../types';
 import { fetchAnalyticsRange } from '../../lib/apiService';
@@ -37,7 +35,6 @@ interface AdminSalesProfitProps {
 }
 
 type DatePreset = 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom';
-type ItemSortKey = 'netProfit' | 'revenue' | 'marginPercent' | 'quantitySold';
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -70,7 +67,6 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
   const [customStart, setCustomStart] = useState(() => resolveFridayWeekRange(today).start);
   const [customEnd, setCustomEnd] = useState(today);
   const [channelFilter, setChannelFilter] = useState<AnalyticsChannelFilter>('all');
-  const [itemSort, setItemSort] = useState<ItemSortKey>('netProfit');
 
   const [days, setDays] = useState<DailySummary[]>([]);
   const [overview, setOverview] = useState<SalesProfitOverview | null>(null);
@@ -164,6 +160,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
         deliveryExpenses: 0,
         staffSalaries: 0,
         operatingExpenses: 0,
+        refunds: 0,
         expenses: 0,
         totalOutflow: 0,
         netProfit: 0,
@@ -182,8 +179,10 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
         overview.operatingExpensesTotal !== undefined
           ? overview.operatingExpensesTotal
           : Math.max(0, overview.dailyExpensesTotal - deliveryExpenses);
+      const refunds = overview.refundsTotal ?? 0;
       const expenses = overview.dailyExpensesTotal + staffSalaries;
-      const netProfit = sales - cogs - expenses;
+      const totalOutflow = cogs + expenses + refunds;
+      const netProfit = sales - totalOutflow;
       const marginPercent = sales > 0 ? Math.round((netProfit / sales) * 1000) / 10 : 0;
       const reservePreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
       const allahPreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
@@ -195,8 +194,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
         deliveryExpenses,
         staffSalaries,
         operatingExpenses,
+        refunds,
         expenses,
-        totalOutflow: cogs + expenses,
+        totalOutflow,
         netProfit,
         marginPercent,
         reservePreview,
@@ -207,12 +207,14 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
     const ch = channelComparison.find((c) => c.channel === channelFilter);
     const sales = ch?.sales ?? 0;
     const cogs = ch?.estimatedCogs ?? 0;
-    const expenses = ch?.estimatedExpenses ?? 0;
-    const totalAllExp = overview.dailyExpensesTotal + overview.fixedStaffSalariesPaid;
-    const ratio = totalAllExp > 0 ? expenses / totalAllExp : 0;
+    const allocatedNonCogs = ch?.estimatedExpenses ?? 0;
+    const totalAllNonCogs =
+      overview.dailyExpensesTotal + overview.fixedStaffSalariesPaid + (overview.refundsTotal ?? 0);
+    const ratio = totalAllNonCogs > 0 ? allocatedNonCogs / totalAllNonCogs : 0;
     const deliveryExpenses = Math.round((overview.deliveryExpensesTotal ?? 0) * ratio);
     const staffSalaries = Math.round((overview.fixedStaffSalariesPaid ?? 0) * ratio);
-    const operatingExpenses = Math.max(0, expenses - deliveryExpenses - staffSalaries);
+    const refunds = Math.round((overview.refundsTotal ?? 0) * ratio);
+    const operatingExpenses = Math.max(0, allocatedNonCogs - deliveryExpenses - staffSalaries - refunds);
     const netProfit = ch?.estimatedNetProfit ?? 0;
     const marginPercent = sales > 0 ? Math.round((netProfit / sales) * 1000) / 10 : 0;
     const reservePreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
@@ -225,8 +227,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       deliveryExpenses,
       staffSalaries,
       operatingExpenses,
-      expenses,
-      totalOutflow: cogs + expenses,
+      refunds,
+      expenses: Math.max(0, allocatedNonCogs - refunds),
+      totalOutflow: cogs + allocatedNonCogs,
       netProfit,
       marginPercent,
       reservePreview,
@@ -252,16 +255,6 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
   }, [dateRange.start, dateRange.end, days.length]);
 
   const showOverallMargin = shouldShowMarginPercent(pnl.sales, pnl.netProfit, effectiveDaysCount);
-
-  const sortedItems: ItemProfitRow[] = useMemo(() => {
-    const raw = overview?.itemWiseProfit ?? [];
-    return [...raw].sort((a, b) => {
-      if (itemSort === 'revenue') return b.revenue - a.revenue;
-      if (itemSort === 'marginPercent') return b.marginPercent - a.marginPercent;
-      if (itemSort === 'quantitySold') return b.quantitySold - a.quantitySold;
-      return b.netProfit - a.netProfit;
-    });
-  }, [overview, itemSort]);
 
   const maxChannelSales = useMemo(
     () => Math.max(1, ...channelComparison.map((c) => c.sales)),
@@ -449,7 +442,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
             </div>
             <div className="px-3 sm:px-5 py-4">
               <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Total Expenses
+                Total Costs
               </p>
               <p className="mt-1 text-base sm:text-xl font-extrabold text-[#C62828] tabular-nums">
                 {formatRs(pnl.totalOutflow)}
@@ -496,11 +489,11 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
 
             <div className="divide-y divide-[#E5E7EB] text-sm">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-800 font-medium">Gross Sales</span>
+                <span className="text-gray-800 font-medium">Gross Sales (Delivered + Offline)</span>
                 <span className="font-bold text-gray-900 tabular-nums">{formatRs(pnl.sales)}</span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Cost of Goods Sold (COGS)</span>
+                <span className="text-gray-600">Mandi Purchases (Cash &amp; Udhaar Bills)</span>
                 <span className="font-semibold text-gray-800 tabular-nums">
                   −{formatRs(pnl.cogs)}
                 </span>
@@ -512,7 +505,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Staff Salaries &amp; Advances</span>
+                <span className="text-gray-600">Staff Salaries (Fixed Wages)</span>
                 <span className="font-semibold text-gray-800 tabular-nums">
                   −{formatRs(pnl.staffSalaries)}
                 </span>
@@ -523,8 +516,14 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                   −{formatRs(pnl.operatingExpenses)}
                 </span>
               </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-gray-600">Customer Refunds / Returns</span>
+                <span className="font-semibold text-gray-800 tabular-nums">
+                  −{formatRs(pnl.refunds)}
+                </span>
+              </div>
               <div className="pt-3 flex items-center justify-between">
-                <span className="font-extrabold text-[#0D6E3E]">Net Profit (Earnings)</span>
+                <span className="font-extrabold text-[#0D6E3E]">Net Profit (Weekly Mandi Basis)</span>
                 <span
                   className={`text-lg font-extrabold tabular-nums ${
                     pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
@@ -534,6 +533,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                 </span>
               </div>
             </div>
+            <p className="text-[11px] text-gray-400">
+              Zero-inventory Mandi cash/bill-flow model · Supplier udhaar payments, rider COD transfers, partner advances, Tijori capital &amp; Sadqah are excluded from profit.
+            </p>
           </section>
 
           {/* Sales by Channel */}
@@ -625,7 +627,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
             <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Daily Profit Trend ({trendDays.length} Days)
+                  Daily Profit Trend ({trendDays.length} {trendDays.length === 1 ? 'Day' : 'Days'})
                 </h3>
                 <span className="text-xs font-bold text-[#0D6E3E] tabular-nums">
                   Avg: {formatRs(dailyAvgProfit)}/day
@@ -745,83 +747,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
             )}
           </section>
 
-          {/* Item-Wise Profit Breakdown */}
-          <section className="border-b border-[#E5E7EB]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 sm:px-6 py-3.5">
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Item-Wise Profit Breakdown
-                </h3>
-                <p className="text-[11px] text-gray-400">
-                  Matched against Mandi purchase rates in this period
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1.5 print:hidden">
-                <ArrowDownUp className="h-3.5 w-3.5 text-gray-400" />
-                <select
-                  value={itemSort}
-                  onChange={(e) => setItemSort(e.target.value as ItemSortKey)}
-                  className="border-b border-[#E5E7EB] bg-transparent py-1 text-xs font-bold text-gray-700 focus:outline-none focus:border-[#0D6E3E]"
-                  aria-label="Sort items by"
-                >
-                  <option value="netProfit">Sort: Net Profit</option>
-                  <option value="revenue">Sort: Revenue</option>
-                  <option value="marginPercent">Sort: Margin %</option>
-                  <option value="quantitySold">Sort: Qty Sold</option>
-                </select>
-              </div>
-            </div>
-
-            {sortedItems.length === 0 ? (
-              <div className="px-4 sm:px-6 py-8 text-center text-xs text-gray-400">
-                No itemized online orders recorded in this date range yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-[#E5E7EB]">
-                {sortedItems.map((item) => {
-                  const showItemMargin = shouldShowMarginPercent(
-                    item.revenue,
-                    item.netProfit,
-                    effectiveDaysCount
-                  );
-                  return (
-                    <div
-                      key={item.key}
-                      className="px-4 sm:px-6 py-3 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-gray-900 truncate">{item.name}</p>
-                        <p className="text-[11px] text-gray-500 tabular-nums mt-0.5">
-                          {item.quantitySold} {item.unitLabel} · Rev {formatRs(item.revenue)} · Cost{' '}
-                          {formatRs(item.cost)}
-                          {item.costSource === 'estimated' || item.isEstimatedCost
-                            ? ' (Est. 72%)'
-                            : ''}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p
-                          className={`text-sm font-extrabold tabular-nums ${
-                            item.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
-                          }`}
-                        >
-                          {formatRs(item.netProfit)}
-                        </p>
-                        {showItemMargin && (
-                          <p className="text-[10px] font-semibold text-gray-400 tabular-nums">
-                            {item.marginPercent}%
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Daily Profit Breakdown */}
+          {/* Daily Profit Breakdown (Weekly Mandi Cash/Bill-Flow Basis) */}
           {days.length > 0 && (
             <section>
               <div className="border-b border-[#E5E7EB] px-4 sm:px-6 py-3">
@@ -838,8 +764,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                     <div>
                       <p className="font-bold text-gray-900">{formatShortDate(d.dateKey)}</p>
                       <p className="text-[11px] text-gray-500 tabular-nums">
-                        Sales {formatRs(d.totalSales)} · COGS {formatRs(d.totalMandiPurchases)} · Exp{' '}
+                        Sales {formatRs(d.totalSales)} · Mandi {formatRs(d.totalMandiPurchases)} · Exp{' '}
                         {formatRs(d.totalOtherExpenses)}
+                        {(d.totalRefunds ?? 0) > 0 ? ` · Refunds ${formatRs(d.totalRefunds ?? 0)}` : ''}
                       </p>
                     </div>
                     <span

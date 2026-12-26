@@ -3288,12 +3288,13 @@ async function computeLiveWalletSnapshot(
     legacyCapLoansTodayRow,
     legacyCapRepAllRow,
     legacyCapRepTodayRow,
+    riderSettledTodayRow,
   ] = await Promise.all([
     db
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
-           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') AND NOT (COALESCE(rider_id, '') != '' AND payment_collected_method = 'cash' AND rider_settled_at IS NULL) THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
          WHERE status NOT IN ('cancelled', 'failed')`
       )
@@ -3310,7 +3311,7 @@ async function computeLiveWalletSnapshot(
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS bank_paid,
-           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') THEN total ELSE 0 END), 0) AS cash_paid
+           COALESCE(SUM(CASE WHEN payment_status = 'paid' AND COALESCE(payment_collected_method, '') NOT IN ('online_bank', 'jazzcash', 'easypaisa', 'udhaar') AND NOT (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery') AND NOT (COALESCE(rider_id, '') != '' AND payment_collected_method = 'cash') THEN total ELSE 0 END), 0) AS cash_paid
          FROM orders
          WHERE status NOT IN ('cancelled', 'failed') AND date_key = ?`
       )
@@ -3642,6 +3643,14 @@ async function computeLiveWalletSnapshot(
       )
       .bind(today)
       .first<{ out_cash: number }>(),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount), 0) AS total_amt
+         FROM rider_cash_settlements
+         WHERE date_key = ?`
+      )
+      .bind(today)
+      .first<{ total_amt: number }>(),
   ]);
 
   const todayBankIn =
@@ -3671,6 +3680,7 @@ async function computeLiveWalletSnapshot(
 
   const todayGallaIn =
     Number(ordersTodayRow?.cash_paid ?? 0) +
+    Number(riderSettledTodayRow?.total_amt ?? 0) +
     Number(channelTodayRow?.cash_amt ?? 0) +
     Number(vasooliTodayRow?.cash_amt ?? 0) +
     Number(manualCbTodayRow?.in_cash ?? 0) +
@@ -3778,10 +3788,11 @@ async function computeFridayHisabSnapshot(
     periodStart = getNextDateKey(alreadySettledUpTo);
   } else {
     const earliestDatesRes = await Promise.all([
-      db.prepare("SELECT MIN(date_key) AS min_d FROM orders WHERE status NOT IN ('cancelled', 'failed')").first<{ min_d: string | null }>(),
+      db.prepare("SELECT MIN(date_key) AS min_d FROM orders WHERE status = 'delivered'").first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM channel_sales').first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM purchases').first<{ min_d: string | null }>(),
       db.prepare('SELECT MIN(date_key) AS min_d FROM expenses').first<{ min_d: string | null }>(),
+      db.prepare('SELECT MIN(date_key) AS min_d FROM refunds').first<{ min_d: string | null }>(),
       db.prepare("SELECT MIN(date_key) AS min_d FROM customer_credit WHERE COALESCE(order_id, '') = ''").first<{ min_d: string | null }>(),
       db.prepare("SELECT MIN(date_key) AS min_d FROM equity_payouts WHERE payout_type = 'salary'").first<{ min_d: string | null }>(),
     ]);
@@ -3841,7 +3852,7 @@ async function computeFridayHisabSnapshot(
         .prepare(
           `SELECT COALESCE(SUM(total), 0) AS total_sales
            FROM orders
-           WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed')`
+           WHERE date_key >= ? AND date_key <= ? AND status = 'delivered'`
         )
         .bind(periodStart, periodEnd)
         .first<{ total_sales: number }>(),
@@ -3911,7 +3922,7 @@ async function computeFridayHisabSnapshot(
           const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
           if (Array.isArray(parsed)) {
             for (const item of parsed) {
-              if (item.st !== 'cancelled' && item.st !== 'failed') {
+              if (item.st === 'delivered') {
                 onlineOrdersTotal += Math.round(Number(item.t || 0));
               }
             }
@@ -3937,8 +3948,12 @@ async function computeFridayHisabSnapshot(
     totalRefunds = Math.round(Number(refRow?.total_ref ?? 0));
   }
 
-  const combinedSales = Math.max(0, onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales - totalRefunds);
-  const netProfit = combinedSales - mandiPurchases - dailyExpenses - staffSalaries;
+  // Exact Zero-Inventory Mandi Model:
+  // Total Weekly Sales = Online Delivered Orders + Offline Shop Counter Sales (+ Mandi Stall / Manual Udhaar)
+  // Total Weekly Costs = Total Mandi Purchases (Cash + Udhaar) + Operating Expenses (incl. Staff Salaries) + Customer Refunds/Returns
+  const combinedSales = onlineOrdersTotal + dukaanNaqad + phadiNaqad + manualUdhaarSales;
+  const totalCosts = mandiPurchases + dailyExpenses + staffSalaries + totalRefunds;
+  const netProfit = combinedSales - totalCosts;
 
   const split = calculateFridaySplit({
     netProfit,
@@ -3972,6 +3987,8 @@ async function computeFridayHisabSnapshot(
     mandiPurchases,
     dailyExpenses,
     staffSalaries,
+    refundsTotal: totalRefunds,
+    totalCosts,
     split,
     unsettledPeshgi,
     settlements,
@@ -3994,6 +4011,7 @@ async function computeTijoriWorkspace(
     ownerLoansAggRow,
     ownerLoanRepRes,
     allahEntriesRes,
+    unsettledCodRes,
   ] = await Promise.all([
     computeFridayHisabSnapshot(db, requestedEnd),
     db.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
@@ -4031,6 +4049,21 @@ async function computeTijoriWorkspace(
       .first<{ remaining_bal: number }>(),
     db.prepare('SELECT * FROM owner_loan_repayments ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
     db.prepare('SELECT * FROM allah_fund_entries ORDER BY date_key DESC, created_at DESC LIMIT 300').all(),
+    db
+      .prepare(
+        `SELECT
+           rider_id,
+           rider_name,
+           COUNT(*) AS order_count,
+           COALESCE(SUM(total), 0) AS total_cod
+         FROM orders
+         WHERE status = 'delivered'
+           AND payment_collected_method = 'cash'
+           AND rider_settled_at IS NULL
+           AND COALESCE(rider_id, '') != ''
+         GROUP BY rider_id, rider_name`
+      )
+      .all<{ rider_id: string; rider_name: string; order_count: number; total_cod: number }>(),
   ]);
 
   const liveWallet = fridayHisab.liveWallet ?? (await computeLiveWalletSnapshot(db));
@@ -4266,6 +4299,17 @@ async function computeTijoriWorkspace(
     };
   });
 
+  const unsettledRiders = (unsettledCodRes.results ?? [])
+    .map((r) => ({
+      riderId: String(r.rider_id || ''),
+      riderName: String(r.rider_name || 'Rider'),
+      unsettledCashTotal: Math.max(0, Math.round(Number(r.total_cod ?? 0))),
+      orderCount: Math.max(0, Math.round(Number(r.order_count ?? 0))),
+    }))
+    .filter((r) => r.unsettledCashTotal > 0);
+  const unsettledRiderCodTotal = unsettledRiders.reduce((s, r) => s + r.unsettledCashTotal, 0);
+  const unsettledRidersCount = unsettledRiders.length;
+
   return {
     cashInHand: liveWallet.gallaCashInHand,
     bankBalance: liveWallet.totalBankBalance,
@@ -4282,6 +4326,9 @@ async function computeTijoriWorkspace(
     totalOwnerLoansRemaining,
     fridayHisab,
     liveWallet,
+    unsettledRiderCodTotal,
+    unsettledRidersCount,
+    unsettledRiders,
   };
 }
 
@@ -12135,7 +12182,7 @@ export async function handleApiRequest(
                COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
              FROM orders
-             WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed')
+             WHERE date_key >= ? AND date_key <= ? AND status = 'delivered'
              GROUP BY date_key`
           )
             .bind(startDate, endDate)
@@ -12245,7 +12292,7 @@ export async function handleApiRequest(
             .bind(startDate, endDate)
             .first<{ total_peshgi: number }>(),
           env.DB.prepare(
-            `SELECT items_json FROM orders WHERE date_key >= ? AND date_key <= ? AND status NOT IN ('cancelled', 'failed') LIMIT 2000`
+            `SELECT items_json FROM orders WHERE date_key >= ? AND date_key <= ? AND status = 'delivered' LIMIT 2000`
           )
             .bind(startDate, endDate)
             .all<{ items_json: string }>(),
@@ -12338,7 +12385,7 @@ export async function handleApiRequest(
               const parsed = JSON.parse(r.compressed_payload) as CompactArchivedOrder[];
               if (Array.isArray(parsed)) {
                 for (const item of parsed) {
-                  if (item.st !== 'cancelled' && item.st !== 'failed') {
+                  if (item.st === 'delivered') {
                     const amt = Number(item.t || 0);
                     activeCount += 1;
                     activeSales += amt;
@@ -12406,33 +12453,17 @@ export async function handleApiRequest(
           manualUdhaarSales += amt;
         }
 
-        // Subtract refunds AFTER adding all sales channels (online + dukaan + mandi + manual udhaar) so offline/mandi sales aren't inflated by premature 0 clamping
+        // Track Customer Refunds / Returns inside Total Weekly Costs (never mutate or clamp gross sales channels!)
+        let refundsTotal = 0;
+        let cashRefundsTotal = 0;
         for (const rf of refundRows.results ?? []) {
-          const refAmt = Number(rf.total_refund || 0);
+          const refAmt = Math.max(0, Math.round(Number(rf.total_refund || 0)));
           if (refAmt <= 0) continue;
           const day = ensureDay(String(rf.date_key));
-          day.totalSales = Math.max(0, day.totalSales - refAmt);
-          let rem = refAmt;
-          const fromOnline = Math.min(onlineOrdersTotal, rem);
-          onlineOrdersTotal -= fromOnline;
-          rem -= fromOnline;
-          if (rem > 0) {
-            const fromDukaan = Math.min(dukaanNaqad, rem);
-            dukaanNaqad -= fromDukaan;
-            rem -= fromDukaan;
-          }
-          if (rem > 0) {
-            const fromPhadi = Math.min(phadiNaqad, rem);
-            phadiNaqad -= fromPhadi;
-            rem -= fromPhadi;
-          }
-          if (rem > 0) {
-            manualUdhaarSales = Math.max(0, manualUdhaarSales - rem);
-          }
+          day.totalRefunds = (day.totalRefunds ?? 0) + refAmt;
+          refundsTotal += refAmt;
           if (String(rf.refund_mode) === 'cash') {
-            onlinePaidCash = Math.max(0, onlinePaidCash - refAmt);
-          } else if (String(rf.refund_mode) === 'bank') {
-            onlinePaidBank = Math.max(0, onlinePaidBank - refAmt);
+            cashRefundsTotal += refAmt;
           }
         }
 
@@ -12525,6 +12556,8 @@ export async function handleApiRequest(
           supplierRemainingUdhaar: pendingSupplierUdhaar,
           dailyExpensesTotal,
           fixedStaffSalariesPaid,
+          refundsTotal,
+          cashRefundsTotal,
           ownerDrawingsPaid,
           profitSharePayoutsPaid,
           capitalReceivedInPeriod: Number(capitalInRangeRow?.total_received ?? 0),
@@ -12586,7 +12619,7 @@ export async function handleApiRequest(
           offlineShopSales: dukaanNaqad + manualDukaanUdhaar,
           mandiStallSales: phadiNaqad + manualPhadiUdhaar,
           totalCogs: mandiPurchasesTotal,
-          totalOperatingExpenses: dailyExpensesTotal + fixedStaffSalariesPaid,
+          totalOperatingExpenses: dailyExpensesTotal + fixedStaffSalariesPaid + refundsTotal,
         });
 
         const categorySales = computeCategorySalesBreakdown({
@@ -12603,7 +12636,13 @@ export async function handleApiRequest(
         for (const r of expCatRes.results ?? []) {
           const cat = String(r.category || '').toLowerCase();
           const amt = Math.round(Number(r.total_amount || 0));
-          if (cat === 'fuel' || cat === 'transport' || cat === 'mazdoori') {
+          if (
+            cat === 'fuel' ||
+            cat === 'petrol' ||
+            cat === 'transport' ||
+            cat === 'phadi_kiraya' ||
+            cat === 'mazdoori'
+          ) {
             deliveryExpensesTotal += amt;
           } else {
             operatingExpensesTotal += amt;
@@ -12613,7 +12652,7 @@ export async function handleApiRequest(
         const days = Array.from(byDate.values())
           .map((d) => {
             const grossProfit = d.totalSales - d.totalMandiPurchases;
-            const netProfit = grossProfit - d.totalOtherExpenses;
+            const netProfit = grossProfit - d.totalOtherExpenses - (d.totalRefunds ?? 0);
             return { ...d, grossProfit, netProfit };
           })
           .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
@@ -12655,7 +12694,7 @@ export async function handleApiRequest(
         }
         const [ordAgg, archRow, purAgg, expAgg, payAgg] = await Promise.all([
           env.DB.prepare(
-            "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status NOT IN ('cancelled', 'failed')"
+            "SELECT COUNT(*) AS orders_count, COALESCE(SUM(total), 0) AS total_sales FROM orders WHERE date_key = ? AND status = 'delivered'"
           )
             .bind(dateKey)
             .first<{ orders_count: number; total_sales: number }>(),

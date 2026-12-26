@@ -949,7 +949,31 @@ test('Phase 6: recovery code regeneration without password change, Mandi purchas
   );
   assert.equal(ordRes.status, 201);
 
-  // 3. Live analytics endpoint aggregates sales, mandi, operating expenses, and pending udhaar (5000 - 3000 - 1000 = 1000)
+  // Pending order MUST NOT count in analytics sales until marked Delivered
+  const preDeliverAnaRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(preDeliverAnaRes.status, 200);
+  const preDeliverBody = (await preDeliverAnaRes.json()) as {
+    overview: { onlineOrdersTotal: number };
+  };
+  assert.equal(preDeliverBody.overview.onlineOrdersTotal, 0);
+
+  // Mark order delivered so it counts in Weekly Sales
+  const deliverOrdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders/ord_AnalyticsOrder12345678', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'delivered', paymentStatus: 'paid' }),
+    }),
+    env
+  );
+  assert.equal(deliverOrdRes.status, 200);
+
+  // 3. Live analytics endpoint aggregates delivered sales, mandi, operating expenses, and pending udhaar (5000 - 3000 - 1000 = 1000)
   const anaRes = await handleApiRequest(
     new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -1484,6 +1508,14 @@ test('3-Channel Khata, Rider Credit Delivery, Customer Vasooli, Capital/Loans, S
     env
   );
   assert.equal(pay1Res.status, 200);
+  const deliv1Res = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_CashDeliveryOrder01/delivered', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${riderToken}` },
+    }),
+    env
+  );
+  assert.equal(deliv1Res.status, 200);
 
   // Rider marks Order 2 as Credit / Udhaar Delivery
   const creditDelivRes1 = await handleApiRequest(
@@ -2671,6 +2703,28 @@ test('Digital Khata: Two-Bucket Bank, Investment Se Khareed, Rider 3-Option Paym
     env
   );
   assert.equal(peshgiRes.status, 201);
+
+  // Before collecting COD from Rider, Rs 2,000 is held in Pending COD with Rider (not yet in Galla!)
+  const walletBeforeCodRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/wallet?today=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(walletBeforeCodRes.status, 200);
+  const walletBeforeCod = ((await walletBeforeCodRes.json()) as { wallet: Record<string, number> }).wallet;
+  assert.equal(walletBeforeCod.gallaCashInHand, -2000);
+
+  // Admin collects Rs 2,000 COD cash from Rider -> moves Pending COD into Cash in Hand (Galla) without recounting sales!
+  const collectCodRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/rider-settlements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ riderId: riderUid, receivedIn: 'cash', note: 'End-of-day COD handover' }),
+    }),
+    env
+  );
+  assert.equal(collectCodRes.status, 201);
 
   const walletRes = await handleApiRequest(
     new Request(`https://tokra.test/api/admin/wallet?today=${today}`, {
@@ -5099,14 +5153,19 @@ test('Pre-Launch Hardening: archiveOldOrders skips pending/unsettled COD, popula
   );
   assert.equal(analyticsRes.status, 200);
   const analyticsBody = (await analyticsRes.json()) as {
-    days: Array<{ dateKey: string; totalSales: number; offlineSales: number }>;
-    overview: { itemWiseProfit: Array<{ name: string; quantitySold: number }> };
+    days: Array<{ dateKey: string; totalSales: number; totalRefunds?: number; netProfit: number }>;
+    overview: { refundsTotal?: number; itemWiseProfit: Array<{ name: string; quantitySold: number }> };
   };
   const oldAnalyticsDay = analyticsBody.days.find((d) => d.dateKey === oldDate)!;
-  assert.equal(oldAnalyticsDay.totalSales, 1490);
+  // Delivered active order (330) + delivered archived order (330) + offline shop sale (1000) = 1660 gross sales (pending 330 order excluded!)
+  // Refund (500) is tracked in totalRefunds (Total Weekly Costs) -> Net Profit = 1660 - 500 = 1160
+  assert.equal(oldAnalyticsDay.totalSales, 1660);
+  assert.equal(oldAnalyticsDay.totalRefunds, 500);
+  assert.equal(oldAnalyticsDay.netProfit, 1160);
+  assert.equal(analyticsBody.overview.refundsTotal, 500);
   assert.ok(
-    analyticsBody.overview.itemWiseProfit.some((it) => it.name === 'Tomato' && it.quantitySold >= 6),
-    'Expected archived Tomato qty to be included in itemWiseProfit'
+    analyticsBody.overview.itemWiseProfit.some((it) => it.name === 'Tomato' && it.quantitySold >= 4),
+    'Expected delivered archived/active Tomato qty to be included'
   );
 
   // GAS 302 redirect handling on backup webhook
@@ -6375,4 +6434,394 @@ test('33-Page Upgrade: Extended Riders, Bank Rider Settlement, Security Controls
   );
   assert.equal(newTokenCheck.status, 200);
 });
+
+test('Zero-Inventory Mandi Profit Model: Delivered-Only Sales, Anti-Double-Counting (Supplier Udhaar, Rider COD, Non-Op Flows), Pre-Settlement Warning & Immutable Reset', async () => {
+  const { env } = createTestContext();
+  const today = getTodayDateKey();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.245');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // Seed product & rider
+  const seedProdRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/prod_mandi_test_1', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        nameEn: 'Tomatoes',
+        nameUr: 'ٹماٹر',
+        category: 'everyday',
+        unit: 'kg',
+        pricePerUnit: 1000,
+        inStock: true,
+        showOnHome: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(seedProdRes.status, 200);
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ deliveryFee: 0, freeDeliveryAbove: 500 }),
+    }),
+    env
+  );
+  const riderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/riders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Mandi Test Rider',
+        username: 'mandi_cod_rider',
+        phone: '03007771122',
+        password: 'RiderPass!2026',
+      }),
+    }),
+    env
+  );
+  assert.equal(riderRes.status, 201);
+  const riderUid = ((await riderRes.json()) as { uid: string }).uid;
+  const riderLogin = await loginAs(env, 'mandi_cod_rider', 'RiderPass!2026', '198.51.100.246');
+  const riderToken = riderLogin.data.token!;
+
+  // 1. Place TWO online orders: Order A (Rs 10,000, Delivered COD by Rider) and Order B (Rs 5,000, stays Pending -> MUST BE EXCLUDED!)
+  for (const spec of [
+    { id: 'ord_MandiDelivered00001', num: 'TK-MND-01', qty: 10, phone: '03001112233' },
+    { id: 'ord_MandiPending0000002', num: 'TK-MND-02', qty: 5, phone: '03001112244' },
+  ]) {
+    const oRes = await handleApiRequest(
+      new Request('https://tokra.test/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.247' },
+        body: JSON.stringify({
+          id: spec.id,
+          orderNumber: spec.num,
+          customerName: 'Buyer',
+          customerPhone: spec.phone,
+          houseNo: 'Street 5',
+          deliverySlot: 'morning',
+          items: [
+            {
+              productId: 'prod_mandi_test_1',
+              nameEn: 'Tomatoes',
+              nameUr: 'ٹماٹر',
+              qty: spec.qty,
+              unit: 'kg',
+              pricePerUnit: 1000,
+              lineTotal: spec.qty * 1000,
+            },
+          ],
+          subtotal: spec.qty * 1000,
+          deliveryFee: 0,
+          total: spec.qty * 1000,
+          paymentMethod: 'cod',
+          dateKey: today,
+        }),
+      }),
+      env
+    );
+    assert.equal(oRes.status, 201);
+  }
+
+  // Assign & Deliver ONLY Order A via Rider COD (Rs 10,000)
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/orders/ord_MandiDelivered00001', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'confirmed', riderId: riderUid, riderName: 'Mandi Test Rider' }),
+    }),
+    env
+  );
+  const compRes = await handleApiRequest(
+    new Request('https://tokra.test/api/rider/orders/ord_MandiDelivered00001/complete-delivery', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${riderToken}` },
+      body: JSON.stringify({ method: 'cash' }),
+    }),
+    env
+  );
+  assert.equal(compRes.status, 200);
+
+  // 2. Offline Counter Sale Rs 20,000 (Cash)
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/channel-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ channel: 'offline_dukaan', amount: 20000, paymentMethod: 'cash', dateKey: today, note: 'Counter cash' }),
+    }),
+    env
+  );
+
+  // 3. Supplier Mandi Purchase Bill = Rs 15,000 (Rs 5,000 paid cash now + Rs 10,000 Udhaar)
+  //    Then pay Rs 6,000 of Supplier Udhaar via Parties -> Give Payment: MUST NOT reduce Net Profit twice!
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ id: 'sup_haji_aslam', supplier: { name: 'Haji Aslam Sabzi Mandi', phone: '03006912345', balance: 0 } }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/purchases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'pur_mandi_bill_1',
+        purchase: {
+          supplierId: 'sup_haji_aslam',
+          supplierName: 'Haji Aslam Sabzi Mandi',
+          vegetableName: 'Mixed Sabzi',
+          kgBought: 100,
+          ratePerKg: 150,
+          totalAmount: 15000,
+          amountPaidNow: 5000,
+          paymentMethod: 'cash',
+          dateKey: today,
+        },
+      }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/supplier-payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'sp_mandi_udhaar_1',
+        payment: {
+          supplierId: 'sup_haji_aslam',
+          supplierName: 'Haji Aslam Sabzi Mandi',
+          amount: 6000,
+          paymentMethod: 'cash',
+          dateKey: today,
+          note: 'Old udhaar installment',
+        },
+      }),
+    }),
+    env
+  );
+
+  // 4. Operating Expense (Rs 2,000 transport) + Staff Salary (Rs 1,500) + Customer Refund (Rs 500 cash)
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        id: 'exp_mandi_trans_1',
+        expense: { category: 'phadi_kiraya', amount: 2000, paymentMethod: 'cash', dateKey: today, note: 'Mandi Suzuki' },
+      }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/equity-payouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personName: 'Helper Ali',
+        role: 'staff',
+        payoutType: 'salary',
+        amount: 1500,
+        paymentMethod: 'cash',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/refunds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        customerName: 'Buyer',
+        amount: 500,
+        refundMode: 'cash',
+        reason: 'Damaged tomatoes',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+
+  // 5. Non-Operating Flows (MUST NOT change Weekly Net Profit!):
+  //    - Cash -> Bank Transfer Rs 1,000
+  //    - Fresh Investment Rs 50,000 (Bank) + Capital Spend Rs 8,000 (Bank)
+  //    - Partner Advance Withdrawal Rs 1,200 (Cash)
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/bank-transfers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ amount: 1000, dateKey: today, note: 'Bank deposit' }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'in',
+        amount: 50000,
+        paymentMethod: 'bank',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/capital-transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'owner',
+        personName: 'Me (Owner)',
+        role: 'owner',
+        txType: 'purchase',
+        title: 'Digital Scale',
+        amount: 8000,
+        paymentMethod: 'bank',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request('https://tokra.test/api/admin/partner-withdrawals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        personId: 'partner_1',
+        personName: 'Salman',
+        role: 'partner',
+        amount: 1200,
+        paymentMethod: 'cash',
+        dateKey: today,
+        note: 'Partner advance',
+      }),
+    }),
+    env
+  );
+
+  // EXPECTED EXACT ZERO-INVENTORY MANDI NUMBERS:
+  // Total Weekly Sales = 10,000 (Delivered Online) + 20,000 (Offline) = 30,000 (Pending Rs 5,000 order EXCLUDED!)
+  // Total Weekly Costs = 15,000 (Mandi Cash+Udhaar Bill ONCE!) + 2,000 (OpEx) + 1,500 (Staff Salary) + 500 (Refund) = 19,000
+  // Weekly Net Profit  = 30,000 - 19,000 = 11,000 (Supplier Udhaar Rs 6,000, Bank Transfer Rs 1,000, Capital Rs 50k/-8k, Partner Advance Rs 1,200 ALL EXCLUDED!)
+  const anaRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${today}&end=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(anaRes.status, 200);
+  const ana = (await anaRes.json()) as {
+    overview: {
+      onlineOrdersTotal: number;
+      dukaanNaqad: number;
+      totalCombinedSales: number;
+      mandiPurchasesTotal: number;
+      deliveryExpensesTotal: number;
+      fixedStaffSalariesPaid: number;
+      refundsTotal: number;
+      netBusinessProfit: number;
+    };
+  };
+  assert.equal(ana.overview.onlineOrdersTotal, 10000);
+  assert.equal(ana.overview.dukaanNaqad, 20000);
+  assert.equal(ana.overview.totalCombinedSales, 30000);
+  assert.equal(ana.overview.mandiPurchasesTotal, 15000);
+  assert.equal(ana.overview.deliveryExpensesTotal, 2000);
+  assert.equal(ana.overview.fixedStaffSalariesPaid, 1500);
+  assert.equal(ana.overview.refundsTotal, 500);
+  assert.equal(ana.overview.netBusinessProfit, 11000);
+
+  // 6. Check Tijori Workspace BEFORE Rider COD Collection:
+  //    - Pre-Settlement Safety Check MUST flag unsettledRiderCodTotal = Rs 10,000 (1 rider)
+  //    - Cash in Hand (Galla) = 20,000 (offline) - 5,000 (mandi paid) - 6,000 (supp pay) - 2,000 (exp) - 1,500 (sal) - 500 (refund) - 1,000 (bank transfer) - 1,200 (partner advance) = 2,800 (does NOT include Rider's Rs 10,000 yet!)
+  let wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(wsRes.status, 200);
+  let ws = (await wsRes.json()) as {
+    cashInHand: number;
+    bankBalance: number;
+    unsettledRiderCodTotal: number;
+    unsettledRidersCount: number;
+    fridayHisab: {
+      hasUnsettledPeriod: boolean;
+      combinedSales: number;
+      refundsTotal: number;
+      totalCosts: number;
+      split: { netProfit: number; investmentFundShare: number; allahFundShare: number };
+      settlements: unknown[];
+    };
+  };
+  assert.equal(ws.unsettledRiderCodTotal, 10000);
+  assert.equal(ws.unsettledRidersCount, 1);
+  assert.equal(ws.cashInHand, 2800);
+  assert.equal(ws.fridayHisab.combinedSales, 30000);
+  assert.equal(ws.fridayHisab.refundsTotal, 500);
+  assert.equal(ws.fridayHisab.totalCosts, 19000);
+  assert.equal(ws.fridayHisab.split.netProfit, 11000);
+  assert.equal(ws.fridayHisab.split.investmentFundShare, 1100);
+  assert.equal(ws.fridayHisab.split.allahFundShare, 1100);
+
+  // 7. Collect Rs 10,000 COD Cash from Rider into Galla ->
+  //    - unsettledRiderCodTotal drops 10,000 -> 0
+  //    - Cash in Hand (Galla) jumps 2,800 -> 12,800
+  //    - Weekly Sales & Weekly Net Profit remain EXACTLY 30,000 and 11,000 (ZERO double-counting!)
+  const settleRiderRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/rider-settlements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ riderId: riderUid, receivedIn: 'cash', note: 'COD collected at counter' }),
+    }),
+    env
+  );
+  assert.equal(settleRiderRes.status, 201);
+
+  wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  ws = (await wsRes.json()) as typeof ws;
+  assert.equal(ws.unsettledRiderCodTotal, 0);
+  assert.equal(ws.unsettledRidersCount, 0);
+  assert.equal(ws.cashInHand, 12800);
+  assert.equal(ws.fridayHisab.combinedSales, 30000);
+  assert.equal(ws.fridayHisab.split.netProfit, 11000);
+
+  // 8. Settle & Lock Friday -> Immutable record saved & active week profit counter resets to Rs 0!
+  const friSettleRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/friday-hisab/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ periodEnd: today, payoutMethod: 'cash', note: 'Weekly Friday Lock' }),
+    }),
+    env
+  );
+  assert.equal(friSettleRes.status, 201);
+
+  wsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/tijori-workspace?endDate=${today}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  ws = (await wsRes.json()) as typeof ws;
+  assert.equal(ws.fridayHisab.hasUnsettledPeriod, false);
+  assert.equal(ws.fridayHisab.split.netProfit, 0);
+  assert.equal(ws.fridayHisab.settlements.length, 1);
+});
+
 

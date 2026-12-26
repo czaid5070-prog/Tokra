@@ -79,9 +79,11 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">Expenses + Salaries</p>
+              <p className="text-[11px] text-slate-500">
+                {(hisab.refundsTotal ?? 0) > 0 ? 'Expenses, Salaries & Refunds' : 'Expenses + Salaries'}
+              </p>
               <p className="text-sm font-extrabold text-[#DC2626] tabular-nums">
-                -{formatRs(hisab.dailyExpenses + hisab.staffSalaries)}
+                -{formatRs(hisab.dailyExpenses + hisab.staffSalaries + (hisab.refundsTotal ?? 0))}
               </p>
             </div>
             <div>

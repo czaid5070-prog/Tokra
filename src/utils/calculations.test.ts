@@ -1187,9 +1187,64 @@ test('computeCategorySalesBreakdown categorizes Everyday Vegetables, Fresh Fruit
   assert.equal(empty.every((r) => r.sales === 0 && r.sharePercent === 0), true);
 });
 
+test('Zero-Inventory Mandi Model: Weekly Net Profit deducts Mandi (Cash+Udhaar), OpEx, Salaries, and Refunds without double-counting non-operating flows', () => {
+  const overview = calculateSalesProfitOverview({
+    onlineOrdersTotal: 60000,
+    onlineOrdersCount: 45,
+    onlinePaidCash: 45000,
+    onlineCreditTotal: 5000,
+    dukaanNaqad: 25000,
+    phadiNaqad: 0,
+    manualUdhaarSales: 0,
+    customerUdhaarVasooli: 3000,
+    customerUdhaarRemaining: 2000,
+    // Rs 50,000 Mandi bill (Rs 30,000 paid cash + Rs 20,000 udhaar) counted ONCE in mandiPurchasesTotal
+    mandiPurchasesTotal: 50000,
+    mandiCashPaid: 30000,
+    // Paying Rs 12,000 of old supplier udhaar MUST NOT reduce Net Profit again!
+    supplierPaymentsPaid: 12000,
+    supplierRemainingUdhaar: 8000,
+    // Operating Expenses + Salaried Staff Wages + Customer Refunds
+    dailyExpensesTotal: 7500,
+    fixedStaffSalariesPaid: 5000,
+    refundsTotal: 1500,
+    cashRefundsTotal: 1000,
+    // Non-operating flows MUST NEVER alter Weekly Net Profit
+    ownerDrawingsPaid: 4000,
+    profitSharePayoutsPaid: 6000,
+    capitalReceivedInPeriod: 20000,
+    loanRepaymentsInPeriod: 3000,
+    bankTransfersInPeriod: 10000,
+    peshgiAdvancesInPeriod: 2500,
+    investmentFundBalance: 10000,
+    allahFundBalance: 2000,
+    ownerPersonalProfitBalance: 5000,
+    totalOwnCapitalAllTime: 20000,
+    totalBorrowedLoansAllTime: 0,
+    totalLoansRepaidAllTime: 0,
+    remainingLoansPayableAllTime: 0,
+    profitShareMembers: [],
+  });
 
-
-
-
-
-
+  // Total Weekly Sales = 60,000 + 25,000 = 85,000 (gross, unmutated by refunds)
+  assert.equal(overview.totalCombinedSales, 85000);
+  assert.equal(overview.refundsTotal, 1500);
+  // Total Weekly Costs = 50,000 (Mandi Cash+Udhaar) + 7,500 (OpEx) + 5,000 (Staff Salaries) + 1,500 (Refunds) = 64,000
+  // Weekly Net Profit = 85,000 - 64,000 = 21,000 (supplierPaymentsPaid, transfers, capital, advances excluded!)
+  assert.equal(overview.netBusinessProfit, 21000);
+  // 10% Reserve = 2,100; 10% Allah Share = 2,100; 80% Partners Pool = 16,800 (100% split)
+  assert.equal(overview.fridaySplitPreview.investmentFundShare, 2100);
+  assert.equal(overview.fridaySplitPreview.allahFundShare, 2100);
+  assert.equal(
+    overview.fridaySplitPreview.investmentFundShare +
+      overview.fridaySplitPreview.allahFundShare +
+      overview.fridaySplitPreview.partner1Gross +
+      overview.fridaySplitPreview.partner2Gross +
+      overview.fridaySplitPreview.ownerGross,
+    21000
+  );
+  // Physical Galla still deducts cash refunds (1,000) & supplier udhaar payments (12,000)
+  // cashIn = 20000 + 45000 + 25000 + 3000 = 93000
+  // cashOut = 30000 + 12000 + 7500 + 5000 + 1000 + 10000 + 2500 + 4000 + 6000 + 3000 = 81000
+  assert.equal(overview.gallaCashInHand, 12000);
+});

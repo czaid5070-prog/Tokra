@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRightLeft,
   Building2,
   Check,
@@ -846,10 +847,21 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             {formatRs(fridayHisab.split.netProfit)}
           </p>
           <p className="mt-1 text-xs text-gray-500 tabular-nums">
-            Total Sales {formatRs(fridayHisab.combinedSales)} · Total Expenses{' '}
+            Total Sales {formatRs(fridayHisab.combinedSales)} · Total Costs{' '}
             {formatRs(
-              fridayHisab.mandiPurchases + fridayHisab.dailyExpenses + fridayHisab.staffSalaries
+              fridayHisab.totalCosts ??
+                fridayHisab.mandiPurchases +
+                  fridayHisab.dailyExpenses +
+                  fridayHisab.staffSalaries +
+                  (fridayHisab.refundsTotal ?? 0)
             )}
+          </p>
+          <p className="mt-0.5 text-[11px] text-gray-400 tabular-nums">
+            Mandi {formatRs(fridayHisab.mandiPurchases)} · OpEx &amp; Salaries{' '}
+            {formatRs(fridayHisab.dailyExpenses + fridayHisab.staffSalaries)}
+            {(fridayHisab.refundsTotal ?? 0) > 0
+              ? ` · Refunds ${formatRs(fridayHisab.refundsTotal ?? 0)}`
+              : ''}
           </p>
         </div>
 
@@ -1017,6 +1029,34 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               className="sm:col-span-2 flat-input text-xs"
             />
           </div>
+
+          {(workspace.unsettledRiderCodTotal ?? 0) > 0 && (
+            <div
+              role="status"
+              data-testid="unsettled-rider-cod-warning"
+              className="flex items-start gap-2.5 border-l-2 border-amber-500 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-bold text-amber-900 tabular-nums">
+                  Note: Riders still hold {formatRs(workspace.unsettledRiderCodTotal ?? 0)} in unsettled COD cash
+                  {(workspace.unsettledRidersCount ?? 0) > 0
+                    ? ` (${workspace.unsettledRidersCount} ${
+                        workspace.unsettledRidersCount === 1 ? 'rider' : 'riders'
+                      })`
+                    : ''}{' '}
+                  — collect before settling for accurate cash balance.
+                </p>
+                {workspace.unsettledRiders && workspace.unsettledRiders.length > 0 && (
+                  <p className="mt-0.5 text-[11px] text-amber-800/90 tabular-nums">
+                    {workspace.unsettledRiders
+                      .map((r) => `${r.riderName}: ${formatRs(r.unsettledCashTotal)} (${r.orderCount})`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {confirmSettleFriday ? (
             <div className="border-t border-[#E5E7EB] pt-3 space-y-2.5">

@@ -787,6 +787,8 @@ export interface AccountingOverviewInput {
   supplierRemainingUdhaar: number;
   dailyExpensesTotal: number;
   fixedStaffSalariesPaid: number;
+  refundsTotal?: number;
+  cashRefundsTotal?: number;
   ownerDrawingsPaid: number;
   profitSharePayoutsPaid: number;
   capitalReceivedInPeriod: number;
@@ -1202,13 +1204,16 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
 
   const dailyExpensesTotal = Math.round(n(input.dailyExpensesTotal));
   const fixedStaffSalariesPaid = Math.round(n(input.fixedStaffSalariesPaid));
+  const refundsTotal = Math.max(0, Math.round(n(input.refundsTotal)));
+  const cashRefundsTotal = Math.max(0, Math.round(n(input.cashRefundsTotal)));
 
   // Strictly Operating Expenses = Daily Expenses + Fixed Staff Salaries
-  // (Excludes Owner Drawings, Partner Profit Shares, Bank Transfers, Peshgi, and Loan Repayments)
+  // (Excludes Supplier Udhaar Payments, Owner Drawings, Partner Advances/Shares, Bank Transfers, Capital, and Sadqah)
   const totalOperatingExpenses = dailyExpensesTotal + fixedStaffSalariesPaid;
 
+  // Weekly Net Profit (Zero-Inventory Mandi Model) = Total Weekly Sales - (Mandi Purchases + Operating Expenses + Customer Refunds)
   const grossProfit = totalCombinedSales - mandiPurchasesTotal;
-  const netBusinessProfit = totalCombinedSales - mandiPurchasesTotal - totalOperatingExpenses;
+  const netBusinessProfit = totalCombinedSales - mandiPurchasesTotal - totalOperatingExpenses - refundsTotal;
 
   const ownerDrawingsPaid = Math.round(n(input.ownerDrawingsPaid));
   const profitSharePayoutsPaid = Math.round(n(input.profitSharePayoutsPaid));
@@ -1217,7 +1222,7 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
   const bankTransfersInPeriod = Math.round(n(input.bankTransfersInPeriod));
   const peshgiAdvancesInPeriod = Math.round(n(input.peshgiAdvancesInPeriod));
 
-  // Exact Physical Galla Check (Cash in Hand after bank transfers, daily expenses, and mid-week advances)
+  // Exact Physical Galla Check (Cash in Hand after bank transfers, daily expenses, cash refunds, and mid-week advances)
   const cashIn =
     capitalReceivedInPeriod +
     onlinePaidCash +
@@ -1229,6 +1234,7 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
     supplierPaymentsPaid +
     dailyExpensesTotal +
     fixedStaffSalariesPaid +
+    cashRefundsTotal +
     bankTransfersInPeriod +
     peshgiAdvancesInPeriod +
     ownerDrawingsPaid +
@@ -1290,6 +1296,7 @@ export function calculateSalesProfitOverview(input: AccountingOverviewInput) {
     dailyExpensesTotal,
     fixedStaffSalariesPaid,
     totalOperatingExpenses,
+    refundsTotal,
     grossProfit,
     netBusinessProfit,
     ownerDrawingsPaid,
