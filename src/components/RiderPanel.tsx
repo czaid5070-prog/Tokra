@@ -67,6 +67,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [unsettledCashTotal, setUnsettledCashTotal] = useState(0);
+  const [settledHandoversCount, setSettledHandoversCount] = useState(0);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -135,6 +136,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
     try {
       const data = await fetchRiderSettlements();
       setUnsettledCashTotal(data.unsettledCashTotal || 0);
+      setSettledHandoversCount(Array.isArray(data.settlements) ? data.settlements.length : 0);
     } catch {
       // non-fatal
     }
@@ -356,8 +358,11 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
             Cash in Hand (COD)
           </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
             {formatRs(unsettledCashTotal)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            {settledHandoversCount} settled handovers
           </p>
         </div>
 
@@ -366,17 +371,19 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
             Assigned Orders
           </p>
           <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
-            {activeDeliveries.length}
+            {activeDeliveries.length} Active
           </p>
+          <p className="mt-0.5 text-[10px] text-gray-400">Pending delivery</p>
         </div>
 
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
             Today&apos;s Deliveries
           </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
             {completedDeliveries.length}
           </p>
+          <p className="mt-0.5 text-[10px] text-[#0D6E3E] font-medium">Completed today</p>
         </div>
       </section>
 
@@ -412,7 +419,8 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       <section className="px-4 sm:px-6 pt-5">
         <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
-            Assigned Deliveries
+            Assigned Deliveries ({activeDeliveries.length}{' '}
+            {activeDeliveries.length === 1 ? 'Order' : 'Orders'})
           </h2>
           <span className="text-xs font-bold text-[#0D6E3E] tabular-nums">
             {activeDeliveries.length} pending
@@ -426,7 +434,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           </div>
         ) : activeDeliveries.length === 0 ? (
           /* Borderless Zero-Dabba Empty State (Page 33) */
-          <div className="py-12 text-center space-y-2 border-b border-[#E5E7EB]">
+          <div className="py-12 text-center space-y-2">
             <Truck className="w-8 h-8 text-gray-300 mx-auto" />
             <p className="text-sm font-bold text-gray-900">No deliveries assigned yet</p>
             <p className="text-xs text-gray-500 max-w-xs mx-auto">
@@ -497,21 +505,37 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
                       .join(', ')}
                   </p>
 
-                  {/* Total to Collect Row */}
+                  {/* Total to Collect Row (Page 33) */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      {isPaid ? 'Payment Status' : 'Total to Collect'}
-                    </span>
-                    <span className="text-base font-extrabold text-[#0D6E3E] tabular-nums">
-                      {formatRs(order.total)}{' '}
-                      <span className="text-xs font-bold">
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">
+                        {isPaid ? 'Payment Collected' : 'Total to Collect'}
+                      </p>
+                      <p className="text-[11px] text-gray-500">
+                        {isOnlinePaymentMethod(order.paymentMethod)
+                          ? 'Online Payment'
+                          : 'Cash on Delivery'}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-base font-extrabold text-gray-900 tabular-nums">
+                        {formatRs(order.total)}{' '}
+                        <span className="text-xs font-bold text-[#0D6E3E]">
+                          {isPaid
+                            ? 'Paid ✓'
+                            : isOnlinePaymentMethod(order.paymentMethod)
+                            ? 'Online'
+                            : 'COD'}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-gray-500">
                         {isPaid
-                          ? 'Paid ✓'
+                          ? 'Settled at doorstep'
                           : isOnlinePaymentMethod(order.paymentMethod)
-                          ? 'Online'
-                          : 'COD'}
-                      </span>
-                    </span>
+                          ? 'Verify bank / txn'
+                          : 'Cash on Delivery'}
+                      </p>
+                    </div>
                   </div>
 
                   {/* Mandatory 2×2 Flat Pill Action Buttons (Page 33) */}

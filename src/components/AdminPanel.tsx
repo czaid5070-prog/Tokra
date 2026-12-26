@@ -441,24 +441,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           aria-modal="true"
           aria-label="Save Admin Recovery Codes"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base font-extrabold text-gray-900">
+                <h2 className="text-base font-extrabold text-[#111827]">
                   Save Your 8 One-Time Recovery Codes
                 </h2>
-                <p className="text-xs text-gray-600 mt-0.5">
+                <p className="text-xs text-gray-500 mt-0.5">
                   These codes are shown only once. Save them offline now so you can recover your Admin account if you forget your password.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 font-mono text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-xl p-3">
+            <div className="grid grid-cols-2 gap-2 font-mono text-xs text-[#111827] border-y border-[#E5E7EB] py-3">
               {initialAdminRecoveryCodes.map((code) => (
-                <div key={code} className="rounded-lg bg-white border border-amber-200 px-2.5 py-1.5 text-center">
+                <div key={code} className="rounded-lg bg-[#E8F5EE]/50 px-2.5 py-2 text-center font-semibold">
                   {code}
                 </div>
               ))}
@@ -468,15 +468,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyInitialCodes()}
-                className="flex-1 min-h-[42px] rounded-xl bg-amber-900 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-amber-950"
+                className="flex-1 min-h-[42px] rounded-xl border border-[#E5E7EB] text-[#111827] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-gray-50"
               >
-                {copiedInitCodes ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copiedInitCodes ? <Check className="w-4 h-4 text-[#0D6E3E]" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedInitCodes ? 'Copied All Codes' : 'Copy All Codes'}</span>
               </button>
               <button
                 type="button"
                 onClick={dismissInitialAdminRecoveryCodes}
-                className="min-h-[42px] px-4 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold hover:bg-[#15663C]"
+                className="min-h-[42px] px-4 rounded-xl bg-[#0D6E3E] text-white text-xs font-bold hover:bg-[#0A5A32]"
               >
                 I Saved Them
               </button>
@@ -488,37 +488,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* Graceful 401 Re-Login Modal (preserves unsaved form data without unmounting AdminPanel) */}
       {adminReloginRequired && (
         <div
-          className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/55 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Session Expired — Re-authenticate"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base font-extrabold text-gray-900">Session Expired</h2>
-                <p className="text-xs text-gray-600 mt-0.5">
+                <h2 className="text-base font-extrabold text-[#111827]">Session Expired</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
                   Re-enter your admin password to continue. Your open forms and unsaved edits are preserved underneath.
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleAdminReloginSubmit} className="space-y-3">
+            <form onSubmit={handleAdminReloginSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Admin Username</label>
+                <label className="flat-label">Admin Username</label>
                 <input
                   type="text"
                   readOnly
                   value={user?.username || ''}
-                  className="w-full min-h-[42px] rounded-xl border border-gray-200 bg-gray-100 px-3 text-sm text-gray-700"
+                  className="flat-input text-gray-500"
                 />
               </div>
               <div>
-                <label htmlFor="admin-relogin-pw" className="block text-xs font-semibold text-gray-600 mb-1">
-                  Password
+                <label htmlFor="admin-relogin-pw" className="flat-label">
+                  Password *
                 </label>
                 <input
                   id="admin-relogin-pw"
@@ -528,7 +528,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   value={reloginPassword}
                   onChange={(e) => setReloginPassword(e.target.value)}
                   placeholder="Enter admin password"
-                  className="w-full min-h-[42px] rounded-xl border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                  className="flat-input"
                 />
               </div>
 
@@ -539,7 +539,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               />
 
               {reloginError && (
-                <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
+                <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#C62828] font-medium">
                   {reloginError}
                 </div>
               )}
@@ -548,14 +548,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="submit"
                   disabled={reloginBusy}
-                  className="flex-1 min-h-[44px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs font-bold disabled:opacity-60"
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold disabled:opacity-60"
                 >
                   {reloginBusy ? 'Signing in...' : 'Unlock & Continue'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="min-h-[44px] px-3 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+                  className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-50"
                 >
                   Sign Out
                 </button>

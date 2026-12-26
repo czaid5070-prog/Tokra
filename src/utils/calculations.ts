@@ -6,6 +6,7 @@ import type {
   CapitalRepayment,
   CapitalTransaction,
   CartItem,
+  CategorySalesRow,
   DailySummary,
   DeliverySlot,
   Expense,
@@ -1648,6 +1649,72 @@ export function calculateStaffEarnedSummary(input: {
     salaryAlreadyPaid,
     netPayable,
   };
+}
+
+const LEAFY_GREEN_PATTERN =
+  /\b(palak|spinach|dhania|dhaniya|coriander|podina|pudina|mint|methi|fenugreek|saag|sarson|salad|lettuce|kale|greens?|leaf|leaves|celery|parsley|chives|spring onion|hara pyaz|sabz)\b/i;
+
+/**
+ * Splits order line items into Everyday Vegetables, Fresh Fruits, and Leafy Greens
+ * for the Sales & Profit "Sales by Category" breakdown.
+ */
+export function computeCategorySalesBreakdown(input: {
+  orderItemLists: ReadonlyArray<
+    ReadonlyArray<{
+      productId?: string;
+      nameEn?: string;
+      unit?: string;
+      lineTotal: number;
+    }>
+  >;
+  products: ReadonlyArray<{
+    id: string;
+    nameEn: string;
+    category: string;
+    unit?: string;
+  }>;
+}): CategorySalesRow[] {
+  const byId = new Map<string, { category: string; unit?: string; nameEn: string }>();
+  const byName = new Map<string, { category: string; unit?: string; nameEn: string }>();
+  for (const p of input.products) {
+    if (p.id) byId.set(p.id, { category: p.category, unit: p.unit, nameEn: p.nameEn });
+    const norm = String(p.nameEn || '').trim().toLowerCase();
+    if (norm) byName.set(norm, { category: p.category, unit: p.unit, nameEn: p.nameEn });
+  }
+
+  let vegSales = 0;
+  let fruitSales = 0;
+  let leafySales = 0;
+
+  for (const list of input.orderItemLists) {
+    for (const item of list) {
+      const amount = Math.max(0, Math.round(Number(item.lineTotal) || 0));
+      if (amount <= 0) continue;
+      const prod =
+        (item.productId ? byId.get(item.productId) : undefined) ??
+        byName.get(String(item.nameEn || '').trim().toLowerCase());
+      const name = String(item.nameEn || prod?.nameEn || '');
+      const unit = String(item.unit || prod?.unit || '').toLowerCase();
+      const category = String(prod?.category || '').toLowerCase();
+
+      if (category === 'fruit') {
+        fruitSales += amount;
+      } else if (unit === 'bunch' || LEAFY_GREEN_PATTERN.test(name)) {
+        leafySales += amount;
+      } else {
+        vegSales += amount;
+      }
+    }
+  }
+
+  const total = vegSales + fruitSales + leafySales;
+  const pct = (val: number) => (total > 0 ? Math.round((val / total) * 1000) / 10 : 0);
+
+  return [
+    { category: 'vegetable', label: 'Everyday Vegetables', sales: vegSales, sharePercent: pct(vegSales) },
+    { category: 'fruit', label: 'Fresh Fruits', sales: fruitSales, sharePercent: pct(fruitSales) },
+    { category: 'leafy', label: 'Leafy Greens', sales: leafySales, sharePercent: pct(leafySales) },
+  ];
 }
 
 /**

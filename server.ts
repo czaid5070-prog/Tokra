@@ -252,6 +252,7 @@ async function startServer() {
     ADMIN_USERNAME: process.env.ADMIN_USERNAME,
     ADMIN_EMAIL: process.env.ADMIN_EMAIL,
     ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+    ADMIN_ALERT_EMAIL: process.env.ADMIN_ALERT_EMAIL,
     SESSION_SECRET: process.env.SESSION_SECRET,
     ADMIN_RECOVERY_SECRET: process.env.ADMIN_RECOVERY_SECRET,
     SETUP_SECRET: process.env.SETUP_SECRET,
@@ -259,6 +260,8 @@ async function startServer() {
     BREVO_API_KEY: process.env.BREVO_API_KEY,
     BREVO_FROM_EMAIL: process.env.BREVO_FROM_EMAIL,
     BREVO_FROM_NAME: process.env.BREVO_FROM_NAME,
+    DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
+    UPTIMEROBOT_API_KEY: process.env.UPTIMEROBOT_API_KEY,
     ENVIRONMENT: process.env.ENVIRONMENT,
     NODE_ENV: process.env.NODE_ENV,
   };

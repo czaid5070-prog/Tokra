@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type {
   AnalyticsChannelFilter,
+  CategorySalesRow,
   ChannelComparisonRow,
   DailySummary,
   ItemProfitRow,
@@ -48,6 +49,16 @@ function shiftDateKey(dateKey: string, deltaDays: number): string {
 
 function getMonthStart(dateKey: string): string {
   return `${dateKey.slice(0, 7)}-01`;
+}
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function formatWeekdayShort(dateKey: string): string {
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return dateKey.slice(8);
+  }
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return SHORT_WEEKDAYS[dt.getUTCDay()] ?? dateKey.slice(8);
 }
 
 export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
@@ -150,6 +161,9 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       return {
         sales: 0,
         cogs: 0,
+        deliveryExpenses: 0,
+        staffSalaries: 0,
+        operatingExpenses: 0,
         expenses: 0,
         totalOutflow: 0,
         netProfit: 0,
@@ -162,15 +176,25 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
     if (channelFilter === 'all') {
       const sales = overview.totalCombinedSales;
       const cogs = overview.mandiPurchasesTotal;
-      const expenses = overview.dailyExpensesTotal + overview.fixedStaffSalariesPaid;
+      const deliveryExpenses = overview.deliveryExpensesTotal ?? 0;
+      const staffSalaries = overview.fixedStaffSalariesPaid ?? 0;
+      const operatingExpenses =
+        overview.operatingExpensesTotal !== undefined
+          ? overview.operatingExpensesTotal
+          : Math.max(0, overview.dailyExpensesTotal - deliveryExpenses);
+      const expenses = overview.dailyExpensesTotal + staffSalaries;
       const netProfit = sales - cogs - expenses;
       const marginPercent = sales > 0 ? Math.round((netProfit / sales) * 1000) / 10 : 0;
       const reservePreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
       const allahPreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
-      const partnersPoolPreview = netProfit > 0 ? Math.max(0, netProfit - reservePreview - allahPreview) : 0;
+      const partnersPoolPreview =
+        netProfit > 0 ? Math.max(0, netProfit - reservePreview - allahPreview) : 0;
       return {
         sales,
         cogs,
+        deliveryExpenses,
+        staffSalaries,
+        operatingExpenses,
         expenses,
         totalOutflow: cogs + expenses,
         netProfit,
@@ -184,14 +208,23 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
     const sales = ch?.sales ?? 0;
     const cogs = ch?.estimatedCogs ?? 0;
     const expenses = ch?.estimatedExpenses ?? 0;
+    const totalAllExp = overview.dailyExpensesTotal + overview.fixedStaffSalariesPaid;
+    const ratio = totalAllExp > 0 ? expenses / totalAllExp : 0;
+    const deliveryExpenses = Math.round((overview.deliveryExpensesTotal ?? 0) * ratio);
+    const staffSalaries = Math.round((overview.fixedStaffSalariesPaid ?? 0) * ratio);
+    const operatingExpenses = Math.max(0, expenses - deliveryExpenses - staffSalaries);
     const netProfit = ch?.estimatedNetProfit ?? 0;
     const marginPercent = sales > 0 ? Math.round((netProfit / sales) * 1000) / 10 : 0;
     const reservePreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
     const allahPreview = netProfit > 0 ? Math.round(netProfit * 0.1) : 0;
-    const partnersPoolPreview = netProfit > 0 ? Math.max(0, netProfit - reservePreview - allahPreview) : 0;
+    const partnersPoolPreview =
+      netProfit > 0 ? Math.max(0, netProfit - reservePreview - allahPreview) : 0;
     return {
       sales,
       cogs,
+      deliveryExpenses,
+      staffSalaries,
+      operatingExpenses,
       expenses,
       totalOutflow: cogs + expenses,
       netProfit,
@@ -201,6 +234,17 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       partnersPoolPreview,
     };
   }, [overview, channelFilter, channelComparison]);
+
+  const categorySales: CategorySalesRow[] = useMemo(() => {
+    if (overview?.categorySales && overview.categorySales.length > 0) {
+      return overview.categorySales;
+    }
+    return [
+      { category: 'vegetable', label: 'Everyday Vegetables', sales: 0, sharePercent: 0 },
+      { category: 'fruit', label: 'Fresh Fruits', sales: 0, sharePercent: 0 },
+      { category: 'leafy', label: 'Leafy Greens', sales: 0, sharePercent: 0 },
+    ];
+  }, [overview]);
 
   const effectiveDaysCount = useMemo(() => {
     if (dateRange.start === dateRange.end) return 1;
@@ -452,23 +496,35 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
 
             <div className="divide-y divide-[#E5E7EB] text-sm">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-700 font-medium">Gross Sales Revenue</span>
+                <span className="text-gray-800 font-medium">Gross Sales</span>
                 <span className="font-bold text-gray-900 tabular-nums">{formatRs(pnl.sales)}</span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">− Mandi Stock Purchases (COGS)</span>
-                <span className="font-semibold text-[#C62828] tabular-nums">
+                <span className="text-gray-600">Cost of Goods Sold (COGS)</span>
+                <span className="font-semibold text-gray-800 tabular-nums">
                   −{formatRs(pnl.cogs)}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">− Operating Expenses &amp; Salaries</span>
-                <span className="font-semibold text-[#C62828] tabular-nums">
-                  −{formatRs(pnl.expenses)}
+                <span className="text-gray-600">Delivery &amp; Logistics Costs</span>
+                <span className="font-semibold text-gray-800 tabular-nums">
+                  −{formatRs(pnl.deliveryExpenses)}
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-gray-600">Staff Salaries &amp; Advances</span>
+                <span className="font-semibold text-gray-800 tabular-nums">
+                  −{formatRs(pnl.staffSalaries)}
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-gray-600">Operating &amp; Shop Expenses</span>
+                <span className="font-semibold text-gray-800 tabular-nums">
+                  −{formatRs(pnl.operatingExpenses)}
                 </span>
               </div>
               <div className="pt-3 flex items-center justify-between">
-                <span className="font-extrabold text-gray-900">= Net Business Profit</span>
+                <span className="font-extrabold text-[#0D6E3E]">Net Profit (Earnings)</span>
                 <span
                   className={`text-lg font-extrabold tabular-nums ${
                     pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
@@ -501,7 +557,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                       setChannelFilter((prev) => (prev === ch.channel ? 'all' : ch.channel))
                     }
                     className={`w-full py-3 text-left transition ${
-                      isSelected ? 'bg-[#E8F5EE]/40 -mx-2 px-2 rounded-lg' : ''
+                      isSelected ? 'border-l-2 border-[#0D6E3E] pl-2.5' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -536,15 +592,43 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
             </div>
           </section>
 
+          {/* Page 22: Sales by Category (Everyday Vegetables, Fresh Fruits, Leafy Greens) */}
+          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+              Sales by Category
+            </h3>
+            <div className="divide-y divide-[#E5E7EB] text-sm">
+              {categorySales.map((cat) => (
+                <div
+                  key={cat.category}
+                  className="py-2.5 flex items-center justify-between gap-3"
+                >
+                  <span className="text-gray-800 font-medium">
+                    {cat.label}{' '}
+                    <span className="text-gray-400 font-normal tabular-nums">
+                      ({cat.sharePercent}%)
+                    </span>
+                  </span>
+                  <span className="font-bold text-gray-900 tabular-nums">
+                    {formatRs(cat.sales)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-gray-400 pt-1">
+              P&amp;L auto-synced from Orders, Mandi purchases, expenses, and Khata Book.
+            </p>
+          </section>
+
           {/* Page 23: Minimalist Flat 7-Day Vertical Bar Chart */}
           {trendDays.length > 0 && (
             <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Daily Profit Trend ({trendDays.length}d)
+                  Daily Profit Trend ({trendDays.length} Days)
                 </h3>
                 <span className="text-xs font-bold text-[#0D6E3E] tabular-nums">
-                  Avg {formatRs(dailyAvgProfit)}/day
+                  Avg: {formatRs(dailyAvgProfit)}/day
                 </span>
               </div>
 
@@ -574,8 +658,8 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                           style={{ height: `${d.netProfit === 0 ? 4 : pct}%` }}
                         />
                       </div>
-                      <span className="text-[10px] font-semibold text-gray-500 tabular-nums">
-                        {d.dateKey.slice(8)}
+                      <span className="text-[10px] font-semibold text-gray-500">
+                        {formatWeekdayShort(d.dateKey)}
                       </span>
                     </div>
                   );

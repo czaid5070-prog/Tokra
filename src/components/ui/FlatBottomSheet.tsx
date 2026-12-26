@@ -18,6 +18,8 @@ export interface FlatBottomSheetProps {
   saving?: boolean;
   disabled?: boolean;
   footerHint?: string;
+  helperNote?: string;
+  hideFooter?: boolean;
   children: React.ReactNode;
 }
 
@@ -37,11 +39,14 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
   saving = false,
   disabled = false,
   footerHint,
+  helperNote,
+  hideFooter = false,
   children,
 }) => {
   const isBusy = busy || saving;
-  const resolvedPrimaryLabel = primaryLabel ?? submitLabel;
+  const resolvedPrimaryLabel = hideFooter ? undefined : (primaryLabel ?? submitLabel);
   const resolvedVariant = primaryVariant ?? submitTone ?? 'green';
+  const resolvedHint = footerHint ?? helperNote;
 
   useEffect(() => {
     if (!open) return;
@@ -131,8 +136,8 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
               <span>{isBusy ? 'Saving...' : resolvedPrimaryLabel}</span>
             </button>
           </div>
-          {footerHint && (
-            <p className="text-[11px] text-center text-gray-400 leading-snug">{footerHint}</p>
+          {resolvedHint && (
+            <p className="text-[11px] text-center text-gray-400 leading-snug">{resolvedHint}</p>
           )}
         </div>
       )}

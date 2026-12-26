@@ -38,6 +38,18 @@ function buildWhatsAppCustomerUrl(phone: string, name: string): string {
   return `https://wa.me/${intl}?text=${text}`;
 }
 
+function formatRelativeOrderDate(isoOrSql?: unknown): string {
+  if (typeof isoOrSql !== 'string' || !isoOrSql) return '';
+  const normalized = isoOrSql.includes('T') ? isoOrSql : `${isoOrSql.replace(' ', 'T')}Z`;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return '';
+  const diffDays = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 30) return `${diffDays}d ago`;
+  return d.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' });
+}
+
 export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0 }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +83,14 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
 
   const kpis = useMemo(() => {
     const total = customers.length;
+    const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const newThisWeekCount = customers.filter((c) => {
+      const raw = c.lastOrderAt ?? c.updatedAt;
+      if (typeof raw !== 'string' || !raw) return false;
+      const norm = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+      const ts = new Date(norm).getTime();
+      return Number.isFinite(ts) && ts >= weekAgoMs;
+    }).length;
     const repeatCount = customers.filter((c) => c.totalOrders >= 2).length;
     const repeatPct = total > 0 ? Math.round((repeatCount / total) * 100) : 0;
     const sumOrders = customers.reduce((s, c) => s + Math.max(0, c.totalOrders), 0);
@@ -78,7 +98,16 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
     const avgOrderValue = sumOrders > 0 ? Math.round(sumSpent / sumOrders) : 0;
     const vipCount = customers.filter(isVipCustomer).length;
     const blockedCount = customers.filter((c) => c.blocked).length;
-    return { total, repeatPct, avgOrderValue, vipCount, blockedCount };
+    return {
+      total,
+      newThisWeekCount,
+      repeatCount,
+      repeatPct,
+      sumOrders,
+      avgOrderValue,
+      vipCount,
+      blockedCount,
+    };
   }, [customers]);
 
   const filtered = useMemo(() => {
@@ -160,6 +189,9 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
           <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
             {kpis.total}
           </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            +{kpis.newThisWeekCount} this week
+          </p>
         </div>
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
@@ -168,6 +200,9 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
           <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
             {kpis.repeatPct}%
           </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            {kpis.repeatCount} returning
+          </p>
         </div>
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
@@ -175,6 +210,9 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
           </p>
           <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
             {formatRs(kpis.avgOrderValue)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            {kpis.sumOrders} total orders
           </p>
         </div>
       </div>
@@ -298,11 +336,14 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                   </div>
 
                   <div className="text-right shrink-0">
-                    <p className="text-sm sm:text-base font-extrabold text-[#0D6E3E] tabular-nums">
+                    <p className="text-sm sm:text-base font-extrabold text-gray-900 tabular-nums">
                       {formatRs(c.totalSpent)}
                     </p>
                     <p className="text-[11px] text-gray-400 tabular-nums">
-                      {c.totalOrders} {c.totalOrders === 1 ? 'order' : 'orders'}
+                      {c.totalOrders} {c.totalOrders === 1 ? 'Order' : 'Orders'}
+                      {formatRelativeOrderDate(c.lastOrderAt)
+                        ? ` · ${formatRelativeOrderDate(c.lastOrderAt)}`
+                        : ''}
                     </p>
                   </div>
                 </div>
@@ -386,6 +427,10 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
         </div>
       )}
 
+      <p className="px-4 sm:px-6 pt-5 text-center text-[11px] text-gray-400 border-t border-[#E5E7EB]">
+        Customer profiles auto-sync from Tokra Buyer app &amp; WhatsApp orders.
+      </p>
+
       {/* Customer Order History Slide-Up Bottom Sheet */}
       <FlatBottomSheet
         open={Boolean(historyCustomer)}
@@ -398,6 +443,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
             : undefined
         }
         onClose={() => setHistoryCustomer(null)}
+        hideFooter
       >
         {historyLoading ? (
           <p className="py-8 text-center text-xs text-gray-400">Loading order history...</p>

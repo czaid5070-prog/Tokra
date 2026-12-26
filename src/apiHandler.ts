@@ -80,6 +80,7 @@ import {
   calculateSalesProfitOverview,
   calculateTijoriSummary,
   computeCapitalSummary,
+  computeCategorySalesBreakdown,
   computeChannelComparison,
   computeItemWiseProfit,
   computeReviewSummary,
@@ -12122,6 +12123,8 @@ export async function handleApiRequest(
           purchaseDetailRes,
           refundRows,
           tijoriSnap,
+          productsCatRes,
+          expCatRes,
         ] = await Promise.all([
           env.DB.prepare(
             `SELECT
@@ -12267,6 +12270,20 @@ export async function handleApiRequest(
             .bind(startDate, endDate)
             .all<{ date_key: string; refund_mode: string; total_refund: number }>(),
           computeTijoriSnapshot(env.DB),
+          env.DB.prepare('SELECT id, name_en, category, unit FROM products LIMIT 500').all<{
+            id: string;
+            name_en: string;
+            category: string;
+            unit: string;
+          }>(),
+          env.DB.prepare(
+            `SELECT category, COALESCE(SUM(amount), 0) AS total_amount
+             FROM expenses
+             WHERE date_key >= ? AND date_key <= ?
+             GROUP BY category`
+          )
+            .bind(startDate, endDate)
+            .all<{ category: string; total_amount: number }>(),
         ]);
 
         const byDate = new Map<string, DailySummary>();
@@ -12572,6 +12589,27 @@ export async function handleApiRequest(
           totalOperatingExpenses: dailyExpensesTotal + fixedStaffSalariesPaid,
         });
 
+        const categorySales = computeCategorySalesBreakdown({
+          orderItemLists: parsedOrderItemLists,
+          products: (productsCatRes.results ?? []).map((p) => ({
+            id: String(p.id || ''),
+            nameEn: String(p.name_en || ''),
+            category: String(p.category || 'vegetable'),
+            unit: String(p.unit || 'kg'),
+          })),
+        });
+        let deliveryExpensesTotal = 0;
+        let operatingExpensesTotal = 0;
+        for (const r of expCatRes.results ?? []) {
+          const cat = String(r.category || '').toLowerCase();
+          const amt = Math.round(Number(r.total_amount || 0));
+          if (cat === 'fuel' || cat === 'transport' || cat === 'mazdoori') {
+            deliveryExpensesTotal += amt;
+          } else {
+            operatingExpensesTotal += amt;
+          }
+        }
+
         const days = Array.from(byDate.values())
           .map((d) => {
             const grossProfit = d.totalSales - d.totalMandiPurchases;
@@ -12585,12 +12623,15 @@ export async function handleApiRequest(
           pendingSupplierUdhaar,
           overview: {
             ...overview,
+            deliveryExpensesTotal,
+            operatingExpensesTotal,
             onlinePaidBank,
             cashFlowBankBalance: liveWallet.cashFlowBankBalance,
             totalBankBalance: liveWallet.totalBankBalance,
             liveWallet,
             channelComparison,
             itemWiseProfit,
+            categorySales,
           },
         });
       }

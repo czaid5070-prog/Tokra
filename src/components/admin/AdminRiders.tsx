@@ -3,9 +3,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
+  Clock,
+  ExternalLink,
   Eye,
   EyeOff,
   MapPin,
+  Navigation,
+  Package,
   Pencil,
   Phone,
   Plus,
@@ -27,6 +31,7 @@ import {
   updateRiderAccount,
 } from '../../lib/apiService';
 import type { Order, Rider, RiderCashSettlement } from '../../types';
+import { buildGoogleMapsUrl, getTodayDateKey, splitHouseAndLandmark } from '../../utils/calculations';
 import { compressImageFile } from '../../utils/imageCompress';
 import { formatRs, formatShortDate } from '../../utils/labels';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
@@ -40,14 +45,14 @@ interface AdminRidersProps {
 }
 
 const USERNAME_REGEX = /^[a-z0-9_.-]{3,50}$/;
-const VEHICLE_TYPES = ['Motorcycle / Bike', 'Loader Rickshaw', 'Van / Car'];
+const VEHICLE_TYPES = ['Motorcycle (Bike)', 'Loader Rickshaw', 'Bicycle / E-Bike'];
 const DELIVERY_ZONES = [
+  'Arifwala Central',
+  'Scheme No. 2',
+  'Mandi Road / Bypass',
   'All Arifwala',
-  'Central Town',
-  'Railway Road',
-  'Bypass & Colonies',
-  'Chak Areas',
 ];
+const RECEIVED_BY_OPTIONS = ['Admin (You)', 'Cashier / Store Manager'];
 
 type RiderFilterTab = 'all' | 'active' | 'cash_holding';
 
@@ -86,9 +91,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showCreatePwd, setShowCreatePwd] = useState(false);
-  const [vehicleType, setVehicleType] = useState('Motorcycle / Bike');
+  const [vehicleType, setVehicleType] = useState('Motorcycle (Bike)');
   const [vehiclePlate, setVehiclePlate] = useState('');
-  const [zone, setZone] = useState('All Arifwala');
+  const [zone, setZone] = useState('Arifwala Central');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [cnicPhoto, setCnicPhoto] = useState('');
   const [licensePhoto, setLicensePhoto] = useState('');
@@ -101,19 +106,22 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
   const [editCnic, setEditCnic] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editPassword, setEditPassword] = useState('');
-  const [editVehicleType, setEditVehicleType] = useState('Motorcycle / Bike');
+  const [editVehicleType, setEditVehicleType] = useState('Motorcycle (Bike)');
   const [editVehiclePlate, setEditVehiclePlate] = useState('');
-  const [editZone, setEditZone] = useState('All Arifwala');
+  const [editZone, setEditZone] = useState('Arifwala Central');
   const [editEmergencyContact, setEditEmergencyContact] = useState('');
   const [showEditPwd, setShowEditPwd] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Track Live Bottom Sheet (Page 24)
+  const [trackRider, setTrackRider] = useState<Rider | null>(null);
 
   // Collect Cash Bottom Sheet (Page 26)
   const [collectRider, setCollectRider] = useState<Rider | null>(null);
   const [collectMode, setCollectMode] = useState<'full' | 'partial'>('full');
   const [collectAmount, setCollectAmount] = useState('');
   const [collectReceivedIn, setCollectReceivedIn] = useState<'cash' | 'bank'>('cash');
-  const [collectReceivedBy, setCollectReceivedBy] = useState('Admin');
+  const [collectReceivedBy, setCollectReceivedBy] = useState('Admin (You)');
   const [collectNote, setCollectNote] = useState('');
   const [collectingCash, setCollectingCash] = useState(false);
 
@@ -149,17 +157,50 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
     void loadSettlements();
   }, [loadSettlements, riders.length, refreshNonce]);
 
-  const transitCountByRider = useMemo(() => {
-    const map: Record<string, number> = {};
+  const todayKey = useMemo(() => getTodayDateKey(), []);
+
+  const transitOrdersByRider = useMemo(() => {
+    const map: Record<string, Order[]> = {};
     for (const o of orders) {
       if (o.riderId && (o.status === 'pending' || o.status === 'confirmed')) {
-        map[o.riderId] = (map[o.riderId] || 0) + 1;
+        if (!map[o.riderId]) map[o.riderId] = [];
+        map[o.riderId].push(o);
       }
     }
     return map;
   }, [orders]);
 
+  const transitCountByRider = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const [uid, list] of Object.entries(transitOrdersByRider)) {
+      map[uid] = list.length;
+    }
+    return map;
+  }, [transitOrdersByRider]);
+
+  const deliveredTodayByRider = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const o of orders) {
+      if (o.status === 'delivered' && o.riderId && (o.dateKey === todayKey || o.deliveryDate === todayKey)) {
+        map[o.riderId] = (map[o.riderId] || 0) + 1;
+      }
+    }
+    return map;
+  }, [orders, todayKey]);
+
+  const deliveredTodayTotal = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'delivered' && (o.dateKey === todayKey || o.deliveryDate === todayKey)
+      ).length,
+    [orders, todayKey]
+  );
+
   const activeRidersCount = useMemo(() => riders.filter((r) => r.active).length, [riders]);
+  const cashHoldingRidersCount = useMemo(
+    () => riders.filter((r) => (unsettledByRider[r.uid]?.unsettledCashTotal || 0) > 0).length,
+    [riders, unsettledByRider]
+  );
   const totalOrdersInTransit = useMemo(
     () => Object.values(transitCountByRider).reduce((s, n) => s + n, 0),
     [transitCountByRider]
@@ -196,7 +237,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
     setCollectMode('full');
     setCollectAmount(String(pending));
     setCollectReceivedIn('cash');
-    setCollectReceivedBy('Admin');
+    setCollectReceivedBy('Admin (You)');
     setCollectNote('');
     setErrorMsg(null);
   };
@@ -308,9 +349,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
     setEditCnic(rider.cnic || '');
     setEditUsername(rider.username || '');
     setEditPassword('');
-    setEditVehicleType(rider.vehicleType || 'Motorcycle / Bike');
+    setEditVehicleType(rider.vehicleType || 'Motorcycle (Bike)');
     setEditVehiclePlate(rider.vehiclePlate || '');
-    setEditZone(rider.zone || 'All Arifwala');
+    setEditZone(rider.zone || 'Arifwala Central');
     setEditEmergencyContact(rider.emergencyContact || '');
     setShowEditPwd(false);
   };
@@ -419,28 +460,32 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             Active Riders
           </p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
-            {activeRidersCount}
-            <span className="text-xs font-normal text-gray-400"> / {riders.length}</span>
+            {activeRidersCount} Online
+          </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            {riders.length} total registered
           </p>
         </div>
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            In Transit
+            Orders in Transit
           </p>
-          <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
-            {totalOrdersInTransit}
+          <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums">
+            {totalOrdersInTransit} Delivery
+          </p>
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
+            {deliveredTodayTotal} delivered today
           </p>
         </div>
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            COD with Riders
+            COD Cash with Riders
           </p>
-          <p
-            className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
-              totalCodWithRiders > 0 ? 'text-[#C62828]' : 'text-gray-900'
-            }`}
-          >
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
             {formatRs(totalCodWithRiders)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-[#0D6E3E] font-medium">
+            {totalCodWithRiders > 0 ? 'Pending collection' : 'All settled'}
           </p>
         </div>
       </div>
@@ -490,7 +535,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             [
               { id: 'all', label: `All (${riders.length})` },
               { id: 'active', label: `Active (${activeRidersCount})` },
-              { id: 'cash_holding', label: 'Cash Holding' },
+              { id: 'cash_holding', label: `Cash Holding (${cashHoldingRidersCount})` },
             ] as { id: RiderFilterTab; label: string }[]
           ).map((t) => (
             <button
@@ -572,19 +617,21 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   </div>
                 </div>
 
-                {/* Page 24 Flat Action Pills */}
+                {/* Page 24 Flat Action Row: Collect Cash · Assign Orders (N) · Track Live */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {codBal > 0 && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => openCollectSheet(r)}
-                      className="min-h-[34px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <Wallet className="w-3.5 h-3.5" />
-                      <span>Collect Cash</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy || codBal <= 0}
+                    onClick={() => openCollectSheet(r)}
+                    className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                      codBal > 0
+                        ? 'bg-[#0D6E3E] hover:bg-[#0A5A32] text-white'
+                        : 'border border-[#E5E7EB] text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Collect Cash</span>
+                  </button>
 
                   {onOpenOrders && (
                     <button
@@ -592,10 +639,23 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                       onClick={onOpenOrders}
                       className="min-h-[34px] px-3 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] text-[#0D6E3E] text-xs font-semibold inline-flex items-center gap-1"
                     >
-                      <MapPin className="w-3.5 h-3.5" />
-                      <span>Assign Orders</span>
+                      <Package className="w-3.5 h-3.5" />
+                      <span>{transit > 0 ? `Assign Orders (${transit})` : 'Assign Orders'}</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setTrackRider(r)}
+                    className={`min-h-[34px] px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1 transition ${
+                      r.active
+                        ? 'border-[#E5E7EB] hover:border-blue-500 text-blue-700'
+                        : 'border-[#E5E7EB] text-gray-400'
+                    }`}
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>Track Live</span>
+                  </button>
 
                   {r.phone && (
                     <a
@@ -1069,123 +1129,296 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
         </div>
       </FlatBottomSheet>
 
-      {/* Page 26: Collect Cash from Rider Flat Bottom Sheet */}
+      {/* Page 24: Track Live Rider & Active Deliveries Sheet */}
       <FlatBottomSheet
-        open={Boolean(collectRider)}
-        title="Collect Cash from Rider"
+        open={Boolean(trackRider)}
+        title={trackRider ? `Track Live · ${trackRider.name}` : 'Track Live'}
         subtitle={
-          collectRider
-            ? `${collectRider.name} · Pending COD: ${formatRs(collectPendingTotal)}`
+          trackRider
+            ? `${trackRider.active ? 'Online' : 'Offline / Off Duty'} · ${
+                trackRider.zone || 'Arifwala'
+              }${trackRider.vehiclePlate ? ` · ${trackRider.vehiclePlate}` : ''}`
             : undefined
         }
-        onClose={() => setCollectRider(null)}
-        onSubmit={handleConfirmCollectCash}
-        submitLabel="✓ Collect & Confirm Cash"
-        saving={collectingCash}
+        onClose={() => setTrackRider(null)}
+        hideFooter
       >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setCollectMode('full');
-                setCollectAmount(String(collectPendingTotal));
-              }}
-              className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                collectMode === 'full'
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                  : 'border border-[#E5E7EB] text-gray-600'
-              }`}
-            >
-              Collect Full Amount
-            </button>
-            <button
-              type="button"
-              onClick={() => setCollectMode('partial')}
-              className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                collectMode === 'partial'
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                  : 'border border-[#E5E7EB] text-gray-600'
-              }`}
-            >
-              Collect Partial Amount
-            </button>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              Amount Collected (Rs) *
-            </label>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={Math.max(1, collectPendingTotal)}
-              disabled={collectMode === 'full'}
-              value={collectMode === 'full' ? String(collectPendingTotal) : collectAmount}
-              onChange={(e) => setCollectAmount(e.target.value)}
-              className="flat-input text-2xl font-extrabold tabular-nums disabled:text-[#0D6E3E]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-              Received In
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setCollectReceivedIn('cash')}
-                className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                  collectReceivedIn === 'cash'
-                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                    : 'border border-[#E5E7EB] text-gray-600'
-                }`}
-              >
-                Cash Galla
-              </button>
-              <button
-                type="button"
-                onClick={() => setCollectReceivedIn('bank')}
-                className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                  collectReceivedIn === 'bank'
-                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                    : 'border border-[#E5E7EB] text-gray-600'
-                }`}
-              >
-                Business Bank Account
-              </button>
+        {trackRider && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB] text-xs">
+              <div>
+                <p className="font-bold text-gray-900">
+                  {trackRider.vehicleType || 'Delivery Rider'}
+                </p>
+                <p className="text-gray-500 tabular-nums">{trackRider.phone}</p>
+              </div>
+              {trackRider.phone && (
+                <a
+                  href={`tel:${trackRider.phone.replace(/[^\d+]/g, '')}`}
+                  className="min-h-[34px] px-3.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] font-bold inline-flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Call Rider</span>
+                </a>
+              )}
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Received By
-              </label>
-              <input
-                type="text"
-                value={collectReceivedBy}
-                onChange={(e) => setCollectReceivedBy(e.target.value)}
-                placeholder="Admin"
-                className="flat-input"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Remarks (Optional)
-              </label>
-              <input
-                type="text"
-                value={collectNote}
-                onChange={(e) => setCollectNote(e.target.value)}
-                placeholder="Shift handover note..."
-                className="flat-input"
-              />
-            </div>
+            {(transitOrdersByRider[trackRider.uid] || []).length === 0 ? (
+              <div className="py-8 text-center space-y-1.5">
+                <MapPin className="w-7 h-7 text-gray-300 mx-auto" />
+                <p className="text-sm font-bold text-gray-900">No active deliveries in transit</p>
+                <p className="text-xs text-gray-500">
+                  GPS drop-off pins appear here when orders are assigned to {trackRider.name}.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E5E7EB]">
+                {(transitOrdersByRider[trackRider.uid] || []).map((ord) => {
+                  const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
+                  const mapUrl =
+                    ord.lat != null && ord.lng != null
+                      ? buildGoogleMapsUrl(ord.lat, ord.lng)
+                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          `${houseAddress || 'Arifwala'}, Arifwala, Pakistan`
+                        )}`;
+                  return (
+                    <div key={ord.id} className="py-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-extrabold text-gray-900">
+                          #{ord.orderNumber}
+                        </span>
+                        <span className="font-extrabold text-[#0D6E3E] tabular-nums">
+                          {formatRs(ord.total)}
+                        </span>
+                      </div>
+                      <p className="font-semibold text-gray-800">
+                        {ord.customerName} · <span className="tabular-nums">{ord.customerPhone}</span>
+                      </p>
+                      <p className="text-gray-500">
+                        {houseAddress || 'GPS Pin Location'}
+                        {landmark ? ` (${landmark})` : ''}
+                      </p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[32px] px-3 rounded-full bg-[#0D6E3E] text-white font-bold inline-flex items-center gap-1.5"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>Open GPS Pin</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {ord.customerPhone && (
+                          <a
+                            href={`tel:${ord.customerPhone.replace(/[^\d+]/g, '')}`}
+                            className="min-h-[32px] px-3 rounded-full border border-[#E5E7EB] text-gray-700 font-semibold inline-flex items-center gap-1"
+                          >
+                            <Phone className="w-3 h-3 text-[#0D6E3E]" />
+                            <span>Call Buyer</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
+        )}
       </FlatBottomSheet>
+
+      {/* Page 26: Collect Cash from Rider Flat Bottom Sheet */}
+      {(() => {
+        const parsedCollectAmt =
+          collectMode === 'full'
+            ? collectPendingTotal
+            : Math.max(0, Math.round(Number(collectAmount) || 0));
+        const remainingAfterCollect = Math.max(0, collectPendingTotal - parsedCollectAmt);
+        const nowLabel = new Date().toLocaleString('en-PK', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        });
+        const deliveredCountForCollect = collectRider
+          ? deliveredTodayByRider[collectRider.uid] || unsettledByRider[collectRider.uid]?.orderCount || 0
+          : 0;
+
+        return (
+          <FlatBottomSheet
+            open={Boolean(collectRider)}
+            title="Collect Cash from Rider"
+            onClose={() => setCollectRider(null)}
+            onSubmit={handleConfirmCollectCash}
+            submitLabel={`✓ Collect & Confirm Cash (${formatRs(parsedCollectAmt)})`}
+            saving={collectingCash}
+            helperNote="Transaction will be instantly recorded in Khata Book Daily activity."
+          >
+            <div className="space-y-4">
+              {/* Rider Details Hairline Summary (Page 26) */}
+              {collectRider && (
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Rider Details
+                    </p>
+                    <p className="text-sm font-extrabold text-gray-900 mt-0.5 truncate">
+                      {collectRider.name}
+                    </p>
+                    <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                      {collectRider.active ? 'Active' : 'Offline'} · {collectRider.phone} ·{' '}
+                      {deliveredCountForCollect} Orders Delivered today
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-sm font-extrabold text-[#0D6E3E] tabular-nums">
+                      {formatRs(collectPendingTotal)} Pending COD
+                    </p>
+                    <p className="text-[10px] text-gray-400">Total cash with rider</p>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                  Collection Type *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectMode('full');
+                      setCollectAmount(String(collectPendingTotal));
+                    }}
+                    className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
+                      collectMode === 'full'
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {collectMode === 'full' ? '✓ ' : ''}Collect Full Amount ({formatRs(collectPendingTotal)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollectMode('partial')}
+                    className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
+                      collectMode === 'partial'
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {collectMode === 'partial' ? '✓ ' : ''}Collect Partial Amount
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Amount Collected (Rs) *
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={Math.max(1, collectPendingTotal)}
+                  disabled={collectMode === 'full'}
+                  value={collectMode === 'full' ? String(collectPendingTotal) : collectAmount}
+                  onChange={(e) => setCollectAmount(e.target.value)}
+                  className="flat-input text-2xl font-extrabold tabular-nums disabled:text-[#0D6E3E]"
+                />
+                <p className="text-[11px] font-semibold text-[#0D6E3E] mt-1 tabular-nums">
+                  Rider pending COD balance will reset to {formatRs(remainingAfterCollect)}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                  Received In *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCollectReceivedIn('cash')}
+                    className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
+                      collectReceivedIn === 'cash'
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {collectReceivedIn === 'cash' ? '✓ ' : ''}Cash Galla (Physical Cash)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollectReceivedIn('bank')}
+                    className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
+                      collectReceivedIn === 'bank'
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                        : 'border border-[#E5E7EB] text-gray-600'
+                    }`}
+                  >
+                    {collectReceivedIn === 'bank' ? '✓ ' : ''}Business Bank Account
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                  Received By *
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {RECEIVED_BY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setCollectReceivedBy(opt)}
+                      className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition ${
+                        collectReceivedBy === opt
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                          : 'border border-[#E5E7EB] text-gray-600'
+                      }`}
+                    >
+                      {collectReceivedBy === opt ? '✓ ' : ''}
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Collection Date &amp; Time *
+                </label>
+                <div className="flat-input flex items-center gap-2 text-xs font-semibold text-gray-800 tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span>Today · {nowLabel}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Remarks / Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={collectNote}
+                  onChange={(e) => setCollectNote(e.target.value)}
+                  placeholder="e.g. Full COD collected for delivered orders today"
+                  className="flat-input"
+                />
+              </div>
+
+              <p className="text-[11px] text-gray-500 pt-1">
+                Collected cash will be added directly to Daily{' '}
+                {collectReceivedIn === 'bank' ? 'Business Bank Account' : 'Cash In Hand (Galla)'}{' '}
+                and reflected in Khata Book.
+              </p>
+            </div>
+          </FlatBottomSheet>
+        );
+      })()}
     </div>
   );
 };

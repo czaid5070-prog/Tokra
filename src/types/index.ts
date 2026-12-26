@@ -522,6 +522,13 @@ export interface PartnerShareSplit {
   remainingPayable: number;
 }
 
+export interface CategorySalesRow {
+  category: 'vegetable' | 'fruit' | 'leafy';
+  label: string;
+  sales: number;
+  sharePercent: number;
+}
+
 export interface SalesProfitOverview {
   onlineOrdersCount: number;
   onlineOrdersTotal: number;
@@ -539,6 +546,8 @@ export interface SalesProfitOverview {
   supplierPaymentsPaid: number;
   supplierRemainingUdhaar: number;
   dailyExpensesTotal: number;
+  deliveryExpensesTotal?: number;
+  operatingExpensesTotal?: number;
   fixedStaffSalariesPaid: number;
   totalOperatingExpenses: number;
   grossProfit: number;
@@ -565,6 +574,7 @@ export interface SalesProfitOverview {
   liveWallet?: LiveWalletSnapshot;
   channelComparison?: ChannelComparisonRow[];
   itemWiseProfit?: ItemProfitRow[];
+  categorySales?: CategorySalesRow[];
 }
 
 export interface DailySummary {

@@ -2,10 +2,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   CornerDownRight,
   MessageSquare,
   Phone,
+  RotateCcw,
   Search,
   Send,
   Sparkles,
@@ -13,13 +15,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  createRefund,
   deleteAdminReview,
   fetchAdminReviews,
   replyToAdminReview,
   toggleAdminReviewFeatured,
 } from '../../lib/apiService';
-import type { AdminReview } from '../../types';
-import { computeReviewSummary } from '../../utils/calculations';
+import type { AdminReview, RefundMode } from '../../types';
+import { computeReviewSummary, formatRs } from '../../utils/calculations';
+import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
 interface AdminReviewsProps {
   refreshNonce?: number;
@@ -69,6 +73,14 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Page 27: Issue Refund / Credit Bottom Sheet (wired to POST /api/admin/refunds)
+  const [refundReview, setRefundReview] = useState<AdminReview | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundMode, setRefundMode] = useState<RefundMode>('cash');
+  const [refundOrderNo, setRefundOrderNo] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [savingRefund, setSavingRefund] = useState(false);
+
   const loadReviews = useCallback(async () => {
     setErrorMsg('');
     try {
@@ -90,6 +102,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
     () => reviews.filter((r) => !r.adminReply.trim()).length,
     [reviews]
   );
+  const fiveStarCount = useMemo(() => reviews.filter((r) => r.rating === 5).length, [reviews]);
+  const fourStarCount = useMemo(() => reviews.filter((r) => r.rating === 4).length, [reviews]);
   const criticalCount = useMemo(
     () => reviews.filter((r) => r.rating <= 3).length,
     [reviews]
@@ -183,6 +197,51 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
     }
   };
 
+  const openRefundSheet = (rev: AdminReview) => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setRefundReview(rev);
+    setRefundAmount('');
+    setRefundMode('cash');
+    setRefundOrderNo('');
+    setRefundReason(`Quality refund / credit for ${rev.rating}★ review`);
+  };
+
+  const handleSubmitRefund = async () => {
+    if (!refundReview) return;
+    const amount = Math.round(Number(refundAmount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setErrorMsg('Please enter a valid refund / credit amount in Rs.');
+      return;
+    }
+    setSavingRefund(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      await createRefund({
+        customerName: refundReview.customerName,
+        customerPhone: refundReview.phone || undefined,
+        orderNumber: refundOrderNo.trim() || undefined,
+        amount,
+        refundMode,
+        reason: refundReason.trim() || 'Quality guarantee refund',
+      });
+      setRefundReview(null);
+      setRefundAmount('');
+      setRefundOrderNo('');
+      setRefundReason('');
+      setSuccessMsg(
+        `Issued ${formatRs(amount)} ${
+          refundMode === 'customer_credit' ? 'credit' : 'refund'
+        } to ${refundReview.customerName} and logged in Khata Book.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to issue refund / credit.');
+    } finally {
+      setSavingRefund(false);
+    }
+  };
+
   return (
     <div className="bg-white pb-12">
       {/* Header */}
@@ -214,24 +273,28 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
             Rating Split
           </p>
-          <p className="mt-1 text-lg sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
-            {positiveSplitPct}%
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+            {positiveSplitPct}% Positive
           </p>
-          <p className="text-[10px] text-gray-400">4–5★ positive</p>
+          <p className="text-[10px] text-gray-400 tabular-nums">
+            5★: {fiveStarCount} · 4★: {fourStarCount} · 1-3★: {criticalCount}
+          </p>
         </div>
 
         <div className="px-3 sm:px-5 py-4">
           <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Unreplied
+            Unreplied Reviews
           </p>
           <p
-            className={`mt-1 text-lg sm:text-xl font-extrabold tabular-nums ${
-              unansweredCount > 0 ? 'text-amber-700' : 'text-gray-900'
+            className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+              unansweredCount > 0 ? 'text-[#C62828]' : 'text-gray-900'
             }`}
           >
-            {unansweredCount}
+            {unansweredCount} Pending
           </p>
-          <p className="text-[10px] text-gray-400">need reply</p>
+          <p className="text-[10px] text-gray-400">
+            {unansweredCount > 0 ? 'Requires admin reply' : 'All caught up'}
+          </p>
         </div>
       </div>
 
@@ -351,9 +414,17 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                     )}
                   </div>
 
-                  <time className="text-xs text-gray-400 tabular-nums shrink-0">
-                    {formatReviewDate(rev.createdAt)}
-                  </time>
+                  <div className="text-right shrink-0 space-y-1">
+                    {rev.rating <= 3 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[10px] font-bold">
+                        <AlertTriangle className="w-2.5 h-2.5" />
+                        Critical
+                      </span>
+                    )}
+                    <time className="block text-xs text-gray-400 tabular-nums">
+                      {formatReviewDate(rev.createdAt)}
+                    </time>
+                  </div>
                 </div>
 
                 {/* Review Comment */}
@@ -452,6 +523,20 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       <span>{rev.featured ? 'Featured' : 'Feature Review'}</span>
                     </button>
 
+                    <button
+                      type="button"
+                      data-testid={`issue-refund-btn-${rev.id}`}
+                      onClick={() => openRefundSheet(rev)}
+                      className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                        rev.rating <= 3
+                          ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'border border-[#E5E7EB] text-gray-600 hover:border-amber-500 hover:text-amber-800'
+                      }`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Issue Refund / Credit</span>
+                    </button>
+
                     {rev.phone && (
                       <a
                         href={`tel:${rev.phone.replace(/[^\d+]/g, '')}`}
@@ -502,6 +587,95 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           })}
         </div>
       )}
+
+      {/* Page 27: Issue Refund / Credit Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(refundReview)}
+        title="Issue Refund / Credit"
+        subtitle={
+          refundReview
+            ? `${refundReview.customerName}${refundReview.phone ? ` · ${refundReview.phone}` : ''}`
+            : undefined
+        }
+        onClose={() => setRefundReview(null)}
+        onSubmit={handleSubmitRefund}
+        submitLabel="Confirm Refund / Credit"
+        saving={savingRefund}
+        helperNote="Refund is automatically logged in Khata Book daily activity."
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Refund / Credit Amount (Rs) *
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              placeholder="e.g. 250"
+              value={refundAmount}
+              onChange={(e) => setRefundAmount(e.target.value)}
+              className="flat-input text-xl font-extrabold tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              Refund Method *
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'cash', label: 'Cash Galla' },
+                  { id: 'bank', label: 'Bank / Easypaisa' },
+                  { id: 'customer_credit', label: 'Customer Credit (Udhaar)' },
+                ] as { id: RefundMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setRefundMode(m.id)}
+                  className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition ${
+                    refundMode === m.id
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                      : 'border border-[#E5E7EB] text-gray-600'
+                  }`}
+                >
+                  {refundMode === m.id ? '✓ ' : ''}
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Order Number (Optional)
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. TK-1225-0014"
+              value={refundOrderNo}
+              onChange={(e) => setRefundOrderNo(e.target.value)}
+              className="flat-input font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              Reason / Quality Note
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. Overripe fruit replacement credit"
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              className="flat-input"
+            />
+          </div>
+        </div>
+      </FlatBottomSheet>
     </div>
   );
 };

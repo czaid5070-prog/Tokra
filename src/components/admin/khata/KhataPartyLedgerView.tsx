@@ -51,6 +51,7 @@ export type SelectedParty = SelectedCustomerParty | SelectedSupplierParty;
 
 interface KhataPartyLedgerViewProps {
   party: SelectedParty;
+  initialDrawerSide?: 'gave' | 'got' | null;
   onBack: () => void;
   onSaved: () => Promise<void>;
 }
@@ -62,10 +63,11 @@ const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
 
 export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   party,
+  initialDrawerSide = null,
   onBack,
   onSaved,
 }) => {
-  const [drawerSide, setDrawerSide] = useState<'gave' | 'got' | null>(null);
+  const [drawerSide, setDrawerSide] = useState<'gave' | 'got' | null>(initialDrawerSide);
   const [amount, setAmount] = useState('');
   const [paidNow, setPaidNow] = useState('');
   const [itemName, setItemName] = useState('');

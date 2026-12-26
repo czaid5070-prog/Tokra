@@ -27,6 +27,7 @@ import {
   calculateTijoriSummary,
   calculateTodayHisabKitab,
   computeCapitalSummary,
+  computeCategorySalesBreakdown,
   computeChannelComparison,
   computeItemWiseProfit,
   computeReviewSummary,
@@ -1160,6 +1161,30 @@ test('shouldShowMarginPercent hides extreme negative margins on 1-day or low-rev
   assert.equal(shouldShowMarginPercent(0, 0, 7), false);
   assert.equal(shouldShowMarginPercent(500, 120, 1), true);
   assert.equal(shouldShowMarginPercent(10000, -1000, 7), true);
+});
+
+test('computeCategorySalesBreakdown categorizes Everyday Vegetables, Fresh Fruits, and Leafy Greens accurately', () => {
+  const rows = computeCategorySalesBreakdown({
+    orderItemLists: [
+      [
+        { productId: 'p1', nameEn: 'Aloo (Potatoes)', unit: 'kg', lineTotal: 500 },
+        { productId: 'p2', nameEn: 'Red Apples', unit: 'kg', lineTotal: 300 },
+        { productId: 'p3', nameEn: 'Fresh Desi Palak', unit: 'bunch', lineTotal: 200 },
+      ],
+    ],
+    products: [
+      { id: 'p1', nameEn: 'Aloo (Potatoes)', category: 'vegetable', unit: 'kg' },
+      { id: 'p2', nameEn: 'Red Apples', category: 'fruit', unit: 'kg' },
+      { id: 'p3', nameEn: 'Fresh Desi Palak', category: 'vegetable', unit: 'bunch' },
+    ],
+  });
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[0], { category: 'vegetable', label: 'Everyday Vegetables', sales: 500, sharePercent: 50 });
+  assert.deepEqual(rows[1], { category: 'fruit', label: 'Fresh Fruits', sales: 300, sharePercent: 30 });
+  assert.deepEqual(rows[2], { category: 'leafy', label: 'Leafy Greens', sales: 200, sharePercent: 20 });
+
+  const empty = computeCategorySalesBreakdown({ orderItemLists: [], products: [] });
+  assert.equal(empty.every((r) => r.sales === 0 && r.sharePercent === 0), true);
 });
 
 

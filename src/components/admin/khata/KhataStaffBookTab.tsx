@@ -1,7 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Banknote, Calendar, Pencil, Plus, Trash2, UserPlus, Wallet, X } from 'lucide-react';
+import {
+  Banknote,
+  Calendar,
+  Check,
+  FileText,
+  Pencil,
+  Plus,
+  Trash2,
+  Wallet,
+  X,
+} from 'lucide-react';
 import type {
   EquityPayout,
+  PartnerAccountSummary,
   PaymentChannel,
   PeshgiAdvance,
   StaffAttendance,
@@ -14,6 +25,8 @@ import { calculateStaffEarnedSummary, getTodayDateKey } from '../../../utils/cal
 import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
 import {
   addPeshgiAdvance,
+  createCapitalTransaction,
+  createPartnerWithdrawal,
   deletePeshgiAdvance,
   deleteStaffPartner,
   payStaffSalaryWithPeshgi,
@@ -37,7 +50,7 @@ const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
   { value: 'bank', label: 'Bank' },
 ];
 
-type TeamSubTab = 'staff' | 'partners';
+type TeamSubTab = 'overview' | 'attendance' | 'qarz';
 
 export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   staffMembers,
@@ -48,19 +61,24 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   onRefresh,
 }) => {
   const today = getTodayDateKey();
-  const [subTab, setSubTab] = useState<TeamSubTab>('staff');
+  const [subTab, setSubTab] = useState<TeamSubTab>('overview');
   const [attendanceDate, setAttendanceDate] = useState(today);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
-  // Add / Edit Team Member (Staff or Partner) Modal (Pages 13-14)
+  // Add / Edit Team Member / Partner Flat Bottom Sheet (Pages 13-14)
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
-  const [memberRole, setMemberRole] = useState<'staff' | 'partner'>('staff');
+  const [memberRole, setMemberRole] = useState<'partner' | 'staff'>('partner');
   const [staffName, setStaffName] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
+  const [jobDesignation, setJobDesignation] = useState('');
   const [staffCycle, setStaffCycle] = useState<StaffPayCycle>('monthly');
   const [staffSalary, setStaffSalary] = useState('');
   const [partnerSharePct, setPartnerSharePct] = useState('');
+  const [initialCapital, setInitialCapital] = useState('');
+  const [advanceLimit, setAdvanceLimit] = useState('');
+  const [joiningDate, setJoiningDate] = useState(today);
+  const [memberNotes, setMemberNotes] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
   const [staffErr, setStaffErr] = useState('');
 
@@ -71,7 +89,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [deletingPeshgiId, setDeletingPeshgiId] = useState<string | null>(null);
   const [actionToastError, setActionToastError] = useState('');
 
-  // Peshgi / Salary Modal
+  // Staff Peshgi / Salary Modal
   const [modalMode, setModalMode] = useState<'peshgi' | 'salary' | null>(null);
   const [activeMember, setActiveMember] = useState<StaffPartner | null>(null);
   const [amtInput, setAmtInput] = useState('');
@@ -81,11 +99,19 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [savingAction, setSavingAction] = useState(false);
   const [actionErr, setActionErr] = useState('');
 
+  // Partner Quick Advance / Pay Share / Ledger Sheets (Page 12 inline actions)
+  const [partnerAction, setPartnerAction] = useState<{
+    mode: 'advance' | 'pay_share';
+    account: PartnerAccountSummary;
+  } | null>(null);
+  const [partnerLedgerId, setPartnerLedgerId] = useState<string | null>(null);
+  const [staffLedgerMember, setStaffLedgerMember] = useState<StaffPartner | null>(null);
+
   const employees = useMemo(
     () => staffMembers.filter((m) => m.role === 'staff'),
     [staffMembers]
   );
-
+  const partnerAccounts = workspace?.partnerAccounts ?? [];
   const monthPrefix = attendanceDate.slice(0, 7);
 
   const staffCards = useMemo(() => {
@@ -124,7 +150,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         salaryAlreadyPaid,
       });
 
-      const lastSalary = equityPayouts.find(
+      const allMemberPayouts = equityPayouts.filter(
         (ep) =>
           ep.payoutType === 'salary' &&
           (ep.personId === member.id ||
@@ -137,19 +163,74 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         openPeshgiTotal,
         openPeshgiList,
         summary,
-        lastSalary,
+        allMemberPayouts,
       };
     });
   }, [employees, peshgiAdvances, attendanceRecords, attendanceDate, monthPrefix, equityPayouts]);
 
-  const totalOpenPeshgi = useMemo(
-    () => staffCards.reduce((s, c) => s + c.openPeshgiTotal, 0),
-    [staffCards]
+  // Page 12 Top 3-Col KPI numbers
+  const totalPartnerWeeklyEarned = useMemo(
+    () => partnerAccounts.reduce((s, a) => s + Math.max(0, Math.round(a.weeklyProfitShare)), 0),
+    [partnerAccounts]
   );
-  const totalNetPayable = useMemo(
-    () => staffCards.reduce((s, c) => s + Math.max(0, c.summary.netPayable), 0),
-    [staffCards]
+  const totalAdvancesThisWeek = useMemo(() => {
+    const partnerAdv = partnerAccounts.reduce(
+      (s, a) => s + Math.max(0, Math.round(a.withdrawalsThisWeek)),
+      0
+    );
+    const staffAdv = staffCards.reduce((s, c) => s + c.openPeshgiTotal, 0);
+    return partnerAdv + staffAdv;
+  }, [partnerAccounts, staffCards]);
+  const totalRemainingToPay = useMemo(() => {
+    const partnerRem = partnerAccounts.reduce(
+      (s, a) => s + Math.max(0, Math.round(a.netPayableThisWeek)),
+      0
+    );
+    const staffRem = staffCards.reduce((s, c) => s + Math.max(0, c.summary.netPayable), 0);
+    return partnerRem + staffRem;
+  }, [partnerAccounts, staffCards]);
+
+  const activeLedgerPartner = useMemo(
+    () => partnerAccounts.find((p) => p.personId === partnerLedgerId) ?? null,
+    [partnerAccounts, partnerLedgerId]
   );
+
+  const activeLedgerStaffCard = useMemo(
+    () => (staffLedgerMember ? staffCards.find((c) => c.member.id === staffLedgerMember.id) ?? null : null),
+    [staffCards, staffLedgerMember]
+  );
+
+  const openAddMemberSheet = (defaultRole: 'partner' | 'staff' = 'partner') => {
+    setEditingStaffId(null);
+    setMemberRole(defaultRole);
+    setStaffName('');
+    setStaffPhone('');
+    setJobDesignation('');
+    setStaffCycle('monthly');
+    setStaffSalary('');
+    setPartnerSharePct('');
+    setInitialCapital('');
+    setAdvanceLimit('');
+    setJoiningDate(today);
+    setMemberNotes('');
+    setStaffErr('');
+    setShowAddStaff(true);
+  };
+
+  const openEditStaff = (member: StaffPartner) => {
+    setEditingStaffId(member.id);
+    setMemberRole('staff');
+    setStaffName(member.personName);
+    setStaffPhone(member.phone || '');
+    setJobDesignation('');
+    setStaffCycle(member.payCycle || 'monthly');
+    setStaffSalary(String(Math.round(member.sharePercentOrSalary)));
+    setAdvanceLimit('');
+    setJoiningDate(today);
+    setMemberNotes('');
+    setStaffErr('');
+    setShowAddStaff(true);
+  };
 
   const handleMarkAttendance = async (member: StaffPartner, status: StaffAttendanceStatus) => {
     setMarkingId(`${member.id}_${status}`);
@@ -167,16 +248,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     } finally {
       setMarkingId(null);
     }
-  };
-
-  const openEditStaff = (member: StaffPartner) => {
-    setEditingStaffId(member.id);
-    setStaffName(member.personName);
-    setStaffPhone(member.phone || '');
-    setStaffCycle(member.payCycle || 'monthly');
-    setStaffSalary(String(Math.round(member.sharePercentOrSalary)));
-    setStaffErr('');
-    setShowAddStaff(true);
   };
 
   const handleDeleteStaff = async (id: string) => {
@@ -201,7 +272,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       setConfirmDeletePeshgiId(null);
       await onRefresh();
     } catch (err) {
-      setActionToastError(err instanceof Error ? err.message : 'Failed to delete peshgi advance.');
+      setActionToastError(err instanceof Error ? err.message : 'Failed to delete advance.');
     } finally {
       setDeletingPeshgiId(null);
     }
@@ -222,24 +293,40 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           setSavingStaff(false);
           return;
         }
-        await saveStaffPartner({
+        const saved = await saveStaffPartner({
           personName: staffName.trim(),
           role: 'partner',
           payType: 'profit_share',
           sharePercentOrSalary: share,
           phone: staffPhone.trim(),
         });
-        setSubTab('partners');
+        const initCap = Math.round(Number(initialCapital) || 0);
+        if (initCap > 0) {
+          await createCapitalTransaction({
+            personId: saved.member?.id || `partner_${Date.now()}`,
+            personName: staffName.trim(),
+            role: 'partner',
+            txType: 'in',
+            amount: initCap,
+            paymentMethod: 'bank',
+            dateKey: joiningDate || today,
+            note: memberNotes.trim() || 'Initial Partner Capital Invested',
+          });
+        }
       } else {
         const sal = Math.round(Number(staffSalary));
         if (!Number.isFinite(sal) || sal <= 0) {
-          setStaffErr('Enter a name and positive salary amount.');
+          setStaffErr('Enter a positive salary amount.');
           setSavingStaff(false);
           return;
         }
+        const displayName =
+          jobDesignation.trim() && !staffName.includes('/')
+            ? `${staffName.trim()} / ${jobDesignation.trim()}`
+            : staffName.trim();
         await saveStaffPartner({
           id: editingStaffId || undefined,
-          personName: staffName.trim(),
+          personName: displayName,
           role: 'staff',
           payType: 'fixed_salary',
           sharePercentOrSalary: sal,
@@ -248,10 +335,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         });
       }
       setEditingStaffId(null);
-      setStaffName('');
-      setStaffPhone('');
-      setStaffSalary('');
-      setPartnerSharePct('');
       setShowAddStaff(false);
       await onRefresh();
     } catch (err) {
@@ -262,6 +345,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   };
 
   const openActionModal = (mode: 'peshgi' | 'salary', member: StaffPartner, suggestedAmt?: number) => {
+    setPartnerAction(null);
     setModalMode(mode);
     setActiveMember(member);
     setAmtInput(suggestedAmt && suggestedAmt > 0 ? String(suggestedAmt) : '');
@@ -271,8 +355,18 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setActionErr('');
   };
 
+  const openPartnerActionSheet = (mode: 'advance' | 'pay_share', account: PartnerAccountSummary) => {
+    setModalMode(null);
+    setActiveMember(null);
+    setPartnerAction({ mode, account });
+    setAmtInput(mode === 'pay_share' && account.netPayableThisWeek > 0 ? String(Math.round(account.netPayableThisWeek)) : '');
+    setPayMode('cash');
+    setNoteInput(mode === 'pay_share' ? 'Weekly Profit Share Payout' : 'Mid-week Partner Advance');
+    setActionDate(today);
+    setActionErr('');
+  };
+
   const handleSaveAction = async () => {
-    if (!modalMode || !activeMember) return;
     const amt = Math.round(Number(amtInput));
     if (!Number.isFinite(amt) || amt <= 0) {
       setActionErr('Enter a valid positive amount.');
@@ -281,412 +375,468 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setSavingAction(true);
     setActionErr('');
     try {
-      if (modalMode === 'peshgi') {
-        await addPeshgiAdvance({
-          personId: activeMember.id,
-          personName: activeMember.personName,
-          role: 'staff',
+      if (partnerAction) {
+        await createPartnerWithdrawal({
+          personId: partnerAction.account.personId,
+          personName: partnerAction.account.personName,
+          role: partnerAction.account.role === 'owner' ? 'owner' : 'partner',
           amount: amt,
           paymentMethod: payMode,
           dateKey: actionDate,
-          note: noteInput.trim() || 'Staff Peshgi Advance',
+          note:
+            noteInput.trim() ||
+            (partnerAction.mode === 'pay_share' ? 'Profit Share Payout' : 'Partner Advance'),
         });
-      } else {
-        await payStaffSalaryWithPeshgi({
-          personId: activeMember.id,
-          personName: activeMember.personName,
-          grossSalary: amt,
-          paymentMethod: payMode,
-          dateKey: actionDate,
-          note: noteInput.trim() || 'Staff Salary',
-        });
+        setPartnerAction(null);
+      } else if (modalMode && activeMember) {
+        if (modalMode === 'peshgi') {
+          await addPeshgiAdvance({
+            personId: activeMember.id,
+            personName: activeMember.personName,
+            role: 'staff',
+            amount: amt,
+            paymentMethod: payMode,
+            dateKey: actionDate,
+            note: noteInput.trim() || 'Staff Advance',
+          });
+        } else {
+          await payStaffSalaryWithPeshgi({
+            personId: activeMember.id,
+            personName: activeMember.personName,
+            grossSalary: amt,
+            paymentMethod: payMode,
+            dateKey: actionDate,
+            note: noteInput.trim() || 'Staff Salary',
+          });
+        }
+        setModalMode(null);
+        setActiveMember(null);
       }
-      setModalMode(null);
-      setActiveMember(null);
       await onRefresh();
     } catch (err) {
-      setActionErr(err instanceof Error ? err.message : 'Failed to save.');
+      setActionErr(err instanceof Error ? err.message : 'Failed to save entry.');
     } finally {
       setSavingAction(false);
     }
   };
 
-  const recentStaffPayouts = useMemo(
-    () => equityPayouts.filter((ep) => ep.payoutType === 'salary').slice(0, 10),
-    [equityPayouts]
-  );
-
-  const partnerCount = workspace?.partnerAccounts?.length ?? 0;
+  const activeTeamCount = partnerAccounts.length + employees.length;
+  const openLoanCount = (workspace?.ownerLoans ?? []).filter((l) => l.remainingBalance > 0).length;
 
   return (
     <div className="bg-white">
-      {/* Flat 2-Way Segmented Sub-Tab Toggle: Staff & Riders | Partners & Me */}
-      <div className="px-4 sm:px-6 py-3 border-b border-gray-100">
-        <div
-          role="tablist"
-          aria-label="Team sections"
-          className="grid grid-cols-2 rounded-lg bg-gray-100 p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'staff'}
-            onClick={() => setSubTab('staff')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-bold transition ${
-              subTab === 'staff'
-                ? 'bg-white text-slate-900'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Staff &amp; Riders ({employees.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'partners'}
-            onClick={() => setSubTab('partners')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-bold transition ${
-              subTab === 'partners'
-                ? 'bg-white text-slate-900'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Partners &amp; Me ({partnerCount})
-          </button>
+      {/* Page 12: Top 3-Column KPI Strip (WEEKLY EARNED | TOTAL ADVANCE | REMAINING TO PAY) */}
+      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Weekly Earned
+          </p>
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#111827] tabular-nums">
+            {formatRs(totalPartnerWeeklyEarned)}
+          </p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Total Partner Shares</p>
+        </div>
+        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Total Advance
+          </p>
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#C62828] tabular-nums">
+            {formatRs(totalAdvancesThisWeek)}
+          </p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Given This Week</p>
+        </div>
+        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
+          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Remaining to Pay
+          </p>
+          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+            {formatRs(totalRemainingToPay)}
+          </p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Due for Settlement</p>
         </div>
       </div>
 
-      {subTab === 'partners' ? (
-        <KhataPartnersSubTab workspace={workspace} onRefresh={onRefresh} />
-      ) : (
-        <div>
-          {/* Flat 2-Column Summary Strip */}
-          <div className="grid grid-cols-2 divide-x divide-gray-100 border-b border-gray-100">
-            <div className="px-4 sm:px-6 py-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Net Payable Salary
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#DC2626] tabular-nums">
-                {formatRs(totalNetPayable)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-400">
-                {employees.length} {employees.length === 1 ? 'staff member' : 'staff members'}
-              </p>
-            </div>
+      {/* Zero-Dabba Flat Hairline Sub-Navigation (NO Gray Boxed Container) */}
+      <div
+        role="tablist"
+        aria-label="Team sections"
+        className="flex items-center gap-5 px-4 sm:px-6 border-b border-[#E5E7EB] overflow-x-auto"
+      >
+        {(
+          [
+            { id: 'overview', label: `Partners & Team (${activeTeamCount})` },
+            { id: 'attendance', label: `Attendance (${employees.length})` },
+            { id: 'qarz', label: `Owner Qarz${openLoanCount > 0 ? ` (${openLoanCount})` : ''}` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === tab.id}
+            onClick={() => setSubTab(tab.id)}
+            className={`py-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition -mb-px ${
+              subTab === tab.id
+                ? 'border-[#0D6E3E] text-[#0D6E3E] font-bold'
+                : 'border-transparent text-gray-500 hover:text-[#111827]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-            <div className="px-4 sm:px-6 py-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Open Staff Peshgi
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
-                {formatRs(totalOpenPeshgi)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-slate-400">Auto-deducted on payday</p>
+      {actionToastError && (
+        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+          <span>{actionToastError}</span>
+          <button
+            type="button"
+            onClick={() => setActionToastError('')}
+            className="text-[#C62828]"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {subTab === 'qarz' ? (
+        <KhataPartnersSubTab workspace={workspace} onRefresh={onRefresh} />
+      ) : subTab === 'overview' ? (
+        <div>
+          {/* Page 12: Partners & Team Members Header + Add Member / Partner Button */}
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
+            <div>
+              <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight">
+                Partners &amp; Team Members
+              </h3>
+              <p className="text-xs text-gray-500">{activeTeamCount} active</p>
             </div>
+            <button
+              type="button"
+              onClick={() => openAddMemberSheet('partner')}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Member / Partner</span>
+            </button>
           </div>
 
-          {actionToastError && (
-            <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
-              <span>{actionToastError}</span>
-              <button
-                type="button"
-                onClick={() => setActionToastError('')}
-                className="text-red-500 hover:text-red-700"
-                aria-label="Dismiss error"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+          <div className="divide-y divide-[#E5E7EB]">
+            {/* Equity Partners */}
+            {partnerAccounts.map((acc) => {
+              const isOwner = acc.role === 'owner';
+              return (
+                <div key={`partner_${acc.personId}`} className="px-4 sm:px-6 py-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-base font-bold text-[#111827] truncate">
+                        {acc.personName}
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {isOwner ? 'Managing Partner' : 'Partner'} · {acc.sharePercent}% Share
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-sm sm:text-base font-extrabold text-[#0D6E3E] tabular-nums">
+                        {formatRs(acc.weeklyProfitShare)} Earned
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
+                        {formatRs(acc.withdrawalsThisWeek)} Advance · {formatRs(acc.netPayableThisWeek)} Remaining
+                      </p>
+                    </div>
+                  </div>
 
-          {/* Attendance Date Selector + Add Staff Button */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-gray-100">
-            <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-              <Calendar className="h-4 w-4 text-[#16A34A]" />
-              <span>Attendance:</span>
+                  {/* Page 12 Inline Partner Actions */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => openPartnerActionSheet('advance', acc)}
+                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      <span>Give Advance</span>
+                    </button>
+                    <span className="text-gray-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => openPartnerActionSheet('pay_share', acc)}
+                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32]"
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      <span>Pay Share</span>
+                    </button>
+                    <span className="text-gray-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setPartnerLedgerId(acc.personId)}
+                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827]"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-gray-500" />
+                      <span>View Ledger</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Salaried Staff & Riders */}
+            {staffCards.map(({ member, openPeshgiTotal, summary }) => {
+              const cycleText =
+                member.payCycle === 'daily'
+                  ? 'Daily Wage'
+                  : member.payCycle === 'weekly'
+                  ? 'Weekly Salary'
+                  : 'Monthly Salary';
+              const cycleSuffix =
+                member.payCycle === 'daily' ? '/day' : member.payCycle === 'weekly' ? '/wk' : '/mo';
+              const remainingUnpaid = Math.max(0, summary.earnedSalary - summary.salaryAlreadyPaid);
+              const isSettled = summary.netPayable <= 0 && summary.salaryAlreadyPaid > 0;
+
+              return (
+                <div key={`staff_${member.id}`} className="px-4 sm:px-6 py-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-sm sm:text-base font-bold text-[#111827] truncate">
+                          {member.personName}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openEditStaff(member)}
+                          aria-label={`Edit ${member.personName}`}
+                          className="p-1 text-gray-400 hover:text-[#111827]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        {confirmDeleteStaffId === member.id ? (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingStaffId === member.id}
+                              onClick={() => void handleDeleteStaff(member.id)}
+                              className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white"
+                            >
+                              {deletingStaffId === member.id ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteStaffId(null)}
+                              className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteStaffId(member.id)}
+                            aria-label={`Delete ${member.personName}`}
+                            className="p-1 text-gray-400 hover:text-[#C62828]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
+                        {cycleText} · {formatRs(member.sharePercentOrSalary)}
+                        {cycleSuffix}
+                        {member.phone ? ` · ${member.phone}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-sm sm:text-base font-extrabold text-[#111827] tabular-nums">
+                        {isSettled
+                          ? `Paid: ${formatRs(summary.salaryAlreadyPaid)}`
+                          : formatRs(Math.abs(summary.netPayable))}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
+                        {isSettled
+                          ? 'Rs 0 Balance (Settled)'
+                          : openPeshgiTotal > 0
+                          ? `${formatRs(openPeshgiTotal)} Advance · Payable`
+                          : 'Net Payable'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Page 12 Inline Salaried Staff Actions */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openActionModal(
+                          'salary',
+                          member,
+                          remainingUnpaid > 0
+                            ? remainingUnpaid
+                            : summary.earnedSalary > 0
+                            ? 0
+                            : member.sharePercentOrSalary
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32]"
+                    >
+                      <Banknote className="h-3.5 w-3.5" />
+                      <span>Pay Salary</span>
+                    </button>
+                    <span className="text-gray-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => openActionModal('peshgi', member)}
+                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      <span>Advance</span>
+                    </button>
+                    <span className="text-gray-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setStaffLedgerMember(member)}
+                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827]"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-gray-500" />
+                      <span>View Ledger</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {activeTeamCount === 0 && (
+              <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-500">
+                No partners or staff members added yet.
+              </div>
+            )}
+          </div>
+
+          <p className="px-4 sm:px-6 py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
+            All partner earnings auto-sync from Friday Settlement in Tijori.
+          </p>
+        </div>
+      ) : (
+        /* Attendance & Payroll View (Pure Zero-Dabba Hairlines) */
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
+            <label className="inline-flex min-h-[36px] items-center gap-2 text-xs font-semibold text-gray-700">
+              <Calendar className="h-4 w-4 text-[#0D6E3E]" />
+              <span>Attendance Date:</span>
               <input
                 type="date"
                 value={attendanceDate}
                 onChange={(e) => setAttendanceDate(e.target.value)}
-                className="bg-transparent font-bold text-slate-900 focus:outline-none"
+                className="bg-transparent font-bold text-[#111827] focus:outline-none"
               />
             </label>
-
             <button
               type="button"
-              onClick={() => {
-                setEditingStaffId(null);
-                setStaffName('');
-                setStaffPhone('');
-                setStaffCycle('monthly');
-                setStaffSalary('');
-                setShowAddStaff(true);
-                setStaffErr('');
-              }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              onClick={() => openAddMemberSheet('staff')}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white"
             >
-              <UserPlus className="h-4 w-4" />
-              Add Staff / Rider
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Staff</span>
             </button>
           </div>
 
-          {/* Flat Hairline-Divided Staff Rows */}
           {staffCards.length === 0 ? (
-            <div className="px-4 sm:px-6 py-10 text-center">
-              <p className="text-sm font-semibold text-slate-700">No staff or riders added yet</p>
-              <p className="mt-1 text-xs text-slate-400">
-                Add staff members to track daily attendance, Peshgi advances, and auto-synced salaries.
-              </p>
+            <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-500">
+              No salaried staff members added yet.
             </div>
           ) : (
-            <div className="divide-y divide-gray-100">
-              {staffCards.map(({ member, todayStatus, openPeshgiTotal, openPeshgiList, summary }) => {
-                const cycleLabel =
-                  member.payCycle === 'daily'
-                    ? '/day'
-                    : member.payCycle === 'weekly'
-                    ? '/week'
-                    : '/month';
-                return (
-                  <div key={member.id} className="px-4 sm:px-6 py-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="truncate text-sm sm:text-base font-extrabold text-slate-900">
-                            {member.personName}
-                          </h4>
-                          <button
-                            type="button"
-                            onClick={() => openEditStaff(member)}
-                            aria-label={`Edit ${member.personName}`}
-                            className="p-1 rounded text-slate-400 hover:bg-gray-100 hover:text-slate-700"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          {confirmDeleteStaffId === member.id ? (
-                            <span className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={deletingStaffId === member.id}
-                                onClick={() => void handleDeleteStaff(member.id)}
-                                className="rounded bg-[#DC2626] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
-                              >
-                                {deletingStaffId === member.id ? '...' : 'Confirm'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteStaffId(null)}
-                                className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
-                              >
-                                Cancel
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteStaffId(member.id)}
-                              aria-label={`Delete ${member.personName}`}
-                              className="p-1 rounded text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500 tabular-nums">
-                          {formatRs(member.sharePercentOrSalary)}
-                          {cycleLabel}
-                          {member.phone ? ` · ${member.phone}` : ''}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p
-                          className={`text-base font-extrabold tabular-nums ${
-                            summary.netPayable > 0
-                              ? 'text-[#DC2626]'
-                              : summary.netPayable < 0
-                              ? 'text-[#16A34A]'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {formatRs(Math.abs(summary.netPayable))}
-                        </p>
-                        <p className="text-[10px] font-semibold text-slate-400">
-                          {summary.netPayable >= 0 ? 'Net Payable' : 'Advance Balance'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* 1-Tap Attendance Row */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 py-1">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        {formatShortDate(attendanceDate)} ·{' '}
-                        <strong className="text-slate-800">{summary.effectiveDays}d</strong> logged
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {(
-                          [
-                            { id: 'present', label: 'Present', active: 'bg-[#16A34A] text-white' },
-                            { id: 'half_day', label: 'Half Day', active: 'bg-amber-500 text-white' },
-                            { id: 'absent', label: 'Absent', active: 'bg-[#DC2626] text-white' },
-                          ] as const
-                        ).map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            disabled={markingId !== null}
-                            onClick={() => void handleMarkAttendance(member, st.id)}
-                            className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                              todayStatus === st.id
-                                ? st.active
-                                : 'bg-gray-100 text-slate-600 hover:bg-gray-200'
-                            }`}
-                          >
-                            {st.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Earned vs Paid vs Peshgi Inline Strip */}
-                    <div className="grid grid-cols-3 divide-x divide-gray-100 rounded-lg bg-gray-50/70 py-2 text-xs">
-                      <div className="px-3">
-                        <span className="text-slate-500 block text-[11px]">Earned ({monthPrefix})</span>
-                        <span className="font-bold text-slate-900 tabular-nums">
-                          {formatRs(summary.earnedSalary)}
-                        </span>
-                      </div>
-                      <div className="px-3">
-                        <span className="text-slate-500 block text-[11px]">Already Paid</span>
-                        <span className="font-bold text-[#16A34A] tabular-nums">
-                          {formatRs(summary.salaryAlreadyPaid)}
-                        </span>
-                      </div>
-                      <div className="px-3">
-                        <span className="text-slate-500 block text-[11px]">Open Peshgi</span>
-                        <span className="font-bold text-[#DC2626] tabular-nums">
-                          {formatRs(openPeshgiTotal)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {openPeshgiList.length > 0 && (
-                      <div className="space-y-1 pt-0.5">
-                        {openPeshgiList.map((p) => (
-                          <div
-                            key={p.id}
-                            className="flex items-center justify-between text-[11px] text-slate-500"
-                          >
-                            <span className="truncate">
-                              Peshgi · {formatShortDate(p.dateKey)} ({getPaymentMethodLabel(p.paymentMethod)})
-                            </span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-bold text-[#DC2626] tabular-nums">
-                                {formatRs(p.amount)}
-                              </span>
-                              {confirmDeletePeshgiId === p.id ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={deletingPeshgiId === p.id}
-                                    onClick={() => void handleDeletePeshgi(p.id)}
-                                    className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
-                                  >
-                                    {deletingPeshgiId === p.id ? '...' : 'Confirm'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeletePeshgiId(null)}
-                                    className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-gray-200"
-                                  >
-                                    Cancel
-                                  </button>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeletePeshgiId(p.id)}
-                                  className="p-1 text-slate-400 hover:text-[#DC2626]"
-                                  aria-label={`Delete peshgi for ${member.personName}`}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Give Peshgi & Pay Salary */}
-                    <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => openActionModal('peshgi', member)}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-gray-200"
-                      >
-                        <Wallet className="h-4 w-4 text-[#DC2626]" />
-                        Give Peshgi
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const remainingUnpaid = Math.max(
-                            0,
-                            summary.earnedSalary - summary.salaryAlreadyPaid
-                          );
-                          openActionModal(
-                            'salary',
-                            member,
-                            remainingUnpaid > 0
-                              ? remainingUnpaid
-                              : summary.earnedSalary > 0
-                              ? 0
-                              : member.sharePercentOrSalary
-                          );
-                        }}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#16A34A] px-3 py-2 text-xs font-bold text-white hover:bg-green-700"
-                      >
-                        <Banknote className="h-4 w-4" />
-                        Pay Salary
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Recent Salary History */}
-          {recentStaffPayouts.length > 0 && (
-            <>
-              <div className="h-1.5 bg-gray-100" />
-              <div className="border-b border-gray-100 px-4 sm:px-6 py-3">
-                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Recent Salary Payments (Auto-Synced to Daily Activity)
-                </h4>
-              </div>
-              <div className="divide-y divide-gray-100">
-                {recentStaffPayouts.map((ep) => (
-                  <div key={ep.id} className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs">
+            <div className="divide-y divide-[#E5E7EB]">
+              {staffCards.map(({ member, todayStatus, openPeshgiTotal, openPeshgiList, summary }) => (
+                <div key={member.id} className="px-4 sm:px-6 py-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="font-bold text-slate-900">{ep.personName}</p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {formatShortDate(ep.dateKey)} · {getPaymentMethodLabel(ep.paymentMethod)}
-                        {ep.note ? ` · ${ep.note}` : ''}
+                      <p className="text-sm font-bold text-[#111827] truncate">{member.personName}</p>
+                      <p className="text-xs text-gray-500 tabular-nums">
+                        {formatShortDate(attendanceDate)} · {summary.effectiveDays}d logged · Earned{' '}
+                        {formatRs(summary.earnedSalary)} · Paid {formatRs(summary.salaryAlreadyPaid)} ·
+                        Advance {formatRs(openPeshgiTotal)}
                       </p>
                     </div>
-                    <span className="shrink-0 font-extrabold text-[#DC2626] tabular-nums">
-                      {formatRs(ep.amount)}
-                    </span>
                   </div>
-                ))}
-              </div>
-            </>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        { id: 'present', label: 'Present', active: 'bg-[#0D6E3E] text-white border-[#0D6E3E]' },
+                        { id: 'half_day', label: 'Half Day', active: 'bg-amber-600 text-white border-amber-600' },
+                        { id: 'absent', label: 'Absent', active: 'bg-[#C62828] text-white border-[#C62828]' },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        disabled={markingId !== null}
+                        onClick={() => void handleMarkAttendance(member, st.id)}
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-bold transition ${
+                          todayStatus === st.id
+                            ? st.active
+                            : 'border-[#E5E7EB] text-gray-600 hover:border-gray-400'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {openPeshgiList.length > 0 && (
+                    <div className="space-y-1 pt-1 border-t border-[#E5E7EB]">
+                      {openPeshgiList.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between text-[11px] text-gray-500"
+                        >
+                          <span className="truncate">
+                            Advance · {formatShortDate(p.dateKey)} ({getPaymentMethodLabel(p.paymentMethod)})
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-bold text-[#C62828] tabular-nums">
+                              {formatRs(p.amount)}
+                            </span>
+                            {confirmDeletePeshgiId === p.id ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={deletingPeshgiId === p.id}
+                                  onClick={() => void handleDeletePeshgi(p.id)}
+                                  className="rounded bg-[#C62828] px-2 py-0.5 text-[10px] font-bold text-white"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePeshgiId(null)}
+                                  className="rounded border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] text-gray-600"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePeshgiId(p.id)}
+                                className="p-0.5 text-gray-400 hover:text-[#C62828]"
+                                aria-label={`Delete advance for ${member.personName}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}
 
-      {/* Add / Edit Team Member / Partner Flat Bottom Sheet (Pages 13-14) */}
+      {/* Pages 13-14: Add / Edit Team Member / Partner Flat Bottom Sheet */}
       <FlatBottomSheet
         open={showAddStaff}
         title={editingStaffId ? 'Edit Team Member' : 'Add Team Member / Partner'}
@@ -699,8 +849,13 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           editingStaffId
             ? 'Save Changes'
             : memberRole === 'partner'
-            ? 'Add Partner'
-            : 'Add Staff Member'
+            ? '+ Add to Team'
+            : '+ Add Staff to Team'
+        }
+        helperNote={
+          memberRole === 'partner'
+            ? 'Member will be added immediately to your Team ledger.'
+            : 'Employee will be added immediately to your Team ledger.'
         }
         saving={savingStaff}
       >
@@ -713,129 +868,228 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
 
           {!editingStaffId && (
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-                Role Type
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMemberRole('staff')}
-                  className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                    memberRole === 'staff'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
-                  }`}
-                >
-                  Staff / Employee
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMemberRole('partner')}
-                  className={`min-h-[38px] rounded-full text-xs font-bold transition ${
-                    memberRole === 'partner'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
-                  }`}
-                >
-                  Partner (Shareholder)
-                </button>
+              <label className="flat-label">Role / Type *</label>
+              <div className="flex flex-wrap gap-2 mt-1.5">
+                {(
+                  [
+                    { id: 'partner', label: 'Partner (Shareholder)' },
+                    { id: 'staff', label: 'Staff / Employee (Monthly Salary)' },
+                  ] as const
+                ).map((opt) => {
+                  const active = memberRole === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setMemberRole(opt.id)}
+                      className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                          : 'border border-[#E5E7EB] text-gray-700'
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5" />}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              Full Name *
-            </label>
+            <label className="flat-label">Full Name *</label>
             <input
               type="text"
               required
               value={staffName}
               onChange={(e) => setStaffName(e.target.value)}
               placeholder={
-                memberRole === 'partner' ? 'e.g. Tariq Mahmood' : 'e.g. Bilal Rider / Shop Helper'
+                memberRole === 'partner'
+                  ? 'e.g. Shahzad Khan, Bilal Ahmed'
+                  : 'e.g. Bilal Ahmed, Kamran Ali'
               }
               className="flat-input"
             />
           </div>
 
-          {memberRole === 'partner' && !editingStaffId ? (
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Profit Share (%) *
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={1}
-                max={100}
-                step="any"
-                required
-                value={partnerSharePct}
-                onChange={(e) => setPartnerSharePct(e.target.value)}
-                placeholder="e.g. 20"
-                className="flat-input tabular-nums"
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                  Payment Cycle
-                </label>
-                <select
-                  value={staffCycle}
-                  onChange={(e) => setStaffCycle(e.target.value as StaffPayCycle)}
-                  className="flat-input"
-                >
-                  <option value="monthly">Monthly</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="daily">Daily Wage</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                  Salary Rate (Rs) *
-                </label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  required
-                  value={staffSalary}
-                  onChange={(e) => setStaffSalary(e.target.value)}
-                  placeholder="25000"
-                  className="flat-input tabular-nums"
-                />
-              </div>
-            </div>
-          )}
-
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              Phone (Optional)
-            </label>
+            <label className="flat-label">Phone Number *</label>
             <input
               type="tel"
               value={staffPhone}
               onChange={(e) => setStaffPhone(e.target.value)}
-              placeholder="03001234567"
+              placeholder={memberRole === 'partner' ? 'e.g. 0300-1234567' : 'e.g. 0301-4567890'}
               className="flat-input tabular-nums"
+            />
+          </div>
+
+          {memberRole === 'partner' && !editingStaffId ? (
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="flat-label">Profit Share (%)</label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={1}
+                    max={100}
+                    step="any"
+                    required
+                    value={partnerSharePct}
+                    onChange={(e) => setPartnerSharePct(e.target.value)}
+                    placeholder="e.g. 20%"
+                    className="flat-input tabular-nums"
+                  />
+                  <p className="mt-1 text-[10px] text-gray-400">Weekly profit split %</p>
+                </div>
+                <div>
+                  <label className="flat-label">Monthly Salary (Rs)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={staffSalary}
+                    onChange={(e) => setStaffSalary(e.target.value)}
+                    placeholder="e.g. 20,000"
+                    className="flat-input tabular-nums"
+                  />
+                  <p className="mt-1 text-[10px] text-gray-400">For staff (0 for Partner)</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="flat-label">Initial Capital Invested (Rs) - Optional</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={initialCapital}
+                  onChange={(e) => setInitialCapital(e.target.value)}
+                  placeholder="e.g. Rs 100,000 (if partner invested capital)"
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="flat-label">Job Role / Designation *</label>
+                <input
+                  type="text"
+                  value={jobDesignation}
+                  onChange={(e) => setJobDesignation(e.target.value)}
+                  placeholder="e.g. Delivery Rider, Shop Helper, Mandi Purchaser, Cashier"
+                  className="flat-input"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="flat-label">Monthly Salary (Rs) *</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    required
+                    value={staffSalary}
+                    onChange={(e) => setStaffSalary(e.target.value)}
+                    placeholder="e.g. 20,000"
+                    className="flat-input tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="flat-label">Payment Cycle *</label>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {(
+                      [
+                        { id: 'monthly', label: 'Monthly' },
+                        { id: 'weekly', label: 'Weekly' },
+                        { id: 'daily', label: 'Daily' },
+                      ] as const
+                    ).map((c) => {
+                      const active = staffCycle === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setStaffCycle(c.id)}
+                          className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition ${
+                            active
+                              ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                              : 'border border-[#E5E7EB] text-gray-600'
+                          }`}
+                        >
+                          {active && <Check className="h-3 w-3" />}
+                          <span>{c.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="flat-label">Advance Limit (Rs) - Optional</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={advanceLimit}
+                  onChange={(e) => setAdvanceLimit(e.target.value)}
+                  placeholder="e.g. Rs 5,000 (maximum advance allowed)"
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label className="flat-label">Joining Date *</label>
+            <input
+              type="date"
+              value={joiningDate}
+              onChange={(e) => setJoiningDate(e.target.value)}
+              className="flat-input"
+            />
+          </div>
+
+          <div>
+            <label className="flat-label">
+              {memberRole === 'partner' ? 'Role Details / Notes (Optional)' : 'Notes / Remarks (Optional)'}
+            </label>
+            <input
+              type="text"
+              value={memberNotes}
+              onChange={(e) => setMemberNotes(e.target.value)}
+              placeholder={
+                memberRole === 'partner'
+                  ? 'e.g. 20% equity partner, daily evening supervisor, rider'
+                  : 'e.g. Bike delivery rider, fuel allowance Rs 1,500/mo, Sunday off'
+              }
+              className="flat-input"
             />
           </div>
         </div>
       </FlatBottomSheet>
 
-      {/* Peshgi / Pay Salary Flat Bottom Sheet */}
+      {/* Advance / Pay Salary / Pay Partner Share Flat Bottom Sheet */}
       <FlatBottomSheet
-        open={Boolean(modalMode && activeMember)}
+        open={Boolean((modalMode && activeMember) || partnerAction)}
         title={
-          modalMode === 'peshgi'
+          partnerAction
+            ? partnerAction.mode === 'pay_share'
+              ? `Pay Share · ${partnerAction.account.personName}`
+              : `Give Advance · ${partnerAction.account.personName}`
+            : modalMode === 'peshgi'
             ? `Give Advance · ${activeMember?.personName ?? ''}`
             : `Pay Salary · ${activeMember?.personName ?? ''}`
         }
         subtitle={`Deducts from ${payMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} & syncs to Daily Khata`}
-        onClose={() => setModalMode(null)}
+        onClose={() => {
+          setModalMode(null);
+          setPartnerAction(null);
+        }}
         onSubmit={handleSaveAction}
         submitLabel="Save Entry"
         saving={savingAction}
@@ -848,9 +1102,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              {modalMode === 'peshgi' ? 'Advance Amount (Rs) *' : 'Gross Salary Amount (Rs) *'}
-            </label>
+            <label className="flat-label">Amount (Rs) *</label>
             <input
               type="number"
               inputMode="numeric"
@@ -865,32 +1117,32 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           </div>
 
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-              Paid From
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {PAYMENT_MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  onClick={() => setPayMode(m.value)}
-                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                    payMode === m.value
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+            <label className="flat-label">Paid From *</label>
+            <div className="flex flex-wrap gap-2 mt-1.5">
+              {PAYMENT_MODES.map((m) => {
+                const active = payMode === m.value;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    onClick={() => setPayMode(m.value)}
+                    className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                        : 'border border-[#E5E7EB] text-gray-700'
+                    }`}
+                  >
+                    {active && <Check className="h-3.5 w-3.5" />}
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Date
-              </label>
+              <label className="flat-label">Date</label>
               <input
                 type="date"
                 value={actionDate}
@@ -899,9 +1151,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Note (Optional)
-              </label>
+              <label className="flat-label">Note (Optional)</label>
               <input
                 type="text"
                 value={noteInput}
@@ -912,6 +1162,116 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             </div>
           </div>
         </div>
+      </FlatBottomSheet>
+
+      {/* Partner View Ledger Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(activeLedgerPartner)}
+        title={`${activeLedgerPartner?.personName ?? ''} — Ledger`}
+        subtitle={`Running Balance: ${formatRs(activeLedgerPartner?.currentRunningBalance ?? 0)}`}
+        onClose={() => setPartnerLedgerId(null)}
+        hideFooter
+      >
+        {activeLedgerPartner && (
+          <div className="divide-y divide-[#E5E7EB]">
+            {activeLedgerPartner.ledger.length === 0 ? (
+              <p className="py-8 text-center text-xs text-gray-400">
+                No ledger entries recorded yet for {activeLedgerPartner.personName}.
+              </p>
+            ) : (
+              [...activeLedgerPartner.ledger].reverse().map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#111827] capitalize">
+                      {row.entryType.replace(/_/g, ' ')}
+                    </p>
+                    <p className="text-[11px] text-gray-500 truncate">
+                      {formatShortDate(row.dateKey)} · {getPaymentMethodLabel(row.paymentMethod)}
+                      {row.note ? ` · ${row.note}` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`font-extrabold tabular-nums ${
+                        row.delta >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                      }`}
+                    >
+                      {row.delta >= 0 ? `+${formatRs(row.amount)}` : `-${formatRs(row.amount)}`}
+                    </p>
+                    <p className="text-[11px] text-gray-400 tabular-nums">
+                      Bal: {formatRs(row.runningBalance)}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </FlatBottomSheet>
+
+      {/* Staff View Ledger Flat Bottom Sheet */}
+      <FlatBottomSheet
+        open={Boolean(activeLedgerStaffCard)}
+        title={`${activeLedgerStaffCard?.member.personName ?? ''} — Salary Ledger`}
+        subtitle={
+          activeLedgerStaffCard
+            ? `Open Advance: ${formatRs(activeLedgerStaffCard.openPeshgiTotal)} · Net Payable: ${formatRs(
+                activeLedgerStaffCard.summary.netPayable
+              )}`
+            : undefined
+        }
+        onClose={() => setStaffLedgerMember(null)}
+        hideFooter
+      >
+        {activeLedgerStaffCard && (
+          <div className="space-y-4">
+            {activeLedgerStaffCard.openPeshgiList.length > 0 && (
+              <div>
+                <p className="flat-label mb-1">Open Advances</p>
+                <div className="divide-y divide-[#E5E7EB]">
+                  {activeLedgerStaffCard.openPeshgiList.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-[#111827]">{p.note || 'Staff Advance'}</p>
+                        <p className="text-[11px] text-gray-400">
+                          {formatShortDate(p.dateKey)} · {getPaymentMethodLabel(p.paymentMethod)}
+                        </p>
+                      </div>
+                      <span className="font-extrabold text-[#C62828] tabular-nums">
+                        -{formatRs(p.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="flat-label mb-1">Salary Payments</p>
+              {activeLedgerStaffCard.allMemberPayouts.length === 0 ? (
+                <p className="py-6 text-center text-xs text-gray-400">
+                  No salary payments recorded yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E5E7EB]">
+                  {activeLedgerStaffCard.allMemberPayouts.map((ep) => (
+                    <div key={ep.id} className="flex items-center justify-between py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-[#111827]">{ep.note || 'Salary Paid'}</p>
+                        <p className="text-[11px] text-gray-400">
+                          {formatShortDate(ep.dateKey)} · {getPaymentMethodLabel(ep.paymentMethod)}
+                        </p>
+                      </div>
+                      <span className="font-extrabold text-[#0D6E3E] tabular-nums">
+                        {formatRs(ep.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </FlatBottomSheet>
     </div>
   );

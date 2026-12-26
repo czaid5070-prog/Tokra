@@ -338,11 +338,11 @@ function AppContent() {
 
         {/* Toggleable search bar directly inside sticky header (storefront only) */}
         {searchOpen && route.name === 'shop' && (
-          <div className="border-t border-gray-100 bg-white">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
+          <div className="border-t border-[#E5E7EB] bg-white">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2">
               <div className="relative flex items-center">
                 <Search
-                  className="w-4 h-4 text-gray-400 absolute start-3.5 pointer-events-none"
+                  className="w-4 h-4 text-gray-400 absolute start-1 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -353,14 +353,14 @@ function AppContent() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search vegetables & fruits..."
                   aria-label="Search vegetables & fruits"
-                  className="w-full min-h-[44px] ps-10 pe-10 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-sm text-[#1A201C] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent"
+                  className="w-full min-h-[42px] ps-8 pe-9 py-2 bg-transparent border-0 border-b border-[#E5E7EB] focus:border-[#0D6E3E] rounded-none text-sm text-[#111827] placeholder:text-gray-400 focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="absolute end-2 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-200/70"
+                    className="absolute end-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -383,8 +383,8 @@ function AppContent() {
             onClick={() => setMenuOpen(false)}
           />
 
-          <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white shadow-2xl flex flex-col">
-            <div className="flex items-center justify-between px-5 h-16 border-b border-gray-100">
+          <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col">
+            <div className="flex items-center justify-between px-5 h-16 border-b border-[#E5E7EB]">
               <div className="flex items-center gap-3 min-w-0">
                 <img
                   src="/tokra-icon.png"
@@ -397,7 +397,7 @@ function AppContent() {
                   <p className="text-base font-extrabold text-[#111827] tracking-tight leading-none truncate">
                     {isAdminScreen ? `${brandName} Admin` : brandName}
                   </p>
-                  <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#1B7F4B] leading-none">
+                  <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#0D6E3E] leading-none">
                     {isAdminScreen ? 'ADMIN MENU' : 'FRESH & CLEAN'}
                   </p>
                 </div>
@@ -406,14 +406,14 @@ function AppContent() {
                 type="button"
                 onClick={() => setMenuOpen(false)}
                 aria-label="Close menu"
-                className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-[#1A201C] hover:bg-gray-100 shrink-0"
+                className="w-9 h-9 flex items-center justify-center text-gray-700 hover:text-gray-950 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {isAdminScreen ? (
-              <nav className="flex-1 divide-y divide-gray-200 border-b border-gray-200" aria-label="Admin Navigation">
+              <nav className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]" aria-label="Admin Navigation">
                 {adminNavItems.map((item) => {
                   const isActive = adminTab === item.id;
                   return (
@@ -427,8 +427,8 @@ function AppContent() {
                       }}
                       className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors flex items-center justify-between ${
                         isActive
-                          ? 'bg-emerald-50 text-[#1B7F4B] border-s-4 border-s-[#1B7F4B]'
-                          : 'text-[#1A201C] hover:bg-emerald-50/60 hover:text-[#1B7F4B]'
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                          : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
                       }`}
                     >
                       <span>{item.label}</span>
@@ -444,17 +444,17 @@ function AppContent() {
                     await signOut();
                     navigateTo('/', { name: 'shop' });
                   }}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#C62828] hover:bg-red-50 transition-colors"
                 >
                   Log Out
                 </button>
               </nav>
             ) : (
-              <nav className="flex-1 divide-y divide-gray-200 border-b border-gray-200" aria-label="Storefront Navigation">
+              <nav className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]" aria-label="Storefront Navigation">
                 <button
                   type="button"
                   onClick={() => openStorefrontCategory('vegetables')}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
                 >
                   Vegetables
                 </button>
@@ -462,7 +462,7 @@ function AppContent() {
                 <button
                   type="button"
                   onClick={() => openStorefrontCategory('fruits')}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
+                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
                 >
                   Fruits
                 </button>
@@ -475,8 +475,8 @@ function AppContent() {
                   }}
                   className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
                     route.name === 'history'
-                      ? 'bg-emerald-50 text-[#1B7F4B] border-s-4 border-s-[#1B7F4B]'
-                      : 'text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B]'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                      : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
                   }`}
                 >
                   {isCustomerLoggedIn ? 'Your Orders' : 'Track / Your Orders'}
@@ -490,8 +490,8 @@ function AppContent() {
                   }}
                   className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
                     route.name === 'reviews'
-                      ? 'bg-emerald-50 text-[#1B7F4B] border-s-4 border-s-[#1B7F4B]'
-                      : 'text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B]'
+                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                      : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
                   }`}
                 >
                   Customer Reviews
@@ -505,7 +505,7 @@ function AppContent() {
                       await signOut();
                       navigateTo('/', { name: 'shop' });
                     }}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
+                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#C62828] hover:bg-red-50 transition-colors"
                   >
                     Log Out
                   </button>
@@ -517,7 +517,7 @@ function AppContent() {
                       setMenuOpen(false);
                       navigateTo('/login', { name: 'login' });
                     }}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1A201C] hover:bg-emerald-50/70 hover:text-[#1B7F4B] transition-colors"
+                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
                   >
                     Login
                   </button>

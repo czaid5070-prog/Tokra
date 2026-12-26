@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   Calendar,
-  Camera,
+  Check,
   Pencil,
-  Receipt,
+  Plus,
   RotateCcw,
-  Store,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -22,12 +20,10 @@ import type {
 import { getTodayDateKey } from '../../../utils/calculations';
 import {
   cashbookCategoryLabel,
-  EXPENSE_CATEGORY_OPTIONS,
   formatEntryTime,
   formatRs,
   formatShortDate,
   getPaymentMethodLabel,
-  paymentModeTextClass,
 } from '../../../utils/labels';
 import { compressImageFile } from '../../../utils/imageCompress';
 import {
@@ -48,9 +44,13 @@ interface KhataDailyActivityTabProps {
   onMutated: () => Promise<void>;
 }
 
-const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
-  { value: 'cash', label: 'Cash Drawer' },
-  { value: 'bank', label: 'Bank / Easypaisa' },
+const EXPENSE_PILLS: { value: ExpenseCategory; label: string }[] = [
+  { value: 'phadi_kiraya', label: 'Mandi Transport' },
+  { value: 'mazdoori', label: 'Loader & Coolie' },
+  { value: 'packing', label: 'Packaging & Bags' },
+  { value: 'dukaan_bill', label: 'Shop Rent & Utility' },
+  { value: 'petrol', label: 'Fuel / Logistics' },
+  { value: 'other', label: 'Other / Miscellaneous' },
 ];
 
 export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
@@ -75,11 +75,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [toastError, setToastError] = useState('');
 
-  // Modal state: Add Expense, Add Offline / Mandi Sale, OR Record Refund / Return
+  // Modal state: Add Expense (Page 11), Add Offline Sale (Page 10), OR Record Refund / Return
   const [activeModal, setActiveModal] = useState<'expense' | 'sale' | 'refund' | null>(null);
   const [amount, setAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentChannel>('cash');
-  const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('mazdoori');
+  const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('phadi_kiraya');
+  const [paidToVendor, setPaidToVendor] = useState('');
   const [saleChannel, setSaleChannel] = useState<SalesChannel>('offline_dukaan');
   const [refundMode, setRefundMode] = useState<RefundMode>('cash');
   const [refundOrderNumber, setRefundOrderNumber] = useState('');
@@ -121,7 +122,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setActiveModal(kind);
     setAmount('');
     setPaymentMode('cash');
-    setExpenseCategory('mazdoori');
+    setExpenseCategory('phadi_kiraya');
+    setPaidToVendor('');
     setSaleChannel('offline_dukaan');
     setRefundMode('cash');
     setRefundOrderNumber('');
@@ -139,10 +141,18 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setActiveModal('expense');
     setAmount(String(Math.round(entry.amount)));
     setPaymentMode(entry.paymentMode === 'bank' ? 'bank' : 'cash');
-    const validCat = EXPENSE_CATEGORY_OPTIONS.find((opt) => opt.value === entry.category);
+    const validCat = EXPENSE_PILLS.find((opt) => opt.value === entry.category);
     setExpenseCategory(validCat ? validCat.value : 'other');
     setEntryDate(entry.dateKey || dateKey);
-    setNote(entry.note || '');
+    const rawNote = entry.note || '';
+    if (rawNote.startsWith('Paid to ')) {
+      const parts = rawNote.slice(8).split(' — ');
+      setPaidToVendor(parts[0] || '');
+      setNote(parts.slice(1).join(' — '));
+    } else {
+      setPaidToVendor('');
+      setNote(rawNote);
+    }
     setReceiptImage(entry.receiptImage || '');
     setErrorMsg('');
   };
@@ -218,13 +228,19 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setErrorMsg('');
     try {
       if (activeModal === 'expense') {
+        const composedNote = [
+          paidToVendor.trim() ? `Paid to ${paidToVendor.trim()}` : '',
+          note.trim(),
+        ]
+          .filter(Boolean)
+          .join(' — ');
         if (editingExpenseId) {
           await updateExpense(editingExpenseId, {
             dateKey: entryDate,
             category: expenseCategory,
             amount: amt,
             paymentMethod: paymentMode,
-            note: note.trim(),
+            note: composedNote,
             receiptImage,
           });
         } else {
@@ -234,7 +250,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             category: expenseCategory,
             amount: amt,
             paymentMethod: paymentMode,
-            note: note.trim(),
+            note: composedNote,
             receiptImage,
           });
         }
@@ -273,61 +289,67 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   return (
     <div className="bg-white">
       {toastError && (
-        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-[#DC2626]">
+        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
           <span>{toastError}</span>
           <button
             type="button"
             onClick={() => setToastError('')}
-            className="text-red-500 hover:text-red-700"
+            className="text-[#C62828]"
             aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
-      {/* Primary Daily Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
-        <button
-          type="button"
-          onClick={() => openModal('expense')}
-          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#C62828] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition"
-        >
-          <Receipt className="h-4 w-4 shrink-0" />
-          + Add Expense
-        </button>
-        <button
-          type="button"
-          onClick={() => openModal('sale')}
-          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-[#0D6E3E] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition"
-        >
-          <Store className="h-4 w-4 shrink-0" />
-          + Add Offline Sale
-        </button>
-        <button
-          type="button"
-          onClick={() => openModal('refund')}
-          data-testid="record-refund-btn"
-          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] px-4 py-2 text-xs sm:text-sm font-bold text-gray-800 transition"
-        >
-          <RotateCcw className="h-4 w-4 shrink-0 text-[#0D6E3E]" />
-          Record Refund / Return
-        </button>
+
+      {/* Page 9: Primary 2-Col Daily Actions + Centered Refund Link */}
+      <div className="px-4 sm:px-6 py-4 space-y-3 border-b border-[#E5E7EB]">
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => openModal('expense')}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#C62828] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Add Expense</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openModal('sale')}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6E3E] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Add Offline Sale</span>
+          </button>
+        </div>
+
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => openModal('refund')}
+            data-testid="record-refund-btn"
+            className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-amber-800 hover:text-amber-950 transition"
+          >
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+            <span>Record Refund / Return</span>
+          </button>
+        </div>
       </div>
 
-      {/* Date Picker & Cash/Bank Filter */}
+      {/* Page 9: Date Picker & All | Cash | Bank Hairline Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
-        <label className="inline-flex min-h-[36px] items-center gap-2 border-b border-[#E5E7EB] pb-1 text-xs font-semibold text-gray-700">
-          <Calendar className="h-4 w-4 text-[#0D6E3E]" />
+        <label className="inline-flex min-h-[34px] items-center gap-2 text-xs font-semibold text-gray-700">
+          <Calendar className="h-4 w-4 text-gray-500" />
           <span>Date:</span>
           <input
             type="date"
             value={dateKey}
             onChange={(e) => setDateKey(e.target.value)}
-            className="bg-transparent font-bold text-gray-900 focus:outline-none"
+            className="bg-transparent font-bold text-[#111827] focus:outline-none"
           />
         </label>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-4">
           {(
             [
               { id: '', label: 'All' },
@@ -339,10 +361,10 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               key={f.id || 'all'}
               type="button"
               onClick={() => setModeFilter(f.id)}
-              className={`min-h-[30px] rounded-full px-3.5 py-1 text-xs font-bold transition ${
+              className={`pb-1 text-xs font-bold border-b-2 transition ${
                 modeFilter === f.id
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                  : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
+                  ? 'border-[#111827] text-[#111827]'
+                  : 'border-transparent text-gray-500 hover:text-gray-900'
               }`}
             >
               {f.label}
@@ -351,101 +373,79 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
       </div>
 
-      {/* Selected Day Cash & Bank Summary Strip (Flat Hairlines) */}
+      {/* Page 9: 3-Column KPI Strip (MONEY IN | MONEY OUT | DAY NET) */}
       <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-        <div className="px-3 py-3.5 text-center">
+        <div className="px-3 py-4 text-center">
           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money In</p>
           <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums">
             +{formatRs(cashIn)}
           </p>
         </div>
-        <div className="px-3 py-3.5 text-center">
+        <div className="px-3 py-4 text-center">
           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money Out</p>
           <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#C62828] tabular-nums">
             -{formatRs(cashOut)}
           </p>
         </div>
-        <div className="px-3 py-3.5 text-center">
+        <div className="px-3 py-4 text-center">
           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Day Net</p>
           <p
             className={`mt-1 text-sm sm:text-lg font-extrabold tabular-nums ${
-              netDay >= 0 ? 'text-gray-900' : 'text-[#C62828]'
+              netDay >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
             }`}
           >
-            {formatRs(netDay)}
+            {netDay > 0 ? `+${formatRs(netDay)}` : formatRs(netDay)}
           </p>
         </div>
       </div>
 
-      {/* Read-Only Unified Daily Cash & Bank Activity Feed */}
+      {/* Page 9: Daily Cash & Bank Activity Feed */}
       <div>
-        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 sm:px-6 py-3">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] px-4 sm:px-6 py-3.5">
           <div className="min-w-0">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
               Daily Cash &amp; Bank Activity Feed
             </h3>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-gray-400 mt-0.5">
               Auto-synced from Online Orders, Parties, Team, Tijori &amp; Daily Entries
             </p>
           </div>
-          <span className="text-xs font-bold text-slate-500 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-xs font-semibold text-gray-500 tabular-nums whitespace-nowrap shrink-0">
             {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
           </span>
         </div>
 
         {loading ? (
-          <div className="px-4 sm:px-6 py-10 text-center text-sm text-slate-400">Loading activity...</div>
+          <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-400">Loading activity...</div>
         ) : entries.length === 0 ? (
           <div className="px-4 sm:px-6 py-10 text-center">
-            <p className="text-sm font-semibold text-slate-600">
+            <p className="text-sm font-semibold text-gray-700">
               No Cash or Bank activity on {formatShortDate(dateKey)}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-gray-400">
               Delivered orders, party recoveries, supplier payments, staff salaries, expenses, and offline sales appear here automatically.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100">
+          <div className="divide-y divide-[#E5E7EB]">
             {entries.map((entry) => {
               const isIn = entry.direction === 'in';
+              const entryTitle = entry.partyName
+                ? `${cashbookCategoryLabel(entry.category)} · ${entry.partyName}`
+                : cashbookCategoryLabel(entry.category);
+              const entryTime = formatEntryTime(entry.createdAt);
               return (
                 <div
                   key={entry.id}
-                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 hover:bg-gray-50/70 transition"
+                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5"
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                        isIn ? 'bg-emerald-50 text-[#16A34A]' : 'bg-red-50 text-[#DC2626]'
-                      }`}
-                    >
-                      {isIn ? (
-                        <ArrowDownLeft className="h-4 w-4" />
-                      ) : (
-                        <ArrowUpRight className="h-4 w-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {cashbookCategoryLabel(entry.category)}
-                        </p>
-                        <span
-                          className={`text-[11px] font-bold ${paymentModeTextClass(entry.paymentMode)}`}
-                        >
-                          · {getPaymentMethodLabel(entry.paymentMode)}
-                        </span>
-                      </div>
-                      {(entry.partyName || entry.note) && (
-                        <p className="mt-0.5 text-xs text-slate-600 break-words">
-                          {entry.partyName ? `${entry.partyName}${entry.note ? ` — ${entry.note}` : ''}` : entry.note}
-                        </p>
-                      )}
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        {formatShortDate(entry.dateKey)}
-                        {formatEntryTime(entry.createdAt) ? ` · ${formatEntryTime(entry.createdAt)}` : ''}
-                      </p>
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#111827] truncate">{entryTitle}</p>
+                    <p className="mt-0.5 text-xs text-gray-500">
+                      {entryTime ? `${entryTime} · ` : `${formatShortDate(entry.dateKey)} · `}
+                      {getPaymentMethodLabel(entry.paymentMode)}
+                      {entry.note ? ` · ${entry.note}` : ''}
+                    </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -453,19 +453,19 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoomImg(entry.receiptImage)}
-                        className="overflow-hidden rounded border border-gray-200"
+                        className="overflow-hidden rounded border border-[#E5E7EB]"
                         aria-label="View receipt photo"
                       >
                         <img
                           src={entry.receiptImage}
                           alt="Receipt"
-                          className="h-10 w-10 object-cover"
+                          className="h-9 w-9 object-cover"
                         />
                       </button>
                     )}
                     <p
                       className={`text-sm sm:text-base font-extrabold tabular-nums ${
-                        isIn ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                        isIn ? 'text-[#0D6E3E]' : 'text-[#C62828]'
                       }`}
                     >
                       {isIn ? '+' : '-'}
@@ -478,14 +478,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             disabled={deletingExpenseId === entry.sourceId}
                             onClick={() => void handleDeleteExpense(entry.sourceId)}
-                            className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                            className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
                           >
                             {deletingExpenseId === entry.sourceId ? '...' : 'Confirm'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteExpenseId(null)}
-                            className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                            className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
                           >
                             Cancel
                           </button>
@@ -496,7 +496,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             onClick={() => openEditExpense(entry)}
                             aria-label="Edit expense"
-                            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                            className="p-1.5 rounded text-gray-400 hover:text-[#111827] transition"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -504,7 +504,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteExpenseId(entry.sourceId)}
                             aria-label="Delete expense"
-                            className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#DC2626] transition"
+                            className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -518,14 +518,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             disabled={deletingSaleId === entry.sourceId}
                             onClick={() => void handleDeleteChannelSale(entry.sourceId)}
-                            className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                            className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
                           >
                             {deletingSaleId === entry.sourceId ? '...' : 'Confirm'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteSaleId(null)}
-                            className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
+                            className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
                           >
                             Cancel
                           </button>
@@ -535,7 +535,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteSaleId(entry.sourceId)}
                           aria-label="Delete offline or mandi sale"
-                          className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#DC2626] transition"
+                          className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -549,91 +549,88 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         )}
       </div>
 
-      {/* Recent Refunds & Returns History (shown when refunds exist) */}
+      {/* Recent Refunds & Returns History */}
       {refunds.length > 0 && (
-        <>
-          <div className="h-1.5 bg-gray-100" />
-          <div>
-            <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 sm:px-6 py-3">
-              <div className="min-w-0">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Recent Refunds &amp; Returns
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Deducted cleanly from Cash, Bank, or Customer Udhaar without altering sales totals
-                </p>
-              </div>
-              <span className="text-xs font-bold text-slate-500 tabular-nums shrink-0">
-                {refunds.length}
-              </span>
+        <div className="border-t border-[#E5E7EB]">
+          <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 sm:px-6 py-3">
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+                Recent Refunds &amp; Returns
+              </h3>
+              <p className="text-[11px] text-gray-400">
+                Deducted cleanly from Cash, Bank, or Customer Udhaar
+              </p>
             </div>
-            <div className="divide-y divide-gray-100">
-              {refunds.slice(0, 10).map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3 hover:bg-gray-50/70"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-slate-900 truncate">
-                      {r.customerName}
-                      {r.orderNumber ? (
-                        <span className="ml-1.5 text-xs font-semibold text-slate-500">
-                          · Order #{r.orderNumber}
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {r.refundMode === 'customer_credit'
-                        ? 'Adjusted Customer Udhaar'
-                        : r.refundMode === 'bank'
-                        ? 'Refunded via Bank'
-                        : 'Refunded via Cash'}
-                      {r.reason ? ` — ${r.reason}` : ''}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">{formatShortDate(r.dateKey)}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-sm font-extrabold text-amber-700 tabular-nums">
-                      -{formatRs(r.amount)}
-                    </span>
-                    {confirmDeleteRefundId === r.id ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={deletingRefundId === r.id}
-                          onClick={() => void handleDeleteRefund(r.id)}
-                          className="rounded bg-[#DC2626] px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
-                        >
-                          {deletingRefundId === r.id ? '...' : 'Confirm'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteRefundId(null)}
-                          className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-gray-200"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
+            <span className="text-xs font-bold text-gray-500 tabular-nums shrink-0">
+              {refunds.length}
+            </span>
+          </div>
+          <div className="divide-y divide-[#E5E7EB]">
+            {refunds.slice(0, 10).map((r) => (
+              <div
+                key={r.id}
+                className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-[#111827] truncate">
+                    {r.customerName}
+                    {r.orderNumber ? (
+                      <span className="ml-1.5 text-xs font-semibold text-gray-500">
+                        · Order #{r.orderNumber}
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {r.refundMode === 'customer_credit'
+                      ? 'Adjusted Customer Udhaar'
+                      : r.refundMode === 'bank'
+                      ? 'Refunded via Bank'
+                      : 'Refunded via Cash'}
+                    {r.reason ? ` — ${r.reason}` : ''}
+                  </p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{formatShortDate(r.dateKey)}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm font-extrabold text-amber-800 tabular-nums">
+                    -{formatRs(r.amount)}
+                  </span>
+                  {confirmDeleteRefundId === r.id ? (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         disabled={deletingRefundId === r.id}
-                        onClick={() => setConfirmDeleteRefundId(r.id)}
-                        aria-label={`Delete refund for ${r.customerName}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition"
+                        onClick={() => void handleDeleteRefund(r.id)}
+                        className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingRefundId === r.id ? '...' : 'Confirm'}
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteRefundId(null)}
+                        className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingRefundId === r.id}
+                      onClick={() => setConfirmDeleteRefundId(r.id)}
+                      aria-label={`Delete refund for ${r.customerName}`}
+                      className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
-        </>
+        </div>
       )}
 
-      {/* Add Expense / Add Offline Sale / Record Refund Flat Bottom Sheet (Pages 10-11) */}
+      {/* Pages 10-11: Add Offline Sale / Add Expense / Record Refund Flat Bottom Sheet */}
       <FlatBottomSheet
         open={Boolean(activeModal)}
         title={
@@ -645,13 +642,6 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             ? 'Add Offline Sale'
             : 'Record Refund / Return'
         }
-        subtitle={
-          activeModal === 'refund'
-            ? refundMode === 'customer_credit'
-              ? 'Reduces open customer Udhaar balance cleanly'
-              : `Deducts from ${refundMode === 'bank' ? 'Bank Balance' : 'Cash Drawer'}`
-            : `Updates ${paymentMode === 'bank' ? 'Bank / Easypaisa' : 'Cash Drawer'} automatically`
-        }
         onClose={() => {
           setEditingExpenseId(null);
           setActiveModal(null);
@@ -659,12 +649,21 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         onSubmit={handleSubmit}
         submitLabel={
           activeModal === 'expense'
-            ? 'Save Expense'
+            ? editingExpenseId
+              ? 'Save Expense'
+              : '+ Add Expense'
             : activeModal === 'refund'
             ? 'Save Refund'
-            : 'Save Offline Sale'
+            : '+ Add Offline Sale'
         }
-        submitTone={activeModal === 'expense' ? 'crimson' : 'green'}
+        helperNote={
+          activeModal === 'expense'
+            ? 'Expense will be recorded instantly in your Daily Khata Book.'
+            : activeModal === 'sale'
+            ? 'Amount will be added instantly to your Daily Khata.'
+            : 'Refund will update your Daily Khata & balances immediately.'
+        }
+        submitTone="green"
         saving={saving}
       >
         <div className="space-y-4">
@@ -674,66 +673,37 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             </div>
           )}
 
-          {activeModal === 'expense' ? (
+          {activeModal === 'expense' && (
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-                Expense Category
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {EXPENSE_CATEGORY_OPTIONS.filter((c) => c.value !== 'rider_salary').map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setExpenseCategory(opt.value)}
-                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      expenseCategory === opt.value
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <label className="flat-label">Expense Category *</label>
+              <div className="flex flex-wrap gap-2 mt-1.5">
+                {EXPENSE_PILLS.map((opt) => {
+                  const active = expenseCategory === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setExpenseCategory(opt.value)}
+                      className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-red-50 text-[#C62828] border border-[#C62828]/40'
+                          : 'border border-[#E5E7EB] text-gray-700 hover:border-gray-400'
+                      }`}
+                    >
+                      {active && <Check className="h-3 w-3" />}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          ) : activeModal === 'sale' ? (
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-                Sales Channel
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSaleChannel('offline_dukaan')}
-                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                    saleChannel === 'offline_dukaan'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
-                  }`}
-                >
-                  Offline Shop Sale
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSaleChannel('mandi_phadi')}
-                  className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                    saleChannel === 'mandi_phadi'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
-                  }`}
-                >
-                  Mandi Stall Sale
-                </button>
-              </div>
-            </div>
-          ) : (
+          )}
+
+          {activeModal === 'refund' && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="refund-customer-name"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
-                  >
+                  <label htmlFor="refund-customer-name" className="flat-label">
                     Customer Name *
                   </label>
                   <input
@@ -746,11 +716,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="refund-order-number"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
-                  >
-                    Order # (optional)
+                  <label htmlFor="refund-order-number" className="flat-label">
+                    Order # (Optional)
                   </label>
                   <input
                     id="refund-order-number"
@@ -763,11 +730,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="refund-customer-phone"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
-                >
-                  Customer Phone (optional)
+                <label htmlFor="refund-customer-phone" className="flat-label">
+                  Customer Phone (Optional)
                 </label>
                 <input
                   id="refund-customer-phone"
@@ -782,105 +746,162 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              Amount (Rs) *
-            </label>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              required
-              autoFocus={activeModal !== 'refund'}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0"
-              className="flat-input text-2xl font-extrabold tabular-nums"
-            />
+            <label className="flat-label">Amount (Rs) *</label>
+            <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E]">
+              <span className="text-sm font-bold text-gray-500">Rs</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                required
+                autoFocus={activeModal !== 'refund'}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder={activeModal === 'expense' ? 'e.g. 1,500' : 'e.g. 5,000'}
+                className="w-full py-2.5 bg-transparent text-base font-bold text-[#111827] placeholder:text-gray-400 focus:outline-none tabular-nums"
+              />
+            </div>
           </div>
 
           {activeModal === 'refund' ? (
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-                Refund Method
-              </label>
-              <div className="grid grid-cols-3 gap-2">
+              <label className="flat-label">Refund Method *</label>
+              <div className="flex flex-wrap gap-2 mt-1.5">
                 {(
                   [
                     { value: 'cash', label: 'Cash' },
                     { value: 'bank', label: 'Bank' },
                     { value: 'customer_credit', label: 'Udhaar Credit' },
                   ] as const
-                ).map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setRefundMode(m.value)}
-                    className={`min-h-[38px] rounded-full px-2 py-1.5 text-xs font-bold transition ${
-                      refundMode === m.value
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+                ).map((m) => {
+                  const active = refundMode === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setRefundMode(m.value)}
+                      className={`inline-flex items-center gap-1 min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                          : 'border border-[#E5E7EB] text-gray-700'
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5" />}
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
-                {activeModal === 'expense' ? 'Paid From' : 'Received In'}
+              <label className="flat-label">
+                {activeModal === 'expense' ? 'Paid From *' : 'Received In *'}
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                {PAYMENT_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setPaymentMode(m.value)}
-                    className={`min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                      paymentMode === m.value
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-2 mt-1.5">
+                {(
+                  activeModal === 'expense'
+                    ? [
+                        { value: 'cash' as const, label: 'Cash Drawer' },
+                        { value: 'bank' as const, label: 'Bank / Easypaisa' },
+                      ]
+                    : [
+                        { value: 'cash' as const, label: 'Cash' },
+                        { value: 'bank' as const, label: 'Bank' },
+                      ]
+                ).map((m) => {
+                  const active = paymentMode === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setPaymentMode(m.value)}
+                      className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                          : 'border border-[#E5E7EB] text-gray-700'
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5" />}
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {activeModal === 'sale' && (
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Date
-              </label>
-              <input
-                type="date"
-                value={entryDate}
-                onChange={(e) => setEntryDate(e.target.value)}
-                className="flat-input"
-              />
+              <label className="flat-label">Sales Channel</label>
+              <div className="flex flex-wrap gap-2 mt-1.5">
+                {(
+                  [
+                    { value: 'offline_dukaan', label: 'Offline Shop Counter' },
+                    { value: 'mandi_phadi', label: 'Mandi Stall Sale' },
+                  ] as const
+                ).map((ch) => {
+                  const active = saleChannel === ch.value;
+                  return (
+                    <button
+                      key={ch.value}
+                      type="button"
+                      onClick={() => setSaleChannel(ch.value)}
+                      className={`inline-flex items-center gap-1.5 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
+                          : 'border border-[#E5E7EB] text-gray-700'
+                      }`}
+                    >
+                      {active && <Check className="h-3 w-3" />}
+                      <span>{ch.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                {activeModal === 'refund' ? 'Reason' : activeModal === 'expense' ? 'Paid To / Notes' : 'Optional Note'}
-              </label>
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={activeModal === 'refund' ? 'e.g. Damaged produce / return' : 'Optional details...'}
-                className="flat-input"
-              />
-            </div>
+          )}
+
+          <div>
+            <label className="flat-label">
+              {activeModal === 'expense'
+                ? 'Expense Date *'
+                : activeModal === 'sale'
+                ? 'Sale Date *'
+                : 'Refund Date *'}
+            </label>
+            <input
+              type="date"
+              value={entryDate}
+              onChange={(e) => setEntryDate(e.target.value)}
+              className="flat-input"
+            />
           </div>
 
-          {activeModal !== 'refund' && (
+          {activeModal === 'expense' && (
             <div>
-              <label className="inline-flex items-center gap-2 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] hover:bg-[#E8F5EE]/40 cursor-pointer">
-                <Camera className="h-4 w-4" />
-                {receiptImage ? 'Change Receipt Photo' : 'Attach Receipt Photo (Optional)'}
+              <label className="flat-label">Paid To (Person / Vendor)</label>
+              <input
+                type="text"
+                value={paidToVendor}
+                onChange={(e) => setPaidToVendor(e.target.value)}
+                placeholder="e.g. Loader Bilal, Suzuki Driver"
+                className="flat-input"
+              />
+            </div>
+          )}
+
+          {activeModal === 'expense' && (
+            <div>
+              <label className="flat-label">Receipt / Bill Photo (Optional)</label>
+              <label className="mt-1.5 inline-flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] px-4 py-2.5 text-left cursor-pointer hover:border-[#0D6E3E] transition">
+                <Upload className="h-4 w-4 text-gray-600 shrink-0" />
+                <div>
+                  <span className="block text-xs font-bold text-[#111827]">
+                    {receiptImage ? 'Change Receipt Photo' : 'Upload Receipt Photo'}
+                  </span>
+                  <span className="block text-[10px] text-gray-400">Max 2MB · JPG, PNG</span>
+                </div>
                 <input
                   type="file"
                   accept="image/*"
@@ -894,7 +915,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   <img
                     src={receiptImage}
                     alt="Receipt preview"
-                    className="h-14 w-14 rounded-lg border border-[#E5E7EB] object-cover"
+                    className="h-12 w-12 rounded-lg border border-[#E5E7EB] object-cover"
                   />
                   <button
                     type="button"
@@ -907,6 +928,29 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               )}
             </div>
           )}
+
+          <div>
+            <label className="flat-label">
+              {activeModal === 'refund'
+                ? 'Reason'
+                : activeModal === 'expense'
+                ? 'Description / Notes (Optional)'
+                : 'Note (Optional)'}
+            </label>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={
+                activeModal === 'refund'
+                  ? 'e.g. Damaged produce / return'
+                  : activeModal === 'expense'
+                  ? 'e.g. Mandi transport & unloading for 12 bags carrots & peas'
+                  : 'e.g. Shop counter cash sales'
+              }
+              className="flat-input"
+            />
+          </div>
         </div>
       </FlatBottomSheet>
 
