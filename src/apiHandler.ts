@@ -9211,12 +9211,72 @@ export async function handleApiRequest(
       // Customers directory + Block/Unblock + Customer Order History
       if (path === '/api/admin/customers' && method === 'GET') {
         const limitVal = parseBoundedInt(url.searchParams.get('limit'), 150, 1, 500);
+        const fetchLimit = Math.min(1000, limitVal * 3);
         const res = await env.DB.prepare(
           'SELECT id, name, phone, username, email, blocked, blocked_reason, zone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
         )
-          .bind(limitVal)
+          .bind(fetchLimit)
           .all();
-        return jsonResponse({ customers: (res.results ?? []).map(mapCustomerRow) });
+        const rawCustomers = (res.results ?? []).map(mapCustomerRow);
+        const dedupedByPhone = new Map<string, Customer>();
+        const isAccountRecord = (c: Customer) =>
+          Boolean(c.username || c.email || c.id.startsWith('cust_'));
+        const toTime = (v: unknown): number => {
+          if (!v) return 0;
+          const t = Date.parse(String(v));
+          return Number.isFinite(t) ? t : 0;
+        };
+
+        for (const c of rawCustomers) {
+          const normPhone = normalizePakistaniPhone(c.phone);
+          const groupKey = normPhone || normalizePakistaniPhone(c.id) || c.id;
+          const displayPhone = normPhone || c.phone;
+          const existing = dedupedByPhone.get(groupKey);
+          if (!existing) {
+            dedupedByPhone.set(groupKey, {
+              ...c,
+              phone: displayPhone,
+            });
+            continue;
+          }
+
+          const preferIncomingPrimary = !isAccountRecord(existing) && isAccountRecord(c);
+          const primary = preferIncomingPrimary ? c : existing;
+          const secondary = preferIncomingPrimary ? existing : c;
+          const latestLastOrderAt =
+            toTime(c.lastOrderAt) >= toTime(existing.lastOrderAt) ? c.lastOrderAt : existing.lastOrderAt;
+          const latestUpdatedAt =
+            toTime(c.updatedAt) >= toTime(existing.updatedAt) ? c.updatedAt : existing.updatedAt;
+          const preferredZone =
+            primary.zone && primary.zone !== 'Arifwala'
+              ? primary.zone
+              : secondary.zone && secondary.zone !== 'Arifwala'
+              ? secondary.zone
+              : primary.zone || secondary.zone || 'Arifwala';
+
+          dedupedByPhone.set(groupKey, {
+            id: primary.id,
+            name: primary.name.trim() || secondary.name.trim() || 'Customer',
+            phone: displayPhone,
+            username: primary.username || secondary.username,
+            email: primary.email || secondary.email,
+            blocked: Boolean(existing.blocked || c.blocked),
+            blockedReason: existing.blockedReason || c.blockedReason || '',
+            zone: preferredZone,
+            lastHouseNo: primary.lastHouseNo || secondary.lastHouseNo || '',
+            lastLat: primary.lastLat ?? secondary.lastLat ?? null,
+            lastLng: primary.lastLng ?? secondary.lastLng ?? null,
+            totalOrders: Number(existing.totalOrders || 0) + Number(c.totalOrders || 0),
+            totalSpent: Math.round((Number(existing.totalSpent || 0) + Number(c.totalSpent || 0)) * 100) / 100,
+            lastOrderAt: latestLastOrderAt,
+            updatedAt: latestUpdatedAt,
+          });
+        }
+
+        const customers = Array.from(dedupedByPhone.values())
+          .sort((a, b) => toTime(b.updatedAt) - toTime(a.updatedAt))
+          .slice(0, limitVal);
+        return jsonResponse({ customers });
       }
 
       const custBlockMatch = path.match(/^\/api\/admin\/customers\/([^/]+)\/block$/);
@@ -9228,18 +9288,39 @@ export async function handleApiRequest(
           return errorResponse('blocked boolean is required.', 400);
         }
         const reason = body.blocked ? sanitizePlainText(body.reason ?? '', 200) : '';
-        const res = await env.DB.prepare(
-          `UPDATE customers
-           SET blocked = ?,
-               blocked_reason = ?,
-               token_version = CASE WHEN ? = 1 THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
-               updated_at = datetime('now')
-           WHERE id = ?`
-        )
-          .bind(body.blocked ? 1 : 0, reason, body.blocked ? 1 : 0, custId)
-          .run();
-        if (Number(res.meta?.changes ?? 0) === 0) {
+        const targetRow = await env.DB.prepare('SELECT id, phone FROM customers WHERE id = ? LIMIT 1')
+          .bind(custId)
+          .first<{ id: string; phone: string }>();
+        if (!targetRow) {
           return errorResponse('Customer not found', 404);
+        }
+
+        const normPhone = normalizePakistaniPhone(String(targetRow.phone ?? ''));
+        const idsToUpdate = new Set<string>([custId]);
+        if (normPhone) {
+          const tail10 = normPhone.slice(-10);
+          const siblings = await env.DB.prepare(
+            "SELECT id, phone FROM customers WHERE phone LIKE '%' || ? OR id LIKE '%' || ?"
+          )
+            .bind(tail10, tail10)
+            .all<{ id: string; phone: string }>();
+          for (const row of siblings.results ?? []) {
+            const rowNorm = normalizePakistaniPhone(String(row.phone ?? '')) || normalizePakistaniPhone(String(row.id ?? ''));
+            if (rowNorm === normPhone) idsToUpdate.add(String(row.id));
+          }
+        }
+
+        for (const idToUpdate of idsToUpdate) {
+          await env.DB.prepare(
+            `UPDATE customers
+             SET blocked = ?,
+                 blocked_reason = ?,
+                 token_version = CASE WHEN ? = 1 THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
+                 updated_at = datetime('now')
+             WHERE id = ?`
+          )
+            .bind(body.blocked ? 1 : 0, reason, body.blocked ? 1 : 0, idToUpdate)
+            .run();
         }
         return jsonResponse({ ok: true, blocked: body.blocked, blockedReason: reason });
       }
@@ -9252,14 +9333,30 @@ export async function handleApiRequest(
           .bind(custId)
           .first<{ id: string; phone: string }>();
         const cleanPhone = normalizePakistaniPhone(String(custRow?.phone ?? ''));
-        const activeRes = await env.DB.prepare(
-          `SELECT * FROM orders
-           WHERE customer_id = ? OR (? != '' AND customer_phone = ?)
-           ORDER BY created_at DESC LIMIT 60`
-        )
-          .bind(custId, cleanPhone, cleanPhone)
-          .all<Record<string, unknown>>();
-        const orders = (activeRes.results ?? []).map(mapOrderRow);
+        const tail10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : '';
+        const activeRes = tail10
+          ? await env.DB.prepare(
+              `SELECT * FROM orders
+               WHERE customer_id = ? OR customer_phone LIKE '%' || ?
+               ORDER BY created_at DESC LIMIT 120`
+            )
+              .bind(custId, tail10)
+              .all<Record<string, unknown>>()
+          : await env.DB.prepare(
+              `SELECT * FROM orders
+               WHERE customer_id = ?
+               ORDER BY created_at DESC LIMIT 60`
+            )
+              .bind(custId)
+              .all<Record<string, unknown>>();
+        const orders = (activeRes.results ?? [])
+          .filter((row) => {
+            if (String(row.customer_id ?? '') === custId) return true;
+            if (!cleanPhone) return false;
+            return normalizePakistaniPhone(String(row.customer_phone ?? '')) === cleanPhone;
+          })
+          .slice(0, 60)
+          .map(mapOrderRow);
         return jsonResponse({ orders });
       }
 
@@ -9288,13 +9385,36 @@ export async function handleApiRequest(
           }
         }
 
+        const existingCustRes = await env.DB.prepare('SELECT id, phone, username, email FROM customers LIMIT 1000').all<{
+          id: string;
+          phone: string;
+          username?: string;
+          email?: string;
+        }>();
+        const existingIdByNormPhone = new Map<string, string>();
+        for (const row of existingCustRes.results ?? []) {
+          const norm = normalizePakistaniPhone(String(row.phone ?? '')) || normalizePakistaniPhone(String(row.id ?? ''));
+          if (!norm) continue;
+          const prevId = existingIdByNormPhone.get(norm);
+          const isAcct = Boolean(row.username || row.email || String(row.id).startsWith('cust_'));
+          if (!prevId || isAcct) {
+            existingIdByNormPhone.set(norm, String(row.id));
+          }
+        }
+
         const byPhone = new Map<
           string,
           { name: string; phone: string; houseNo: string; lat: number | null; lng: number | null; count: number; spent: number }
         >();
         for (const o of ordersToSync) {
           if (o.status === 'cancelled') continue;
-          const cleanPhone = o.customerId || sanitizePhone(o.customerPhone) || o.customerPhone.replace(/\W/g, '');
+          const normPhone = normalizePakistaniPhone(o.customerPhone);
+          const cleanPhone =
+            (normPhone && existingIdByNormPhone.get(normPhone)) ||
+            normPhone ||
+            o.customerId ||
+            sanitizePhone(o.customerPhone) ||
+            o.customerPhone.replace(/\W/g, '');
           if (cleanPhone.length < 7) continue;
           const prev = byPhone.get(cleanPhone);
           if (prev) {
@@ -9309,7 +9429,7 @@ export async function handleApiRequest(
           } else {
             byPhone.set(cleanPhone, {
               name: o.customerName,
-              phone: o.customerPhone,
+              phone: normPhone || o.customerPhone,
               houseNo: o.houseNo,
               lat: o.lat ?? null,
               lng: o.lng ?? null,

@@ -16,13 +16,25 @@
     --tokra-muted: #6B7280;
   }
 
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     scroll-behavior: smooth;
     background-color: #FFFFFF;
+    overflow-x: clip;
+    width: 100%;
+    max-width: 100%;
   }
 
   body {
     margin: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
     font-family: var(--font-body);
     background-color: #FFFFFF;
     color: #111827;
@@ -43,6 +55,42 @@
   select,
   textarea {
     touch-action: manipulation;
+  }
+}
+
+.flat-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6B7280;
+  margin-bottom: 4px;
+}
+
+.kpi-label {
+  font-size: 10px;
+  line-height: 1.25;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6B7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-value {
+  font-size: 1.125rem;
+  line-height: 1.2;
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .kpi-value {
+    font-size: 1.25rem;
   }
 }
 

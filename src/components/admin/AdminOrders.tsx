@@ -285,7 +285,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         : 'Morning (9–1 PM)';
 
     return (
-      <article key={order.id} className="py-4 space-y-3 bg-white">
+      <article key={order.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
         {/* Top Row: Order # + Status + Total */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -590,15 +590,15 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   };
 
   return (
-    <div className="bg-white px-4 sm:px-6 py-4 space-y-5">
+    <div className="bg-white py-3 space-y-5">
       {/* Page Header */}
       <div className="pb-3 border-b border-[#E5E7EB]">
         <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
           Tokra Admin
         </p>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <h2 className="text-xl font-extrabold text-gray-900">Orders</h2>
-          <span className="text-xs font-semibold text-gray-500 tabular-nums">
+          <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900">Orders</h2>
+          <span className="text-xs font-semibold text-gray-500 tabular-nums shrink-0">
             {orders.length} active
           </span>
         </div>
@@ -655,7 +655,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       </div>
 
       {/* Underline Quick Filter Tabs: All | Pending | Cancel Requests | Delivered */}
-      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
         {(
           [
             { id: 'all', label: 'All', count: 0 },
@@ -670,7 +670,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              className={`shrink-0 pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
                 isActive
                   ? 'border-[#0D6E3E] text-[#0D6E3E]'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -752,7 +752,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               No archived orders found for {dateFilter}.
             </div>
           ) : (
-            <div className="divide-y divide-[#E5E7EB]">
+            <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
               {filteredArchivedOrders.map((ord) =>
                 renderOrderRow(ord, Boolean(archiveMeta?.isArchived))
               )}
@@ -782,7 +782,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 </span>
               </div>
 
-              <div className="divide-y divide-[#E5E7EB]">
+              <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {upcomingDeliveryOrders.map((order) => renderOrderRow(order, false))}
               </div>
             </section>
@@ -809,7 +809,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     : 'No deliveries scheduled for today yet.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[#E5E7EB]">
+                <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                   {todayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}
@@ -837,7 +837,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     : 'No deliveries from yesterday.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[#E5E7EB]">
+                <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                   {yesterdayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}

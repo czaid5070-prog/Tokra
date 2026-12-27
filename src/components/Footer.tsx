@@ -30,8 +30,8 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
     'Fresh, handpicked vegetables and fruits delivered daily to your doorstep in Arifwala.';
 
   return (
-    <footer className="mt-14 bg-[#061C2E] text-white no-print">
-      <div className="max-w-5xl mx-auto px-5 sm:px-6 pt-12 pb-10 text-center space-y-5">
+    <footer className="mt-14 w-full bg-[#061C2E] text-white no-print">
+      <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-12 pb-10 text-center space-y-5">
         <div className="flex flex-col items-center">
           <img
             src="/tokra-icon.png"
@@ -94,7 +94,7 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
       </div>
 
       <div className="border-t border-white/10">
-        <div className="max-w-5xl mx-auto px-5 sm:px-6 py-5 text-center">
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-5 text-center">
           <p className="text-xs text-slate-400">© 2026 {brand}. All rights reserved.</p>
         </div>
       </div>

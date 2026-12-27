@@ -376,7 +376,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   return (
     <div className="bg-white">
       {tijoriToastError && (
-        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
           <span>{tijoriToastError}</span>
           <button
             type="button"
@@ -390,184 +390,386 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* PAGE 15: LIVE BUSINESS BALANCES                                   */}
+      {/* DESKTOP 2-COL HAIRLINE GRID: LIVE BALANCES (LEFT) | INVESTMENT (RIGHT) */}
       {/* ================================================================= */}
-      <section className="border-b border-[#E5E7EB]">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 pt-4 pb-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Live Business Balances
-          </h3>
-          <button
-            type="button"
-            onClick={() => {
-              setShowTransferModal(true);
-              setTransferAmt('');
-              setTransferNote('');
-              setTransferDate(today);
-              setTransferErr('');
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" />
-            <span>Cash → Bank Transfer</span>
-          </button>
-        </div>
-
-        {/* Row 1: Cash in Hand & Bank Balance */}
-        <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-          <div className="px-4 sm:px-6 py-4">
-            <div className="flex items-center gap-1.5 text-gray-500">
-              <Wallet className="h-4 w-4 shrink-0" />
-              <span className="text-xs font-semibold">Cash in Hand</span>
-            </div>
-            <p
-              className={`mt-1.5 text-lg sm:text-2xl font-extrabold tabular-nums ${
-                cashInHand >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
-              }`}
-            >
-              {formatRs(cashInHand)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-gray-400">Physical Galla</p>
-          </div>
-
-          <div className="px-4 sm:px-6 py-4">
-            <div className="flex items-center gap-1.5 text-gray-500">
-              <Landmark className="h-4 w-4 shrink-0" />
-              <span className="text-xs font-semibold">Bank Balance</span>
-            </div>
-            <p
-              className={`mt-1.5 text-lg sm:text-2xl font-extrabold tabular-nums ${
-                bankBalance >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
-              }`}
-            >
-              {formatRs(bankBalance)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-gray-400">Business Bank Account</p>
-          </div>
-        </div>
-
-        {/* Row 2: 10% Business Reserve Fund */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <ShieldCheck className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-[#111827]">10% Business Reserve Fund</p>
-              <p className="text-xs text-gray-500">Locked 10% weekly growth reserve</p>
-            </div>
-          </div>
-          <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0">
-            {formatRs(businessReserveFund)}
-          </span>
-        </div>
-
-        {/* Row 3: 10% Allah's Share (Sadqah Fund) */}
-        <div className="px-4 sm:px-6 py-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <Heart className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#111827]">
-                  10% Allah&apos;s Share (Sadqah Fund)
-                </p>
-                <p className="text-xs text-gray-500">
-                  Auto 10% charity fund · Separate from operating expenses
-                </p>
-              </div>
-            </div>
-            <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0">
-              {formatRs(allahFundBalance)}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pl-6">
+      <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        {/* LEFT COLUMN: LIVE BUSINESS BALANCES + RESERVE + SADQAH */}
+        <section className="border-b lg:border-b-0 border-[#E5E7EB] lg:pr-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-4 pb-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+              Live Business Balances
+            </h3>
             <button
               type="button"
               onClick={() => {
-                setShowSadqahModal(true);
-                setSadqahCategory(SADQAH_CATEGORIES[0]);
-                setSadqahRecipient('');
-                setSadqahAmt('');
-                setSadqahMode('cash');
-                setSadqahDate(today);
-                setSadqahNote('');
-                setSadqahErr('');
+                setShowTransferModal(true);
+                setTransferAmt('');
+                setTransferNote('');
+                setTransferDate(today);
+                setTransferErr('');
               }}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline whitespace-nowrap"
             >
-              <HeartHandshake className="h-3.5 w-3.5" />
-              <span>Give / Distribute Sadqah</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSadqahHistory((v) => !v)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-400"
-            >
-              <span>History ({allahEntries.length})</span>
-              {showSadqahHistory ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>Cash → Bank Transfer</span>
             </button>
           </div>
-        </div>
 
-        {/* Expandable Flat Allah's Share History */}
-        {showSadqahHistory && allahEntries.length > 0 && (
-          <div className="border-t border-[#E5E7EB]">
-            <div className="px-4 sm:px-6 py-2.5 border-b border-[#E5E7EB]">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Allah&apos;s Share (Sadqah) Ledger
+          {/* Row 1: Cash in Hand & Bank Balance */}
+          <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+            <div className="pr-3 sm:pr-5 py-4 min-w-0">
+              <div className="flex items-center gap-1.5 text-gray-500">
+                <Wallet className="h-4 w-4 shrink-0" />
+                <span className="text-xs font-semibold truncate">Cash in Hand</span>
+              </div>
+              <p
+                className={`mt-1.5 kpi-value ${
+                  cashInHand >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
+                }`}
+              >
+                {formatRs(cashInHand)}
               </p>
+              <p className="mt-0.5 text-[11px] text-gray-400 truncate">Physical Galla</p>
             </div>
-            <div className="divide-y divide-[#E5E7EB]">
-              {allahEntries.slice(0, 15).map((entry) => {
-                const isAdd = entry.entryType === 'friday_allocation';
-                return (
-                  <div
-                    key={entry.id}
-                    className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#111827] truncate">
-                        {isAdd ? 'Weekly 10% Allocation' : 'Sadqah Distributed'}
-                        {entry.note ? ` · ${entry.note}` : ''}
-                      </p>
-                      <p className="text-[11px] text-gray-400">
-                        {formatShortDate(entry.dateKey)}
-                        {!isAdd && entry.paymentMethod
-                          ? ` · Paid via ${getPaymentMethodLabel(entry.paymentMethod)}`
-                          : ' · Friday Settlement'}
-                      </p>
+
+            <div className="pl-3 sm:pl-5 py-4 min-w-0">
+              <div className="flex items-center gap-1.5 text-gray-500">
+                <Landmark className="h-4 w-4 shrink-0" />
+                <span className="text-xs font-semibold truncate">Bank Balance</span>
+              </div>
+              <p
+                className={`mt-1.5 kpi-value ${
+                  bankBalance >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
+                }`}
+              >
+                {formatRs(bankBalance)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-gray-400 truncate">Business Bank Account</p>
+            </div>
+          </div>
+
+          {/* Row 2: 10% Business Reserve Fund */}
+          <div className="flex items-center justify-between gap-3 py-4 border-b border-[#E5E7EB]">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <ShieldCheck className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#111827] truncate">10% Business Reserve Fund</p>
+                <p className="text-xs text-gray-500 truncate">Locked 10% weekly growth reserve</p>
+              </div>
+            </div>
+            <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+              {formatRs(businessReserveFund)}
+            </span>
+          </div>
+
+          {/* Row 3: 10% Allah's Share (Sadqah Fund) */}
+          <div className="py-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Heart className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#111827] truncate">
+                    10% Allah&apos;s Share (Sadqah Fund)
+                  </p>
+                  <p className="text-xs text-gray-500 truncate">
+                    Auto 10% charity fund · Separate from operating expenses
+                  </p>
+                </div>
+              </div>
+              <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+                {formatRs(allahFundBalance)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pl-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSadqahModal(true);
+                  setSadqahCategory(SADQAH_CATEGORIES[0]);
+                  setSadqahRecipient('');
+                  setSadqahAmt('');
+                  setSadqahMode('cash');
+                  setSadqahDate(today);
+                  setSadqahNote('');
+                  setSadqahErr('');
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap"
+              >
+                <HeartHandshake className="h-3.5 w-3.5" />
+                <span>Give Sadqah</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowSadqahHistory((v) => !v)}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-400 whitespace-nowrap"
+              >
+                <span>History ({allahEntries.length})</span>
+                {showSadqahHistory ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Expandable Flat Allah's Share History */}
+          {showSadqahHistory && allahEntries.length > 0 && (
+            <div className="border-t border-[#E5E7EB]">
+              <div className="py-2.5 border-b border-[#E5E7EB]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Allah&apos;s Share (Sadqah) Ledger
+                </p>
+              </div>
+              <div className="divide-y divide-[#E5E7EB]">
+                {allahEntries.slice(0, 15).map((entry) => {
+                  const isAdd = entry.entryType === 'friday_allocation';
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-[#111827] truncate">
+                          {isAdd ? 'Weekly 10% Allocation' : 'Sadqah Distributed'}
+                          {entry.note ? ` · ${entry.note}` : ''}
+                        </p>
+                        <p className="text-[11px] text-gray-400 truncate">
+                          {formatShortDate(entry.dateKey)}
+                          {!isAdd && entry.paymentMethod
+                            ? ` · Paid via ${getPaymentMethodLabel(entry.paymentMethod)}`
+                            : ' · Friday Settlement'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <span
+                          className={`font-extrabold tabular-nums ${
+                            isAdd ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                          }`}
+                        >
+                          {isAdd ? '+' : '-'}
+                          {formatRs(entry.amount)}
+                        </span>
+                        {!isAdd &&
+                          (confirmDeleteAllahId === entry.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingActionId === entry.id}
+                                onClick={async () => {
+                                  setDeletingActionId(entry.id);
+                                  setTijoriToastError('');
+                                  try {
+                                    await deleteAllahFundEntry(entry.id);
+                                    setConfirmDeleteAllahId(null);
+                                    await onRefresh();
+                                  } catch (err) {
+                                    setTijoriToastError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Failed to delete Sadqah entry.'
+                                    );
+                                  } finally {
+                                    setDeletingActionId(null);
+                                  }
+                                }}
+                                className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAllahId(null)}
+                                className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAllahId(entry.id)}
+                              className="p-1 text-gray-400 hover:text-[#C62828]"
+                              aria-label="Delete Sadqah entry"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ))}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`font-extrabold tabular-nums ${
-                          isAdd ? 'text-[#0D6E3E]' : 'text-[#C62828]'
-                        }`}
-                      >
-                        {isAdd ? '+' : '-'}
-                        {formatRs(entry.amount)}
-                      </span>
-                      {!isAdd &&
-                        (confirmDeleteAllahId === entry.id ? (
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT COLUMN: INVESTMENT (BANK-ONLY CAPITAL) */}
+        <section className="lg:pl-7">
+          <div className="py-4 sm:py-5 space-y-4">
+            <div className="flex items-start gap-2.5">
+              <Building2 className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-extrabold text-[#111827]">
+                  Investment (Bank-Only Capital)
+                </h3>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  100% Bank Account only · Separate from Galla cash flow &amp; weekly profit.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="kpi-label">Invested Capital</p>
+                <p className="mt-0.5 text-2xl font-extrabold text-[#111827] tabular-nums">
+                  {formatRs(totalInvestedCapital)}
+                </p>
+              </div>
+              {totalCapitalPurchases > 0 && (
+                <div className="text-right">
+                  <p className="kpi-label text-gray-400">Asset Purchases</p>
+                  <p className="text-base font-extrabold text-gray-700 tabular-nums">
+                    {formatRs(totalCapitalPurchases)}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Sleek Compact Single-Line 2x2 Flat Capital Pills (Zero Heavy Black Box) */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => openCapitalModal('in')}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] px-2.5 py-2 text-xs font-bold text-white whitespace-nowrap truncate transition"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Add Investment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCapitalModal('reinvest')}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#E8F5EE] hover:bg-[#d8eee1] px-2.5 py-2 text-xs font-bold text-[#0D6E3E] whitespace-nowrap truncate transition"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Reinvest Profit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCapitalModal('purchase')}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#CBD5E1] bg-slate-50 hover:bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-900 whitespace-nowrap truncate transition"
+              >
+                <span className="truncate">Spend Investment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCapitalModal('out')}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-red-50 hover:bg-red-100 px-2.5 py-2 text-xs font-bold text-[#C62828] whitespace-nowrap truncate transition"
+              >
+                <span className="truncate">Withdraw Capital</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Per-Person Capital Breakdown */}
+          {workspace.capitalByPerson.length > 0 && (
+            <div className="divide-y divide-[#E5E7EB] border-t border-[#E5E7EB]">
+              {workspace.capitalByPerson.map((p) => (
+                <div
+                  key={p.personId}
+                  className="flex items-center justify-between gap-2 py-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-[#111827] truncate">{p.personName}</p>
+                    <p className="text-[11px] text-gray-500 tabular-nums truncate">
+                      Fresh {formatRs(p.totalAdded)} · Reinvest {formatRs(p.totalReinvested)}
+                      {p.totalWithdrawn > 0 ? ` · Withdrawn ${formatRs(p.totalWithdrawn)}` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-sm font-extrabold text-[#111827] tabular-nums whitespace-nowrap">
+                    {formatRs(p.netInvestedCapital)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Capital Transaction Ledger */}
+          {workspace.capitalTransactions.length > 0 && (
+            <div className="border-t border-[#E5E7EB]">
+              <div className="py-2.5 border-b border-[#E5E7EB]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Investment Ledger (Bank Only)
+                </p>
+              </div>
+              <div className="divide-y divide-[#E5E7EB]">
+                {workspace.capitalTransactions.slice(0, 12).map((tx) => {
+                  const isOut = tx.txType === 'out' || tx.txType === 'purchase';
+                  return (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between gap-2 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-[#111827] truncate">
+                          {tx.txType === 'purchase'
+                            ? tx.title || 'Capital Purchase'
+                            : `${tx.personName} · ${
+                                tx.txType === 'in'
+                                  ? 'Fresh Investment'
+                                  : tx.txType === 'reinvest'
+                                  ? 'Profit Reinvested'
+                                  : 'Capital Withdrawn'
+                              }`}
+                        </p>
+                        <p className="text-[11px] text-gray-400 truncate">
+                          {formatShortDate(tx.dateKey)}
+                          {tx.txType === 'reinvest' ? ' · Internal Transfer' : ' · Bank'}
+                          {tx.note ? ` · ${tx.note}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        {tx.receiptImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setZoomReceipt(tx.receiptImageUrl || null)}
+                            className="overflow-hidden rounded border border-[#E5E7EB]"
+                            aria-label="View capital purchase receipt"
+                          >
+                            <img
+                              src={tx.receiptImageUrl}
+                              alt="Receipt"
+                              className="h-8 w-8 object-cover"
+                            />
+                          </button>
+                        )}
+                        <span
+                          className={`font-extrabold tabular-nums ${
+                            isOut ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                          }`}
+                        >
+                          {isOut ? '-' : '+'}
+                          {formatRs(tx.amount)}
+                        </span>
+                        {confirmDeleteCapId === tx.id ? (
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              disabled={deletingActionId === entry.id}
+                              disabled={deletingActionId === tx.id}
                               onClick={async () => {
-                                setDeletingActionId(entry.id);
+                                setDeletingActionId(tx.id);
                                 setTijoriToastError('');
                                 try {
-                                  await deleteAllahFundEntry(entry.id);
-                                  setConfirmDeleteAllahId(null);
+                                  await deleteCapitalTransaction(tx.id);
+                                  setConfirmDeleteCapId(null);
                                   await onRefresh();
                                 } catch (err) {
                                   setTijoriToastError(
                                     err instanceof Error
                                       ? err.message
-                                      : 'Failed to delete Sadqah entry.'
+                                      : 'Failed to delete capital transaction.'
                                   );
                                 } finally {
                                   setDeletingActionId(null);
@@ -579,7 +781,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteAllahId(null)}
+                              onClick={() => setConfirmDeleteCapId(null)}
                               className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
                             >
                               Cancel
@@ -588,234 +790,29 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteAllahId(entry.id)}
+                            onClick={() => setConfirmDeleteCapId(tx.id)}
                             className="p-1 text-gray-400 hover:text-[#C62828]"
-                            aria-label="Delete Sadqah entry"
+                            aria-label={`Delete capital transaction for ${tx.title || tx.personName}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                        ))}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* ================================================================= */}
-      {/* PAGE 15: INVESTMENT (BANK-ONLY CAPITAL)                           */}
-      {/* ================================================================= */}
-      <section className="border-b border-[#E5E7EB]">
-        <div className="px-4 sm:px-6 py-5 space-y-4">
-          <div className="flex items-start gap-2.5">
-            <Building2 className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm sm:text-base font-extrabold text-[#111827]">
-                Investment (Bank-Only Capital)
-              </h3>
-              <p className="mt-0.5 text-xs text-gray-500">
-                100% Bank Account only · Separate from Galla cash flow &amp; weekly profit.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Invested Capital
-              </p>
-              <p className="mt-0.5 text-2xl font-extrabold text-[#111827] tabular-nums">
-                {formatRs(totalInvestedCapital)}
-              </p>
-            </div>
-            {totalCapitalPurchases > 0 && (
-              <div className="text-right">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                  Asset Purchases
-                </p>
-                <p className="text-base font-extrabold text-gray-700 tabular-nums">
-                  {formatRs(totalCapitalPurchases)}
-                </p>
+                  );
+                })}
               </div>
-            )}
-          </div>
-
-          {/* Page 15: 2x2 Flat Capital Actions */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => openCapitalModal('in')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 py-2 text-xs font-bold text-white"
-            >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
-              <span>Add Fresh Investment</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCapitalModal('reinvest')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#E8F5EE] hover:bg-[#d8eee1] px-3 py-2 text-xs font-bold text-[#0D6E3E]"
-            >
-              <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-              <span>Reinvest Profit</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCapitalModal('purchase')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] px-3 py-2 text-xs font-bold text-white"
-            >
-              <span>Buy / Spend from Investment</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCapitalModal('out')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-red-50 hover:bg-red-100 px-3 py-2 text-xs font-bold text-[#C62828]"
-            >
-              <span>Withdraw from Investment</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Per-Person Capital Breakdown */}
-        {workspace.capitalByPerson.length > 0 && (
-          <div className="divide-y divide-[#E5E7EB] border-t border-[#E5E7EB]">
-            {workspace.capitalByPerson.map((p) => (
-              <div
-                key={p.personId}
-                className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-[#111827] truncate">{p.personName}</p>
-                  <p className="text-[11px] text-gray-500 tabular-nums">
-                    Fresh {formatRs(p.totalAdded)} · Reinvest {formatRs(p.totalReinvested)}
-                    {p.totalWithdrawn > 0 ? ` · Withdrawn ${formatRs(p.totalWithdrawn)}` : ''}
-                  </p>
-                </div>
-                <span className="shrink-0 text-sm font-extrabold text-[#111827] tabular-nums">
-                  {formatRs(p.netInvestedCapital)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Capital Transaction Ledger */}
-        {workspace.capitalTransactions.length > 0 && (
-          <div className="border-t border-[#E5E7EB]">
-            <div className="px-4 sm:px-6 py-2.5 border-b border-[#E5E7EB]">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Investment Ledger (Bank Only)
-              </p>
             </div>
-            <div className="divide-y divide-[#E5E7EB]">
-              {workspace.capitalTransactions.slice(0, 12).map((tx) => {
-                const isOut = tx.txType === 'out' || tx.txType === 'purchase';
-                return (
-                  <div
-                    key={tx.id}
-                    className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#111827] truncate">
-                        {tx.txType === 'purchase'
-                          ? tx.title || 'Capital Purchase'
-                          : `${tx.personName} · ${
-                              tx.txType === 'in'
-                                ? 'Fresh Investment'
-                                : tx.txType === 'reinvest'
-                                ? 'Profit Reinvested'
-                                : 'Capital Withdrawn'
-                            }`}
-                      </p>
-                      <p className="text-[11px] text-gray-400 truncate">
-                        {formatShortDate(tx.dateKey)}
-                        {tx.txType === 'reinvest' ? ' · Internal Transfer' : ' · Bank'}
-                        {tx.note ? ` · ${tx.note}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {tx.receiptImageUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setZoomReceipt(tx.receiptImageUrl || null)}
-                          className="overflow-hidden rounded border border-[#E5E7EB]"
-                          aria-label="View capital purchase receipt"
-                        >
-                          <img
-                            src={tx.receiptImageUrl}
-                            alt="Receipt"
-                            className="h-8 w-8 object-cover"
-                          />
-                        </button>
-                      )}
-                      <span
-                        className={`font-extrabold tabular-nums ${
-                          isOut ? 'text-[#C62828]' : 'text-[#0D6E3E]'
-                        }`}
-                      >
-                        {isOut ? '-' : '+'}
-                        {formatRs(tx.amount)}
-                      </span>
-                      {confirmDeleteCapId === tx.id ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={deletingActionId === tx.id}
-                            onClick={async () => {
-                              setDeletingActionId(tx.id);
-                              setTijoriToastError('');
-                              try {
-                                await deleteCapitalTransaction(tx.id);
-                                setConfirmDeleteCapId(null);
-                                await onRefresh();
-                              } catch (err) {
-                                setTijoriToastError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Failed to delete capital transaction.'
-                                );
-                              } finally {
-                                setDeletingActionId(null);
-                              }
-                            }}
-                            className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteCapId(null)}
-                            className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteCapId(tx.id)}
-                          className="p-1 text-gray-400 hover:text-[#C62828]"
-                          aria-label={`Delete capital transaction for ${tx.title || tx.personName}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
       {/* ================================================================= */}
       {/* PAGE 16: WEEKLY FRIDAY SETTLEMENT (100% SPLIT)                    */}
       {/* ================================================================= */}
       <section>
-        <div className="flex flex-wrap items-start justify-between gap-2 px-4 sm:px-6 pt-5 pb-3 border-b border-[#E5E7EB]">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-2 pt-5 pb-3 border-b border-[#E5E7EB]">
+          <div className="min-w-0">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
               Weekly Friday Settlement (100% Split)
             </h3>
@@ -827,7 +824,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           <button
             type="button"
             onClick={() => setShowReport(true)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline shrink-0 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5" />
             <span>Friday Report</span>
@@ -835,10 +832,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         </div>
 
         {/* Page 16: NET WEEKLY PROFIT TO SETTLE */}
-        <div className="px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Net Weekly Profit to Settle
-          </p>
+        <div className="py-4 border-b border-[#E5E7EB]">
+          <p className="kpi-label">Net Weekly Profit to Settle</p>
           <p
             className={`mt-1 text-2xl sm:text-3xl font-extrabold tabular-nums ${
               fridayHisab.split.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
@@ -867,22 +862,22 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
         {/* Page 16: Complete 100% Split Breakdown */}
         <div className="divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]">
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 text-xs sm:text-sm">
-            <div>
-              <p className="font-bold text-[#111827]">10% Business Reserve (Tijori)</p>
-              <p className="text-[11px] text-gray-400">Locked 10% growth reserve</p>
+          <div className="flex items-center justify-between gap-3 py-3.5 text-xs sm:text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-[#111827] truncate">10% Business Reserve (Tijori)</p>
+              <p className="text-[11px] text-gray-400 truncate">Locked 10% growth reserve</p>
             </div>
-            <span className="font-extrabold text-[#111827] tabular-nums shrink-0">
+            <span className="font-extrabold text-[#111827] tabular-nums shrink-0 whitespace-nowrap">
               10% · {formatRs(fridayHisab.split.investmentFundShare)}
             </span>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 text-xs sm:text-sm">
-            <div>
-              <p className="font-bold text-[#111827]">10% Allah&apos;s Share (Sadqah Fund)</p>
-              <p className="text-[11px] text-gray-400">Charity &amp; welfare fund</p>
+          <div className="flex items-center justify-between gap-3 py-3.5 text-xs sm:text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-[#111827] truncate">10% Allah&apos;s Share (Sadqah Fund)</p>
+              <p className="text-[11px] text-gray-400 truncate">Charity &amp; welfare fund</p>
             </div>
-            <span className="font-extrabold text-[#111827] tabular-nums shrink-0">
+            <span className="font-extrabold text-[#111827] tabular-nums shrink-0 whitespace-nowrap">
               10% · {formatRs(fridayHisab.split.allahFundShare)}
             </span>
           </div>
@@ -892,19 +887,19 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             return (
               <div
                 key={`settle_${acc.personId}`}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 py-3.5 text-xs sm:text-sm"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3.5 text-xs sm:text-sm"
               >
-                <div className="min-w-0">
-                  <p className="font-bold text-[#111827]">
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-[#111827] truncate">
                     Partner {idx + 1}: {acc.personName}
                   </p>
-                  <p className="text-[11px] text-gray-500 tabular-nums">
+                  <p className="text-[11px] text-gray-500 tabular-nums truncate">
                     {acc.sharePercent}% {acc.role === 'owner' ? 'Operating Share' : 'Share'} · Net
                     Payable {formatRs(acc.netPayableThisWeek)}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
                   <span
                     className={`font-extrabold tabular-nums ${
                       idx === 0 ? 'text-[#0D6E3E]' : 'text-[#111827]'
@@ -937,7 +932,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
         {/* Owner-Only Qarz Deduction Option during Friday Settlement */}
         {openLoans.length > 0 && (ownerAccount?.netPayableThisWeek ?? 0) > 0 && (
-          <div className="px-4 sm:px-6 py-4 border-b border-[#E5E7EB] space-y-3">
+          <div className="py-4 border-b border-[#E5E7EB] space-y-3">
             <div>
               <p className="text-xs font-bold text-[#111827]">
                 Pay My Qarz from My Profit Share (Owner Only)
@@ -991,7 +986,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         )}
 
         {/* Settle & Distribute CTA */}
-        <div className="px-4 sm:px-6 py-4 space-y-3 border-b border-[#E5E7EB]">
+        <div className="py-4 space-y-3 border-b border-[#E5E7EB]">
           {settleSuccess && (
             <div className="flex items-center gap-2 rounded-lg bg-[#E8F5EE] px-3.5 py-2.5 text-xs font-semibold text-[#0D6E3E]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -1011,7 +1006,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   key={m}
                   type="button"
                   onClick={() => setPayoutMethod(m)}
-                  className={`flex-1 min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition ${
+                  className={`flex-1 min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition whitespace-nowrap ${
                     payoutMethod === m
                       ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
                       : 'border border-[#E5E7EB] text-gray-600'
@@ -1110,7 +1105,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         {/* Page 16: PAST WEEKLY SETTLEMENTS (HISTORY) with View Split */}
         {fridayHisab.settlements.length > 0 && (
           <div>
-            <div className="px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
+            <div className="py-3 border-b border-[#E5E7EB]">
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 Past Weekly Settlements (History)
               </p>
@@ -1119,17 +1114,17 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               {fridayHisab.settlements.slice(0, 8).map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 text-xs"
+                  className="flex items-center justify-between gap-3 py-3.5 text-xs"
                 >
-                  <div className="min-w-0">
-                    <p className="font-bold text-[#111827]">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-[#111827] truncate">
                       {formatShortDate(s.periodStart)} – {formatShortDate(s.periodEnd)}
                     </p>
-                    <p className="text-[11px] text-gray-500 tabular-nums">
+                    <p className="text-[11px] text-gray-500 tabular-nums truncate">
                       Profit: {formatRs(s.netProfit)} · 100% Distributed
                     </p>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 whitespace-nowrap">
                     <p className="font-bold text-[#0D6E3E]">Settled ✓</p>
                     <button
                       type="button"
@@ -1145,7 +1140,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           </div>
         )}
 
-        <p className="px-4 sm:px-6 py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
+        <p className="py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
           All weekly settlements are immutable and recorded in the permanent audit ledger.
         </p>
       </section>

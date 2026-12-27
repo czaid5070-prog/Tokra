@@ -328,13 +328,13 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
   const riderZone = riderProfile?.zone || 'Arifwala Zone';
 
   return (
-    <div className="max-w-xl mx-auto bg-white pb-16">
+    <div className="w-full bg-white pb-12">
       {/* Greeting Block (Page 33) */}
-      <section className="px-4 sm:px-6 pt-5 pb-4 border-b border-[#E5E7EB]">
+      <section className="pt-3 pb-4 border-b border-[#E5E7EB]">
         <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0D6E3E]">
           Tokra Rider Panel
         </p>
-        <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 mt-1">
+        <h1 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-1 truncate">
           Assalam-o-Alaikum, {riderDisplayName}
         </h1>
         <p className="text-xs text-gray-500 mt-1 flex flex-wrap items-center gap-1.5">
@@ -354,36 +354,30 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
         aria-label="Rider Shift Summary"
         className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]"
       >
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-            Cash in Hand (COD)
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
+        <div className="pr-2 sm:pr-5 py-4 min-w-0">
+          <p className="kpi-label">Cash (COD)</p>
+          <p className="mt-1 kpi-value text-gray-900">
             {formatRs(unsettledCashTotal)}
           </p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums">
-            {settledHandoversCount} settled handovers
+          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+            {settledHandoversCount} handovers
           </p>
         </div>
 
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-            Assigned Orders
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
+        <div className="px-2.5 sm:px-5 py-4 min-w-0">
+          <p className="kpi-label">Assigned</p>
+          <p className="mt-1 kpi-value text-gray-900">
             {activeDeliveries.length} Active
           </p>
-          <p className="mt-0.5 text-[10px] text-gray-400">Pending delivery</p>
+          <p className="mt-0.5 text-[10px] text-gray-400 truncate">Pending delivery</p>
         </div>
 
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-            Today&apos;s Deliveries
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
+        <div className="pl-2.5 sm:pl-5 py-4 min-w-0">
+          <p className="kpi-label">Delivered</p>
+          <p className="mt-1 kpi-value text-[#0D6E3E]">
             {completedDeliveries.length}
           </p>
-          <p className="mt-0.5 text-[10px] text-[#0D6E3E] font-medium">Completed today</p>
+          <p className="mt-0.5 text-[10px] text-[#0D6E3E] font-medium truncate">Completed today</p>
         </div>
       </section>
 
@@ -391,7 +385,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       {errorMsg && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
         >
           <span>{errorMsg}</span>
           <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
@@ -403,7 +397,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       {statusNotice && (
         <div
           role="status"
-          className="mx-4 sm:mx-6 mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -416,7 +410,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       )}
 
       {/* Assigned Deliveries Section */}
-      <section className="px-4 sm:px-6 pt-5">
+      <section className="pt-5">
         <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
             Assigned Deliveries ({activeDeliveries.length}{' '}
@@ -442,7 +436,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
             {activeDeliveries.map((order) => {
               const isBusy = updatingId === order.id;
               const isPaid = order.paymentStatus === 'paid';
@@ -457,7 +451,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
               const isExpanded = moreOptionsOrderId === order.id;
 
               return (
-                <article key={order.id} className="py-5 space-y-3.5 bg-white">
+                <article key={order.id} className="py-5 space-y-3.5 bg-white lg:border-b lg:border-[#E5E7EB]">
                   {/* Order # + Status Badge + Timestamp */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -681,7 +675,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
 
       {/* Completed Today Summary */}
       {completedDeliveries.length > 0 && (
-        <section className="px-4 sm:px-6 pt-6">
+        <section className="pt-6">
           <div className="pb-2 border-b border-[#E5E7EB] flex items-center justify-between">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
               Completed Deliveries
@@ -719,7 +713,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       )}
 
       {/* Mandatory Page 33 Counter Handover Footer Note */}
-      <footer className="px-4 sm:px-6 pt-8 text-center">
+      <footer className="pt-8 text-center">
         <p className="text-xs text-gray-500 border-t border-[#E5E7EB] pt-4">
           All cash collections must be handed over &amp; settled with Admin Khata Book at the
           counter.

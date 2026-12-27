@@ -6824,4 +6824,138 @@ test('Zero-Inventory Mandi Profit Model: Delivered-Only Sales, Anti-Double-Count
   assert.equal(ws.fridayHisab.settlements.length, 1);
 });
 
+test('Customers directory deduplicates normalized Pakistani phone variants and aggregates totals', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.241');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  await env.DB.prepare(
+    `INSERT INTO customers (id, name, phone, username, email, zone, last_house_no, total_orders, total_spent, last_order_at, updated_at)
+     VALUES ('cust_zaid_acct', 'Zaid Ch', '03257300909', 'zaidch', 'zaid@example.com', 'Scheme No. 2', 'H-14', 2, 400, '2026-12-25T10:00:00Z', '2026-12-25T10:00:00Z')`
+  ).run();
+  await env.DB.prepare(
+    `INSERT INTO customers (id, name, phone, zone, last_house_no, total_orders, total_spent, last_order_at, updated_at)
+     VALUES ('923257300909', 'Zaid Ch', '+92 325-7300909', 'Arifwala', 'H-14', 1, 110, '2026-12-24T08:00:00Z', '2026-12-24T08:00:00Z')`
+  ).run();
+  await env.DB.prepare(
+    `INSERT INTO customers (id, name, phone, zone, last_house_no, total_orders, total_spent, last_order_at, updated_at)
+     VALUES ('0325-7300909', 'Zaid', '923257300909', 'Arifwala', '', 1, 90, '2026-12-26T09:00:00Z', '2026-12-26T09:00:00Z')`
+  ).run();
+
+  const listRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/customers', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(listRes.status, 200);
+  const listData = (await listRes.json()) as {
+    customers: Array<{
+      id: string;
+      name: string;
+      phone: string;
+      zone: string;
+      totalOrders: number;
+      totalSpent: number;
+      blocked: boolean;
+    }>;
+  };
+  assert.equal(listData.customers.length, 1);
+  assert.equal(listData.customers[0].id, 'cust_zaid_acct');
+  assert.equal(listData.customers[0].phone, '03257300909');
+  assert.equal(listData.customers[0].zone, 'Scheme No. 2');
+  assert.equal(listData.customers[0].totalOrders, 4);
+  assert.equal(listData.customers[0].totalSpent, 600);
+
+  const blockRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/customers/cust_zaid_acct/block', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ blocked: true, reason: 'Duplicate test block' }),
+    }),
+    env
+  );
+  assert.equal(blockRes.status, 200);
+
+  const listAfterBlock = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/customers', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  const afterData = (await listAfterBlock.json()) as { customers: Array<{ blocked: boolean }> };
+  assert.equal(afterData.customers.length, 1);
+  assert.equal(afterData.customers[0].blocked, true);
+});
+
+test('Site Health watchdog report syncs active recovery code count with Settings account endpoint', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.242');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  const regenRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        currentPassword: 'StrongAdminPassword123!',
+        regenerateRecoveryCodes: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(regenRes.status, 200);
+
+  const accountRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(accountRes.status, 200);
+  const accountData = (await accountRes.json()) as {
+    recoveryCodesRemaining: number;
+  };
+  assert.equal(accountData.recoveryCodesRemaining, 8);
+
+  const watchdogRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(watchdogRes.status, 200);
+  const watchdogData = (await watchdogRes.json()) as {
+    storageAndRecovery: { recoveryCodesRemaining: number; recoveryCodesTotal: number };
+  };
+  assert.equal(watchdogData.storageAndRecovery.recoveryCodesRemaining, 8);
+  assert.equal(watchdogData.storageAndRecovery.recoveryCodesTotal, 8);
+
+  const credRow = await env.DB.prepare(
+    "SELECT recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+  ).first<{ recovery_codes_json: string }>();
+  const codes = JSON.parse(credRow!.recovery_codes_json) as Array<{ salt: string; hash: string; used: boolean }>;
+  codes[0].used = true;
+  await env.DB.prepare(
+    "UPDATE admin_credentials SET recovery_codes_json = ? WHERE id = 'primary'"
+  )
+    .bind(JSON.stringify(codes))
+    .run();
+
+  const watchdogAfterRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/watchdog-report', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(watchdogAfterRes.status, 200);
+  const watchdogAfter = (await watchdogAfterRes.json()) as {
+    storageAndRecovery: { recoveryCodesRemaining: number; recoveryCodesTotal: number };
+  };
+  assert.equal(watchdogAfter.storageAndRecovery.recoveryCodesRemaining, 7);
+  assert.equal(watchdogAfter.storageAndRecovery.recoveryCodesTotal, 8);
+});
+
 

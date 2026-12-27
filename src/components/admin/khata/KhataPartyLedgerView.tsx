@@ -303,21 +303,21 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const isReceivable = party.kind === 'customer' ? closingBalance > 0 : closingBalance < 0;
 
   return (
-    <div className="flex flex-col min-h-[72vh] bg-gray-50/50">
+    <div className="flex flex-col min-h-[72vh] bg-white">
       {/* Sticky Ledger Header (clears top Tokra navbar on mobile & desktop) */}
-      <div className="sticky top-[88px] sm:top-[92px] z-20 flex items-center justify-between gap-2 border-b border-gray-100 bg-white px-4 sm:px-6 py-3">
+      <div className="sticky top-[80px] sm:top-[86px] z-20 flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white py-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100"
             aria-label="Back to parties"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            <h3 className="truncate text-sm sm:text-base font-bold text-slate-900">{partyName}</h3>
-            <p className="text-xs text-slate-500 tabular-nums">
+            <h3 className="truncate text-sm sm:text-base font-bold text-gray-900">{partyName}</h3>
+            <p className="text-xs text-gray-500 tabular-nums truncate">
               {isWalkInCustomerPhone(partyPhone)
                 ? 'Walk-in (no phone)'
                 : partyPhone || (party.kind === 'supplier' ? 'Mandi Supplier' : 'Customer')}
@@ -330,15 +330,15 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             <p
               className={`text-sm sm:text-base font-extrabold tabular-nums ${
                 closingBalance === 0
-                  ? 'text-slate-600'
+                  ? 'text-gray-600'
                   : isReceivable
-                  ? 'text-[#16A34A]'
-                  : 'text-[#DC2626]'
+                  ? 'text-[#0D6E3E]'
+                  : 'text-[#C62828]'
               }`}
             >
               {formatRs(Math.abs(closingBalance))}
             </p>
-            <p className="text-[10px] font-semibold text-slate-500">
+            <p className="text-[10px] font-semibold text-gray-500">
               {closingBalance === 0 ? 'Settled' : isReceivable ? 'To Receive' : 'To Pay'}
             </p>
           </div>
@@ -348,28 +348,28 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               href={whatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#16A34A]/10 text-[#16A34A] hover:bg-[#16A34A]/20"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F5EE] text-[#0D6E3E]"
               title="Send WhatsApp Reminder"
               aria-label="Send WhatsApp Reminder"
             >
-              <MessageCircle className="h-5 w-5" />
+              <MessageCircle className="h-4 w-4" />
             </a>
           )}
 
           <button
             type="button"
             onClick={() => setShowStatement(true)}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E7EB] text-gray-700 hover:border-[#0D6E3E]"
             title="PDF / Print Statement"
             aria-label="PDF / Print Statement"
           >
-            <FileText className="h-5 w-5" />
+            <FileText className="h-4 w-4" />
           </button>
         </div>
       </div>
 
       {/* Chronological Ledger Timeline */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3">
+      <div className="flex-1 overflow-y-auto py-4 space-y-3">
         {ledgerEntries.length === 0 ? (
           <div className="py-12 text-center">
             <p className="text-sm font-medium text-slate-500">No transactions yet</p>

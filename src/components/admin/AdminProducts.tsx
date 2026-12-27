@@ -206,7 +206,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   };
 
   return (
-    <div className="bg-white px-4 sm:px-6 py-4 space-y-5">
+    <div className="bg-white py-3 space-y-5">
       {actionError && (
         <div className="flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]">
           <span>{actionError}</span>
@@ -222,25 +222,25 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       )}
 
       {/* Flat Header & Add Item Button */}
-      <div className="flex items-end justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
-        <div>
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
+        <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
             Tokra Admin
           </p>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <h2 className="text-xl font-extrabold text-gray-900">Items &amp; Daily Rates</h2>
-            <span className="text-xs font-semibold text-gray-500 tabular-nums">
-              {products.length} items
-            </span>
-          </div>
+          <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5 leading-tight">
+            Items &amp; Daily Rates
+          </h2>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5 tabular-nums">
+            {products.length} {products.length === 1 ? 'item' : 'items'}
+          </p>
         </div>
 
         <button
           type="button"
           onClick={startNew}
-          className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+          className="min-h-[38px] px-3.5 sm:px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 shrink-0" />
           <span>Add Item</span>
         </button>
       </div>
@@ -259,10 +259,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       </div>
 
       {/* Category Underline Tabs */}
-      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
         {(
           [
-            { id: 'all', label: 'All' },
+            { id: 'all', label: `All (${products.length})` },
             { id: 'everyday', label: 'Everyday Vegetables' },
             { id: 'fruits', label: 'Fresh Fruits' },
             {
@@ -277,7 +277,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               key={tab.id}
               type="button"
               onClick={() => setCategoryTab(tab.id)}
-              className={`pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors ${
+              className={`shrink-0 pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors ${
                 isActive
                   ? 'border-[#0D6E3E] text-[#0D6E3E]'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -293,7 +293,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       {filtered.length === 0 ? (
         <p className="py-10 text-center text-sm text-gray-400">No matching items found.</p>
       ) : (
-        <div className="divide-y divide-[#E5E7EB]" data-testid="admin-items-cards">
+        <div
+          className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          data-testid="admin-items-cards"
+        >
           {filtered.map((p) => {
             const draftPrice = quickPrices[p.id];
             const isDirty = draftPrice !== undefined && Number(draftPrice) !== p.pricePerUnit;
@@ -301,7 +304,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             const isBusy = busyId === p.id;
 
             return (
-              <article key={p.id} className="py-4 space-y-3 bg-white">
+              <article key={p.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
                 {/* Top row: thumbnail + name/category + Edit/Delete */}
                 <div className="flex items-start gap-3">
                   {p.imageUrl ? (
@@ -455,19 +458,19 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleToggleStock(p)}
                       aria-pressed={p.inStock}
-                      className={`min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                      className={`min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         p.inStock
                           ? 'bg-[#E8F5EE] text-[#0D6E3E] hover:bg-[#d6ede0]'
                           : 'bg-red-50 text-[#C62828] hover:bg-red-100'
                       }`}
                     >
-                      {p.inStock ? 'In Stock' : 'Out of Stock'}
+                      {p.inStock ? '✓ In Stock' : 'Out of Stock'}
                     </button>
 
                     <button
@@ -475,13 +478,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       disabled={isBusy}
                       onClick={() => handleToggleHome(p)}
                       aria-pressed={p.showOnHome}
-                      className={`min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors inline-flex items-center gap-1 ${
+                      className={`min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
                         p.showOnHome
-                          ? 'bg-[#0D6E3E] text-white hover:bg-[#0A5A32]'
-                          : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
+                          ? 'bg-[#EBF3FF] text-[#1D4ED8] hover:bg-[#dbeafe]'
+                          : 'border border-[#E5E7EB] text-gray-500 hover:border-gray-400'
                       }`}
                     >
-                      <Home className="w-3.5 h-3.5 shrink-0" />
+                      <Home className="w-3 h-3 shrink-0" />
                       <span>On Home Page</span>
                     </button>
                   </div>

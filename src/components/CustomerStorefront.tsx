@@ -175,7 +175,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   return (
     <div className="pb-24">
       {showFullListing ? (
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-5">
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-5">
           <section className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
               <div className="space-y-1">
@@ -243,7 +243,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </section>
 
-          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-7 sm:pt-9 space-y-10">
+          <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-7 sm:pt-9 space-y-10">
             {/* Shop By Category: Compact Circular Realistic Basket Icons */}
             <section className="space-y-4 sm:space-y-5">
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">

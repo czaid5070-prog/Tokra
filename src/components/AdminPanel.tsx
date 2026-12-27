@@ -84,7 +84,7 @@ function isWithinActiveDeliveryWindow(order: Order, yesterdayKey: string): boole
 }
 
 const TabLoadingFallback: React.FC = () => (
-  <div className="mx-auto max-w-4xl px-4 py-12 text-center text-sm text-slate-400">
+  <div className="w-full py-12 text-center text-sm text-slate-400">
     Loading section...
   </div>
 );
@@ -339,11 +339,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [refreshNonce, role, loadInitialOrdersAndRiders]);
 
   return (
-    <div className="w-full max-w-4xl mx-auto">
+    <div className="w-full">
       {panelError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mb-3 rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#C62828]"
+          className="mb-3 rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#C62828]"
         >
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0" />

@@ -299,12 +299,12 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
   return (
     <div className="bg-white pb-12">
       {/* Flat Header + Export Report */}
-      <div className="flex flex-wrap items-end justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB]">
-        <div>
+      <div className="flex flex-wrap items-end justify-between gap-3 pt-4 pb-3 border-b border-[#E5E7EB]">
+        <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
             Tokra Admin
           </p>
-          <h2 className="text-xl font-extrabold tracking-tight text-gray-900 mt-0.5">
+          <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-gray-900 mt-0.5">
             Sales &amp; Profit
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
@@ -312,11 +312,11 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex items-center gap-2 shrink-0 print:hidden">
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] px-3.5 py-1.5 text-xs font-bold text-gray-800"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] px-3.5 py-1.5 text-xs font-bold text-gray-800 whitespace-nowrap"
           >
             <Printer className="h-3.5 w-3.5 text-[#0D6E3E]" />
             Export Report
@@ -325,7 +325,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
             type="button"
             disabled={refreshing}
             onClick={() => void loadAnalytics(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 shrink-0"
             aria-label="Refresh Analytics"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -336,22 +336,22 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       {loadError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828] print:hidden"
+          className="mt-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828] print:hidden"
         >
           <span>{loadError}</span>
           <button
             type="button"
             onClick={() => setLoadError(null)}
-            className="text-[11px] font-bold text-gray-500 hover:text-[#C62828]"
+            className="text-[11px] font-bold text-gray-500 hover:text-[#C62828] shrink-0"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Filter Bar: Date Presets + Channel Pills */}
-      <div className="px-4 sm:px-6 py-3 space-y-2.5 border-b border-[#E5E7EB] print:hidden">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Filter Bar: Horizontally Scrollable Date Presets + Channel Pills */}
+      <div className="py-3 space-y-2.5 border-b border-[#E5E7EB] print:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap no-scrollbar">
           {(
             [
               { id: 'today', label: 'Today' },
@@ -365,7 +365,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
               key={p.id}
               type="button"
               onClick={() => setDatePreset(p.id)}
-              className={`min-h-[30px] rounded-full px-3 py-1 text-xs font-semibold transition ${
+              className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
                 datePreset === p.id
                   ? 'bg-[#0D6E3E] text-white'
                   : 'border border-[#E5E7EB] text-gray-600 hover:border-gray-400'
@@ -399,7 +399,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E5E7EB]">
+        <div className="flex items-center gap-1.5 pt-2 border-t border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar">
           {(
             [
               { id: 'all', label: 'All Channels' },
@@ -412,7 +412,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
               key={ch.id}
               type="button"
               onClick={() => setChannelFilter(ch.id)}
-              className={`min-h-[28px] rounded-full px-3 py-0.5 text-[11px] font-bold transition ${
+              className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-full px-3 py-0.5 text-[11px] font-bold transition ${
                 channelFilter === ch.id
                   ? 'bg-[#E8F5EE] text-[#0D6E3E]'
                   : 'text-gray-500 hover:text-gray-900'
@@ -425,363 +425,382 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       </div>
 
       {loading ? (
-        <div className="px-4 sm:px-6 py-12 text-center text-sm text-gray-400">
+        <div className="py-12 text-center text-sm text-gray-400">
           Calculating Sales &amp; Profit report...
         </div>
       ) : (
         <>
           {/* Page 22 Top 3-Column KPI Strip */}
           <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-            <div className="px-3 sm:px-5 py-4">
-              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Gross Sales
-              </p>
-              <p className="mt-1 text-base sm:text-xl font-extrabold text-gray-900 tabular-nums">
-                {formatRs(pnl.sales)}
-              </p>
+            <div className="min-w-0 pr-2 sm:pr-5 py-3.5 sm:py-4">
+              <p className="kpi-label">Gross Sales</p>
+              <p className="kpi-value text-gray-900">{formatRs(pnl.sales)}</p>
             </div>
-            <div className="px-3 sm:px-5 py-4">
-              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Total Costs
-              </p>
-              <p className="mt-1 text-base sm:text-xl font-extrabold text-[#C62828] tabular-nums">
-                {formatRs(pnl.totalOutflow)}
-              </p>
+            <div className="min-w-0 px-2 sm:px-5 py-3.5 sm:py-4">
+              <p className="kpi-label">Total Costs</p>
+              <p className="kpi-value text-[#C62828]">{formatRs(pnl.totalOutflow)}</p>
             </div>
-            <div className="px-3 sm:px-5 py-4">
-              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Net Profit
-              </p>
+            <div className="min-w-0 pl-2 sm:pl-5 py-3.5 sm:py-4">
+              <p className="kpi-label">Net Profit</p>
               <p
-                className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+                className={`kpi-value ${
                   pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
                 }`}
               >
                 {formatRs(pnl.netProfit)}
               </p>
               {showOverallMargin && (
-                <p className="mt-0.5 text-[10px] font-semibold text-[#0D6E3E] tabular-nums">
+                <p className="mt-0.5 text-[10px] font-semibold text-[#0D6E3E] tabular-nums truncate">
                   {pnl.marginPercent}% margin
                 </p>
               )}
             </div>
           </div>
 
-          {/* Profit & Loss Statement (P&L) */}
-          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                Profit &amp; Loss Statement (P&amp;L)
-              </h3>
-              <span
-                className={`inline-flex items-center gap-1 text-xs font-extrabold tabular-nums ${
-                  pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
-                }`}
-              >
-                {pnl.netProfit >= 0 ? (
-                  <TrendingUp className="h-3.5 w-3.5" />
-                ) : (
-                  <TrendingDown className="h-3.5 w-3.5" />
-                )}
-                {pnl.netProfit >= 0 ? 'Profitable' : 'Net Loss'}
-              </span>
-            </div>
-
-            <div className="divide-y divide-[#E5E7EB] text-sm">
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-800 font-medium">Gross Sales (Delivered + Offline)</span>
-                <span className="font-bold text-gray-900 tabular-nums">{formatRs(pnl.sales)}</span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Mandi Purchases (Cash &amp; Udhaar Bills)</span>
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  −{formatRs(pnl.cogs)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Delivery &amp; Logistics Costs</span>
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  −{formatRs(pnl.deliveryExpenses)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Staff Salaries (Fixed Wages)</span>
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  −{formatRs(pnl.staffSalaries)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Operating &amp; Shop Expenses</span>
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  −{formatRs(pnl.operatingExpenses)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-600">Customer Refunds / Returns</span>
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  −{formatRs(pnl.refunds)}
-                </span>
-              </div>
-              <div className="pt-3 flex items-center justify-between">
-                <span className="font-extrabold text-[#0D6E3E]">Net Profit (Weekly Mandi Basis)</span>
+          {/* Desktop 2-Col Split 1: P&L Statement (Left) + Trend & Payment Split (Right) */}
+          <div className="border-b border-[#E5E7EB] lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+            {/* Profit & Loss Statement (P&L) */}
+            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Profit &amp; Loss Statement (P&amp;L)
+                </h3>
                 <span
-                  className={`text-lg font-extrabold tabular-nums ${
+                  className={`inline-flex items-center gap-1 text-xs font-extrabold tabular-nums shrink-0 ${
                     pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
                   }`}
                 >
-                  {formatRs(pnl.netProfit)}
+                  {pnl.netProfit >= 0 ? (
+                    <TrendingUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <TrendingDown className="h-3.5 w-3.5" />
+                  )}
+                  {pnl.netProfit >= 0 ? 'Profitable' : 'Net Loss'}
                 </span>
               </div>
-            </div>
-            <p className="text-[11px] text-gray-400">
-              Zero-inventory Mandi cash/bill-flow model · Supplier udhaar payments, rider COD transfers, partner advances, Tijori capital &amp; Sadqah are excluded from profit.
-            </p>
-          </section>
 
-          {/* Sales by Channel */}
-          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                Sales by Channel
-              </h3>
-              <span className="text-[11px] text-gray-400">Tap to filter</span>
-            </div>
-
-            <div className="divide-y divide-[#E5E7EB]">
-              {channelComparison.map((ch) => {
-                const widthPct = Math.max(3, Math.round((ch.sales / maxChannelSales) * 100));
-                const isSelected = channelFilter === ch.channel;
-                return (
-                  <button
-                    key={ch.channel}
-                    type="button"
-                    onClick={() =>
-                      setChannelFilter((prev) => (prev === ch.channel ? 'all' : ch.channel))
-                    }
-                    className={`w-full py-3 text-left transition ${
-                      isSelected ? 'border-l-2 border-[#0D6E3E] pl-2.5' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-2 font-bold text-gray-900">
-                        {channelIcon(ch.channel)}
-                        {ch.label}
-                      </span>
-                      <span className="font-extrabold text-gray-900 tabular-nums">
-                        {formatRs(ch.sales)}{' '}
-                        <span className="font-normal text-gray-400">({ch.sharePercent}%)</span>
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#0D6E3E]"
-                        style={{ width: `${ch.sales > 0 ? widthPct : 0}%` }}
-                      />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-gray-500">
-                      <span>Est. Net Profit</span>
-                      <span
-                        className={`font-bold tabular-nums ${
-                          ch.estimatedNetProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
-                        }`}
-                      >
-                        {formatRs(ch.estimatedNetProfit)}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Page 22: Sales by Category (Everyday Vegetables, Fresh Fruits, Leafy Greens) */}
-          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-              Sales by Category
-            </h3>
-            <div className="divide-y divide-[#E5E7EB] text-sm">
-              {categorySales.map((cat) => (
-                <div
-                  key={cat.category}
-                  className="py-2.5 flex items-center justify-between gap-3"
-                >
-                  <span className="text-gray-800 font-medium">
-                    {cat.label}{' '}
-                    <span className="text-gray-400 font-normal tabular-nums">
-                      ({cat.sharePercent}%)
-                    </span>
+              <div className="divide-y divide-[#E5E7EB] text-sm">
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-800 font-medium truncate">
+                    Gross Sales (Delivered + Offline)
                   </span>
-                  <span className="font-bold text-gray-900 tabular-nums">
-                    {formatRs(cat.sales)}
+                  <span className="font-bold text-gray-900 tabular-nums shrink-0">
+                    {formatRs(pnl.sales)}
                   </span>
                 </div>
-              ))}
-            </div>
-            <p className="text-[11px] text-gray-400 pt-1">
-              P&amp;L auto-synced from Orders, Mandi purchases, expenses, and Khata Book.
-            </p>
-          </section>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-600 truncate">
+                    Mandi Purchases (Cash &amp; Udhaar)
+                  </span>
+                  <span className="font-semibold text-gray-800 tabular-nums shrink-0">
+                    −{formatRs(pnl.cogs)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-600 truncate">Delivery &amp; Logistics Costs</span>
+                  <span className="font-semibold text-gray-800 tabular-nums shrink-0">
+                    −{formatRs(pnl.deliveryExpenses)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-600 truncate">Staff Salaries (Fixed Wages)</span>
+                  <span className="font-semibold text-gray-800 tabular-nums shrink-0">
+                    −{formatRs(pnl.staffSalaries)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-600 truncate">Operating &amp; Shop Expenses</span>
+                  <span className="font-semibold text-gray-800 tabular-nums shrink-0">
+                    −{formatRs(pnl.operatingExpenses)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-600 truncate">Customer Refunds / Returns</span>
+                  <span className="font-semibold text-gray-800 tabular-nums shrink-0">
+                    −{formatRs(pnl.refunds)}
+                  </span>
+                </div>
+                <div className="pt-3 flex items-center justify-between gap-3">
+                  <span className="font-extrabold text-[#0D6E3E]">
+                    Net Profit (Weekly Mandi Basis)
+                  </span>
+                  <span
+                    className={`text-lg font-extrabold tabular-nums shrink-0 ${
+                      pnl.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                    }`}
+                  >
+                    {formatRs(pnl.netProfit)}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] text-gray-400">
+                Zero-inventory Mandi cash/bill-flow model · Supplier udhaar payments, rider COD
+                transfers, partner advances, Tijori capital &amp; Sadqah are excluded from profit.
+              </p>
+            </section>
 
-          {/* Page 23: Minimalist Flat 7-Day Vertical Bar Chart */}
-          {trendDays.length > 0 && (
-            <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-4">
+            {/* Right Column: 7-Day Profit Trend + Payment Mode Collection */}
+            <div className="divide-y divide-[#E5E7EB] lg:pl-7 min-w-0">
+              {trendDays.length > 0 && (
+                <section className="py-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      Daily Profit Trend ({trendDays.length}{' '}
+                      {trendDays.length === 1 ? 'Day' : 'Days'})
+                    </h3>
+                    <span className="text-xs font-bold text-[#0D6E3E] tabular-nums shrink-0">
+                      Avg: {formatRs(dailyAvgProfit)}/day
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-2 items-end h-32 pt-4 border-b border-[#E5E7EB] pb-2">
+                    {trendDays.map((d) => {
+                      const pct = Math.max(
+                        10,
+                        Math.round((Math.abs(d.netProfit) / maxAbsTrendProfit) * 100)
+                      );
+                      const isPos = d.netProfit >= 0;
+                      return (
+                        <div
+                          key={d.dateKey}
+                          className="flex flex-col items-center justify-end h-full gap-1.5"
+                          title={`${formatShortDate(d.dateKey)}: ${formatRs(d.netProfit)}`}
+                        >
+                          <span className="text-[9px] font-bold text-gray-500 tabular-nums truncate max-w-full">
+                            {d.netProfit >= 1000 || d.netProfit <= -1000
+                              ? `${Math.round(d.netProfit / 100) / 10}k`
+                              : d.netProfit}
+                          </span>
+                          <div className="w-full max-w-[28px] flex-1 flex items-end">
+                            <div
+                              className={`w-full rounded-t ${
+                                isPos ? 'bg-[#0D6E3E]' : 'bg-[#C62828]'
+                              }`}
+                              style={{ height: `${d.netProfit === 0 ? 4 : pct}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-semibold text-gray-500">
+                            {formatWeekdayShort(d.dateKey)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Collection by Payment Mode */}
+              <section className="py-5 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Collection by Payment Mode
+                </h3>
+                <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-y border-[#E5E7EB]">
+                  <div className="min-w-0 py-3.5 pr-3">
+                    <p className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-gray-500 uppercase truncate max-w-full">
+                      <Banknote className="w-3.5 h-3.5 text-[#0D6E3E] shrink-0" />
+                      <span className="truncate">Cash Galla</span>
+                    </p>
+                    <p className="mt-1 text-base sm:text-lg font-extrabold text-gray-900 tabular-nums truncate">
+                      {formatRs(paymentSplit.cashTotal)}
+                    </p>
+                    <p className="text-[11px] text-[#0D6E3E] font-semibold tabular-nums">
+                      {paymentSplit.cashPct}% of collections
+                    </p>
+                  </div>
+                  <div className="min-w-0 py-3.5 pl-4">
+                    <p className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-gray-500 uppercase truncate max-w-full">
+                      <Landmark className="w-3.5 h-3.5 text-[#0D6E3E] shrink-0" />
+                      <span className="truncate">Bank Account</span>
+                    </p>
+                    <p className="mt-1 text-base sm:text-lg font-extrabold text-gray-900 tabular-nums truncate">
+                      {formatRs(paymentSplit.bankTotal)}
+                    </p>
+                    <p className="text-[11px] text-gray-500 font-semibold tabular-nums">
+                      {paymentSplit.bankPct}% of collections
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          {/* Desktop 2-Col Split 2: Sales by Channel (Left) + Sales by Category (Right) */}
+          <div className="border-b border-[#E5E7EB] lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+            {/* Sales by Channel */}
+            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Daily Profit Trend ({trendDays.length} {trendDays.length === 1 ? 'Day' : 'Days'})
+                  Sales by Channel
                 </h3>
-                <span className="text-xs font-bold text-[#0D6E3E] tabular-nums">
-                  Avg: {formatRs(dailyAvgProfit)}/day
-                </span>
+                <span className="text-[11px] text-gray-400">Tap to filter</span>
               </div>
 
-              <div className="grid grid-cols-7 gap-2 items-end h-32 pt-4 border-b border-[#E5E7EB] pb-2">
-                {trendDays.map((d) => {
-                  const pct = Math.max(
-                    10,
-                    Math.round((Math.abs(d.netProfit) / maxAbsTrendProfit) * 100)
-                  );
-                  const isPos = d.netProfit >= 0;
+              <div className="divide-y divide-[#E5E7EB]">
+                {channelComparison.map((ch) => {
+                  const widthPct = Math.max(3, Math.round((ch.sales / maxChannelSales) * 100));
+                  const isSelected = channelFilter === ch.channel;
                   return (
-                    <div
-                      key={d.dateKey}
-                      className="flex flex-col items-center justify-end h-full gap-1.5"
-                      title={`${formatShortDate(d.dateKey)}: ${formatRs(d.netProfit)}`}
+                    <button
+                      key={ch.channel}
+                      type="button"
+                      onClick={() =>
+                        setChannelFilter((prev) => (prev === ch.channel ? 'all' : ch.channel))
+                      }
+                      className={`w-full py-3 text-left transition ${
+                        isSelected ? 'border-l-2 border-[#0D6E3E] pl-2.5' : ''
+                      }`}
                     >
-                      <span className="text-[9px] font-bold text-gray-500 tabular-nums truncate max-w-full">
-                        {d.netProfit >= 1000 || d.netProfit <= -1000
-                          ? `${Math.round(d.netProfit / 100) / 10}k`
-                          : d.netProfit}
-                      </span>
-                      <div className="w-full max-w-[28px] flex-1 flex items-end">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-2 font-bold text-gray-900 min-w-0">
+                          {channelIcon(ch.channel)}
+                          <span className="truncate">{ch.label}</span>
+                        </span>
+                        <span className="font-extrabold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                          {formatRs(ch.sales)}{' '}
+                          <span className="font-normal text-gray-400">({ch.sharePercent}%)</span>
+                        </span>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
                         <div
-                          className={`w-full rounded-t ${
-                            isPos ? 'bg-[#0D6E3E]' : 'bg-[#C62828]'
-                          }`}
-                          style={{ height: `${d.netProfit === 0 ? 4 : pct}%` }}
+                          className="h-full rounded-full bg-[#0D6E3E]"
+                          style={{ width: `${ch.sales > 0 ? widthPct : 0}%` }}
                         />
                       </div>
-                      <span className="text-[10px] font-semibold text-gray-500">
-                        {formatWeekdayShort(d.dateKey)}
-                      </span>
-                    </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-gray-500">
+                        <span>Est. Net Profit</span>
+                        <span
+                          className={`font-bold tabular-nums ${
+                            ch.estimatedNetProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                          }`}
+                        >
+                          {formatRs(ch.estimatedNetProfit)}
+                        </span>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
             </section>
-          )}
 
-          {/* Page 23: Collection by Payment Mode (Cash Galla vs Bank Account) */}
-          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-              Collection by Payment Mode
-            </h3>
-            <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-y border-[#E5E7EB]">
-              <div className="py-3.5 pr-3">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-500 uppercase">
-                  <Banknote className="w-3.5 h-3.5 text-[#0D6E3E]" />
-                  Cash Physical Galla
-                </p>
-                <p className="mt-1 text-lg font-extrabold text-gray-900 tabular-nums">
-                  {formatRs(paymentSplit.cashTotal)}
-                </p>
-                <p className="text-[11px] text-[#0D6E3E] font-semibold tabular-nums">
-                  {paymentSplit.cashPct}% of collections
-                </p>
-              </div>
-              <div className="py-3.5 pl-4">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-500 uppercase">
-                  <Landmark className="w-3.5 h-3.5 text-[#0D6E3E]" />
-                  Bank Account
-                </p>
-                <p className="mt-1 text-lg font-extrabold text-gray-900 tabular-nums">
-                  {formatRs(paymentSplit.bankTotal)}
-                </p>
-                <p className="text-[11px] text-gray-500 font-semibold tabular-nums">
-                  {paymentSplit.bankPct}% of collections
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Page 23: Net Profit Allocation Preview + Settle Profit in Tijori CTA */}
-          <section className="px-4 sm:px-6 py-5 border-b border-[#E5E7EB] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#0D6E3E]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Net Profit Allocation Preview (100% Split)
-                </h3>
-              </div>
-            </div>
-
-            <div className="divide-y divide-[#E5E7EB] text-xs sm:text-sm">
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-700 font-medium">10% Business Reserve (Tijori)</span>
-                <span className="font-bold text-[#0D6E3E] tabular-nums">
-                  {formatRs(pnl.reservePreview)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-700 font-medium">10% Allah&apos;s Share (Sadqah Fund)</span>
-                <span className="font-bold text-[#0D6E3E] tabular-nums">
-                  {formatRs(pnl.allahPreview)}
-                </span>
-              </div>
-              <div className="py-2.5 flex items-center justify-between">
-                <span className="text-gray-900 font-bold">80% Partners Pool</span>
-                <span className="font-extrabold text-gray-900 tabular-nums">
-                  {formatRs(pnl.partnersPoolPreview)}
-                </span>
-              </div>
-            </div>
-
-            {onOpenTijori && (
-              <button
-                type="button"
-                onClick={onOpenTijori}
-                className="w-full min-h-[42px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition print:hidden"
-              >
-                <span>Settle Profit in Tijori</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            )}
-          </section>
-
-          {/* Daily Profit Breakdown (Weekly Mandi Cash/Bill-Flow Basis) */}
-          {days.length > 0 && (
-            <section>
-              <div className="border-b border-[#E5E7EB] px-4 sm:px-6 py-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Daily Profit Breakdown ({days.length} {days.length === 1 ? 'Day' : 'Days'})
-                </h3>
-              </div>
-              <div className="divide-y divide-[#E5E7EB]">
-                {[...days].reverse().map((d) => (
+            {/* Sales by Category */}
+            <section className="py-5 lg:pl-7 space-y-2.5 min-w-0">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                Sales by Category
+              </h3>
+              <div className="divide-y divide-[#E5E7EB] text-sm">
+                {categorySales.map((cat) => (
                   <div
-                    key={d.dateKey}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 text-xs"
+                    key={cat.category}
+                    className="py-2.5 flex items-center justify-between gap-3"
                   >
-                    <div>
-                      <p className="font-bold text-gray-900">{formatShortDate(d.dateKey)}</p>
-                      <p className="text-[11px] text-gray-500 tabular-nums">
-                        Sales {formatRs(d.totalSales)} · Mandi {formatRs(d.totalMandiPurchases)} · Exp{' '}
-                        {formatRs(d.totalOtherExpenses)}
-                        {(d.totalRefunds ?? 0) > 0 ? ` · Refunds ${formatRs(d.totalRefunds ?? 0)}` : ''}
-                      </p>
-                    </div>
-                    <span
-                      className={`text-sm font-extrabold tabular-nums ${
-                        d.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
-                      }`}
-                    >
-                      {d.netProfit >= 0 ? '+' : ''}
-                      {formatRs(d.netProfit)}
+                    <span className="text-gray-800 font-medium truncate">
+                      {cat.label}{' '}
+                      <span className="text-gray-400 font-normal tabular-nums">
+                        ({cat.sharePercent}%)
+                      </span>
+                    </span>
+                    <span className="font-bold text-gray-900 tabular-nums shrink-0">
+                      {formatRs(cat.sales)}
                     </span>
                   </div>
                 ))}
               </div>
+              <p className="text-[11px] text-gray-400 pt-1">
+                P&amp;L auto-synced from Orders, Mandi purchases, expenses, and Khata Book.
+              </p>
             </section>
-          )}
+          </div>
+
+          {/* Desktop 2-Col Split 3: Allocation Preview (Left) + Daily Profit Breakdown (Right) */}
+          <div className={days.length > 0 ? 'lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]' : ''}>
+            {/* Net Profit Allocation Preview + Settle Profit in Tijori CTA */}
+            <section
+              className={`py-5 space-y-3 min-w-0 ${
+                days.length > 0 ? 'border-b lg:border-b-0 border-[#E5E7EB] lg:pr-7' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    Net Profit Allocation Preview (100% Split)
+                  </h3>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#E5E7EB] text-xs sm:text-sm">
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-700 font-medium">10% Business Reserve (Tijori)</span>
+                  <span className="font-bold text-[#0D6E3E] tabular-nums shrink-0">
+                    {formatRs(pnl.reservePreview)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-700 font-medium">
+                    10% Allah&apos;s Share (Sadqah Fund)
+                  </span>
+                  <span className="font-bold text-[#0D6E3E] tabular-nums shrink-0">
+                    {formatRs(pnl.allahPreview)}
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-gray-900 font-bold">80% Partners Pool</span>
+                  <span className="font-extrabold text-gray-900 tabular-nums shrink-0">
+                    {formatRs(pnl.partnersPoolPreview)}
+                  </span>
+                </div>
+              </div>
+
+              {onOpenTijori && (
+                <button
+                  type="button"
+                  onClick={onOpenTijori}
+                  className="w-full min-h-[42px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition print:hidden"
+                >
+                  <span>Settle Profit in Tijori</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </section>
+
+            {/* Daily Profit Breakdown (Weekly Mandi Cash/Bill-Flow Basis) */}
+            {days.length > 0 && (
+              <section className="py-5 lg:pl-7 min-w-0">
+                <div className="pb-2.5 border-b border-[#E5E7EB]">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    Daily Profit Breakdown ({days.length} {days.length === 1 ? 'Day' : 'Days'})
+                  </h3>
+                </div>
+                <div className="divide-y divide-[#E5E7EB]">
+                  {[...days].reverse().map((d) => (
+                    <div
+                      key={d.dateKey}
+                      className="flex items-center justify-between gap-3 py-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-gray-900">{formatShortDate(d.dateKey)}</p>
+                        <p className="text-[11px] text-gray-500 tabular-nums truncate">
+                          Sales {formatRs(d.totalSales)} · Mandi {formatRs(d.totalMandiPurchases)} ·
+                          Exp {formatRs(d.totalOtherExpenses)}
+                          {(d.totalRefunds ?? 0) > 0
+                            ? ` · Refunds ${formatRs(d.totalRefunds ?? 0)}`
+                            : ''}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-sm font-extrabold tabular-nums shrink-0 whitespace-nowrap ${
+                          d.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                        }`}
+                      >
+                        {d.netProfit >= 0 ? '+' : ''}
+                        {formatRs(d.netProfit)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         </>
       )}
     </div>

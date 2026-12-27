@@ -238,9 +238,9 @@ function AppContent() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#111827]">
-      <header className="sticky top-0 z-50 bg-white border-b border-[#E5E7EB] no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
+    <div className="min-h-screen w-full flex flex-col bg-white text-[#111827]">
+      <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E7EB] no-print">
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
           {/* Left: Compact Log Out pill (Rider Panel Page 33 — NO hamburger) OR Green square hamburger (Storefront & Admin) */}
           <div className="flex items-center justify-start">
             {isRiderScreen ? (
@@ -339,7 +339,7 @@ function AppContent() {
         {/* Toggleable search bar directly inside sticky header (storefront only) */}
         {searchOpen && route.name === 'shop' && (
           <div className="border-t border-[#E5E7EB] bg-white">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2">
+            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-2">
               <div className="relative flex items-center">
                 <Search
                   className="w-4 h-4 text-gray-400 absolute start-1 pointer-events-none"
@@ -532,12 +532,12 @@ function AppContent() {
         className={
           route.name === 'shop'
             ? 'flex-1 w-full'
-            : 'flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-4 pb-8'
+            : 'flex-1 w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-2 pb-10'
         }
       >
         {route.name === 'shop' && (
           <>
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3">
+            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-3">
               <PWAInstallBanner />
             </div>
             <CustomerStorefront

@@ -320,14 +320,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             setPartyTab('customers');
             setOnlyOverdue(false);
           }}
-          className="px-4 sm:px-6 py-4 text-left transition hover:bg-[#E8F5EE]/25"
+          className="pr-3 sm:pr-6 py-4 text-left transition hover:bg-[#E8F5EE]/25 min-w-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            You Will Get
-          </p>
-          <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#0D6E3E] tabular-nums">
-            {formatRs(totalToReceive)}
-          </p>
+          <p className="kpi-label">You Will Get</p>
+          <p className="mt-1 kpi-value text-[#0D6E3E]">{formatRs(totalToReceive)}</p>
         </button>
 
         <button
@@ -336,36 +332,32 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             setPartyTab('suppliers');
             setOnlyOverdue(false);
           }}
-          className="px-4 sm:px-6 py-4 text-left transition hover:bg-red-50/25"
+          className="pl-3 sm:pl-6 py-4 text-left transition hover:bg-red-50/25 min-w-0"
         >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            You Will Give
-          </p>
-          <p className="mt-1 text-xl sm:text-2xl font-extrabold text-[#C62828] tabular-nums">
-            {formatRs(totalToPay)}
-          </p>
+          <p className="kpi-label">You Will Give</p>
+          <p className="mt-1 kpi-value text-[#C62828]">{formatRs(totalToPay)}</p>
         </button>
       </div>
 
       {/* Page 7: Suppliers & Customers Header + Add Party CTA */}
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-5 pb-3">
-        <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight">
+      <div className="flex items-center justify-between gap-3 pt-5 pb-3">
+        <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight truncate">
           Suppliers &amp; Customers
         </h3>
         <button
           type="button"
           onClick={openAddPartySheet}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white shrink-0"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shrink-0 whitespace-nowrap"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add Party</span>
         </button>
       </div>
 
-      {/* Page 7: Hairline Search + Inline All | Suppliers | Customers Tabs */}
-      <div className="px-4 sm:px-6 pb-2 border-b border-[#E5E7EB]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center flex-1 min-w-[180px] py-1">
+      {/* Page 7: Hairline Search + Scrollable All | Suppliers | Customers Tabs */}
+      <div className="pb-2 border-b border-[#E5E7EB]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center flex-1 min-w-0 py-1">
             <Search className="h-4 w-4 text-gray-400 shrink-0 me-2" />
             <input
               type="search"
@@ -377,7 +369,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 overflow-x-auto whitespace-nowrap no-scrollbar -mb-[9px]">
             {(
               [
                 { id: 'all', label: 'All' },
@@ -392,7 +384,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                   setPartyTab(t.id);
                   setOnlyOverdue(false);
                 }}
-                className={`pb-2 text-xs sm:text-sm font-semibold border-b-2 transition -mb-[9px] ${
+                className={`shrink-0 pb-2 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap ${
                   partyTab === t.id && !onlyOverdue
                     ? 'border-[#0D6E3E] text-[#111827] font-bold'
                     : 'border-transparent text-gray-500 hover:text-gray-900'
@@ -405,7 +397,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               <button
                 type="button"
                 onClick={() => setOnlyOverdue((v) => !v)}
-                className={`pb-2 text-xs font-semibold border-b-2 transition -mb-[9px] ${
+                className={`shrink-0 pb-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   onlyOverdue
                     ? 'border-[#C62828] text-[#C62828] font-bold'
                     : 'border-transparent text-[#C62828]/80 hover:text-[#C62828]'
@@ -418,158 +410,163 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         </div>
       </div>
 
-      {/* Page 7: Flat Hairline Unified Party Rows */}
-      <div className="divide-y divide-[#E5E7EB]">
+      {/* Page 7: Flat Hairline Unified Party Rows (2-col on desktop) */}
+      <div>
         {unifiedRows.length === 0 ? (
-          <div className="px-4 sm:px-6 py-12 text-center text-sm text-gray-500">
+          <div className="py-12 text-center text-sm text-gray-500">
             No matching suppliers or customers found.
           </div>
         ) : (
-          unifiedRows.map((row) => {
-            const isSupplier = row.kind === 'supplier';
-            const isWalkIn = !isSupplier && isWalkInCustomerPhone(row.phone);
-            const waUrl =
-              !isSupplier && row.balance > 0 && row.phone && !isWalkIn
-                ? buildWhatsAppUdhaarReminderUrl({
-                    customerName: row.name,
-                    phone: row.phone,
-                    pendingAmount: row.balance,
-                  })
-                : '';
+          <div className="lg:grid lg:grid-cols-2 lg:gap-x-8">
+            {unifiedRows.map((row) => {
+              const isSupplier = row.kind === 'supplier';
+              const isWalkIn = !isSupplier && isWalkInCustomerPhone(row.phone);
+              const waUrl =
+                !isSupplier && row.balance > 0 && row.phone && !isWalkIn
+                  ? buildWhatsAppUdhaarReminderUrl({
+                      customerName: row.name,
+                      phone: row.phone,
+                      pendingAmount: row.balance,
+                    })
+                  : '';
 
-            const amountColor = isSupplier
-              ? row.balance > 0
-                ? 'text-[#C62828]'
-                : row.balance < 0
+              const amountColor = isSupplier
+                ? row.balance > 0
+                  ? 'text-[#C62828]'
+                  : row.balance < 0
+                  ? 'text-[#0D6E3E]'
+                  : 'text-gray-500'
+                : row.balance > 0
                 ? 'text-[#0D6E3E]'
-                : 'text-gray-500'
-              : row.balance > 0
-              ? 'text-[#0D6E3E]'
-              : 'text-gray-500';
+                : 'text-gray-500';
 
-            const balanceLabel = isSupplier
-              ? row.balance > 0
-                ? 'To Pay'
-                : row.balance < 0
-                ? 'Advance'
-                : 'Settled'
-              : row.balance > 0
-              ? 'To Receive'
-              : 'Settled';
+              const balanceLabel = isSupplier
+                ? row.balance > 0
+                  ? 'To Pay'
+                  : row.balance < 0
+                  ? 'Advance'
+                  : 'Settled'
+                : row.balance > 0
+                ? 'To Receive'
+                : 'Settled';
 
-            return (
-              <div key={`${row.kind}_${row.id}`} className="px-4 sm:px-6 py-4 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+              return (
+                <div
+                  key={`${row.kind}_${row.id}`}
+                  className="py-4 space-y-2.5 border-b border-[#E5E7EB]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
+                          className="truncate text-sm sm:text-base font-bold text-[#111827] hover:text-[#0D6E3E] text-left"
+                        >
+                          {row.name}
+                        </button>
+                        {row.isOverdue && (
+                          <span className="shrink-0 text-[10px] font-bold text-[#C62828] bg-red-50 px-1.5 py-0.5 rounded whitespace-nowrap">
+                            15d+
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums truncate">
+                        {isSupplier ? 'Supplier' : 'Customer'} ·{' '}
+                        {isWalkIn ? 'Walk-in' : row.phone || 'No phone'}
+                      </p>
+                    </div>
+
+                    <div className="text-right shrink-0 whitespace-nowrap">
+                      <p className={`text-sm sm:text-base font-extrabold tabular-nums ${amountColor}`}>
+                        {formatRs(Math.abs(row.balance))}
+                      </p>
+                      <p
+                        className={`text-[11px] font-semibold ${
+                          balanceLabel === 'To Pay'
+                            ? 'text-[#C62828]'
+                            : balanceLabel === 'To Receive'
+                            ? 'text-[#0D6E3E]'
+                            : 'text-gray-400'
+                        }`}
+                      >
+                        {balanceLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Page 7 Inline Flat Actions */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
+                    {isSupplier ? (
                       <button
                         type="button"
-                        onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
-                        className="truncate text-sm sm:text-base font-bold text-[#111827] hover:text-[#0D6E3E] text-left"
+                        onClick={() =>
+                          setSelectedPartyRef({
+                            kind: 'supplier',
+                            id: row.id,
+                            initialDrawerSide: 'gave',
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 text-amber-700 hover:text-amber-800 whitespace-nowrap"
                       >
-                        {row.name}
+                        <Banknote className="h-3.5 w-3.5" />
+                        <span>Give Payment</span>
                       </button>
-                      {row.isOverdue && (
-                        <span className="shrink-0 text-[10px] font-bold text-[#C62828] bg-red-50 px-1.5 py-0.5 rounded">
-                          15d+
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-gray-500 tabular-nums truncate">
-                      {isSupplier ? 'Supplier' : 'Customer'} ·{' '}
-                      {isWalkIn ? 'Walk-in' : row.phone || 'No phone'}
-                    </p>
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <p className={`text-sm sm:text-base font-extrabold tabular-nums ${amountColor}`}>
-                      {formatRs(Math.abs(row.balance))}
-                    </p>
-                    <p
-                      className={`text-[11px] font-semibold ${
-                        balanceLabel === 'To Pay'
-                          ? 'text-[#C62828]'
-                          : balanceLabel === 'To Receive'
-                          ? 'text-[#0D6E3E]'
-                          : 'text-gray-400'
-                      }`}
-                    >
-                      {balanceLabel}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Page 7 Inline Flat Actions */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
-                  {isSupplier ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedPartyRef({
-                          kind: 'supplier',
-                          id: row.id,
-                          initialDrawerSide: 'gave',
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 text-amber-700 hover:text-amber-800"
-                    >
-                      <Banknote className="h-3.5 w-3.5" />
-                      <span>Give Payment</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedPartyRef({
-                          kind: 'customer',
-                          id: row.id,
-                          initialDrawerSide: 'got',
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 text-[#0D6E3E] hover:text-[#0A5A32]"
-                    >
-                      <Banknote className="h-3.5 w-3.5" />
-                      <span>Receive Payment</span>
-                    </button>
-                  )}
-
-                  <span className="text-gray-300" aria-hidden="true">
-                    ·
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
-                    className="inline-flex items-center gap-1.5 text-gray-700 hover:text-[#111827]"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-gray-500" />
-                    <span>View Ledger</span>
-                  </button>
-
-                  {waUrl && (
-                    <>
-                      <span className="text-gray-300" aria-hidden="true">
-                        ·
-                      </span>
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#0D6E3E] hover:underline"
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedPartyRef({
+                            kind: 'customer',
+                            id: row.id,
+                            initialDrawerSide: 'got',
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 text-[#0D6E3E] hover:text-[#0A5A32] whitespace-nowrap"
                       >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span>Remind</span>
-                      </a>
-                    </>
-                  )}
+                        <Banknote className="h-3.5 w-3.5" />
+                        <span>Receive Payment</span>
+                      </button>
+                    )}
+
+                    <span className="text-gray-300" aria-hidden="true">
+                      ·
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
+                      className="inline-flex items-center gap-1.5 text-gray-700 hover:text-[#111827] whitespace-nowrap"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-gray-500" />
+                      <span>View Ledger</span>
+                    </button>
+
+                    {waUrl && (
+                      <>
+                        <span className="text-gray-300" aria-hidden="true">
+                          ·
+                        </span>
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[#0D6E3E] hover:underline whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>Remind</span>
+                        </a>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
 
-      <p className="px-4 sm:px-6 py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
+      <p className="py-5 text-center text-xs text-gray-400">
         Khata balances auto-sync from party payments &amp; daily ledger.
       </p>
 

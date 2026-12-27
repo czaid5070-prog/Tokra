@@ -427,40 +427,28 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     <div className="bg-white">
       {/* Page 12: Top 3-Column KPI Strip (WEEKLY EARNED | TOTAL ADVANCE | REMAINING TO PAY) */}
       <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Weekly Earned
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#111827] tabular-nums">
-            {formatRs(totalPartnerWeeklyEarned)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Total Partner Shares</p>
+        <div className="pr-2 sm:pr-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Weekly Earned</p>
+          <p className="mt-1 kpi-value text-[#111827]">{formatRs(totalPartnerWeeklyEarned)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400 truncate">Total Partner Shares</p>
         </div>
-        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Total Advance
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#C62828] tabular-nums">
-            {formatRs(totalAdvancesThisWeek)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Given This Week</p>
+        <div className="px-2 sm:px-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Total Advance</p>
+          <p className="mt-1 kpi-value text-[#C62828]">{formatRs(totalAdvancesThisWeek)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400 truncate">Given This Week</p>
         </div>
-        <div className="px-3 sm:px-5 py-4 text-center sm:text-left">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Remaining to Pay
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
-            {formatRs(totalRemainingToPay)}
-          </p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400">Due for Settlement</p>
+        <div className="pl-2 sm:pl-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Remaining</p>
+          <p className="mt-1 kpi-value text-[#0D6E3E]">{formatRs(totalRemainingToPay)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-gray-400 truncate">Due for Settlement</p>
         </div>
       </div>
 
-      {/* Zero-Dabba Flat Hairline Sub-Navigation (NO Gray Boxed Container) */}
+      {/* Zero-Dabba Flat Hairline Sub-Navigation (Scrollable) */}
       <div
         role="tablist"
         aria-label="Team sections"
-        className="flex items-center gap-5 px-4 sm:px-6 border-b border-[#E5E7EB] overflow-x-auto"
+        className="flex items-center gap-5 border-b border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar"
       >
         {(
           [
@@ -475,7 +463,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             role="tab"
             aria-selected={subTab === tab.id}
             onClick={() => setSubTab(tab.id)}
-            className={`py-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition -mb-px ${
+            className={`shrink-0 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition -mb-px ${
               subTab === tab.id
                 ? 'border-[#0D6E3E] text-[#0D6E3E] font-bold'
                 : 'border-transparent text-gray-500 hover:text-[#111827]'
@@ -487,7 +475,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       </div>
 
       {actionToastError && (
-        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
           <span>{actionToastError}</span>
           <button
             type="button"
@@ -505,9 +493,9 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       ) : subTab === 'overview' ? (
         <div>
           {/* Page 12: Partners & Team Members Header + Add Member / Partner Button */}
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#E5E7EB]">
-            <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight">
+          <div className="flex items-center justify-between gap-3 py-4 border-b border-[#E5E7EB]">
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight truncate">
                 Partners &amp; Team Members
               </h3>
               <p className="text-xs text-gray-500">{activeTeamCount} active</p>
@@ -515,34 +503,35 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             <button
               type="button"
               onClick={() => openAddMemberSheet('partner')}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shrink-0 whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Member / Partner</span>
+              <span className="sm:hidden">Add Member</span>
+              <span className="hidden sm:inline">Add Member / Partner</span>
             </button>
           </div>
 
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="lg:grid lg:grid-cols-2 lg:gap-x-8">
             {/* Equity Partners */}
             {partnerAccounts.map((acc) => {
               const isOwner = acc.role === 'owner';
               return (
-                <div key={`partner_${acc.personId}`} className="px-4 sm:px-6 py-4 space-y-2.5">
+                <div key={`partner_${acc.personId}`} className="py-4 space-y-2.5 border-b border-[#E5E7EB]">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm sm:text-base font-bold text-[#111827] truncate">
                         {acc.personName}
                       </p>
-                      <p className="mt-0.5 text-xs text-gray-500">
+                      <p className="mt-0.5 text-xs text-gray-500 truncate">
                         {isOwner ? 'Managing Partner' : 'Partner'} · {acc.sharePercent}% Share
                       </p>
                     </div>
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 whitespace-nowrap">
                       <p className="text-sm sm:text-base font-extrabold text-[#0D6E3E] tabular-nums">
                         {formatRs(acc.weeklyProfitShare)} Earned
                       </p>
                       <p className="mt-0.5 text-[11px] text-gray-500 tabular-nums">
-                        {formatRs(acc.withdrawalsThisWeek)} Advance · {formatRs(acc.netPayableThisWeek)} Remaining
+                        {formatRs(acc.withdrawalsThisWeek)} Adv · {formatRs(acc.netPayableThisWeek)} Rem
                       </p>
                     </div>
                   </div>
@@ -552,7 +541,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openPartnerActionSheet('advance', acc)}
-                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800"
+                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800 whitespace-nowrap"
                     >
                       <Wallet className="h-3.5 w-3.5" />
                       <span>Give Advance</span>
@@ -561,7 +550,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openPartnerActionSheet('pay_share', acc)}
-                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32]"
+                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32] whitespace-nowrap"
                     >
                       <Banknote className="h-3.5 w-3.5" />
                       <span>Pay Share</span>
@@ -570,7 +559,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setPartnerLedgerId(acc.personId)}
-                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827]"
+                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827] whitespace-nowrap"
                     >
                       <FileText className="h-3.5 w-3.5 text-gray-500" />
                       <span>View Ledger</span>
@@ -594,9 +583,9 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               const isSettled = summary.netPayable <= 0 && summary.salaryAlreadyPaid > 0;
 
               return (
-                <div key={`staff_${member.id}`} className="px-4 sm:px-6 py-4 space-y-2.5">
+                <div key={`staff_${member.id}`} className="py-4 space-y-2.5 border-b border-[#E5E7EB]">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <p className="text-sm sm:text-base font-bold text-[#111827] truncate">
                           {member.personName}
@@ -605,12 +594,12 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                           type="button"
                           onClick={() => openEditStaff(member)}
                           aria-label={`Edit ${member.personName}`}
-                          className="p-1 text-gray-400 hover:text-[#111827]"
+                          className="p-1 text-gray-400 hover:text-[#111827] shrink-0"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         {confirmDeleteStaffId === member.id ? (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               disabled={deletingStaffId === member.id}
@@ -632,20 +621,20 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteStaffId(member.id)}
                             aria-label={`Delete ${member.personName}`}
-                            className="p-1 text-gray-400 hover:text-[#C62828]"
+                            className="p-1 text-gray-400 hover:text-[#C62828] shrink-0"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
+                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums truncate">
                         {cycleText} · {formatRs(member.sharePercentOrSalary)}
                         {cycleSuffix}
                         {member.phone ? ` · ${member.phone}` : ''}
                       </p>
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 whitespace-nowrap">
                       <p className="text-sm sm:text-base font-extrabold text-[#111827] tabular-nums">
                         {isSettled
                           ? `Paid: ${formatRs(summary.salaryAlreadyPaid)}`
@@ -655,7 +644,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                         {isSettled
                           ? 'Rs 0 Balance (Settled)'
                           : openPeshgiTotal > 0
-                          ? `${formatRs(openPeshgiTotal)} Advance · Payable`
+                          ? `${formatRs(openPeshgiTotal)} Adv · Payable`
                           : 'Net Payable'}
                       </p>
                     </div>
@@ -676,7 +665,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                             : member.sharePercentOrSalary
                         )
                       }
-                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32]"
+                      className="inline-flex items-center gap-1 text-[#0D6E3E] hover:text-[#0A5A32] whitespace-nowrap"
                     >
                       <Banknote className="h-3.5 w-3.5" />
                       <span>Pay Salary</span>
@@ -685,7 +674,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openActionModal('peshgi', member)}
-                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800"
+                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800 whitespace-nowrap"
                     >
                       <Wallet className="h-3.5 w-3.5" />
                       <span>Advance</span>
@@ -694,7 +683,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setStaffLedgerMember(member)}
-                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827]"
+                      className="inline-flex items-center gap-1 text-gray-700 hover:text-[#111827] whitespace-nowrap"
                     >
                       <FileText className="h-3.5 w-3.5 text-gray-500" />
                       <span>View Ledger</span>
@@ -705,20 +694,20 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             })}
 
             {activeTeamCount === 0 && (
-              <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-500">
+              <div className="lg:col-span-2 py-10 text-center text-sm text-gray-500">
                 No partners or staff members added yet.
               </div>
             )}
           </div>
 
-          <p className="px-4 sm:px-6 py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
+          <p className="py-5 text-center text-xs text-gray-400">
             All partner earnings auto-sync from Friday Settlement in Tijori.
           </p>
         </div>
       ) : (
         /* Attendance & Payroll View (Pure Zero-Dabba Hairlines) */
         <div>
-          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 py-3 border-b border-[#E5E7EB]">
             <label className="inline-flex min-h-[36px] items-center gap-2 text-xs font-semibold text-gray-700">
               <Calendar className="h-4 w-4 text-[#0D6E3E]" />
               <span>Attendance Date:</span>
@@ -732,7 +721,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             <button
               type="button"
               onClick={() => openAddMemberSheet('staff')}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Staff</span>
@@ -740,13 +729,13 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           </div>
 
           {staffCards.length === 0 ? (
-            <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-500">
+            <div className="py-10 text-center text-sm text-gray-500">
               No salaried staff members added yet.
             </div>
           ) : (
-            <div className="divide-y divide-[#E5E7EB]">
+            <div className="lg:grid lg:grid-cols-2 lg:gap-x-8">
               {staffCards.map(({ member, todayStatus, openPeshgiTotal, openPeshgiList, summary }) => (
-                <div key={member.id} className="px-4 sm:px-6 py-4 space-y-3">
+                <div key={member.id} className="py-4 space-y-3 border-b border-[#E5E7EB]">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-[#111827] truncate">{member.personName}</p>
@@ -771,7 +760,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                         type="button"
                         disabled={markingId !== null}
                         onClick={() => void handleMarkAttendance(member, st.id)}
-                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-bold transition ${
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-bold transition whitespace-nowrap ${
                           todayStatus === st.id
                             ? st.active
                             : 'border-[#E5E7EB] text-gray-600 hover:border-gray-400'

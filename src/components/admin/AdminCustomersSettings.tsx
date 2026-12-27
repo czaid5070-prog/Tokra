@@ -489,11 +489,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   return (
     <div className="bg-white pb-14">
       {/* Header */}
-      <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB]">
+      <div className="pt-4 pb-3 border-b border-[#E5E7EB]">
         <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
           Tokra Admin
         </p>
-        <h2 className="text-xl font-extrabold text-gray-900 mt-0.5">
+        <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-gray-900 mt-0.5">
           Settings &amp; Store Controls
         </h2>
       </div>
@@ -501,14 +501,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       {/* PART 1 (Page 31): Delivery Fees, Online Payment & Social Links */}
       <form onSubmit={handleSaveSettings} className="divide-y divide-[#E5E7EB]">
         {settingsError && (
-          <div className="px-4 sm:px-6 py-3">
+          <div className="py-3">
             <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
               {settingsError}
             </div>
           </div>
         )}
         {settingsSuccess && (
-          <div className="px-4 sm:px-6 py-3">
+          <div className="py-3">
             <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E] inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {settingsSuccess}
@@ -516,223 +516,226 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           </div>
         )}
 
-        {/* 1. Delivery Fees & Limits */}
-        <section className="px-4 sm:px-6 py-5 space-y-4">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <Truck className="w-4 h-4 text-[#0D6E3E]" />
-            Delivery Fees &amp; Limits
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Standard Delivery Fee (Rs)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={form.standardDeliveryFee}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    standardDeliveryFee: Number(e.target.value),
-                    deliveryFee: Number(e.target.value),
-                  })
-                }
-                className="flat-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Urgent Delivery Fee (Rs)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={form.urgentDeliveryFee}
-                onChange={(e) => setForm({ ...form, urgentDeliveryFee: Number(e.target.value) })}
-                className="flat-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Free Delivery Above (Rs · 0 to disable)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={form.freeDeliveryAbove}
-                onChange={(e) => setForm({ ...form, freeDeliveryAbove: Number(e.target.value) })}
-                className="flat-input tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Minimum Order Amount (Rs · 0 for none)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={form.minimumOrderAmount}
-                onChange={(e) => setForm({ ...form, minimumOrderAmount: Number(e.target.value) })}
-                className="flat-input tabular-nums"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* 2. Online Payment Details */}
-        <section className="px-4 sm:px-6 py-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Desktop 2-Col Split 1: Delivery Fees & Limits (Left) + Online Payment Details (Right) */}
+        <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+          {/* 1. Delivery Fees & Limits */}
+          <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-4 min-w-0">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-              <CreditCard className="w-4 h-4 text-[#0D6E3E]" />
-              Online Payment Details
+              <Truck className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+              Delivery Fees &amp; Limits
             </h3>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.onlinePaymentEnabled}
-                onChange={(e) => setForm({ ...form, onlinePaymentEnabled: e.target.checked })}
-                className="w-4 h-4 rounded accent-[#0D6E3E]"
-              />
-              <span>Enabled on Checkout</span>
-            </label>
-          </div>
 
-          {/* Business Account / Personal Account Pill Toggle */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setForm({ ...form, onlinePaymentMode: 'business' })}
-              className={`min-h-[38px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
-                form.onlinePaymentMode === 'business'
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                  : 'border border-[#E5E7EB] text-gray-600'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              Business Account
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm({ ...form, onlinePaymentMode: 'personal' })}
-              className={`min-h-[38px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
-                form.onlinePaymentMode === 'personal'
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                  : 'border border-[#E5E7EB] text-gray-600'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              Personal Account
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Account Title
-              </label>
-              <input
-                type="text"
-                value={form.onlineAccountName}
-                onChange={(e) => setForm({ ...form, onlineAccountName: e.target.value })}
-                placeholder="e.g. Tokra Fresh Enterprises"
-                className="flat-input"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                Account Number / IBAN
-              </label>
-              <input
-                type="text"
-                value={form.onlineAccountNumber}
-                onChange={(e) => setForm({ ...form, onlineAccountNumber: e.target.value })}
-                placeholder="03001234567 or PK..."
-                className="flat-input tabular-nums"
-              />
-            </div>
-
-            {form.onlinePaymentMode === 'business' && (
-              <>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                    Bank / Merchant Name
-                  </label>
-                  <input
-                    type="text"
-                    value={form.onlineBusinessName}
-                    onChange={(e) => setForm({ ...form, onlineBusinessName: e.target.value })}
-                    placeholder="e.g. Meezan Bank / Raast"
-                    className="flat-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                    Till ID (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={form.onlineTillId}
-                    onChange={(e) => setForm({ ...form, onlineTillId: e.target.value })}
-                    placeholder="e.g. 00123456"
-                    className="flat-input tabular-nums"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
-              <QrCode className="w-3.5 h-3.5" />
-              <span>{form.onlineQrCode ? 'Replace Payment QR' : 'Upload Payment QR (Optional)'}</span>
-              <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
-            </label>
-
-            {confirmClearOnlinePayment ? (
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={clearingOnlinePayment}
-                  onClick={() => void handleClearOnlinePayment()}
-                  className="min-h-[34px] px-3.5 rounded-full bg-[#C62828] text-white text-xs font-bold"
-                >
-                  {clearingOnlinePayment ? 'Clearing...' : 'Confirm Clear'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearOnlinePayment(false)}
-                  className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
-                >
-                  Cancel
-                </button>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                  Standard Fee (Rs)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.standardDeliveryFee}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      standardDeliveryFee: Number(e.target.value),
+                      deliveryFee: Number(e.target.value),
+                    })
+                  }
+                  className="flat-input tabular-nums"
+                />
               </div>
-            ) : (
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                  Urgent Fee (Rs)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.urgentDeliveryFee}
+                  onChange={(e) => setForm({ ...form, urgentDeliveryFee: Number(e.target.value) })}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                  Free Above (Rs · 0 off)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.freeDeliveryAbove}
+                  onChange={(e) => setForm({ ...form, freeDeliveryAbove: Number(e.target.value) })}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                  Min Order (Rs · 0 none)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.minimumOrderAmount}
+                  onChange={(e) => setForm({ ...form, minimumOrderAmount: Number(e.target.value) })}
+                  className="flat-input tabular-nums"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Online Payment Details */}
+          <section className="py-5 lg:pl-7 space-y-4 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+                Online Payment Details
+              </h3>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={form.onlinePaymentEnabled}
+                  onChange={(e) => setForm({ ...form, onlinePaymentEnabled: e.target.checked })}
+                  className="w-4 h-4 rounded accent-[#0D6E3E]"
+                />
+                <span>Enabled on Checkout</span>
+              </label>
+            </div>
+
+            {/* Business Account / Personal Account Pill Toggle */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmClearOnlinePayment(true)}
-                className="text-xs font-bold text-[#C62828] hover:underline"
+                onClick={() => setForm({ ...form, onlinePaymentMode: 'business' })}
+                className={`min-h-[36px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+                  form.onlinePaymentMode === 'business'
+                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                    : 'border border-[#E5E7EB] text-gray-600'
+                }`}
               >
-                Clear / Disable Online Payment
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                Business Account
               </button>
-            )}
-          </div>
-        </section>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, onlinePaymentMode: 'personal' })}
+                className={`min-h-[36px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+                  form.onlinePaymentMode === 'personal'
+                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
+                    : 'border border-[#E5E7EB] text-gray-600'
+                }`}
+              >
+                <User className="w-3.5 h-3.5 shrink-0" />
+                Personal Account
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Account Title
+                </label>
+                <input
+                  type="text"
+                  value={form.onlineAccountName}
+                  onChange={(e) => setForm({ ...form, onlineAccountName: e.target.value })}
+                  placeholder="e.g. Tokra Fresh Enterprises"
+                  className="flat-input"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                  Account Number / IBAN
+                </label>
+                <input
+                  type="text"
+                  value={form.onlineAccountNumber}
+                  onChange={(e) => setForm({ ...form, onlineAccountNumber: e.target.value })}
+                  placeholder="03001234567 or PK..."
+                  className="flat-input tabular-nums"
+                />
+              </div>
+
+              {form.onlinePaymentMode === 'business' && (
+                <>
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                      Bank / Merchant Name
+                    </label>
+                    <input
+                      type="text"
+                      value={form.onlineBusinessName}
+                      onChange={(e) => setForm({ ...form, onlineBusinessName: e.target.value })}
+                      placeholder="e.g. Meezan Bank / Raast"
+                      className="flat-input"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                      Till ID (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.onlineTillId}
+                      onChange={(e) => setForm({ ...form, onlineTillId: e.target.value })}
+                      placeholder="e.g. 00123456"
+                      className="flat-input tabular-nums"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>{form.onlineQrCode ? 'Replace Payment QR' : 'Upload Payment QR'}</span>
+                <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
+              </label>
+
+              {confirmClearOnlinePayment ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={clearingOnlinePayment}
+                    onClick={() => void handleClearOnlinePayment()}
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#C62828] text-white text-xs font-bold"
+                  >
+                    {clearingOnlinePayment ? 'Clearing...' : 'Confirm Clear'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOnlinePayment(false)}
+                    className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearOnlinePayment(true)}
+                  className="text-xs font-bold text-[#C62828] hover:underline"
+                >
+                  Clear / Disable Online Payment
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
 
         {/* 3. Social & WhatsApp Links */}
-        <section className="px-4 sm:px-6 py-5 space-y-4">
+        <section className="py-5 space-y-4">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <Share2 className="w-4 h-4 text-[#0D6E3E]" />
+            <Share2 className="w-4 h-4 text-[#0D6E3E] shrink-0" />
             Social &amp; WhatsApp Links
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 WhatsApp Number
               </label>
@@ -744,7 +747,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="flat-input tabular-nums"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 Facebook Page URL
               </label>
@@ -756,7 +759,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 className="flat-input"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 TikTok Account URL
               </label>
@@ -782,10 +785,10 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </form>
 
       {/* 4. Admin Security (Page 31) */}
-      <section className="px-4 sm:px-6 py-5 border-t border-[#E5E7EB] space-y-4">
+      <section className="py-5 border-t border-[#E5E7EB] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[#0D6E3E]" />
+            <ShieldCheck className="w-4 h-4 text-[#0D6E3E] shrink-0" />
             Admin Security
           </h3>
           <span className="text-xs font-semibold text-gray-500">
@@ -807,7 +810,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
         <form onSubmit={handleChangeAdminPassword} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 Current Admin Password
               </label>
@@ -830,7 +833,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 New Password (min 12 chars)
               </label>
@@ -853,7 +856,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 Confirm New Password
               </label>
@@ -881,7 +884,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <button
               type="submit"
               disabled={updatingSecurity}
-              className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+              className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>{updatingSecurity ? 'Updating...' : 'Change Password'}</span>
@@ -890,7 +893,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               type="button"
               disabled={regeneratingCodes}
               onClick={() => void handleRegenerateRecoveryCodes()}
-              className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+              className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
               <KeyRound className="w-3.5 h-3.5 text-[#0D6E3E]" />
               <span>{regeneratingCodes ? 'Generating...' : 'Regenerate Recovery Codes'}</span>
@@ -907,7 +910,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyRecoveryCodes()}
-                className="inline-flex items-center gap-1 rounded-full bg-[#E8F5EE] px-3 py-1 text-[11px] font-bold text-[#0D6E3E]"
+                className="inline-flex items-center gap-1 rounded-full bg-[#E8F5EE] px-3 py-1 text-[11px] font-bold text-[#0D6E3E] shrink-0"
               >
                 {copiedCodes ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
@@ -924,119 +927,126 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         )}
       </section>
 
-      {/* PART 2 (Page 32): Activity / Audit Log */}
-      <section className="px-4 sm:px-6 py-5 border-t border-[#E5E7EB] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
-            Activity / Audit Log
-          </h3>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Filter audit logs"
-              value={auditFilter}
-              onChange={(e) => setAuditFilter(e.target.value)}
-              className="border-b border-[#E5E7EB] bg-transparent py-1 text-xs font-semibold text-gray-700 focus:outline-none focus:border-[#0D6E3E]"
-            >
-              <option value="">All Actions</option>
-              <option value="order">Orders</option>
-              <option value="expense">Expenses</option>
-              <option value="purchase">Purchases</option>
-              <option value="settings">Settings</option>
-              <option value="rider">Riders</option>
-              <option value="customer">Customers</option>
-            </select>
-            <button
-              type="button"
-              disabled={loadingAudit}
-              onClick={() => void loadAuditLogs(auditFilter)}
-              aria-label="Refresh audit log"
-              className="p-1.5 text-gray-500 hover:text-[#0D6E3E]"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
-            </button>
+      {/* Desktop 2-Col Split 2: Activity / Audit Log (Left) + Auto-Backup Webhook (Right) */}
+      <div className="border-t border-[#E5E7EB] lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+        {/* PART 2 (Page 32): Activity / Audit Log */}
+        <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 truncate">
+              Activity / Audit Log
+            </h3>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                aria-label="Filter audit logs"
+                value={auditFilter}
+                onChange={(e) => setAuditFilter(e.target.value)}
+                className="border-b border-[#E5E7EB] bg-transparent py-1 text-xs font-semibold text-gray-700 focus:outline-none focus:border-[#0D6E3E]"
+              >
+                <option value="">All Actions</option>
+                <option value="order">Orders</option>
+                <option value="expense">Expenses</option>
+                <option value="purchase">Purchases</option>
+                <option value="settings">Settings</option>
+                <option value="rider">Riders</option>
+                <option value="customer">Customers</option>
+              </select>
+              <button
+                type="button"
+                disabled={loadingAudit}
+                onClick={() => void loadAuditLogs(auditFilter)}
+                aria-label="Refresh audit log"
+                className="p-1.5 text-gray-500 hover:text-[#0D6E3E]"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
-        </div>
 
-        {auditLogs.length === 0 ? (
-          <p className="text-xs text-gray-400 py-4">No audit trail entries recorded yet.</p>
-        ) : (
-          <div className="divide-y divide-[#E5E7EB] max-h-64 overflow-y-auto text-xs">
-            {auditLogs.slice(0, 30).map((log) => (
-              <div key={log.id} className="py-2 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold text-gray-900">
-                    {log.action} · <span className="text-gray-500">{log.entityType}</span>
-                  </p>
-                  {log.details && <p className="text-[11px] text-gray-500 truncate">{log.details}</p>}
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-gray-400 py-4">No audit trail entries recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-[#E5E7EB] max-h-64 overflow-y-auto text-xs">
+              {auditLogs.slice(0, 30).map((log) => (
+                <div key={log.id} className="py-2 flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-gray-900 truncate">
+                      {log.action} · <span className="text-gray-500">{log.entityType}</span>
+                    </p>
+                    {log.details && (
+                      <p className="text-[11px] text-gray-500 break-words break-all line-clamp-2 mt-0.5">
+                        {log.details}
+                      </p>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-gray-400 tabular-nums shrink-0 whitespace-nowrap">
+                    {log.createdAt.slice(0, 16).replace('T', ' ')}
+                  </span>
                 </div>
-                <span className="text-[10px] text-gray-400 tabular-nums shrink-0">
-                  {log.createdAt.slice(0, 16).replace('T', ' ')}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
 
-      {/* Auto-Backup to Gmail / Drive (Page 32) */}
-      <section className="px-4 sm:px-6 py-5 border-t border-[#E5E7EB] space-y-3">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-          <CloudUpload className="w-4 h-4 text-[#0D6E3E]" />
-          Auto-Backup to Gmail / Drive
-        </h3>
+        {/* Auto-Backup to Gmail / Drive (Page 32) */}
+        <section className="py-5 lg:pl-7 space-y-3 min-w-0">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
+            <CloudUpload className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+            Auto-Backup to Gmail / Drive
+          </h3>
 
-        {webhookError && (
-          <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
-            {webhookError}
-          </div>
-        )}
-        {webhookSuccess && (
-          <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
-            {webhookSuccess}
-          </div>
-        )}
+          {webhookError && (
+            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+              {webhookError}
+            </div>
+          )}
+          {webhookSuccess && (
+            <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+              {webhookSuccess}
+            </div>
+          )}
 
-        <form onSubmit={handleSaveBackupWebhook} className="space-y-3">
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-              Google Apps Script Webhook URL
-            </label>
-            <input
-              type="url"
-              value={backupWebhookUrl}
-              onChange={(e) => setBackupWebhookUrl(e.target.value)}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="flat-input"
-            />
-          </div>
+          <form onSubmit={handleSaveBackupWebhook} className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Google Apps Script Webhook URL
+              </label>
+              <input
+                type="url"
+                value={backupWebhookUrl}
+                onChange={(e) => setBackupWebhookUrl(e.target.value)}
+                placeholder="https://script.google.com/macros/s/.../exec"
+                className="flat-input"
+              />
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="submit"
-              disabled={savingWebhook}
-              className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingWebhook ? 'Saving...' : 'Save Webhook URL'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={sendingWebhookBackup}
-              onClick={() => void handleSendBackupNow()}
-              className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <Send className="w-3.5 h-3.5 text-[#0D6E3E]" />
-              <span>{sendingWebhookBackup ? 'Sending...' : 'Send Test Backup Now'}</span>
-            </button>
-          </div>
-        </form>
-      </section>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="submit"
+                disabled={savingWebhook}
+                className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingWebhook ? 'Saving...' : 'Save Webhook URL'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={sendingWebhookBackup}
+                onClick={() => void handleSendBackupNow()}
+                className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              >
+                <Send className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                <span>{sendingWebhookBackup ? 'Sending...' : 'Send Test Backup'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
 
       {/* Danger Zone (Page 32) */}
-      <section className="px-4 sm:px-6 py-5 border-t border-[#E5E7EB] space-y-4">
+      <section className="py-5 border-t border-[#E5E7EB] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#C62828] inline-flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
             Danger Zone
           </h3>
 
@@ -1044,7 +1054,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             type="button"
             disabled={downloadingBackup}
             onClick={() => void handleDownloadFullBackup()}
-            className="min-h-[34px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center gap-1.5"
+            className="min-h-[34px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             {downloadingBackup ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0D6E3E]" />
@@ -1075,9 +1085,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         )}
 
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold text-gray-800">Selective / Full Data Reset</p>
-            <div className="flex items-center gap-3 text-xs font-bold">
+            <div className="flex items-center gap-3 text-xs font-bold shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedDangerKeys(DANGER_OPTIONS.map((o) => o.key))}
@@ -1095,25 +1105,29 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-x-6 gap-y-2 border-y border-[#E5E7EB] py-3">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 sm:gap-x-6 gap-y-2.5 border-y border-[#E5E7EB] py-3">
             {DANGER_OPTIONS.map((opt) => (
-              <label key={opt.key} className="flex items-start gap-2.5 py-1 cursor-pointer">
+              <label key={opt.key} className="flex items-start gap-2 py-0.5 cursor-pointer min-w-0">
                 <input
                   type="checkbox"
                   checked={selectedDangerKeys.includes(opt.key)}
                   onChange={() => toggleDangerKey(opt.key)}
-                  className="mt-0.5 w-4 h-4 rounded accent-[#C62828]"
+                  className="mt-0.5 w-4 h-4 rounded accent-[#C62828] shrink-0"
                 />
                 <span className="min-w-0">
-                  <span className="block text-xs font-bold text-gray-900">{opt.label}</span>
-                  <span className="block text-[11px] text-gray-500">{opt.description}</span>
+                  <span className="block text-xs font-bold text-gray-900 leading-snug">
+                    {opt.label}
+                  </span>
+                  <span className="block text-[11px] text-gray-500 leading-snug">
+                    {opt.description}
+                  </span>
                 </span>
               </label>
             ))}
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 Type RESET to confirm
               </label>
@@ -1128,9 +1142,13 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
             <button
               type="button"
-              disabled={runningReset || selectedDangerKeys.length === 0 || resetConfirmText.trim() !== 'RESET'}
+              disabled={
+                runningReset ||
+                selectedDangerKeys.length === 0 ||
+                resetConfirmText.trim() !== 'RESET'
+              }
               onClick={() => void handleRunDangerReset()}
-              className="min-h-[42px] px-5 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 shrink-0"
+              className="min-h-[42px] px-5 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 shrink-0 whitespace-nowrap"
             >
               {runningReset ? (
                 <RotateCcw className="w-3.5 h-3.5 animate-spin" />

@@ -289,7 +289,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   return (
     <div className="bg-white">
       {toastError && (
-        <div className="mx-4 sm:mx-6 mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
           <span>{toastError}</span>
           <button
             type="button"
@@ -303,12 +303,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       )}
 
       {/* Page 9: Primary 2-Col Daily Actions + Centered Refund Link */}
-      <div className="px-4 sm:px-6 py-4 space-y-3 border-b border-[#E5E7EB]">
-        <div className="grid grid-cols-2 gap-2.5">
+      <div className="py-4 space-y-3 border-b border-[#E5E7EB]">
+        <div className="grid grid-cols-2 gap-2.5 sm:max-w-md">
           <button
             type="button"
             onClick={() => openModal('expense')}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#C62828] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#C62828] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Add Expense</span>
@@ -316,14 +316,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           <button
             type="button"
             onClick={() => openModal('sale')}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6E3E] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6E3E] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Add Offline Sale</span>
           </button>
         </div>
 
-        <div className="flex justify-center">
+        <div className="flex justify-center sm:justify-start">
           <button
             type="button"
             onClick={() => openModal('refund')}
@@ -336,8 +336,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
       </div>
 
-      {/* Page 9: Date Picker & All | Cash | Bank Hairline Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-[#E5E7EB]">
+      {/* Page 9: Date Picker & Scrollable All | Cash | Bank Hairline Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 py-3 border-b border-[#E5E7EB]">
         <label className="inline-flex min-h-[34px] items-center gap-2 text-xs font-semibold text-gray-700">
           <Calendar className="h-4 w-4 text-gray-500" />
           <span>Date:</span>
@@ -349,7 +349,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           />
         </label>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 overflow-x-auto whitespace-nowrap no-scrollbar">
           {(
             [
               { id: '', label: 'All' },
@@ -361,7 +361,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               key={f.id || 'all'}
               type="button"
               onClick={() => setModeFilter(f.id)}
-              className={`pb-1 text-xs font-bold border-b-2 transition ${
+              className={`shrink-0 pb-1 text-xs font-bold border-b-2 transition whitespace-nowrap ${
                 modeFilter === f.id
                   ? 'border-[#111827] text-[#111827]'
                   : 'border-transparent text-gray-500 hover:text-gray-900'
@@ -375,22 +375,18 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
       {/* Page 9: 3-Column KPI Strip (MONEY IN | MONEY OUT | DAY NET) */}
       <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-        <div className="px-3 py-4 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money In</p>
-          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums">
-            +{formatRs(cashIn)}
-          </p>
+        <div className="pr-2 sm:pr-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Money In</p>
+          <p className="mt-1 kpi-value text-[#0D6E3E]">+{formatRs(cashIn)}</p>
         </div>
-        <div className="px-3 py-4 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Money Out</p>
-          <p className="mt-1 text-sm sm:text-lg font-extrabold text-[#C62828] tabular-nums">
-            -{formatRs(cashOut)}
-          </p>
+        <div className="px-2 sm:px-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Money Out</p>
+          <p className="mt-1 kpi-value text-[#C62828]">-{formatRs(cashOut)}</p>
         </div>
-        <div className="px-3 py-4 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Day Net</p>
+        <div className="pl-2 sm:pl-5 py-4 text-center sm:text-left min-w-0">
+          <p className="kpi-label">Day Net</p>
           <p
-            className={`mt-1 text-sm sm:text-lg font-extrabold tabular-nums ${
+            className={`mt-1 kpi-value ${
               netDay >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
             }`}
           >
@@ -401,12 +397,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
       {/* Page 9: Daily Cash & Bank Activity Feed */}
       <div>
-        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] px-4 sm:px-6 py-3.5">
-          <div className="min-w-0">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] py-3.5">
+          <div className="min-w-0 flex-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
               Daily Cash &amp; Bank Activity Feed
             </h3>
-            <p className="text-[11px] text-gray-400 mt-0.5">
+            <p className="text-[11px] text-gray-400 mt-0.5 truncate">
               Auto-synced from Online Orders, Parties, Team, Tijori &amp; Daily Entries
             </p>
           </div>
@@ -416,9 +412,9 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
 
         {loading ? (
-          <div className="px-4 sm:px-6 py-10 text-center text-sm text-gray-400">Loading activity...</div>
+          <div className="py-10 text-center text-sm text-gray-400">Loading activity...</div>
         ) : entries.length === 0 ? (
-          <div className="px-4 sm:px-6 py-10 text-center">
+          <div className="py-10 text-center">
             <p className="text-sm font-semibold text-gray-700">
               No Cash or Bank activity on {formatShortDate(dateKey)}
             </p>
@@ -437,18 +433,18 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               return (
                 <div
                   key={entry.id}
-                  className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5"
+                  className="flex items-start justify-between gap-3 py-3.5"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-[#111827] truncate">{entryTitle}</p>
-                    <p className="mt-0.5 text-xs text-gray-500">
+                    <p className="mt-0.5 text-xs text-gray-500 truncate">
                       {entryTime ? `${entryTime} · ` : `${formatShortDate(entry.dateKey)} · `}
                       {getPaymentMethodLabel(entry.paymentMode)}
                       {entry.note ? ` · ${entry.note}` : ''}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                     {entry.receiptImage && (
                       <button
                         type="button"
@@ -552,12 +548,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       {/* Recent Refunds & Returns History */}
       {refunds.length > 0 && (
         <div className="border-t border-[#E5E7EB]">
-          <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 sm:px-6 py-3">
-            <div className="min-w-0">
+          <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] py-3">
+            <div className="min-w-0 flex-1">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
                 Recent Refunds &amp; Returns
               </h3>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-[11px] text-gray-400 truncate">
                 Deducted cleanly from Cash, Bank, or Customer Udhaar
               </p>
             </div>
@@ -569,7 +565,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             {refunds.slice(0, 10).map((r) => (
               <div
                 key={r.id}
-                className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3"
+                className="flex items-start justify-between gap-3 py-3"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-[#111827] truncate">
@@ -580,7 +576,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       </span>
                     ) : null}
                   </p>
-                  <p className="text-xs text-gray-500 mt-0.5">
+                  <p className="text-xs text-gray-500 mt-0.5 truncate">
                     {r.refundMode === 'customer_credit'
                       ? 'Adjusted Customer Udhaar'
                       : r.refundMode === 'bank'
@@ -590,7 +586,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   </p>
                   <p className="text-[11px] text-gray-400 mt-0.5">{formatShortDate(r.dateKey)}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                   <span className="text-sm font-extrabold text-amber-800 tabular-nums">
                     -{formatRs(r.amount)}
                   </span>

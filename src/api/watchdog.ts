@@ -1784,18 +1784,29 @@ export async function compileWatchdogReport(
   );
   const discordConfigured = Boolean((env.DISCORD_WEBHOOK_URL ?? '').trim());
 
-  let recoveryCodesRemaining = 0;
-  try {
-    const rawRecJson = String(
-      adminCredRow?.recovery_codes_json || settingsCtrlRow?.admin_recovery_codes_json || '[]'
-    );
-    const parsedCodes = JSON.parse(rawRecJson) as unknown[];
-    if (Array.isArray(parsedCodes)) {
-      recoveryCodesRemaining = parsedCodes.filter((c) => typeof c === 'string' && c.trim().length > 0).length;
+  const countActiveRecoveryCodes = (rawJson: unknown): { active: number; total: number } | null => {
+    if (typeof rawJson !== 'string' || !rawJson.trim()) return null;
+    try {
+      const parsed = JSON.parse(rawJson) as unknown[];
+      if (!Array.isArray(parsed) || parsed.length === 0) return null;
+      const active = parsed.filter((c) => {
+        if (typeof c === 'string') return c.trim().length > 0;
+        if (c && typeof c === 'object') {
+          const entry = c as { hash?: unknown; used?: unknown };
+          return typeof entry.hash === 'string' && entry.hash.trim().length > 0 && entry.used !== true;
+        }
+        return false;
+      }).length;
+      return { active, total: parsed.length };
+    } catch {
+      return null;
     }
-  } catch {
-    recoveryCodesRemaining = 0;
-  }
+  };
+  const recoveryStats =
+    countActiveRecoveryCodes(adminCredRow?.recovery_codes_json) ??
+    countActiveRecoveryCodes(settingsCtrlRow?.admin_recovery_codes_json);
+  const recoveryCodesRemaining = recoveryStats?.active ?? 0;
+  const recoveryCodesTotal = recoveryStats?.total ?? 8;
 
   const securityControls: SiteSecurityControls = {
     turnstileEnabled: settingsCtrlRow?.turnstile_enabled == null ? true : Boolean(settingsCtrlRow.turnstile_enabled),
@@ -1820,7 +1831,7 @@ export async function compileWatchdogReport(
     turnstileConfigured: Boolean((env.TURNSTILE_SECRET_KEY ?? '').trim()),
     adminUsername: String(adminCredRow?.username || env.ADMIN_USERNAME || 'admintokra'),
     recoveryCodesRemaining,
-    recoveryCodesTotal: 8,
+    recoveryCodesTotal,
     activeRidersCount: Number(storageCountsRow?.active_riders_cnt ?? 0),
   };
 

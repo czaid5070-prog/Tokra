@@ -123,32 +123,37 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
   return (
     <div className="w-full bg-white pb-14">
       {/* Compact Flat Header */}
-      <div className="flex items-end justify-between gap-2 px-4 sm:px-6 pt-4 pb-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
-            Tokra Admin
-          </p>
-          <h2 className="text-xl font-extrabold tracking-tight text-gray-900 mt-0.5">
-            Khata Book
-          </h2>
-        </div>
+      <div className="pt-3 pb-3">
+        <div className="flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+              Tokra Admin
+            </p>
+            <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-[#111827] mt-0.5 leading-tight">
+              Khata Book
+            </h2>
+          </div>
 
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={() => void loadAll(false)}
-          className="inline-flex h-8 items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-[#0D6E3E] disabled:opacity-50 shrink-0"
-          aria-label="Refresh Khata"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Sync</span>
-        </button>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void loadAll(false)}
+            className="inline-flex h-8 items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-[#0D6E3E] disabled:opacity-50 shrink-0 whitespace-nowrap"
+            aria-label="Refresh Khata"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Sync</span>
+          </button>
+        </div>
+        <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+          Cash &amp; Bank Ledger · Parties, Daily, Team &amp; Tijori
+        </p>
       </div>
 
       {loadError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mb-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
+          className="mb-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
         >
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -169,7 +174,7 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
       <div
         role="tablist"
         aria-label="Khata sections"
-        className="sticky top-[60px] z-30 grid grid-cols-4 bg-white border-y border-[#E5E7EB]"
+        className="sticky top-[80px] sm:top-[86px] z-30 grid grid-cols-4 bg-white border-y border-[#E5E7EB]"
       >
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
@@ -180,7 +185,7 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
               aria-selected={active}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-w-0 flex items-center justify-center gap-1.5 min-h-[46px] px-2 py-2 text-xs sm:text-sm font-bold border-b-2 transition-colors ${
+              className={`min-w-0 flex items-center justify-center gap-1.5 min-h-[44px] px-2 py-2 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
                 active
                   ? 'border-[#0D6E3E] text-[#0D6E3E]'
                   : 'border-transparent text-gray-500 hover:text-gray-900'
@@ -195,7 +200,7 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
 
       {/* Active Sub-Tab Body */}
       {loading ? (
-        <div className="px-4 py-12 text-center text-sm text-slate-400">
+        <div className="py-12 text-center text-sm text-slate-400">
           Loading Tokra Khata Book...
         </div>
       ) : (

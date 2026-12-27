@@ -245,61 +245,53 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
   return (
     <div className="bg-white pb-12">
       {/* Header */}
-      <div className="px-4 sm:px-6 pt-4 pb-3 border-b border-[#E5E7EB]">
+      <div className="pt-3 pb-3 border-b border-[#E5E7EB]">
         <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
           Tokra Admin
         </p>
-        <h2 className="text-xl font-extrabold text-gray-900 mt-0.5">
+        <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5">
           Reviews &amp; Ratings
         </h2>
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 27) */}
       <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Average Rating
-          </p>
-          <p className="mt-1 text-lg sm:text-xl font-extrabold text-gray-900 tabular-nums inline-flex items-center gap-1">
+        <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
+          <p className="kpi-label">Avg Rating</p>
+          <p className="mt-1 kpi-value text-gray-900 inline-flex items-center gap-1">
             <span>{summary.totalReviews > 0 ? summary.averageRating.toFixed(1) : '—'}</span>
-            <Star className="w-4 h-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+            <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" aria-hidden="true" />
           </p>
-          <p className="text-[10px] text-gray-400 tabular-nums">
+          <p className="text-[10px] text-gray-400 tabular-nums truncate">
             {summary.totalReviews} reviews
           </p>
         </div>
 
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Rating Split
-          </p>
-          <p className="mt-1 text-base sm:text-xl font-extrabold text-[#0D6E3E] tabular-nums">
-            {positiveSplitPct}% Positive
-          </p>
-          <p className="text-[10px] text-gray-400 tabular-nums">
-            5★: {fiveStarCount} · 4★: {fourStarCount} · 1-3★: {criticalCount}
+        <div className="px-2.5 sm:px-5 py-3.5 min-w-0">
+          <p className="kpi-label">Positive</p>
+          <p className="mt-1 kpi-value text-[#0D6E3E]">{positiveSplitPct}%</p>
+          <p className="text-[10px] text-gray-400 tabular-nums truncate">
+            5★ {fiveStarCount} · 4★ {fourStarCount}
           </p>
         </div>
 
-        <div className="px-3 sm:px-5 py-4">
-          <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gray-500">
-            Unreplied Reviews
-          </p>
+        <div className="pl-2.5 sm:pl-5 py-3.5 min-w-0">
+          <p className="kpi-label">Unreplied</p>
           <p
-            className={`mt-1 text-base sm:text-xl font-extrabold tabular-nums ${
+            className={`mt-1 kpi-value ${
               unansweredCount > 0 ? 'text-[#C62828]' : 'text-gray-900'
             }`}
           >
-            {unansweredCount} Pending
+            {unansweredCount}
           </p>
-          <p className="text-[10px] text-gray-400">
-            {unansweredCount > 0 ? 'Requires admin reply' : 'All caught up'}
+          <p className="text-[10px] text-gray-400 truncate">
+            {unansweredCount > 0 ? 'Needs reply' : 'All caught up'}
           </p>
         </div>
       </div>
 
       {/* Search + Underline Filter Tabs (All | Pending | Critical 1-3★) */}
-      <div className="px-4 sm:px-6 pt-3 space-y-3 border-b border-[#E5E7EB]">
+      <div className="pt-3 space-y-3 border-b border-[#E5E7EB]">
         <div className="flex items-center border-b border-[#E5E7EB] pb-1">
           <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
           <input
@@ -311,7 +303,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           />
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
           {(
             [
               { id: 'all', label: `All (${reviews.length})` },
@@ -325,7 +317,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterMode(tab.id)}
-                className={`pb-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
+                className={`shrink-0 pb-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
                   active
                     ? 'border-[#0D6E3E] text-[#0D6E3E]'
                     : 'border-transparent text-gray-500 hover:text-gray-900'
@@ -342,7 +334,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {errorMsg && (
         <div
           role="alert"
-          className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
@@ -352,7 +344,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {successMsg && (
         <div
           role="status"
-          className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{successMsg}</span>
@@ -361,7 +353,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
 
       {/* Flat Borderless Reviews List */}
       {loading ? (
-        <div className="divide-y divide-[#E5E7EB] px-4 sm:px-6 animate-pulse">
+        <div className="divide-y divide-[#E5E7EB] animate-pulse">
           {[1, 2, 3].map((i) => (
             <div key={i} className="py-5 space-y-2.5">
               <div className="h-4 bg-gray-100 rounded w-36" />
@@ -371,7 +363,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           ))}
         </div>
       ) : visibleReviews.length === 0 ? (
-        <div className="px-4 sm:px-6 py-12 text-center space-y-1.5">
+        <div className="py-12 text-center space-y-1.5">
           <MessageSquare className="w-7 h-7 text-gray-300 mx-auto" aria-hidden="true" />
           <p className="text-sm font-semibold text-gray-900">No reviews in this view</p>
           <p className="text-xs text-gray-500">
@@ -386,7 +378,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
             const hasReply = Boolean(rev.adminReply.trim());
 
             return (
-              <article key={rev.id} className="px-4 sm:px-6 py-5 space-y-3 bg-white">
+              <article key={rev.id} className="py-5 space-y-3 bg-white">
                 {/* Top Meta Row */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
@@ -496,16 +488,20 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                   </div>
                 )}
 
-                {/* Action Row — Right-Aligned Crimson Delete Button on EVERY Row (Page 27) */}
+                {/* Action Row — Compact Single-Line Controls + Right-Aligned Crimson Delete (Page 27) */}
                 {!isReplying && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <button
                       type="button"
                       data-testid={`answer-review-btn-${rev.id}`}
                       onClick={() => openReplyEditor(rev)}
-                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold transition-colors"
+                      className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                        hasReply
+                          ? 'bg-[#E8F5EE] text-[#0D6E3E] hover:bg-[#d6ede0]'
+                          : 'bg-[#0D6E3E] hover:bg-[#0A5A32] text-white'
+                      }`}
                     >
-                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                      <MessageSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>{hasReply ? 'Edit Reply' : 'Reply'}</span>
                     </button>
 
@@ -513,41 +509,41 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       type="button"
                       disabled={featuringId === rev.id}
                       onClick={() => void handleToggleFeatured(rev)}
-                      className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         rev.featured
                           ? 'bg-[#E8F5EE] text-[#0D6E3E]'
                           : 'border border-[#E5E7EB] text-gray-700 hover:border-[#0D6E3E]'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{rev.featured ? 'Featured' : 'Feature Review'}</span>
+                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{rev.featured ? 'Featured' : 'Feature'}</span>
                     </button>
 
                     <button
                       type="button"
                       data-testid={`issue-refund-btn-${rev.id}`}
                       onClick={() => openRefundSheet(rev)}
-                      className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         rev.rating <= 3
                           ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
                           : 'border border-[#E5E7EB] text-gray-600 hover:border-amber-500 hover:text-amber-800'
                       }`}
                     >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Issue Refund / Credit</span>
+                      <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Refund / Credit</span>
                     </button>
 
                     {rev.phone && (
                       <a
                         href={`tel:${rev.phone.replace(/[^\d+]/g, '')}`}
-                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold whitespace-nowrap"
                       >
-                        <Phone className="w-3.5 h-3.5 text-[#0D6E3E]" aria-hidden="true" />
-                        <span>Call Customer</span>
+                        <Phone className="w-3 h-3 text-[#0D6E3E] shrink-0" aria-hidden="true" />
+                        <span>Call</span>
                       </a>
                     )}
 
-                    {/* Right-Aligned Crimson Red Delete Button */}
+                    {/* Right-Aligned Crimson Red Delete Text Action */}
                     <div className="ms-auto">
                       {isConfirmingDelete ? (
                         <div className="inline-flex items-center gap-1.5">
@@ -556,14 +552,14 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                             disabled={deletingId === rev.id}
                             data-testid={`confirm-delete-review-${rev.id}`}
                             onClick={() => void handleDeleteReview(rev.id)}
-                            className="min-h-[32px] px-3 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold"
+                            className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold whitespace-nowrap"
                           >
                             {deletingId === rev.id ? 'Deleting...' : 'Confirm Delete'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[32px] px-2.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                            className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
                           >
                             Cancel
                           </button>
@@ -573,9 +569,9 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                           type="button"
                           data-testid={`delete-review-btn-${rev.id}`}
                           onClick={() => setConfirmDeleteId(rev.id)}
-                          className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-bold transition-colors"
+                          className="inline-flex items-center gap-1 min-h-[30px] px-2 py-1 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-semibold whitespace-nowrap transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>Delete</span>
                         </button>
                       )}
