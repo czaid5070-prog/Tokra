@@ -3,9 +3,11 @@ import React from 'react';
 import { Facebook, MessageCircle, Music2 } from 'lucide-react';
 import type { BusinessSettings } from '../types';
 import { buildWhatsAppContactUrl } from '../utils/calculations';
+import { ScrollReveal } from './ui/ScrollReveal';
 
 interface FooterProps {
   settings: BusinessSettings;
+  hasFloatingCart?: boolean;
 }
 
 type SocialSettings = BusinessSettings & {
@@ -14,7 +16,7 @@ type SocialSettings = BusinessSettings & {
   aboutTextEn?: string;
 };
 
-export const Footer: React.FC<FooterProps> = ({ settings }) => {
+export const Footer: React.FC<FooterProps> = ({ settings, hasFloatingCart = false }) => {
   const social = settings as SocialSettings;
   const brand = settings.businessNameEn || 'Tokra';
 
@@ -30,8 +32,12 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
     'Fresh, handpicked vegetables and fruits delivered daily to your doorstep in Arifwala.';
 
   return (
-    <footer className="mt-14 w-full bg-[#061C2E] text-white no-print">
-      <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-12 pb-10 text-center space-y-5">
+    <footer
+      className={`mt-14 w-full bg-[#061C2E] text-white no-print ${
+        hasFloatingCart ? 'pb-[84px]' : ''
+      }`}
+    >
+      <ScrollReveal className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-12 pb-10 text-center space-y-5">
         <div className="flex flex-col items-center">
           <img
             src="/tokra-icon.png"
@@ -91,7 +97,7 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
             )}
           </div>
         )}
-      </div>
+      </ScrollReveal>
 
       <div className="border-t border-white/10">
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-5 text-center">

@@ -25,6 +25,7 @@ import {
 import type { Order, PaymentCollectedMethod } from '../types';
 import {
   buildGoogleMapsUrl,
+  formatProductName,
   formatQtyLabel,
   formatRs,
   getDeliverySlotDisplayLabel,
@@ -69,6 +70,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [justPaidId, setJustPaidId] = useState<string | null>(null);
+  const [codKpiFlash, setCodKpiFlash] = useState(false);
   const [unsettledCashTotal, setUnsettledCashTotal] = useState(0);
   const [settledHandoversCount, setSettledHandoversCount] = useState(0);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -247,7 +249,9 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
     try {
       await riderMarkPaymentReceived(order.id);
       setJustPaidId(order.id);
+      setCodKpiFlash(true);
       window.setTimeout(() => setJustPaidId((cur) => (cur === order.id ? null : cur)), 700);
+      window.setTimeout(() => setCodKpiFlash(false), 1250);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -363,7 +367,11 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
         aria-label="Rider Shift Summary"
         className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]"
       >
-        <div className="pr-2 sm:pr-5 py-4 min-w-0 tokra-kpi-in">
+        <div
+          className={`pr-2 sm:pr-5 py-4 min-w-0 tokra-kpi-in transition-colors ${
+            codKpiFlash ? 'tokra-row-highlight rounded-lg px-2' : ''
+          }`}
+        >
           <p className="kpi-label">Cash (COD)</p>
           <p className="mt-1 kpi-value text-gray-900">
             {formatRs(unsettledCashTotal)}
@@ -511,7 +519,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
                   {/* Items Summary */}
                   <p className="text-xs text-gray-500 border-y border-[#E5E7EB] py-2">
                     {order.items
-                      .map((it) => `${it.nameEn} × ${formatQtyLabel(it.qty, it.unit)}`)
+                      .map((it) => `${formatProductName(it.nameEn)} × ${formatQtyLabel(it.qty, it.unit)}`)
                       .join(', ')}
                   </p>
 
@@ -570,23 +578,23 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
                       <span>Call Customer</span>
                     </a>
 
-                    {/* Row 2 Left: Cash Paid OK (Soft Mint Pill) */}
+                    {/* Row 2 Left: Cash Paid OK (Soft Mint Pill -> Confirmed Morph) */}
                     <button
                       type="button"
                       disabled={isBusy || isPaid}
                       onClick={() => void handleCashPaidOk(order)}
-                      className={`min-h-[42px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`min-h-[42px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 ${
                         isPaid
-                          ? 'bg-[#d4f0e1] text-[#0D6E3E] border border-[#0D6E3E]/30'
+                          ? 'bg-[#d4f0e1] text-[#0D6E3E] border border-[#0D6E3E]/40'
                           : 'bg-[#E8F5EE] hover:bg-[#d6ede0] text-[#0D6E3E]'
-                      } ${isJustPaid ? 'tokra-cart-pop' : ''} disabled:opacity-75`}
+                      } ${isJustPaid ? 'tokra-cart-pop' : ''} disabled:opacity-90`}
                     >
                       {isPaid ? (
                         <Check className="w-3.5 h-3.5 tokra-check-pop" />
                       ) : (
                         <Banknote className="w-3.5 h-3.5" />
                       )}
-                      <span>{isPaid ? 'Cash Paid OK' : 'Cash Paid OK'}</span>
+                      <span>{isPaid ? 'Cash Paid ✓' : 'Cash Paid OK'}</span>
                     </button>
 
                     {/* Row 2 Right: ✓ Mark Delivered (Solid Deep Forest Green Pill) */}

@@ -84,6 +84,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
     initialDrawerSide?: 'gave' | 'got' | null;
   } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [recentPartyName, setRecentPartyName] = useState<string | null>(null);
 
   // Add New Party bottom sheet state (Page 8)
   const [newPartyType, setNewPartyType] = useState<'customer' | 'supplier'>('customer');
@@ -301,7 +302,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
           balance: newBalanceType === 'payable' ? opening : -opening,
         });
       }
+      const addedName = newName.trim().toLowerCase();
       setShowAddModal(false);
+      setRecentPartyName(addedName);
+      window.setTimeout(() => setRecentPartyName((cur) => (cur === addedName ? null : cur)), 1350);
       await onRefresh();
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'Failed to add party.');
@@ -453,7 +457,11 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               return (
                 <div
                   key={`${row.kind}_${row.id}`}
-                  className="py-4 space-y-2.5 border-b border-[#E5E7EB]"
+                  className={`py-4 space-y-2.5 border-b border-[#E5E7EB] ${
+                    recentPartyName && row.name.trim().toLowerCase() === recentPartyName
+                      ? 'tokra-row-highlight'
+                      : ''
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">

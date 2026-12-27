@@ -4,6 +4,7 @@ import { Check, Home, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-rea
 import { deleteProduct, saveProduct } from '../../lib/apiService';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
 import { getCategoryLabel } from '../../utils/labels';
+import { formatProductName } from '../../utils/calculations';
 import { compressImageFile } from '../../utils/imageCompress';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
@@ -304,6 +305,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             const isQuickEditing = editingPriceId === p.id || isDirty;
             const isBusy = busyId === p.id;
 
+            const displayName = formatProductName(p.nameEn);
             return (
               <article key={p.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
                 {/* Top row: thumbnail + name/category + Edit/Delete */}
@@ -311,7 +313,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   {p.imageUrl ? (
                     <img
                       src={p.imageUrl}
-                      alt={p.nameEn}
+                      alt={displayName}
                       loading="lazy"
                       decoding="async"
                       className="w-12 h-12 rounded-lg object-cover bg-gray-50 shrink-0"
@@ -321,7 +323,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-gray-900 truncate">{p.nameEn}</h3>
+                    <h3 className="text-sm font-bold text-gray-900 truncate">{displayName}</h3>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className="inline-block px-2 py-0.5 rounded-full border border-[#E5E7EB] text-[11px] font-medium text-gray-600">
                         {getCategoryLabel(p.category)}

@@ -51,7 +51,7 @@ export function resolveWelcomeIntroState(input: WelcomeIntroInput): WelcomeIntro
       shouldShow: true,
       variant: 'returning',
       headline: 'Welcome back to Tokra',
-      subline: "We've missed you",
+      subline: "We've missed you.",
     };
   }
 

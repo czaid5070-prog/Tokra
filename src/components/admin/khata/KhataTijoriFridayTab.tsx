@@ -38,6 +38,7 @@ import {
 } from '../../../lib/apiService';
 import { KhataFridayReportModal } from './KhataFridayReportModal';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
+import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 
 interface KhataTijoriFridayTabProps {
   workspace: TijoriWorkspaceSnapshot | null;
@@ -88,6 +89,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   const [capSaving, setCapSaving] = useState(false);
   const [capErr, setCapErr] = useState('');
   const [zoomReceipt, setZoomReceipt] = useState<string | null>(null);
+
+  useBodyScrollLock(Boolean(zoomReceipt));
 
   // Cash -> Bank quick transfer modal
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -339,11 +342,12 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
     : 0;
 
   const handleSettleFriday = async () => {
-    if (!fridayHisab || fridayHisab.split.netProfit <= 0) return;
+    if (!fridayHisab) return;
     setSettling(true);
     setSettleError('');
     setSettleSuccess('');
     try {
+      const isBreakEvenOrLoss = fridayHisab.split.netProfit <= 0;
       const dispMap: Record<string, PartnerDispositionChoice> = {};
       for (const acc of partnerAccounts) {
         dispMap[acc.personId] = partnerDispositions[acc.personId] || 'payout';
@@ -352,18 +356,24 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       await settleFridayHisab({
         periodEnd: fridayHisab.periodEnd,
         ownerDisposition: ownerDisp === 'reinvest' ? 'investment_fund' : 'personal',
-        ownerQarzRepayment: parsedQarzAmt,
-        ownerQarzLoanId: parsedQarzAmt > 0 ? ownerQarzLoanId : undefined,
+        ownerQarzRepayment: isBreakEvenOrLoss ? 0 : parsedQarzAmt,
+        ownerQarzLoanId: !isBreakEvenOrLoss && parsedQarzAmt > 0 ? ownerQarzLoanId : undefined,
         ownerQarzPayMode,
         payoutMethod,
         partnerDispositions: dispMap,
-        note: settlementNote.trim() || 'Weekly Friday Settlement',
+        note:
+          settlementNote.trim() ||
+          (isBreakEvenOrLoss
+            ? 'Weekly Friday Settlement (Break-even / Net Loss — Rs 0 distributed)'
+            : 'Weekly Friday Settlement'),
       });
       setSettlementNote('');
       setOwnerQarzLoanId('');
       setOwnerQarzAmt('');
       setSettleSuccess(
-        'Weekly Friday settlement locked — 10% Reserve, 10% Allah’s Share & 80% Partner ledgers updated.'
+        isBreakEvenOrLoss
+          ? 'Week closed cleanly — Break-even / Net Loss week recorded with Rs 0 distributed.'
+          : 'Weekly Friday settlement locked — 10% Reserve, 10% Allah’s Share & 80% Partner ledgers updated.'
       );
       await onRefresh();
     } catch (err) {
@@ -988,9 +998,9 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         {/* Settle & Distribute CTA */}
         <div className="py-4 space-y-3 border-b border-[#E5E7EB]">
           {settleSuccess && (
-            <div className="flex items-center gap-2 rounded-lg bg-[#E8F5EE] px-3.5 py-2.5 text-xs font-semibold text-[#0D6E3E]">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              {settleSuccess}
+            <div className="tokra-toast-in flex items-center gap-2 rounded-lg bg-[#E8F5EE] px-3.5 py-2.5 text-xs font-semibold text-[#0D6E3E]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 tokra-check-pop" />
+              <span>{settleSuccess}</span>
             </div>
           )}
           {settleError && (
@@ -1053,10 +1063,22 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             </div>
           )}
 
+          {fridayHisab.split.netProfit <= 0 && (
+            <div
+              role="status"
+              data-testid="breakeven-loss-notice"
+              className="border-l-2 border-[#C62828] bg-red-50/60 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]"
+            >
+              Break-even / Net Loss week — Rs 0 to distribute. All partner shares, 10% Business Reserve, and 10% Allah’s Share are set to Rs 0. You can still close the week cleanly to start a fresh Friday cycle.
+            </div>
+          )}
+
           {confirmSettleFriday ? (
             <div className="border-t border-[#E5E7EB] pt-3 space-y-2.5">
               <p className="text-xs font-semibold text-[#111827]">
-                Lock &amp; distribute {formatRs(fridayHisab.split.netProfit)} weekly profit now? This permanently locks the Friday period, credits reserves &amp; partners, and updates balances.
+                {fridayHisab.split.netProfit <= 0
+                  ? `Close this week with ${formatRs(fridayHisab.split.netProfit)} net result and Rs 0 distributed? This permanently locks the Friday period and resets the weekly counter.`
+                  : `Lock & distribute ${formatRs(fridayHisab.split.netProfit)} weekly profit now? This permanently locks the Friday period, credits reserves & partners, and updates balances.`}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -1068,7 +1090,11 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   }}
                   className="flex-1 min-h-[44px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
                 >
-                  {settling ? 'Settling...' : 'Confirm & Lock Settlement'}
+                  {settling
+                    ? 'Settling...'
+                    : fridayHisab.split.netProfit <= 0
+                    ? 'Confirm & Close Week (Rs 0)'
+                    : 'Confirm & Lock Settlement'}
                 </button>
                 <button
                   type="button"
@@ -1083,7 +1109,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           ) : (
             <button
               type="button"
-              disabled={settling || fridayHisab.split.netProfit <= 0}
+              disabled={settling}
               onClick={() => setConfirmSettleFriday(true)}
               className="w-full min-h-[46px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] py-3 text-sm font-extrabold text-white disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
@@ -1092,7 +1118,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 {settling
                   ? 'Settling...'
                   : fridayHisab.split.netProfit <= 0
-                  ? 'No Positive Weekly Profit Yet to Settle'
+                  ? 'Close Week (Rs 0 to Distribute)'
                   : `Settle & Distribute Weekly Profit (${formatRs(fridayHisab.split.netProfit)})`}
               </span>
             </button>
@@ -1802,25 +1828,27 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
       {/* Fullscreen Receipt Lightbox */}
       {zoomReceipt && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setZoomReceipt(null)}
-        >
-          <button
-            type="button"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomReceipt(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
-            aria-label="Close receipt"
           >
-            <X className="h-6 w-6" />
-          </button>
-          <img
-            src={zoomReceipt}
-            alt="Capital purchase receipt"
-            className="max-h-[85vh] max-w-full rounded-xl object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => setZoomReceipt(null)}
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              aria-label="Close receipt"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={zoomReceipt}
+              alt="Capital purchase receipt"
+              className="relative z-[10000] max-h-[85vh] max-w-full rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </ModalPortal>
       )}
 
       {/* Printable Friday Report Modal */}

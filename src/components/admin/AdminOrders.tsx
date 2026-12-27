@@ -25,6 +25,7 @@ import {
 import type { Order, OrderStatus, Rider } from '../../types';
 import {
   buildGoogleMapsUrl,
+  formatProductName,
   formatQtyLabel,
   formatRs,
   isOnlinePaymentMethod,
@@ -450,7 +451,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               className="py-1 first:pt-0 flex items-center justify-between gap-2 text-xs"
             >
               <span className="text-gray-900 font-medium truncate">
-                {item.nameEn}
+                {formatProductName(item.nameEn)}
                 <span className="text-gray-500 ms-1.5 font-normal">
                   × {formatQtyLabel(item.qty, item.unit)}
                 </span>

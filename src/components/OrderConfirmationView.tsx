@@ -1,8 +1,7 @@
 // Page 2 - 100% Flat "Zero-Dabba" Order Confirmed Digital Receipt View
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Banknote,
-  Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -17,6 +16,7 @@ import { useCart } from '../contexts/CartContext';
 import type { BusinessSettings, LocalOrderRecord, Product } from '../types';
 import {
   buildWhatsAppOrderUrl,
+  formatProductName,
   formatQtyLabel,
   formatRs,
   getDeliverySlotDisplayLabel,
@@ -54,6 +54,10 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   const isOnline = isOnlinePaymentMethod(order.paymentMethod);
   const [showPaymentCard, setShowPaymentCard] = useState(isOnline);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [order.id]);
+
   const waHref = buildWhatsAppOrderUrl(settings.whatsappNumber, order, settings.businessNameEn || 'Tokra');
   const paymentLabel = getPaymentMethodDisplayLabel(order.paymentMethod);
   const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
@@ -64,10 +68,36 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
       data-testid="order-confirmation-view"
       className="max-w-lg mx-auto bg-white pt-6 pb-20 px-4 sm:px-6 space-y-5 tokra-tab-panel"
     >
-      {/* Top confirmation header */}
+      {/* Top confirmation header with official Tokra emblem + SVG checkmark stroke draw */}
       <div className="text-center space-y-2.5 pb-6 border-b border-[#E5E7EB]">
+        <div className="flex items-center justify-center gap-2 pb-1">
+          <img
+            src="/tokra-icon.png"
+            alt={settings.businessNameEn || 'Tokra'}
+            width={28}
+            height={28}
+            className="w-7 h-7 object-contain select-none"
+          />
+          <span className="text-[11px] font-bold tracking-[0.22em] text-[#0D6E3E] uppercase">
+            {settings.businessNameEn || 'Tokra'} · Official Receipt
+          </span>
+        </div>
         <div className="w-12 h-12 rounded-full border-2 border-[#0D6E3E] bg-[#E8F5EE]/50 text-[#0D6E3E] flex items-center justify-center mx-auto tokra-check-pop">
-          <Check className="w-6 h-6 stroke-[2.5]" />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            className="w-6 h-6"
+            aria-hidden="true"
+          >
+            <path
+              d="M5 13l4 4L19 7"
+              stroke="currentColor"
+              strokeWidth="2.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="tokra-check-stroke"
+            />
+          </svg>
         </div>
         <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight">Order Confirmed</h1>
         <p className="text-sm text-gray-500 max-w-xs mx-auto leading-relaxed">
@@ -155,7 +185,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
       </div>
 
       {/* Zero-Dabba Flat Receipt Summary */}
-      <section aria-label="Receipt summary" className="space-y-3">
+      <section aria-label="Receipt summary" className="space-y-3 tokra-stagger-item" style={{ '--stagger-delay': '120ms' } as React.CSSProperties}>
         <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-gray-400">
           <span>Receipt Summary</span>
           <span>
@@ -167,7 +197,7 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
           {order.items.map((item, idx) => (
             <div key={`${item.productId}-${idx}`} className="py-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-bold text-gray-950 leading-snug">{item.nameEn}</p>
+                <p className="text-sm font-bold text-gray-950 leading-snug">{formatProductName(item.nameEn)}</p>
                 <p className="text-xs text-gray-400 mt-0.5 tabular-nums">
                   {formatQtyLabel(item.qty, item.unit)} · {formatRs(item.pricePerUnit)}/{item.unit}
                 </p>

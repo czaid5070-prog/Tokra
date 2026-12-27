@@ -392,7 +392,7 @@ async function sendBrevoOtpEmail(
         sender: { name: fromName, email: fromEmail },
         to: [{ email: targetEmail }],
         subject: 'Tokra Account Recovery Code',
-        htmlContent: `<p>Your Tokra verification code is: <strong style="font-size:20px;letter-spacing:3px;">${otp}</strong></p><p>This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>`,
+        htmlContent: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;background:#FFFFFF;color:rgb(17,24,39);padding:24px 20px;border:1px solid #E5E7EB;border-radius:12px;"><div style="text-align:center;padding-bottom:16px;border-bottom:1px solid #E5E7EB;margin-bottom:18px;"><img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="52" height="52" style="display:block;margin:0 auto;width:52px;height:52px;object-fit:contain;" /><div style="margin-top:6px;font-size:18px;font-weight:800;color:#0D6E3E;">Tokra</div><div style="font-size:10px;font-weight:700;letter-spacing:0.22em;color:#0D6E3E;">FRESH &amp; CLEAN</div></div><p style="margin:0 0 12px;font-size:14px;color:rgb(55,65,81);">Your Tokra verification code is:</p><div style="margin:12px 0 16px;text-align:center;padding:12px;background:#E8F5EE;border-radius:10px;"><strong style="font-size:24px;letter-spacing:4px;color:#0D6E3E;">${otp}</strong></div><p style="margin:0;font-size:12px;color:#6B7280;line-height:1.5;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
         textContent: `Your Tokra verification code is: ${otp}. It expires in 15 minutes.`,
       }),
       signal: getExternalTimeoutSignal(),
@@ -9211,11 +9211,41 @@ export async function handleApiRequest(
       if (path === '/api/admin/customers' && method === 'GET') {
         const limitVal = parseBoundedInt(url.searchParams.get('limit'), 150, 1, 500);
         const fetchLimit = Math.min(1000, limitVal * 3);
-        const res = await env.DB.prepare(
-          'SELECT id, name, phone, username, email, blocked, blocked_reason, zone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
-        )
-          .bind(fetchLimit)
-          .all();
+        const [res, ordersAggRes] = await Promise.all([
+          env.DB.prepare(
+            'SELECT id, name, phone, username, email, blocked, blocked_reason, zone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at FROM customers ORDER BY updated_at DESC LIMIT ?'
+          )
+            .bind(fetchLimit)
+            .all(),
+          env.DB.prepare(
+            "SELECT customer_phone, COUNT(*) AS order_cnt, COALESCE(SUM(total), 0) AS total_spent, MAX(created_at) AS last_order_at FROM orders WHERE status NOT IN ('cancelled', 'failed') GROUP BY customer_phone"
+          ).all<{ customer_phone?: string; order_cnt?: number; total_spent?: number; last_order_at?: string }>(),
+        ]);
+
+        // Aggregate live non-cancelled orders strictly by normalized Pakistani phone
+        const liveStatsByPhone = new Map<string, { orders: number; spent: number; lastOrderAt: string | null }>();
+        for (const row of ordersAggRes.results ?? []) {
+          const norm = normalizePakistaniPhone(String(row.customer_phone ?? ''));
+          if (!norm) continue;
+          const prev = liveStatsByPhone.get(norm);
+          const cnt = Math.max(0, Math.round(Number(row.order_cnt ?? 0)));
+          const spent = Math.max(0, Math.round(Number(row.total_spent ?? 0)));
+          const lastAt = row.last_order_at ? String(row.last_order_at) : null;
+          if (!prev) {
+            liveStatsByPhone.set(norm, { orders: cnt, spent, lastOrderAt: lastAt });
+          } else {
+            const bestLast =
+              lastAt && (!prev.lastOrderAt || Date.parse(lastAt) >= Date.parse(prev.lastOrderAt))
+                ? lastAt
+                : prev.lastOrderAt;
+            liveStatsByPhone.set(norm, {
+              orders: prev.orders + cnt,
+              spent: prev.spent + spent,
+              lastOrderAt: bestLast,
+            });
+          }
+        }
+
         const rawCustomers = (res.results ?? []).map(mapCustomerRow);
         const dedupedByPhone = new Map<string, Customer>();
         const isAccountRecord = (c: Customer) =>
@@ -9266,13 +9296,35 @@ export async function handleApiRequest(
             lastLat: primary.lastLat ?? secondary.lastLat ?? null,
             lastLng: primary.lastLng ?? secondary.lastLng ?? null,
             totalOrders: Number(existing.totalOrders || 0) + Number(c.totalOrders || 0),
-            totalSpent: Math.round((Number(existing.totalSpent || 0) + Number(c.totalSpent || 0)) * 100) / 100,
+            totalSpent: Math.round(Number(existing.totalSpent || 0) + Number(c.totalSpent || 0)),
             lastOrderAt: latestLastOrderAt,
             updatedAt: latestUpdatedAt,
           });
         }
 
-        const customers = Array.from(dedupedByPhone.values())
+        // Reconcile each deduplicated customer against live non-cancelled orders so cancelled orders are excluded
+        const hasLiveOrderRows = (ordersAggRes.results ?? []).length > 0;
+        const customers = Array.from(dedupedByPhone.entries())
+          .map(([groupKey, customer]) => {
+            const live = liveStatsByPhone.get(groupKey);
+            if (live) {
+              return {
+                ...customer,
+                totalOrders: live.orders,
+                totalSpent: live.spent,
+                lastOrderAt: live.lastOrderAt || customer.lastOrderAt,
+              };
+            }
+            if (hasLiveOrderRows && !customer.username && !customer.email) {
+              // Customer only had cancelled/failed orders -> zero realized orders & spend
+              return {
+                ...customer,
+                totalOrders: 0,
+                totalSpent: 0,
+              };
+            }
+            return customer;
+          })
           .sort((a, b) => toTime(b.updatedAt) - toTime(a.updatedAt))
           .slice(0, limitVal);
         return jsonResponse({ customers });

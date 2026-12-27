@@ -28,7 +28,7 @@ test('resolveWelcomeIntroState shows returning welcome when tokra_visited is 1 a
   assert.equal(res.shouldShow, true);
   assert.equal(res.variant, 'returning');
   assert.equal(res.headline, 'Welcome back to Tokra');
-  assert.equal(res.subline, "We've missed you");
+  assert.equal(res.subline, "We've missed you.");
 });
 
 test('resolveWelcomeIntroState skips intro when sessionShown is already 1', () => {

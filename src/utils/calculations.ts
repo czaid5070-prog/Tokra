@@ -117,6 +117,80 @@ export function formatRs(amount: number): string {
   return `Rs ${rounded.toLocaleString('en-PK')}`;
 }
 
+/**
+ * Normalizes product display names to clean Title Case (e.g. "pea" -> "Pea",
+ * "grapes" -> "Grapes", "fresh green chilli" -> "Fresh Green Chilli")
+ * while preserving unit/parenthetical tokens like "(1kg)" or "kg".
+ */
+export function formatProductName(raw: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  return trimmed
+    .split(/\s+/)
+    .map((word) => {
+      // Preserve parenthetical weight/unit tokens like (250g), (1kg), or pure numbers
+      if (/^\(?\d+[a-zA-Z]*\)?$/.test(word)) return word;
+      // Preserve intentional all-caps acronyms of 2-4 letters like BBQ, VIP, KG
+      if (/^[A-Z]{2,4}$/.test(word)) return word;
+      return word.replace(/^([^a-zA-Z]*)([a-zA-Z])(.*)$/, (_, lead: string, first: string, rest: string) => {
+        return `${lead}${first.toUpperCase()}${rest}`;
+      });
+    })
+    .join(' ');
+}
+
+/**
+ * Builds the live Storefront Top Announcement Marquee delivery segment strictly
+ * from Admin Store Settings (zero hardcoded rates).
+ */
+export function buildAnnouncementMarqueeText(settings: {
+  standardDeliveryFee?: number;
+  deliveryFee?: number;
+  freeDeliveryAbove?: number;
+}): string {
+  const rawFee = settings.standardDeliveryFee ?? settings.deliveryFee ?? 0;
+  const standardFee = Math.max(0, Math.round(Number.isFinite(rawFee) ? rawFee : 0));
+  const rawFree = settings.freeDeliveryAbove ?? 0;
+  const freeAbove = Math.max(0, Math.round(Number.isFinite(rawFree) ? rawFree : 0));
+
+  let deliverySegment: string;
+  if (standardFee === 0) {
+    deliverySegment = 'FREE DELIVERY ON ALL ORDERS';
+  } else if (freeAbove > 0) {
+    deliverySegment = `ORDERS BELOW RS. ${freeAbove.toLocaleString('en-PK')}: RS. ${standardFee.toLocaleString('en-PK')} DELIVERY  •  RS. ${freeAbove.toLocaleString('en-PK')} & ABOVE: FREE DELIVERY`;
+  } else {
+    deliverySegment = `STANDARD DELIVERY FEE: RS. ${standardFee.toLocaleString('en-PK')}`;
+  }
+
+  return `${deliverySegment}  •  100% FRESHNESS & QUALITY GUARANTEE  •  FRESH SABZI & FRUITS DELIVERED DAILY IN ARIFWALA  •  CASH ON DELIVERY AVAILABLE`;
+}
+
+export function calculateFreeDeliveryProgress(
+  subtotal: number,
+  standardDeliveryFee: number,
+  freeDeliveryAbove: number
+): {
+  showBar: boolean;
+  unlocked: boolean;
+  remaining: number;
+  progressPct: number;
+} {
+  const safeSub = Math.max(0, Math.round(Number.isFinite(subtotal) ? subtotal : 0));
+  const safeFee = Math.max(0, Math.round(Number.isFinite(standardDeliveryFee) ? standardDeliveryFee : 0));
+  const safeThreshold = Math.max(0, Math.round(Number.isFinite(freeDeliveryAbove) ? freeDeliveryAbove : 0));
+  if (safeFee <= 0 || safeThreshold <= 0) {
+    return { showBar: false, unlocked: safeFee === 0, remaining: 0, progressPct: safeFee === 0 ? 100 : 0 };
+  }
+  const remaining = Math.max(0, safeThreshold - safeSub);
+  const progressPct = Math.min(100, Math.round((safeSub / safeThreshold) * 1000) / 10);
+  return {
+    showBar: true,
+    unlocked: remaining === 0,
+    remaining,
+    progressPct,
+  };
+}
+
 export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch'): string {
   if (unit === 'kg') {
     if (qty < 1) {
@@ -860,14 +934,23 @@ export function calculateFridaySplit(input: {
   const allahFundPercent = 10;
   const ownerPercent = Math.max(0, Math.round((100 - rawP1Pct - rawP2Pct - investmentFundPercent - allahFundPercent) * 100) / 100);
 
-  const partner1Gross = Math.round((distributableProfit * rawP1Pct) / 100);
-  const partner2Gross = Math.round((distributableProfit * rawP2Pct) / 100);
-  const investmentFundShare = Math.round((distributableProfit * investmentFundPercent) / 100);
-  const allahFundShare = Math.round((distributableProfit * allahFundPercent) / 100);
-  const ownerGross = Math.max(
+  // Floor every percentage slice so sum never exceeds distributableProfit, then
+  // assign any Rs 1-3 rounding residual to Owner (or Business Reserve if Owner % is 0)
+  // so sum(all_splits) === distributableProfit to the exact rupee.
+  const partner1Gross = Math.floor((distributableProfit * rawP1Pct) / 100);
+  const partner2Gross = Math.floor((distributableProfit * rawP2Pct) / 100);
+  let investmentFundShare = Math.floor((distributableProfit * investmentFundPercent) / 100);
+  const allahFundShare = Math.floor((distributableProfit * allahFundPercent) / 100);
+  const residual = Math.max(
     0,
     distributableProfit - partner1Gross - partner2Gross - investmentFundShare - allahFundShare
   );
+  let ownerGross = 0;
+  if (ownerPercent > 0) {
+    ownerGross = residual;
+  } else {
+    investmentFundShare += residual;
+  }
 
   const partner1Peshgi = Math.max(0, Math.round(Number(input.partner1?.peshgi) || 0));
   const partner2Peshgi = Math.max(0, Math.round(Number(input.partner2?.peshgi) || 0));

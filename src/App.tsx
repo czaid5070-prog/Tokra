@@ -8,6 +8,7 @@ import { Footer } from './components/Footer';
 import { OfflineIndicator, PWAInstallBanner } from './components/PWAInstallBanner';
 import { WelcomeSplash } from './components/WelcomeSplash';
 import { FlatPanelSkeleton } from './components/ui/FlatSkeleton';
+import { ModalPortal, useBodyScrollLock } from './components/ui/ModalPortal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import {
@@ -18,7 +19,7 @@ import {
   hasCachedProducts,
 } from './lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Product } from './types';
-import { calculateCartTotals } from './utils/calculations';
+import { buildAnnouncementMarqueeText, calculateCartTotals } from './utils/calculations';
 
 import type { AdminTab } from './components/AdminPanel';
 
@@ -83,6 +84,7 @@ function AppContent() {
   const [settings, setSettings] = useState<BusinessSettings>(() => getCachedSettings());
   const [loadingProducts, setLoadingProducts] = useState<boolean>(() => !hasCachedProducts());
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartMounted, setCartMounted] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -91,15 +93,32 @@ function AppContent() {
   const [staffRefreshNonce, setStaffRefreshNonce] = useState(0);
   const [headerSpinning, setHeaderSpinning] = useState(false);
 
+  useBodyScrollLock(menuMounted);
+
   useEffect(() => {
     if (menuOpen) {
       setMenuMounted(true);
       return;
     }
     if (!menuMounted) return;
-    const t = window.setTimeout(() => setMenuMounted(false), 195);
+    const t = window.setTimeout(() => setMenuMounted(false), 245);
     return () => window.clearTimeout(t);
   }, [menuOpen, menuMounted]);
+
+  useEffect(() => {
+    if (cartOpen) {
+      setCartMounted(true);
+      return;
+    }
+    if (!cartMounted) return;
+    const t = window.setTimeout(() => setCartMounted(false), 245);
+    return () => window.clearTimeout(t);
+  }, [cartOpen, cartMounted]);
+
+  // Always start at the very top whenever route, storefront view, or admin tab changes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [route.name, storefrontView, adminTab]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -108,7 +127,7 @@ function AppContent() {
       window.history.pushState({}, '', nextPath);
     }
     setRoute(nextRoute);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
   const openStorefrontCategory = useCallback(
@@ -118,7 +137,7 @@ function AppContent() {
       if (route.name !== 'shop') {
         navigateTo('/', { name: 'shop' });
       } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       }
     },
     [navigateTo, route.name]
@@ -225,6 +244,14 @@ function AppContent() {
 
   const isRiderScreen = route.name === 'rider' && effectiveRole === 'rider';
 
+  const marqueeText = useMemo(
+    () => buildAnnouncementMarqueeText(settings),
+    [settings]
+  );
+
+  const showFloatingCart =
+    !isStaffView && !cartOpen && route.name !== 'confirmation' && items.length > 0;
+
   const triggerStaffRefresh = useCallback(() => {
     setStaffRefreshNonce((n) => n + 1);
     setHeaderSpinning(true);
@@ -252,6 +279,26 @@ function AppContent() {
   return (
     <div className="min-h-screen w-full flex flex-col bg-white text-[#111827]">
       <WelcomeSplash />
+
+      {/* Dynamic Top Announcement Marquee Bar (Storefront / Buyer pages only, 100% live Admin Settings driven) */}
+      {!isStaffView && (
+        <div
+          role="region"
+          aria-label="Store Announcement"
+          data-testid="tokra-announcement-bar"
+          className="tokra-marquee-wrap w-full h-[28px] bg-[#0D6E3E] text-white flex items-center text-[11px] font-medium tracking-[0.02em] no-print select-none"
+        >
+          <div className="tokra-marquee-track">
+            <span className="inline-flex items-center shrink-0 pr-10 whitespace-nowrap">
+              {marqueeText}
+            </span>
+            <span className="inline-flex items-center shrink-0 pr-10 whitespace-nowrap" aria-hidden="true">
+              {marqueeText}
+            </span>
+          </div>
+        </div>
+      )}
+
       <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E7EB] no-print">
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
           {/* Left: Compact Log Out pill (Rider Panel Page 33 — NO hamburger) OR Green square hamburger (Storefront & Admin) */}
@@ -387,29 +434,30 @@ function AppContent() {
 
       <OfflineIndicator />
 
-      {/* Slide-out navigation drawer: Admin menu OR Customer/Guest clean storefront menu */}
+      {/* Slide-out navigation drawer: Portaled into document.body above all sticky layers */}
       {menuMounted && (
-        <div
-          className="fixed inset-0 z-50 no-print"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation Menu"
-        >
-          <button
-            type="button"
-            data-no-press="true"
-            aria-label="Close menu"
-            className={`absolute inset-0 bg-black/40 ${
-              menuOpen ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
-            }`}
-            onClick={() => setMenuOpen(false)}
-          />
-
-          <aside
-            className={`absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col ${
-              menuOpen ? 'tokra-drawer-in-left' : 'tokra-drawer-out-left'
-            }`}
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation Menu"
           >
+            <button
+              type="button"
+              data-no-press="true"
+              aria-label="Close menu"
+              className={`absolute inset-0 bg-black/40 ${
+                menuOpen ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
+              }`}
+              onClick={() => setMenuOpen(false)}
+            />
+
+            <aside
+              className={`absolute z-[10000] top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col ${
+                menuOpen ? 'tokra-drawer-in-left' : 'tokra-drawer-out-left'
+              }`}
+            >
             <div className="flex items-center justify-between px-5 h-16 border-b border-[#E5E7EB]">
               <div className="flex items-center gap-3 min-w-0">
                 <img
@@ -449,7 +497,7 @@ function AppContent() {
                       onClick={() => {
                         setAdminTab(item.id);
                         setMenuOpen(false);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
                       }}
                       className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors flex items-center justify-between ${
                         isActive
@@ -552,6 +600,7 @@ function AppContent() {
             )}
           </aside>
         </div>
+        </ModalPortal>
       )}
 
       <main
@@ -681,9 +730,9 @@ function AppContent() {
           ))}
       </main>
 
-      {!isStaffView && <Footer settings={settings} />}
+      {!isStaffView && <Footer settings={settings} hasFloatingCart={showFloatingCart} />}
 
-      {!isStaffView && !cartOpen && route.name !== 'confirmation' && items.length > 0 && (
+      {showFloatingCart && (
         <FloatingCartButton
           itemCount={items.length}
           cartTotal={cartTotals.subtotal}
@@ -691,7 +740,7 @@ function AppContent() {
         />
       )}
 
-      {cartOpen && (
+      {cartMounted && (
         <Suspense fallback={null}>
           <LazyCheckoutModal
             open={cartOpen}
@@ -700,6 +749,7 @@ function AppContent() {
             onOrderSuccess={(ord) => {
               setCartOpen(false);
               setRoute({ name: 'confirmation', order: ord });
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
             }}
           />
         </Suspense>

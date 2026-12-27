@@ -52,23 +52,35 @@ export const WelcomeSplash: React.FC = () => {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const holdMs = prefersReduced ? 360 : 1080;
-    const exitMs = prefersReduced ? 120 : 320;
+    const holdMs = prefersReduced ? 400 : 1800;
+    const exitMs = prefersReduced ? 120 : 450;
 
-    const exitTimer = window.setTimeout(() => {
-      if (!dismissedRef.current) {
-        setPhase('exiting');
-      }
-    }, holdMs);
+    let exitTimer: number | null = null;
+    let unmountTimer: number | null = null;
+    let raf1 = 0;
+    let raf2 = 0;
 
-    const unmountTimer = window.setTimeout(() => {
-      dismissedRef.current = true;
-      setPhase('gone');
-    }, holdMs + exitMs);
+    // Start countdown strictly AFTER the splash has painted on screen
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        exitTimer = window.setTimeout(() => {
+          if (!dismissedRef.current) {
+            setPhase('exiting');
+          }
+        }, holdMs);
+
+        unmountTimer = window.setTimeout(() => {
+          dismissedRef.current = true;
+          setPhase('gone');
+        }, holdMs + exitMs);
+      });
+    });
 
     return () => {
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(unmountTimer);
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      if (exitTimer !== null) window.clearTimeout(exitTimer);
+      if (unmountTimer !== null) window.clearTimeout(unmountTimer);
     };
   }, [resolution.shouldShow]);
 
@@ -93,7 +105,7 @@ export const WelcomeSplash: React.FC = () => {
       data-testid="tokra-welcome-splash"
       data-variant={resolution.variant}
       onClick={handleEarlyDismiss}
-      className={`fixed inset-0 z-[100] bg-white flex flex-col items-center justify-center px-6 select-none no-print ${
+      className={`fixed inset-0 z-[10001] bg-white flex flex-col items-center justify-center px-6 select-none no-print ${
         isExiting ? 'tokra-splash-exit pointer-events-none' : 'tokra-splash-enter'
       }`}
     >

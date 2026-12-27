@@ -32,7 +32,7 @@ export default defineConfig(() => {
           name: 'Tokra — Fresh & Clean',
           short_name: 'Tokra',
           description: 'Fresh & Clean vegetables and fruits delivered to your doorstep in Arifwala.',
-          theme_color: '#1B7F4B',
+          theme_color: '#0D6E3E',
           background_color: '#FFFFFF',
           display: 'standalone',
           start_url: '/',

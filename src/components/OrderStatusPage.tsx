@@ -17,6 +17,7 @@ import { useCart } from '../contexts/CartContext';
 import { fetchOrderById } from '../lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
 import {
+  formatProductName,
   formatQtyLabel,
   formatRs,
   getDeliverySlotDisplayLabel,
@@ -241,7 +242,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
             {order.items.map((item, idx) => (
               <div key={`${item.productId}-${idx}`} className="py-2 flex justify-between text-sm">
                 <span className="text-gray-900">
-                  {item.nameEn}{' '}
+                  {formatProductName(item.nameEn)}{' '}
                   <span className="text-gray-500 text-xs">
                     ({formatQtyLabel(item.qty, item.unit)})
                   </span>

@@ -16,6 +16,7 @@ import {
 } from '../utils/notifications';
 import { getTurnstileSiteKey, TurnstileWidget } from './TurnstileWidget';
 import { FlatPanelSkeleton } from './ui/FlatSkeleton';
+import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
 
 const AdminOrders = lazy(() =>
   import('./admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
@@ -116,6 +117,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Initial recovery codes copy state
   const [copiedInitCodes, setCopiedInitCodes] = useState(false);
+
+  const hasAdminModalOpen = Boolean(
+    (initialAdminRecoveryCodes && initialAdminRecoveryCodes.length > 0) || adminReloginRequired
+  );
+  useBodyScrollLock(hasAdminModalOpen);
 
   // Graceful 401 re-login modal state (keeps AdminPanel & unsaved forms mounted!)
   const [reloginPassword, setReloginPassword] = useState('');
@@ -434,65 +440,68 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       {/* Initial Admin Recovery Codes Modal (shown after first-time setup so codes are never discarded) */}
       {initialAdminRecoveryCodes && initialAdminRecoveryCodes.length > 0 && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4 tokra-backdrop-in"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Save Admin Recovery Codes"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-[#111827]">
-                  Save Your 8 One-Time Recovery Codes
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  These codes are shown only once. Save them offline now so you can recover your Admin account if you forget your password.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 font-mono text-xs text-[#111827] border-y border-[#E5E7EB] py-3">
-              {initialAdminRecoveryCodes.map((code) => (
-                <div key={code} className="rounded-lg bg-[#E8F5EE]/50 px-2.5 py-2 text-center font-semibold">
-                  {code}
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4 tokra-backdrop-in no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save Admin Recovery Codes"
+          >
+            <div className="relative z-[10000] w-full max-w-md rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
-              ))}
-            </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-[#111827]">
+                    Save Your 8 One-Time Recovery Codes
+                  </h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    These codes are shown only once. Save them offline now so you can recover your Admin account if you forget your password.
+                  </p>
+                </div>
+              </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCopyInitialCodes()}
-                className="flex-1 min-h-[42px] rounded-xl border border-[#E5E7EB] text-[#111827] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-gray-50"
-              >
-                {copiedInitCodes ? <Check className="w-4 h-4 text-[#0D6E3E]" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedInitCodes ? 'Copied All Codes' : 'Copy All Codes'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={dismissInitialAdminRecoveryCodes}
-                className="min-h-[42px] px-4 rounded-xl bg-[#0D6E3E] text-white text-xs font-bold hover:bg-[#0A5A32]"
-              >
-                I Saved Them
-              </button>
+              <div className="grid grid-cols-2 gap-2 font-mono text-xs text-[#111827] border-y border-[#E5E7EB] py-3">
+                {initialAdminRecoveryCodes.map((code) => (
+                  <div key={code} className="rounded-lg bg-[#E8F5EE]/50 px-2.5 py-2 text-center font-semibold">
+                    {code}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInitialCodes()}
+                  className="flex-1 min-h-[42px] rounded-xl border border-[#E5E7EB] text-[#111827] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-gray-50"
+                >
+                  {copiedInitCodes ? <Check className="w-4 h-4 text-[#0D6E3E]" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedInitCodes ? 'Copied All Codes' : 'Copy All Codes'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissInitialAdminRecoveryCodes}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#0D6E3E] text-white text-xs font-bold hover:bg-[#0A5A32]"
+                >
+                  I Saved Them
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Graceful 401 Re-Login Modal (preserves unsaved form data without unmounting AdminPanel) */}
       {adminReloginRequired && (
-        <div
-          className="fixed inset-0 z-[80] bg-black/55 flex items-center justify-center p-4 tokra-backdrop-in"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Session Expired — Re-authenticate"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] bg-black/55 flex items-center justify-center p-4 tokra-backdrop-in no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Session Expired — Re-authenticate"
+          >
+            <div className="relative z-[10000] w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />
@@ -562,6 +571,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

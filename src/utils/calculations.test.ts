@@ -5,6 +5,7 @@ import {
   aggregateMandiShoppingList,
   aggregateSummaryTotals,
   buildAnalyticsChartSeries,
+  buildAnnouncementMarqueeText,
   buildDailySummaryPayload,
   buildDateRangeKeys,
   buildGoogleMapsUrl,
@@ -15,6 +16,7 @@ import {
   buildWhatsAppPaymentReceiptUrl,
   buildWhatsAppUdhaarReminderUrl,
   calculateCartTotals,
+  calculateFreeDeliveryProgress,
   calculateFridayCashFlowTransfer,
   calculateFridaySplit,
   calculateLineTotal,
@@ -31,6 +33,7 @@ import {
   computeChannelComparison,
   computeItemWiseProfit,
   computeReviewSummary,
+  formatProductName,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
@@ -1248,3 +1251,113 @@ test('Zero-Inventory Mandi Model: Weekly Net Profit deducts Mandi (Cash+Udhaar),
   // cashOut = 30000 + 12000 + 7500 + 5000 + 1000 + 10000 + 2500 + 4000 + 6000 + 3000 = 81000
   assert.equal(overview.gallaCashInHand, 12000);
 });
+
+test('Audit: fractional weights round cleanly to exact integer rupees without floating-point drift', () => {
+  // Odd unit prices with 0.25, 0.5, 0.75, 1.25, 1.5 kg
+  assert.equal(calculateLineTotal(133, 0.25), 33);
+  assert.equal(calculateLineTotal(133, 0.5), 67);
+  assert.equal(calculateLineTotal(133, 0.75), 100);
+  assert.equal(calculateLineTotal(257, 1.25), 321);
+  assert.equal(calculateLineTotal(257, 1.5), 386);
+
+  const oddProd: Product = { ...sampleTomato, id: 'odd', pricePerUnit: 133 };
+  const totals = calculateCartTotals(
+    [
+      { product: oddProd, qty: 0.75 }, // 100
+      { product: sampleTomato, qty: 0.25 }, // 35
+    ],
+    50,
+    500
+  );
+  assert.equal(totals.subtotal, 135);
+  assert.equal(Number.isInteger(totals.subtotal), true);
+  assert.equal(totals.total, 185);
+});
+
+test('Audit: formatProductName uniformly title-cases lowercase D1 names while preserving parentheticals', () => {
+  assert.equal(formatProductName('pea'), 'Pea');
+  assert.equal(formatProductName('grapes'), 'Grapes');
+  assert.equal(formatProductName('fresh green chilli'), 'Fresh Green Chilli');
+  assert.equal(formatProductName('red onion (1kg)'), 'Red Onion (1kg)');
+  assert.equal(formatProductName('potato - new crop'), 'Potato - New Crop');
+  assert.equal(formatProductName('   '), '');
+});
+
+test('Audit: buildAnnouncementMarqueeText dynamically reflects all 3 live Admin delivery fee rules', () => {
+  const freeAll = buildAnnouncementMarqueeText({
+    standardDeliveryFee: 0,
+    freeDeliveryAbove: 0,
+  });
+  assert.ok(freeAll.includes('FREE DELIVERY ON ALL ORDERS'));
+  assert.ok(freeAll.includes('100% FRESHNESS & QUALITY GUARANTEE'));
+
+  const threshold = buildAnnouncementMarqueeText({
+    standardDeliveryFee: 50,
+    freeDeliveryAbove: 500,
+  });
+  assert.ok(threshold.includes('ORDERS BELOW RS. 500: RS. 50 DELIVERY'));
+  assert.ok(threshold.includes('RS. 500 & ABOVE: FREE DELIVERY'));
+
+  const flatFee = buildAnnouncementMarqueeText({
+    standardDeliveryFee: 60,
+    freeDeliveryAbove: 0,
+  });
+  assert.ok(flatFee.includes('STANDARD DELIVERY FEE: RS. 60'));
+  assert.ok(!flatFee.includes('FREE DELIVERY ON ALL ORDERS'));
+});
+
+test('Audit: calculateFreeDeliveryProgress tracks exact remaining amount and unlocked state', () => {
+  const disabledFree = calculateFreeDeliveryProgress(200, 0, 500);
+  assert.equal(disabledFree.showBar, false);
+  assert.equal(disabledFree.unlocked, true);
+
+  const disabledNoThreshold = calculateFreeDeliveryProgress(200, 50, 0);
+  assert.equal(disabledNoThreshold.showBar, false);
+  assert.equal(disabledNoThreshold.unlocked, false);
+
+  const partial = calculateFreeDeliveryProgress(350, 50, 500);
+  assert.equal(partial.showBar, true);
+  assert.equal(partial.unlocked, false);
+  assert.equal(partial.remaining, 150);
+  assert.equal(partial.progressPct, 70);
+
+  const unlocked = calculateFreeDeliveryProgress(500, 50, 500);
+  assert.equal(unlocked.showBar, true);
+  assert.equal(unlocked.unlocked, true);
+  assert.equal(unlocked.remaining, 0);
+  assert.equal(unlocked.progressPct, 100);
+});
+
+test('Audit: calculateFridaySplit maintains zero-rupee remainder accuracy on odd profits and Rs 0 on break-even/loss', () => {
+  for (const oddProfit of [1, 3, 7, 999, 1001, 10007, 33333]) {
+    const res = calculateFridaySplit({
+      netProfit: oddProfit,
+      partner1: { name: 'Partner A', active: true, sharePercent: 20, peshgi: 0 },
+      partner2: { name: 'Partner B', active: true, sharePercent: 20, peshgi: 0 },
+      ownerPeshgi: 0,
+    });
+    const sum =
+      res.partner1Gross +
+      res.partner2Gross +
+      res.investmentFundShare +
+      res.allahFundShare +
+      res.ownerGross;
+    assert.equal(sum, oddProfit, `Sum must equal exact profit ${oddProfit}`);
+  }
+
+  for (const nonPositive of [0, -1, -5000]) {
+    const res = calculateFridaySplit({
+      netProfit: nonPositive,
+      partner1: { name: 'Partner A', active: true, sharePercent: 20, peshgi: 0 },
+      partner2: { name: 'Partner B', active: true, sharePercent: 20, peshgi: 0 },
+      ownerPeshgi: 0,
+    });
+    assert.equal(res.distributableProfit, 0);
+    assert.equal(res.partner1Gross, 0);
+    assert.equal(res.partner2Gross, 0);
+    assert.equal(res.investmentFundShare, 0);
+    assert.equal(res.allahFundShare, 0);
+    assert.equal(res.ownerGross, 0);
+  }
+});
+

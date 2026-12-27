@@ -23,6 +23,7 @@ import {
   paymentModeTextClass,
 } from '../../../utils/labels';
 import { compressImageFile } from '../../../utils/imageCompress';
+import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 import {
   addPurchaseAndUpdateSupplier,
   recordCustomerVasooli,
@@ -83,6 +84,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [showStatement, setShowStatement] = useState(false);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+
+  useBodyScrollLock(Boolean(drawerSide || zoomImage));
 
   useEffect(() => {
     if (drawerSide) {
@@ -490,11 +493,19 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
 
       {/* Slide-Up Entry Modal */}
       {drawerSide && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
-          <form
-            onSubmit={handleSave}
-            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 tokra-backdrop-in no-print"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !saving) setDrawerSide(null);
+            }}
           >
+            <form
+              onSubmit={handleSave}
+              className="relative z-[10000] w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-4 max-h-[90vh] overflow-y-auto tokra-sheet-in"
+            >
             <div className="flex items-center justify-between">
               <div>
                 <h4
@@ -747,29 +758,32 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             </button>
           </form>
         </div>
+        </ModalPortal>
       )}
 
       {/* Fullscreen Photo Lightbox */}
       {zoomImage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setZoomImage(null)}
-        >
-          <button
-            type="button"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomImage(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
-            aria-label="Close image"
           >
-            <X className="h-6 w-6" />
-          </button>
-          <img
-            src={zoomImage}
-            alt="Bill full preview"
-            className="max-h-[85vh] max-w-full rounded-xl object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => setZoomImage(null)}
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              aria-label="Close image"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={zoomImage}
+              alt="Bill full preview"
+              className="relative z-[10000] max-h-[85vh] max-w-full rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </ModalPortal>
       )}
 
       {/* Printable / Save PDF Statement Modal */}

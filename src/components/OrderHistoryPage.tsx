@@ -31,6 +31,7 @@ import {
 } from '../lib/apiService';
 import type { BusinessSettings, LocalOrderRecord, Order, OrderStatus, Product } from '../types';
 import {
+  formatProductName,
   formatQtyLabel,
   formatRs,
   getDeliverySlotDisplayLabel,
@@ -381,15 +382,24 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
             <span>Back to Shop</span>
           </button>
         )}
-        <div>
-          <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight">
-            {activeTab === 'my_orders' ? 'Your Orders' : 'Track Order'}
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            {activeTab === 'my_orders'
-              ? 'Recent & archived order history'
-              : 'Track your live order status or view progress'}
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src="/tokra-icon.png"
+            alt={settings.businessNameEn || 'Tokra'}
+            width={36}
+            height={36}
+            className="w-9 h-9 object-contain shrink-0 select-none"
+          />
+          <div>
+            <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight leading-tight">
+              {activeTab === 'my_orders' ? 'Your Orders' : 'Track Order'}
+            </h1>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+              {activeTab === 'my_orders'
+                ? 'Recent & archived order history'
+                : 'Track your live order status or view progress'}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -523,7 +533,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           className="flex items-center justify-between gap-2 text-xs sm:text-sm"
                         >
                           <span className="text-gray-800 font-medium min-w-0 truncate">
-                            {item.nameEn}{' '}
+                            {formatProductName(item.nameEn)}{' '}
                             <span className="text-gray-400 font-normal">
                               ({formatQtyLabel(item.qty, item.unit)})
                             </span>
@@ -729,24 +739,28 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                     <li key={step.label} className="relative flex items-start gap-3">
                       {idx < arr.length - 1 && (
                         <span
-                          className={`absolute left-[9px] top-5 w-0.5 h-6 ${
-                            step.state === 'done' ? 'bg-[#0D6E3E]' : 'bg-gray-200'
-                          }`}
+                          className="absolute left-[9px] top-5 w-0.5 h-6 bg-gray-200 overflow-hidden"
                           aria-hidden="true"
-                        />
+                        >
+                          <span
+                            className={`block w-full bg-[#0D6E3E] transition-all duration-500 ease-out ${
+                              step.state === 'done' ? 'h-full' : 'h-0'
+                            }`}
+                          />
+                        </span>
                       )}
                       <span
-                        className={`relative z-10 mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                        className={`relative z-10 mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300 ${
                           step.state === 'done'
                             ? 'bg-[#0D6E3E] text-white tokra-step-done-pop'
                             : step.state === 'active'
-                            ? 'bg-amber-100 border-2 border-amber-500'
+                            ? 'bg-[#E8F5EE] border-2 border-[#0D6E3E]'
                             : 'bg-white border-2 border-gray-200'
                         }`}
                       >
                         {step.state === 'done' && <Check className="w-3 h-3 stroke-[3]" />}
                         {step.state === 'active' && (
-                          <span className="w-2 h-2 rounded-full bg-amber-500 tokra-step-breathe" />
+                          <span className="w-2 h-2 rounded-full bg-[#0D6E3E] tokra-step-breathe" />
                         )}
                       </span>
                       <div className="min-w-0">
@@ -780,7 +794,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                   <span>
                     {activeTrackedOrder.items.length} Items:{' '}
                     {activeTrackedOrder.items
-                      .map((i) => `${i.nameEn} (${formatQtyLabel(i.qty, i.unit)})`)
+                      .map((i) => `${formatProductName(i.nameEn)} (${formatQtyLabel(i.qty, i.unit)})`)
                       .join(', ')}
                   </span>
                 </p>

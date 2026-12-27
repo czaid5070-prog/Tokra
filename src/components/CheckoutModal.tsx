@@ -42,6 +42,7 @@ import type {
 import {
   buildWhatsAppContactUrl,
   calculateCartTotals,
+  formatProductName,
   formatQtyLabel,
   formatRs,
   generateUnguessableOrderId,
@@ -57,6 +58,7 @@ import {
 import CartDrawerPanel from './CartDrawerPanel';
 import { Footer } from './Footer';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
+import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
 
 const LazyLeafletPinMap = React.lazy(() => import('./LeafletPinMap'));
 
@@ -170,6 +172,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Track which profile source has been hydrated so user edits aren't clobbered
   const lastHydratedKeyRef = useRef<string>('');
+  const checkoutScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useBodyScrollLock(open && step === 'checkout');
 
   // Reset to cart drawer whenever modal freshly opens
   useEffect(() => {
@@ -180,6 +185,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       lastHydratedKeyRef.current = '';
     }
   }, [open]);
+
+  // Reset Checkout internal scroll to top whenever entering step 2
+  useEffect(() => {
+    if (open && step === 'checkout') {
+      checkoutScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [open, step]);
 
   // Auto-fill fields from logged-in customer profile (priority) or local savedProfile
   useEffect(() => {
@@ -596,12 +609,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
   };
 
-  // STEP 1: Slide-Over Cart Drawer
+  // STEP 1: Slide-Over Cart Drawer (rendered in Portal with smooth open & close)
   if (step === 'cart') {
     return (
       <CartDrawerPanel
+        open={open}
         items={items}
         subtotal={summary.subtotal}
+        standardDeliveryFee={standardFee}
+        freeDeliveryAbove={liveSettings.freeDeliveryAbove}
+        minOrderAmount={minOrderAmount}
         onUpdateQty={addOrUpdateItem}
         onRemoveItem={removeItem}
         onClose={onClose}
@@ -613,12 +630,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     );
   }
 
-  // STEP 2: Full Smooth Checkout View
+  if (!open) return null;
+
+  // STEP 2: Full Smooth Checkout View (Portaled above all headers)
   return (
-    <div className="fixed inset-0 z-50 bg-white flex flex-col overflow-hidden">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[9999] bg-white flex flex-col overflow-hidden tokra-tab-panel">
       {/* Top Checkout Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-100 px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-30 bg-white border-b border-[#E5E7EB] px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setStep('cart')}
@@ -628,7 +648,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">Shopping Cart</span>
           </button>
-          <h2 className="text-sm sm:text-base font-bold text-[#1A201C]">Checkout</h2>
+          <div className="flex items-center gap-2">
+            <img
+              src="/tokra-icon.png"
+              alt="Tokra"
+              width={24}
+              height={24}
+              className="w-6 h-6 object-contain shrink-0 select-none"
+            />
+            <h2 className="text-sm sm:text-base font-bold text-[#1A201C]">Checkout</h2>
+          </div>
         </div>
 
         <button
@@ -641,7 +670,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         </button>
       </header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+      <div ref={checkoutScrollRef} className="flex-1 min-h-0 overflow-y-auto flex flex-col">
         <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 flex-1">
           {items.length === 0 ? (
             <div className="bg-gray-50/70 rounded-2xl p-8 text-center space-y-3 max-w-md mx-auto mt-6">
@@ -1288,13 +1317,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
                             <div className="min-w-0 space-y-1.5">
                               <p className="text-sm font-semibold text-[#1A201C] leading-snug">
-                                {item.product.nameEn}
+                                {formatProductName(item.product.nameEn)}
                               </p>
                               <div className="flex items-center gap-1.5">
                                 <div className="inline-flex items-center rounded-lg bg-white">
                                   <button
                                     type="button"
-                                    aria-label={`Decrease ${item.product.nameEn} in order`}
+                                    aria-label={`Decrease ${formatProductName(item.product.nameEn)} in order`}
                                     onClick={() =>
                                       addOrUpdateItem(item.product, Number((item.qty - stepQty).toFixed(3)))
                                     }
@@ -1308,7 +1337,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   <button
                                     type="button"
                                     disabled={atMaxStock}
-                                    aria-label={`Increase ${item.product.nameEn} in order`}
+                                    aria-label={`Increase ${formatProductName(item.product.nameEn)} in order`}
                                     onClick={() => {
                                       const next = Number((item.qty + stepQty).toFixed(3));
                                       const clamped = maxStock !== null ? Math.min(maxStock, next) : next;
@@ -1321,7 +1350,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  aria-label={`Remove ${item.product.nameEn} from order`}
+                                  aria-label={`Remove ${formatProductName(item.product.nameEn)} from order`}
                                   onClick={() => removeItem(item.product.id)}
                                   className="w-7 h-7 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
                                 >
@@ -1453,10 +1482,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {liveSettings.maintenanceMode && (
                       <div
                         role="alert"
-                        className="tokra-toast-in rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900"
+                        className="tokra-toast-in rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900 flex items-center gap-2.5"
                       >
-                        {liveSettings.maintenanceMessage ||
-                          'Tokra is temporarily paused for maintenance. New orders will resume shortly.'}
+                        <img
+                          src="/tokra-icon.png"
+                          alt="Tokra"
+                          width={24}
+                          height={24}
+                          className="w-6 h-6 object-contain shrink-0 select-none"
+                        />
+                        <span>
+                          {liveSettings.maintenanceMessage ||
+                            'Tokra is temporarily paused for maintenance. New orders will resume shortly.'}
+                        </span>
                       </div>
                     )}
 
@@ -1514,12 +1552,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           rel="noopener noreferrer"
           aria-label="Help on WhatsApp"
           title="Help on WhatsApp"
-          className="hidden lg:flex fixed bottom-6 right-6 z-[60] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white items-center justify-center transition-transform active:scale-95"
+          className="hidden lg:flex fixed bottom-6 right-6 z-[10000] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white items-center justify-center transition-transform active:scale-95"
         >
           <MessageCircle className="w-7 h-7 fill-current" />
         </a>
       )}
     </div>
+    </ModalPortal>
   );
 };
 

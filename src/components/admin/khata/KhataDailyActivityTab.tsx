@@ -39,6 +39,7 @@ import {
 } from '../../../lib/apiService';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 import { FlatListSkeleton } from '../../ui/FlatSkeleton';
+import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 
 interface KhataDailyActivityTabProps {
   refreshSignal: number;
@@ -65,6 +66,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [cashOut, setCashOut] = useState(0);
   const [loading, setLoading] = useState(true);
   const [zoomImg, setZoomImg] = useState<string | null>(null);
+
+  useBodyScrollLock(Boolean(zoomImg));
 
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
   const [deletingRefundId, setDeletingRefundId] = useState<string | null>(null);
@@ -958,25 +961,27 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
       {/* Fullscreen Photo Lightbox */}
       {zoomImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setZoomImg(null)}
-        >
-          <button
-            type="button"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomImg(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
-            aria-label="Close image"
           >
-            <X className="h-6 w-6" />
-          </button>
-          <img
-            src={zoomImg}
-            alt="Receipt full view"
-            className="max-h-[85vh] max-w-full rounded-xl object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => setZoomImg(null)}
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              aria-label="Close image"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <img
+              src={zoomImg}
+              alt="Receipt full view"
+              className="relative z-[10000] max-h-[85vh] max-w-full rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

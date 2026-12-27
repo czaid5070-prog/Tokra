@@ -1,6 +1,7 @@
 // v4 - English-only PWA install support
 import React, { useEffect, useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
+import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -92,33 +93,41 @@ export function usePWAInstall() {
 }
 
 const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  useBodyScrollLock(open);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[#1A201C]">Install on iPhone / iPad</h3>
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4 tokra-backdrop-in no-print"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="relative z-[10000] w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-[#111827]">Install on iPhone / iPad</h3>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="p-2 rounded-lg text-gray-500 hover:bg-gray-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            1. Tap the Share button in Safari. 2. Scroll down and tap &quot;Add to Home Screen&quot;.
+          </p>
           <button
             type="button"
-            aria-label="Close"
             onClick={onClose}
-            className="p-2 rounded-lg text-stone-500 hover:bg-stone-100"
+            className="w-full rounded-xl bg-[#0D6E3E] py-2.5 text-sm font-semibold text-white hover:bg-[#0A5A32]"
           >
-            <X className="w-4 h-4" />
+            OK
           </button>
         </div>
-        <p className="text-sm text-[#5C665F] leading-relaxed">
-          1. Tap the Share button in Safari. 2. Scroll down and tap &quot;Add to Home Screen&quot;.
-        </p>
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full rounded-xl bg-[#1B7F4B] py-2.5 text-sm font-semibold text-white hover:bg-[#15663C]"
-        >
-          OK
-        </button>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

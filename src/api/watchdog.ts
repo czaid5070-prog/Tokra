@@ -853,7 +853,11 @@ async function dispatchEmergencyAlert(
   const textContent = textLines.join('\n');
 
   const htmlContent = `
-    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
+    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#111827;background:#FFFFFF;">
+      <div style="padding:14px 4px 12px;display:flex;align-items:center;gap:10px;">
+        <img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="36" height="36" style="width:36px;height:36px;object-fit:contain;vertical-align:middle;" />
+        <span style="font-size:16px;font-weight:800;color:#0D6E3E;vertical-align:middle;">Tokra &middot; Fresh &amp; Clean</span>
+      </div>
       <div style="background:#DC2626;color:#FFFFFF;padding:16px 20px;border-radius:10px 10px 0 0;">
         <h2 style="margin:0;font-size:17px;">${escapeHtml(subject)}</h2>
         <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(nowPkt)}</p>
@@ -2047,6 +2051,11 @@ export function formatWatchdogEmailReport(
 
   const htmlContent = `
   <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:640px;margin:0 auto;background:#FFFFFF;color:#111827;padding:16px;">
+    <!-- Official Tokra Brand Header -->
+    <div style="text-align:center;padding:4px 0 14px;">
+      <img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="44" height="44" style="display:block;margin:0 auto;width:44px;height:44px;object-fit:contain;" />
+      <div style="margin-top:4px;font-size:15px;font-weight:800;color:#0D6E3E;">Tokra &middot; FRESH &amp; CLEAN</div>
+    </div>
     <!-- Overall Status Header -->
     <div style="background:${bannerBg};color:#FFFFFF;padding:20px 22px;border-radius:12px;">
       <div style="display:inline-block;background:${bannerPillBg};padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">

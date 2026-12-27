@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import type { FridayHisabSummary, PartnerAccountSummary } from '../../../types';
 import { formatRs, formatShortDate } from '../../../utils/labels';
+import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 
 interface KhataFridayReportModalProps {
   hisab: FridayHisabSummary;
@@ -14,14 +15,20 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
   partnerAccounts = [],
   onClose,
 }) => {
+  useBodyScrollLock(true);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6 print:static print:bg-white print:p-0"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Weekly Friday Settlement Report"
-    >
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl print:max-h-none print:shadow-none print:rounded-none">
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-3 sm:p-6 tokra-backdrop-in print:static print:bg-white print:p-0"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Weekly Friday Settlement Report"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="relative z-[10000] w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-[#E5E7EB] tokra-sheet-in print:max-h-none print:border-0 print:rounded-none">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5 print:hidden">
           <h3 className="text-sm font-bold text-slate-900">Weekly Friday Settlement Report</h3>
           <div className="flex items-center gap-2">
@@ -157,7 +164,8 @@ export const KhataFridayReportModal: React.FC<KhataFridayReportModalProps> = ({
             Tokra Accounting · 10% Business Reserve + 10% Allah&apos;s Share + 80% Team (100% Split) · Capital &amp; Withdrawals tracked separately.
           </p>
         </div>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

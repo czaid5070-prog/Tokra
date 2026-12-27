@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, Sprout } from 'lucide-react';
 import type { Product } from '../types';
-import { formatQtyLabel, formatRs } from '../utils/calculations';
+import { formatProductName, formatQtyLabel, formatRs } from '../utils/calculations';
 
 interface ProductCardProps {
   product: Product;
@@ -39,7 +39,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [customUnit, setCustomUnit] = useState<'g' | 'kg'>('g');
   const [customError, setCustomError] = useState('');
   const [justUpdated, setJustUpdated] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const displayName = formatProductName(product.nameEn);
+
+  useEffect(() => {
+    setImgError(false);
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgLoaded(true);
+    } else {
+      setImgLoaded(false);
+    }
+  }, [product.imageUrl]);
 
   useEffect(() => {
     return () => {
@@ -94,7 +108,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setCustomError('');
   };
 
-  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 6) * 26;
+  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 3) * 35;
 
   return (
     <article
@@ -104,24 +118,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Top: Clean borderless image & crisp typography */}
       <div className="min-w-0">
-        <div className="relative aspect-[4/3] rounded-2xl bg-gray-50/80 overflow-hidden">
-          {product.imageUrl ? (
+        <div className="relative aspect-[4/3] rounded-2xl bg-[#F3F4F6] overflow-hidden">
+          {product.imageUrl && !imgError ? (
             <img
+              ref={imgRef}
               src={product.imageUrl}
-              alt={product.nameEn}
+              alt={displayName}
               loading="lazy"
               decoding="async"
               width={400}
               height={300}
               referrerPolicy="no-referrer"
-              className={`w-full h-full object-cover transition-transform duration-300 ${
-                product.inStock ? 'group-hover:scale-105' : 'opacity-50 grayscale'
-              }`}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => setImgError(true)}
+              className={`w-full h-full object-cover transition-[opacity,transform] duration-250 ease-out ${
+                imgLoaded ? (product.inStock ? 'opacity-100' : 'opacity-50 grayscale') : 'opacity-0'
+              } ${product.inStock ? 'group-hover:scale-105' : ''}`}
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-emerald-50/60 text-[#1B7F4B] p-3 text-center">
+            <div className="w-full h-full flex flex-col items-center justify-center bg-[#F3F4F6] text-[#0D6E3E] p-3 text-center">
               <Sprout className="w-7 h-7 mb-1" aria-hidden="true" />
-              <span className="text-xs font-semibold line-clamp-1">{product.nameEn}</span>
+              <span className="text-xs font-semibold line-clamp-1">{displayName}</span>
             </div>
           )}
 
@@ -136,7 +153,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         <div className="pt-2.5 pb-2 px-0.5 space-y-0.5 min-w-0">
           <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1">
-            {product.nameEn}
+            {displayName}
           </h3>
           <div className="pt-0.5 flex items-baseline gap-1 flex-wrap">
             <span className="text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums">
@@ -167,7 +184,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   <button
                     key={preset.label}
                     type="button"
-                    aria-label={`${product.nameEn} ${preset.label}`}
+                    aria-label={`${displayName} ${preset.label}`}
                     onClick={() => {
                       setSelectedQty(preset.qty);
                       setCustomOpen(false);
@@ -276,7 +293,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               >
                 <button
                   type="button"
-                  aria-label={`Decrease ${product.nameEn}`}
+                  aria-label={`Decrease ${displayName}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
                     const next = Number((cartQty - step).toFixed(3));
@@ -288,7 +305,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </button>
 
                 <div className="text-center min-w-0 px-0.5">
-                  <div className="text-[11px] font-bold text-[#0D6E3E] tabular-nums truncate leading-tight inline-flex items-center justify-center gap-0.5">
+                  <div
+                    key={cartQty}
+                    className="tokra-qty-pop text-[11px] font-bold text-[#0D6E3E] tabular-nums truncate leading-tight inline-flex items-center justify-center gap-0.5"
+                  >
                     {justUpdated && (
                       <Check className="w-3 h-3 shrink-0 tokra-check-pop" aria-hidden="true" />
                     )}
@@ -301,7 +321,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
                 <button
                   type="button"
-                  aria-label={`Increase ${product.nameEn}`}
+                  aria-label={`Increase ${displayName}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
                     triggerCartUpdate(Number((cartQty + step).toFixed(3)));
