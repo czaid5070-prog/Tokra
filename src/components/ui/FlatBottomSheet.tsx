@@ -58,7 +58,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
       return;
     }
     if (!rendered) return;
-    const t = window.setTimeout(() => setRendered(false), 225);
+    const t = window.setTimeout(() => setRendered(false), 270);
     return () => window.clearTimeout(t);
   }, [open, rendered]);
 

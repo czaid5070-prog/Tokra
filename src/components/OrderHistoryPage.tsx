@@ -368,7 +368,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   return (
     <div
       data-testid="your-orders-page"
-      className="max-w-xl mx-auto bg-white pt-4 pb-24 px-4 sm:px-6 space-y-5"
+      className="max-w-xl mx-auto bg-white rounded-2xl border border-[#E5E7EB] pt-5 pb-10 px-4 sm:px-6 space-y-5"
     >
       {/* Page Header */}
       <div className="space-y-2">
@@ -495,9 +495,9 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                             {ord.cancelRequested ? 'Cancel Requested' : getOrderStatusLabel(ord.status)}
                           </span>
                           {ord.isUrgent && (
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#C62828]">
-                              <Zap className="w-3 h-3" />
-                              Urgent
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF7ED] border border-[#F97316]/30 px-2 py-0.5 text-[11px] font-bold text-[#EA580C]">
+                              <Zap className="w-3 h-3 text-[#F97316]" />
+                              Urgent Express
                             </span>
                           )}
                         </div>
@@ -760,7 +760,10 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       >
                         {step.state === 'done' && <Check className="w-3 h-3 stroke-[3]" />}
                         {step.state === 'active' && (
-                          <span className="w-2 h-2 rounded-full bg-[#0D6E3E] tokra-step-breathe" />
+                          <>
+                            <span className="tokra-radar-ring" aria-hidden="true" />
+                            <span className="relative z-10 w-2 h-2 rounded-full bg-[#0D6E3E] tokra-step-breathe" />
+                          </>
                         )}
                       </span>
                       <div className="min-w-0">

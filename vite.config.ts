@@ -21,7 +21,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'og-tokra.jpg',
-          'banner-en.webp',
+          'assets/aistudio/1798391586968_1487ebfc.jpg',
           'category-fruits.webp',
           'category-vegetables.webp',
           'robots.txt',

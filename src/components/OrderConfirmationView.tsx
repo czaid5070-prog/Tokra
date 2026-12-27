@@ -66,9 +66,9 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   return (
     <div
       data-testid="order-confirmation-view"
-      className="max-w-lg mx-auto bg-white pt-6 pb-20 px-4 sm:px-6 space-y-5 tokra-tab-panel"
+      className="max-w-lg mx-auto bg-white rounded-2xl border border-[#E5E7EB] pt-6 pb-8 px-4 sm:px-6 space-y-5 tokra-tab-panel"
     >
-      {/* Top confirmation header with official Tokra emblem + SVG checkmark stroke draw */}
+      {/* Top confirmation header with official Tokra emblem + 700ms SVG circle & checkmark stroke draw */}
       <div className="text-center space-y-2.5 pb-6 border-b border-[#E5E7EB]">
         <div className="flex items-center justify-center gap-2 pb-1">
           <img
@@ -82,17 +82,27 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
             {settings.businessNameEn || 'Tokra'} · Official Receipt
           </span>
         </div>
-        <div className="w-12 h-12 rounded-full border-2 border-[#0D6E3E] bg-[#E8F5EE]/50 text-[#0D6E3E] flex items-center justify-center mx-auto tokra-check-pop">
+        <div className="w-14 h-14 rounded-full bg-[#F0FDF4] text-[#0D6E3E] flex items-center justify-center mx-auto tokra-check-pop">
           <svg
-            viewBox="0 0 24 24"
+            viewBox="0 0 48 48"
             fill="none"
-            className="w-6 h-6"
+            className="w-14 h-14"
             aria-hidden="true"
           >
-            <path
-              d="M5 13l4 4L19 7"
+            <circle
+              cx="24"
+              cy="24"
+              r="21"
               stroke="currentColor"
               strokeWidth="2.75"
+              strokeLinecap="round"
+              transform="rotate(-90 24 24)"
+              className="tokra-circle-stroke"
+            />
+            <path
+              d="M15 24.5l6 6 12.5-13"
+              stroke="currentColor"
+              strokeWidth="3"
               strokeLinecap="round"
               strokeLinejoin="round"
               className="tokra-check-stroke"
@@ -113,9 +123,9 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
               {formatDisplayOrderNumber(order.orderNumber)}
             </span>
             {order.isUrgent && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-[#C62828] px-2 py-0.5 text-[11px] font-bold">
-                <Zap className="w-3 h-3" />
-                <span>Urgent</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] border border-[#F97316]/30 text-[#EA580C] px-2.5 py-0.5 text-[11px] font-bold">
+                <Zap className="w-3 h-3 text-[#F97316]" />
+                <span>Urgent Express</span>
               </span>
             )}
           </div>
@@ -221,8 +231,8 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
             </span>
           </div>
           {order.isUrgent && (order.urgentFee ?? 0) > 0 && (
-            <div className="flex justify-between text-amber-700 font-semibold">
-              <span>Urgent Fee</span>
+            <div className="flex justify-between text-[#EA580C] font-semibold">
+              <span>Urgent Express Fee</span>
               <span className="tabular-nums">+{formatRs(order.urgentFee ?? 0)}</span>
             </div>
           )}

@@ -193,7 +193,7 @@ export const PWAInstallBanner: React.FC = () => {
 
   return (
     <>
-      <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
+      <div className="my-2.5 bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-9 h-9 rounded-xl bg-[#1B7F4B] text-white flex items-center justify-center shrink-0">
             <Smartphone className="w-4 h-4" />

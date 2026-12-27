@@ -1,4 +1,4 @@
-// v1 - Flat, modern borderless ProductCard (Blinkit / Krave Mart grocery aesthetic)
+// v2 - Upgraded Luxury White ProductCard (#FFFFFF, 1px #E5E7EB, 16px radius, #F0FDF4 mint 12px image container, 60ms stagger, price pop & Added ✓ bounce)
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, Sprout } from 'lucide-react';
 import type { Product } from '../types';
@@ -9,6 +9,7 @@ interface ProductCardProps {
   cartQty: number;
   onUpdateCart: (product: Product, qty: number) => void;
   staggerIndex?: number;
+  entranceReady?: boolean;
 }
 
 const KG_PRESETS = [
@@ -30,6 +31,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   cartQty,
   onUpdateCart,
   staggerIndex = 0,
+  entranceReady = true,
 }) => {
   const isKg = product.unit === 'kg';
   const defaultQty = isKg ? 0.5 : 1;
@@ -39,10 +41,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [customUnit, setCustomUnit] = useState<'g' | 'kg'>('g');
   const [customError, setCustomError] = useState('');
   const [justUpdated, setJustUpdated] = useState(false);
+  const [addedFlash, setAddedFlash] = useState(false);
+  const [pricePopKey, setPricePopKey] = useState(0);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
   const displayName = formatProductName(product.nameEn);
 
   useEffect(() => {
@@ -58,15 +63,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
     };
   }, []);
 
-  const triggerCartUpdate = (qty: number) => {
+  const triggerCartUpdate = (qty: number, isFirstAdd = false) => {
     onUpdateCart(product, qty);
     if (qty > 0) {
       setJustUpdated(true);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = window.setTimeout(() => setJustUpdated(false), 480);
+      flashTimerRef.current = window.setTimeout(() => setJustUpdated(false), 520);
+
+      if (isFirstAdd) {
+        setAddedFlash(true);
+        if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+        addedTimerRef.current = window.setTimeout(() => setAddedFlash(false), 420);
+      }
     }
   };
 
@@ -74,6 +86,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const presets = isKg ? KG_PRESETS : UNIT_PRESETS;
   const unitSuffix =
     product.unit === 'kg' ? 'kg' : product.unit === 'dozen' ? 'dozen' : 'bunch';
+  const computedPrice = Math.round(activeQty * product.pricePerUnit);
+  const perUnitPrice = Math.round(product.pricePerUnit);
 
   const applyCustomWeight = () => {
     setCustomError('');
@@ -103,22 +117,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     }
     const normalized = Number(qtyVal.toFixed(3));
     setSelectedQty(normalized);
-    triggerCartUpdate(normalized);
+    setPricePopKey((k) => k + 1);
+    triggerCartUpdate(normalized, cartQty === 0);
     setCustomOpen(false);
     setCustomError('');
   };
 
-  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 3) * 35;
+  // 60ms stagger per card (capped cleanly for large catalogs so bottom rows stay snappy)
+  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 7) * 60;
 
   return (
     <article
-      className="bg-white flex flex-col justify-between min-w-0 overflow-hidden group tokra-stagger-item"
+      className={`bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_2px_8px_rgba(0,0,0,0.03)] p-2.5 sm:p-3 flex flex-col justify-between min-w-0 overflow-hidden group transition-transform duration-200 ease-out hover:scale-[1.02] active:scale-[0.97] ${
+        entranceReady ? 'tokra-stagger-item' : 'opacity-0'
+      }`}
       style={{ '--stagger-delay': `${staggerDelayMs}ms` } as React.CSSProperties}
       data-testid={`product-card-${product.id}`}
     >
-      {/* Top: Clean borderless image & crisp typography */}
+      {/* Top: Soft mint rounded image container (#F0FDF4, 12px radius) & crisp typography */}
       <div className="min-w-0">
-        <div className="relative aspect-[4/3] rounded-2xl bg-[#F3F4F6] overflow-hidden">
+        <div className="relative aspect-[4/3] rounded-[12px] bg-[#F0FDF4] overflow-hidden">
           {product.imageUrl && !imgError ? (
             <img
               ref={imgRef}
@@ -131,14 +149,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               referrerPolicy="no-referrer"
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgError(true)}
-              className={`w-full h-full object-cover transition-[opacity,transform] duration-250 ease-out ${
+              className={`w-full h-full object-cover transition-[opacity,transform] duration-300 ease-out ${
                 imgLoaded ? (product.inStock ? 'opacity-100' : 'opacity-50 grayscale') : 'opacity-0'
               } ${product.inStock ? 'group-hover:scale-105' : ''}`}
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-[#F3F4F6] text-[#0D6E3E] p-3 text-center">
+            <div className="w-full h-full flex flex-col items-center justify-center bg-[#F0FDF4] text-[#0D6E3E] p-3 text-center">
               <Sprout className="w-7 h-7 mb-1" aria-hidden="true" />
-              <span className="text-xs font-semibold line-clamp-1">{displayName}</span>
+              <span className="text-xs font-semibold line-clamp-1 capitalize">{displayName}</span>
             </div>
           )}
 
@@ -152,14 +170,29 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
 
         <div className="pt-2.5 pb-2 px-0.5 space-y-0.5 min-w-0">
-          <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1">
+          <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1 capitalize">
             {displayName}
           </h3>
-          <div className="pt-0.5 flex items-baseline gap-1 flex-wrap">
-            <span className="text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums">
-              Rs. {Math.round(product.pricePerUnit).toLocaleString('en-PK')}
-            </span>
-            <span className="text-[11px] text-gray-500">/ {unitSuffix}</span>
+          <div className="pt-0.5 flex items-baseline justify-between gap-1 flex-wrap">
+            <div className="flex items-baseline gap-1">
+              <span
+                key={`price-${product.id}-${pricePopKey}`}
+                data-testid={`product-price-${product.id}`}
+                className={`text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums ${
+                  pricePopKey > 0 ? 'tokra-price-pop text-[#0D6E3E]' : ''
+                }`}
+              >
+                Rs. {computedPrice.toLocaleString('en-PK')}
+              </span>
+              <span className="text-[11px] font-medium text-gray-500">
+                / {formatQtyLabel(activeQty, product.unit)}
+              </span>
+            </div>
+            {Math.abs(activeQty - 1) > 0.001 && (
+              <span className="text-[10px] text-gray-400 tabular-nums whitespace-nowrap">
+                Rs. {perUnitPrice.toLocaleString('en-PK')}/{unitSuffix}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -187,14 +220,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     aria-label={`${displayName} ${preset.label}`}
                     onClick={() => {
                       setSelectedQty(preset.qty);
+                      setPricePopKey((k) => k + 1);
                       setCustomOpen(false);
                       setCustomError('');
-                      if (cartQty > 0) triggerCartUpdate(preset.qty);
+                      if (cartQty > 0) triggerCartUpdate(preset.qty, false);
                     }}
                     className={`min-w-0 h-7 px-0.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center ${
                       isSelected
-                        ? 'bg-[#1B7F4B] text-white'
-                        : 'bg-gray-100/90 text-gray-700 hover:bg-emerald-50 hover:text-[#1B7F4B]'
+                        ? 'bg-[#0D6E3E] text-white'
+                        : 'bg-[#F3F4F6] text-gray-700 hover:bg-[#F0FDF4] hover:text-[#0D6E3E]'
                     }`}
                   >
                     {preset.label}
@@ -213,7 +247,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               aria-expanded={customOpen}
               className={`w-full h-7 rounded-lg text-[11px] font-semibold transition-colors ${
                 customOpen
-                  ? 'bg-emerald-50 text-[#1B7F4B]'
+                  ? 'bg-[#F0FDF4] text-[#0D6E3E]'
                   : 'bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-[#111827]'
               }`}
             >
@@ -239,7 +273,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                         applyCustomWeight();
                       }
                     }}
-                    className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:bg-white"
+                    className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D6E3E] focus:bg-white"
                   />
                   {isKg && (
                     <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 shrink-0">
@@ -250,7 +284,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                           setCustomError('');
                         }}
                         className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
-                          customUnit === 'g' ? 'bg-[#1B7F4B] text-white' : 'text-gray-600'
+                          customUnit === 'g' ? 'bg-[#0D6E3E] text-white' : 'text-gray-600'
                         }`}
                       >
                         g
@@ -262,7 +296,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                           setCustomError('');
                         }}
                         className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
-                          customUnit === 'kg' ? 'bg-[#1B7F4B] text-white' : 'text-gray-600'
+                          customUnit === 'kg' ? 'bg-[#0D6E3E] text-white' : 'text-gray-600'
                         }`}
                       >
                         kg
@@ -273,7 +307,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     type="button"
                     aria-label="Apply custom weight"
                     onClick={applyCustomWeight}
-                    className="w-8 h-8 rounded-lg bg-[#1B7F4B] text-white flex items-center justify-center shrink-0 hover:bg-[#15663C]"
+                    className="w-8 h-8 rounded-lg bg-[#0D6E3E] text-white flex items-center justify-center shrink-0 hover:bg-[#0A5A32]"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>
@@ -282,13 +316,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               </div>
             )}
 
-            {/* Row 3: Full-width Emerald Add to Cart CTA or Stepper */}
-            {cartQty > 0 ? (
+            {/* Row 3: Brief mint "Added ✓" flash (300ms bounce) -> Emerald Stepper OR Add to cart CTA */}
+            {addedFlash ? (
+              <div
+                data-testid={`added-flash-${product.id}`}
+                className="w-full min-h-[38px] rounded-xl bg-[#DCFCE7] border border-[#0D6E3E]/30 text-[#0D6E3E] text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1 px-2 tokra-added-bounce"
+              >
+                <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                <span>Added ✓</span>
+              </div>
+            ) : cartQty > 0 ? (
               <div
                 className={`flex items-center justify-between gap-1 rounded-xl px-1 py-1 min-w-0 transition-colors duration-200 ${
                   justUpdated
-                    ? 'bg-[#d4f0e1] ring-1 ring-[#0D6E3E]/40'
-                    : 'bg-[#E8F5EE]'
+                    ? 'bg-[#DCFCE7] ring-1 ring-[#0D6E3E]/40'
+                    : 'bg-[#F0FDF4]'
                 }`}
               >
                 <button
@@ -297,7 +339,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
                     const next = Number((cartQty - step).toFixed(3));
-                    triggerCartUpdate(next > 0 ? next : 0);
+                    setPricePopKey((k) => k + 1);
+                    triggerCartUpdate(next > 0 ? next : 0, false);
                   }}
                   className="w-8 h-8 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[#0D6E3E] hover:bg-emerald-50 shrink-0"
                 >
@@ -324,7 +367,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   aria-label={`Increase ${displayName}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
-                    triggerCartUpdate(Number((cartQty + step).toFixed(3)));
+                    setPricePopKey((k) => k + 1);
+                    triggerCartUpdate(Number((cartQty + step).toFixed(3)), false);
                   }}
                   className="w-8 h-8 rounded-lg bg-[#0D6E3E] flex items-center justify-center text-white hover:bg-[#0A5A32] shrink-0"
                 >
@@ -334,7 +378,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => triggerCartUpdate(activeQty)}
+                onClick={() => triggerCartUpdate(activeQty, true)}
                 className="w-full min-h-[38px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-[13px] font-semibold flex items-center justify-center px-2"
               >
                 <span className="truncate">Add to cart</span>

@@ -5,6 +5,7 @@ interface ScrollRevealProps {
   children: React.ReactNode;
   className?: string;
   delayMs?: number;
+  ready?: boolean;
   as?: 'div' | 'section' | 'article' | 'footer';
   id?: string;
   ariaLabel?: string;
@@ -14,6 +15,7 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   children,
   className = '',
   delayMs = 0,
+  ready = true,
   as = 'div',
   id,
   ariaLabel,
@@ -32,15 +34,15 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   });
 
   useEffect(() => {
-    if (revealed) return;
+    if (revealed || !ready) return;
     const node = ref.current;
     if (!node) return;
 
-    // Immediately reveal elements already within viewport on initial load
+    // Immediately reveal elements already within viewport once ready
     const rect = node.getBoundingClientRect();
     if (rect.top < window.innerHeight * 0.96) {
-      setRevealed(true);
-      return;
+      const raf = window.requestAnimationFrame(() => setRevealed(true));
+      return () => window.cancelAnimationFrame(raf);
     }
 
     const observer = new IntersectionObserver(
@@ -61,7 +63,7 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [revealed]);
+  }, [revealed, ready]);
 
   const Component = as;
   const style: React.CSSProperties | undefined =

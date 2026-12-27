@@ -18,6 +18,7 @@ import type { CustomerReview } from '../types';
 import { computeReviewSummary } from '../utils/calculations';
 
 interface CustomerReviewsProps {
+  hasFloatingCart?: boolean;
   onBackToShop: () => void;
   onGoToLogin: () => void;
   onGoToAdminReviews?: () => void;
@@ -64,6 +65,7 @@ const StarRow: React.FC<{ rating: number; size?: 'sm' | 'md' }> = ({ rating, siz
 };
 
 export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
+  hasFloatingCart = false,
   onBackToShop,
   onGoToLogin,
   onGoToAdminReviews,
@@ -157,7 +159,10 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
   const activeStarPreview = hoverRating || selectedRating;
 
   return (
-    <div className="max-w-2xl mx-auto pb-16 space-y-6">
+    <div
+      data-testid="customer-reviews-page"
+      className={`max-w-2xl mx-auto space-y-6 ${hasFloatingCart ? 'pb-[92px]' : 'pb-10'}`}
+    >
       {/* Header & Back link */}
       <div className="border-b border-gray-100 pb-4 space-y-1.5">
         <button

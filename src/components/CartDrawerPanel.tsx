@@ -37,8 +37,11 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
 }) => {
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
+  const [animatedPct, setAnimatedPct] = useState(0);
 
   useBodyScrollLock(rendered);
+
+  const freeProgress = calculateFreeDeliveryProgress(subtotal, standardDeliveryFee, freeDeliveryAbove);
 
   useEffect(() => {
     if (open) {
@@ -51,16 +54,36 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
     const t = window.setTimeout(() => {
       setRendered(false);
       setClosing(false);
-    }, 245);
+      setAnimatedPct(0);
+    }, 290);
     return () => window.clearTimeout(t);
   }, [open, rendered]);
+
+  // Smoothly animate Free Delivery progress bar from 0% -> target% on open & subtotal changes
+  useEffect(() => {
+    if (!rendered || !open || !freeProgress.showBar) {
+      setAnimatedPct(0);
+      return;
+    }
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setAnimatedPct(freeProgress.progressPct);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [rendered, open, freeProgress.showBar, freeProgress.progressPct]);
 
   const requestClose = () => {
     if (closing) return;
     setClosing(true);
     window.setTimeout(() => {
       onClose();
-    }, 220);
+    }, 260);
   };
 
   useEffect(() => {
@@ -76,7 +99,6 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
   if (!rendered) return null;
 
   const isVisible = open && !closing;
-  const freeProgress = calculateFreeDeliveryProgress(subtotal, standardDeliveryFee, freeDeliveryAbove);
   const safeMinOrder = Math.max(0, Math.round(Number(minOrderAmount) || 0));
   const belowMinOrder = safeMinOrder > 0 && subtotal > 0 && subtotal < safeMinOrder;
 
@@ -103,7 +125,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               <ShoppingBag className="w-5 h-5 text-[#0D6E3E]" />
               <h2 className="text-base sm:text-lg font-bold text-[#111827]">Shopping Cart</h2>
               {items.length > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-xs font-bold tabular-nums">
+                <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-full bg-[#F97316] text-white text-xs font-bold tabular-nums">
                   {items.length}
                 </span>
               )}
@@ -118,16 +140,16 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
             </button>
           </div>
 
-          {/* Live Free Delivery Progress Bar (only when standardDeliveryFee > 0 && freeDeliveryAbove > 0) */}
+          {/* Live Free Delivery Progress Bar (animates smoothly 0% -> target% in 700ms + sparkle at 100%) */}
           {items.length > 0 && freeProgress.showBar && (
             <div
               data-testid="free-delivery-progress"
-              className="px-5 py-3 border-b border-[#E5E7EB] bg-[#F4FBF7] space-y-2 shrink-0"
+              className="px-5 py-3 border-b border-[#E5E7EB] bg-[#F0FDF4] space-y-2 shrink-0"
             >
               <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                 <span className="inline-flex items-center gap-1.5 text-[#0D6E3E]">
                   {freeProgress.unlocked ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 tokra-check-pop" />
                   ) : (
                     <Truck className="w-4 h-4 shrink-0" />
                   )}
@@ -141,10 +163,13 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                   {Math.round(freeProgress.progressPct)}%
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-[#DCEEE4] overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-[#DCEEE4] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[#0D6E3E] transition-[width] duration-350 ease-out"
-                  style={{ width: `${freeProgress.progressPct}%` }}
+                  data-testid="free-delivery-progress-fill"
+                  className={`h-full rounded-full bg-[#0D6E3E] transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    freeProgress.unlocked && animatedPct >= 100 ? 'tokra-progress-sparkle' : ''
+                  }`}
+                  style={{ width: `${animatedPct}%` }}
                 />
               </div>
             </div>

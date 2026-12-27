@@ -1,16 +1,18 @@
 // v5 - Tokra Phase 2: sticky header, clean drawer, floating bottom-right cart, no bottom nav bar
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
+import { AnnouncementMarquee } from './components/AnnouncementMarquee';
 import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
 import { OfflineIndicator, PWAInstallBanner } from './components/PWAInstallBanner';
-import { WelcomeSplash } from './components/WelcomeSplash';
+import { WelcomeSplash, readInitialWelcomeResolution } from './components/WelcomeSplash';
 import { FlatPanelSkeleton } from './components/ui/FlatSkeleton';
 import { ModalPortal, useBodyScrollLock } from './components/ui/ModalPortal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
+import { HERO_IMAGE_URL } from './data/seedData';
 import {
   fetchBusinessSettings,
   fetchProducts,
@@ -83,6 +85,11 @@ function AppContent() {
   const [products, setProducts] = useState<Product[]>(() => getCachedProducts());
   const [settings, setSettings] = useState<BusinessSettings>(() => getCachedSettings());
   const [loadingProducts, setLoadingProducts] = useState<boolean>(() => !hasCachedProducts());
+  const [catalogFetched, setCatalogFetched] = useState<boolean>(() => hasCachedProducts());
+  const [heroBannerReady, setHeroBannerReady] = useState<boolean>(false);
+  const [splashDone, setSplashDone] = useState<boolean>(
+    () => !readInitialWelcomeResolution().shouldShow
+  );
   const [cartOpen, setCartOpen] = useState(false);
   const [cartMounted, setCartMounted] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -95,13 +102,29 @@ function AppContent() {
 
   useBodyScrollLock(menuMounted);
 
+  // Preload official hero banner immediately so WelcomeSplash waits until hero + catalog are both ready
+  useEffect(() => {
+    let active = true;
+    const img = new Image();
+    const markReady = () => {
+      if (active) setHeroBannerReady(true);
+    };
+    img.onload = markReady;
+    img.onerror = markReady;
+    img.src = HERO_IMAGE_URL;
+    if (img.complete) markReady();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (menuOpen) {
       setMenuMounted(true);
       return;
     }
     if (!menuMounted) return;
-    const t = window.setTimeout(() => setMenuMounted(false), 245);
+    const t = window.setTimeout(() => setMenuMounted(false), 290);
     return () => window.clearTimeout(t);
   }, [menuOpen, menuMounted]);
 
@@ -111,7 +134,7 @@ function AppContent() {
       return;
     }
     if (!cartMounted) return;
-    const t = window.setTimeout(() => setCartMounted(false), 245);
+    const t = window.setTimeout(() => setCartMounted(false), 290);
     return () => window.clearTimeout(t);
   }, [cartOpen, cartMounted]);
 
@@ -193,6 +216,7 @@ function AppContent() {
       setSettings(setRes);
     } finally {
       setLoadingProducts(false);
+      setCatalogFetched(true);
     }
   }, [syncCartWithProducts]);
 
@@ -276,28 +300,21 @@ function AppContent() {
     []
   );
 
-  return (
-    <div className="min-h-screen w-full flex flex-col bg-white text-[#111827]">
-      <WelcomeSplash />
+  const storefrontReady = catalogFetched && heroBannerReady;
 
-      {/* Dynamic Top Announcement Marquee Bar (Storefront / Buyer pages only, 100% live Admin Settings driven) */}
-      {!isStaffView && (
-        <div
-          role="region"
-          aria-label="Store Announcement"
-          data-testid="tokra-announcement-bar"
-          className="tokra-marquee-wrap w-full h-[28px] bg-[#0D6E3E] text-white flex items-center text-[11px] font-medium tracking-[0.02em] no-print select-none"
-        >
-          <div className="tokra-marquee-track">
-            <span className="inline-flex items-center shrink-0 pr-10 whitespace-nowrap">
-              {marqueeText}
-            </span>
-            <span className="inline-flex items-center shrink-0 pr-10 whitespace-nowrap" aria-hidden="true">
-              {marqueeText}
-            </span>
-          </div>
-        </div>
-      )}
+  return (
+    <div
+      className={`min-h-screen w-full flex flex-col text-[#111827] ${
+        isStaffView ? 'bg-white' : 'bg-[#F8FAF9]'
+      }`}
+    >
+      <WelcomeSplash
+        storefrontReady={storefrontReady}
+        onComplete={() => setSplashDone(true)}
+      />
+
+      {/* Dynamic Top Announcement Marquee Bar (WAAPI-driven smooth infinite scroll, 100% live Admin Settings driven) */}
+      {!isStaffView && <AnnouncementMarquee text={marqueeText} />}
 
       <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E7EB] no-print">
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
@@ -612,13 +629,14 @@ function AppContent() {
       >
         {route.name === 'shop' && (
           <>
-            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-3">
+            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7">
               <PWAInstallBanner />
             </div>
             <CustomerStorefront
               products={products}
               settings={settings}
               productsLoading={loadingProducts}
+              entranceReady={splashDone}
               viewMode={storefrontView}
               onChangeViewMode={setStorefrontView}
               searchQuery={searchQuery}
@@ -630,6 +648,7 @@ function AppContent() {
         {route.name === 'reviews' && (
           <Suspense fallback={<PanelSkeleton />}>
             <LazyCustomerReviews
+              hasFloatingCart={showFloatingCart}
               onBackToShop={() => openStorefrontCategory('home')}
               onGoToLogin={() => {
                 setReturnToReviewsAfterLogin(true);

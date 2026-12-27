@@ -935,25 +935,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           type="button"
                           onClick={() => setDeliverySlot('urgent')}
                           aria-pressed={deliverySlot === 'urgent'}
+                          data-testid="delivery-slot-urgent"
                           className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
                             deliverySlot === 'urgent'
-                              ? 'border-amber-600 bg-amber-50'
-                              : 'border-amber-200 bg-amber-50/35 hover:border-amber-400'
+                              ? 'border-[#F97316] bg-[#FFF7ED]'
+                              : 'border-[#F97316]/35 bg-[#FFF7ED]/50 hover:border-[#F97316]'
                           }`}
                         >
                           <div className="w-full flex items-center justify-between gap-0.5">
-                            <span className="text-[11px] sm:text-xs font-bold text-amber-900 truncate inline-flex items-center gap-0.5">
-                              <Zap className="w-3 h-3 text-amber-600 shrink-0 hidden sm:inline" />
+                            <span className="text-[11px] sm:text-xs font-bold text-[#9A3412] truncate inline-flex items-center gap-0.5">
+                              <Zap className="w-3 h-3 text-[#F97316] shrink-0 hidden sm:inline" />
                               <span>Urgent</span>
                             </span>
-                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-800 tabular-nums shrink-0">
+                            <span className="text-[10px] sm:text-[11px] font-bold text-[#EA580C] tabular-nums shrink-0">
                               {urgentFeeAmount === 0 ? 'FREE' : formatRs(urgentFeeAmount)}
                             </span>
                           </div>
-                          <span className="text-[10px] sm:text-[11px] text-amber-900/80 whitespace-nowrap">
+                          <span className="text-[10px] sm:text-[11px] text-[#9A3412]/80 whitespace-nowrap">
                             45–60m
                           </span>
-                          <span className="text-[9.5px] font-semibold text-amber-800 leading-tight">
+                          <span className="inline-flex items-center w-fit rounded px-1 py-0.5 bg-[#F97316] text-white text-[9px] font-bold leading-none">
                             Express
                           </span>
                         </button>

@@ -133,7 +133,7 @@
 }
 
 /* ============================================================================
-   PHASE 1: BUYER WELCOME / WELCOME BACK INTRO SPLASH
+   PHASE 1: BUYER WELCOME / WELCOME BACK INTRO SPLASH (MIN 4S + LOAD SYNC)
    ============================================================================ */
 @keyframes tokraSplashLogoIn {
   from {
@@ -173,7 +173,7 @@
   }
   to {
     opacity: 0;
-    transform: translateY(-14px);
+    transform: translateY(-16px);
   }
 }
 
@@ -182,53 +182,63 @@
 }
 
 .tokra-splash-logo {
-  animation: tokraSplashLogoIn 350ms var(--tokra-ease-out) both;
+  animation: tokraSplashLogoIn 420ms var(--tokra-ease-out) both;
 }
 
 .tokra-splash-headline {
-  animation: tokraSplashTextUp 360ms var(--tokra-ease-out) 80ms both;
+  animation: tokraSplashTextUp 420ms var(--tokra-ease-out) 100ms both;
 }
 
 .tokra-splash-subline {
-  animation: tokraSplashTextUp 340ms var(--tokra-ease-out) 200ms both;
+  animation: tokraSplashTextUp 400ms var(--tokra-ease-out) 250ms both;
 }
 
 .tokra-splash-progress {
-  animation: tokraSplashProgress 1750ms var(--tokra-ease-out) 60ms both;
+  animation: tokraSplashProgress 4000ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
 .tokra-splash-exit {
-  animation: tokraSplashExit 450ms var(--tokra-ease-out) forwards;
+  animation: tokraSplashExit 550ms var(--tokra-ease-out) forwards;
 }
 
-/* Top Dynamic Announcement Marquee (seamless infinite loop, pauses on hover) */
-@keyframes tokraMarqueeScroll {
+/* Top Announcement Marquee is driven by Web Animations API in AnnouncementMarquee.tsx */
+
+/* Hero Banner Entrance (slide-in from left) + Gentle Continuous Float */
+@keyframes tokraHeroSlideIn {
   from {
-    transform: translate3d(0, 0, 0);
+    opacity: 0;
+    transform: translateX(-24px);
   }
   to {
-    transform: translate3d(-50%, 0, 0);
+    opacity: 1;
+    transform: translateX(0);
   }
 }
 
-.tokra-marquee-track {
-  display: inline-flex;
-  align-items: center;
-  width: max-content;
-  will-change: transform;
-  animation: tokraMarqueeScroll 34s linear infinite;
+@keyframes tokraFloatY {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
 }
 
-.tokra-marquee-wrap:hover .tokra-marquee-track,
-.tokra-marquee-wrap:focus-within .tokra-marquee-track {
-  animation-play-state: paused;
+.tokra-hero-in {
+  animation: tokraHeroSlideIn 600ms var(--tokra-ease-out) both;
+}
+
+.tokra-float-y {
+  animation: tokraFloatY 3.2s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* Essentia-style IntersectionObserver Scroll Reveal */
 .tokra-reveal {
   opacity: 0;
-  transform: translateY(16px);
-  transition: opacity 420ms var(--tokra-ease-out), transform 420ms var(--tokra-ease-out);
+  transform: translateY(24px);
+  transition: opacity 520ms var(--tokra-ease-out), transform 520ms var(--tokra-ease-out);
   will-change: opacity, transform;
 }
 
@@ -262,8 +272,8 @@
 
 @keyframes tokraSheetUp {
   from {
-    opacity: 0;
-    transform: translateY(28px);
+    opacity: 0.7;
+    transform: translateY(100%);
   }
   to {
     opacity: 1;
@@ -277,8 +287,8 @@
     transform: translateY(0);
   }
   to {
-    opacity: 0;
-    transform: translateY(24px);
+    opacity: 0.5;
+    transform: translateY(100%);
   }
 }
 
@@ -327,36 +337,36 @@
 }
 
 .tokra-backdrop-in {
-  animation: tokraBackdropIn 220ms ease-out both;
+  animation: tokraBackdropIn 260ms ease-out both;
 }
 
 .tokra-backdrop-out {
-  animation: tokraBackdropOut 220ms ease-in forwards;
+  animation: tokraBackdropOut 240ms ease-in forwards;
 }
 
 .animate-sheet-up,
 .tokra-sheet-in {
-  animation: tokraSheetUp 280ms var(--tokra-ease-out) both;
+  animation: tokraSheetUp 300ms var(--tokra-ease-out) both;
 }
 
 .tokra-sheet-out {
-  animation: tokraSheetDown 220ms ease-in forwards;
+  animation: tokraSheetDown 260ms ease-in forwards;
 }
 
 .tokra-drawer-in-left {
-  animation: tokraDrawerLeftIn 300ms var(--tokra-ease-out) both;
+  animation: tokraDrawerLeftIn 320ms var(--tokra-ease-out) both;
 }
 
 .tokra-drawer-out-left {
-  animation: tokraDrawerLeftOut 240ms ease-in forwards;
+  animation: tokraDrawerLeftOut 280ms ease-in forwards;
 }
 
 .tokra-drawer-in-right {
-  animation: tokraDrawerRightIn 280ms var(--tokra-ease-out) both;
+  animation: tokraDrawerRightIn 320ms var(--tokra-ease-out) both;
 }
 
 .tokra-drawer-out-right {
-  animation: tokraDrawerRightOut 240ms ease-in forwards;
+  animation: tokraDrawerRightOut 280ms ease-in forwards;
 }
 
 /* Tab Content & View Fade-Up Transition */
@@ -372,7 +382,7 @@
 }
 
 .tokra-tab-panel {
-  animation: tokraTabFadeIn 180ms var(--tokra-ease-out) both;
+  animation: tokraTabFadeIn 220ms var(--tokra-ease-out) both;
 }
 
 /* KPI Value Gentle Fade-Up */
@@ -426,16 +436,33 @@
   animation: tokraSpinOnce 520ms var(--tokra-ease-out);
 }
 
+/* Storefront: Floating Cart Bar Spring Bounce */
+@keyframes tokraCartSpring {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-8px) scale(1.04);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tokra-cart-spring {
+  animation: tokraCartSpring 360ms var(--tokra-spring) both;
+}
+
 /* Storefront: Cart Counter Tactile Pop */
 @keyframes tokraCartPop {
   0% {
     transform: scale(1);
   }
   38% {
-    transform: scale(1.1);
+    transform: scale(1.16);
   }
   72% {
-    transform: scale(0.97);
+    transform: scale(0.95);
   }
   100% {
     transform: scale(1);
@@ -443,7 +470,66 @@
 }
 
 .tokra-cart-pop {
-  animation: tokraCartPop 260ms var(--tokra-ease-out);
+  animation: tokraCartPop 300ms var(--tokra-spring);
+}
+
+/* Weight Selector Price Pop (scale 1.14 -> 1, 260ms) */
+@keyframes tokraPricePop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tokra-price-pop {
+  display: inline-block;
+  transform-origin: left center;
+  animation: tokraPricePop 260ms var(--tokra-spring) both;
+}
+
+/* Add to Cart "Added ✓" Crisp Bounce (300ms) */
+@keyframes tokraAddedBounce {
+  0% {
+    transform: scale(0.92);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tokra-added-bounce {
+  animation: tokraAddedBounce 300ms var(--tokra-spring) both;
+}
+
+/* Free Delivery Progress Bar 100% Shimmer / Sparkle Pulse */
+@keyframes tokraProgressSparkle {
+  0% {
+    background-position: -150% 0;
+  }
+  100% {
+    background-position: 250% 0;
+  }
+}
+
+.tokra-progress-sparkle {
+  background-image: linear-gradient(
+    90deg,
+    #0D6E3E 0%,
+    #16A34A 38%,
+    #86EFAC 50%,
+    #16A34A 62%,
+    #0D6E3E 100%
+  );
+  background-size: 200% 100%;
+  animation: tokraProgressSparkle 900ms var(--tokra-ease-out) 2;
 }
 
 /* Quantity number crisp pop on + / - tap */
@@ -461,14 +547,14 @@
 
 .tokra-qty-pop {
   display: inline-block;
-  animation: tokraQtyPop 200ms var(--tokra-spring) both;
+  animation: tokraQtyPop 220ms var(--tokra-spring) both;
 }
 
-/* Storefront: Product Card Staggered Entrance (capped delay via --stagger-delay) */
+/* Storefront: Product Card Staggered Entrance (60ms stagger, 520ms glide up 24px -> 0) */
 @keyframes tokraStaggerIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(24px);
   }
   to {
     opacity: 1;
@@ -477,19 +563,19 @@
 }
 
 .tokra-stagger-item {
-  animation: tokraStaggerIn 260ms var(--tokra-ease-out) both;
+  animation: tokraStaggerIn 520ms var(--tokra-ease-out) both;
   animation-delay: var(--stagger-delay, 0ms);
 }
 
-/* Storefront: Order Confirmed Checkmark Pop & SVG Stroke Draw */
+/* Storefront: Order Confirmed SVG Circle + Checkmark Draw (700ms total) */
 @keyframes tokraCheckPop {
   0% {
     opacity: 0;
-    transform: scale(0.65);
+    transform: scale(0.7);
   }
   65% {
     opacity: 1;
-    transform: scale(1.08);
+    transform: scale(1.06);
   }
   100% {
     opacity: 1;
@@ -497,9 +583,18 @@
   }
 }
 
+@keyframes tokraCircleDraw {
+  from {
+    stroke-dashoffset: 132;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 @keyframes tokraCheckStrokeDraw {
   from {
-    stroke-dashoffset: 36;
+    stroke-dashoffset: 38;
   }
   to {
     stroke-dashoffset: 0;
@@ -507,16 +602,33 @@
 }
 
 .tokra-check-pop {
-  animation: tokraCheckPop 400ms var(--tokra-spring) both;
+  animation: tokraCheckPop 420ms var(--tokra-spring) both;
+}
+
+.tokra-circle-stroke {
+  stroke-dasharray: 132;
+  stroke-dashoffset: 132;
+  animation: tokraCircleDraw 460ms var(--tokra-ease-out) forwards;
 }
 
 .tokra-check-stroke {
-  stroke-dasharray: 36;
-  stroke-dashoffset: 36;
-  animation: tokraCheckStrokeDraw 400ms var(--tokra-ease-out) 120ms forwards;
+  stroke-dasharray: 38;
+  stroke-dashoffset: 38;
+  animation: tokraCheckStrokeDraw 340ms var(--tokra-ease-out) 360ms forwards;
 }
 
-/* Storefront: Track Order Active Step Breathing Dot */
+/* Storefront: Track Order Active Step Expanding Radar Pulse Ring */
+@keyframes radarPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
 @keyframes tokraStepBreathe {
   0%,
   100% {
@@ -524,13 +636,22 @@
     opacity: 1;
   }
   50% {
-    transform: scale(1.32);
-    opacity: 0.65;
+    transform: scale(1.22);
+    opacity: 0.78;
   }
 }
 
+.tokra-radar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: #0D6E3E;
+  animation: radarPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
 .tokra-step-breathe {
-  animation: tokraStepBreathe 1.9s ease-in-out infinite;
+  animation: tokraStepBreathe 1.8s ease-in-out infinite;
 }
 
 .tokra-step-done-pop {
@@ -696,17 +817,26 @@
     transition-duration: 0.01ms !important;
   }
 
-  .tokra-reveal {
+  .tokra-reveal,
+  .tokra-hero-in,
+  .tokra-stagger-item {
     opacity: 1 !important;
     transform: none !important;
   }
 
-  .tokra-marquee-track {
+  .tokra-float-y,
+  .tokra-progress-sparkle {
     animation: none !important;
   }
 
+  .tokra-circle-stroke,
+  .tokra-check-stroke {
+    stroke-dashoffset: 0 !important;
+  }
+
   .tokra-live-dot::after,
-  .tokra-alert-dot::after {
+  .tokra-alert-dot::after,
+  .tokra-radar-ring {
     animation: none !important;
     opacity: 0 !important;
   }

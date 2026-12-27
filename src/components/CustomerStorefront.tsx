@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, ShieldCheck, Sprout, X } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
+import { HERO_IMAGE_URL } from '../data/seedData';
 import { sendSessionTelemetryBeacon } from '../lib/apiService';
 import type { BusinessSettings, Product } from '../types';
 import { ProductCard } from './ProductCard';
@@ -13,6 +14,7 @@ interface CustomerStorefrontProps {
   products: Product[];
   settings: BusinessSettings;
   productsLoading: boolean;
+  entranceReady?: boolean;
   viewMode: StorefrontViewMode;
   onChangeViewMode: (mode: StorefrontViewMode) => void;
   searchQuery: string;
@@ -30,6 +32,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   products,
   settings,
   productsLoading,
+  entranceReady = true,
   viewMode,
   onChangeViewMode,
   searchQuery,
@@ -171,7 +174,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     return (
       <div
         key={`${viewMode}:${q}`}
-        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-6 sm:gap-y-8"
+        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5"
       >
         {list.map((product, idx) => (
           <ProductCard
@@ -180,6 +183,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             cartQty={getCartQty(product.id)}
             onUpdateCart={handleTrackAndUpdateCart}
             staggerIndex={idx}
+            entranceReady={entranceReady}
           />
         ))}
       </div>
@@ -187,7 +191,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
 
   return (
-    <div className="pb-24">
+    <div className="pb-6">
       {showFullListing ? (
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-5">
           <section className="space-y-5">
@@ -234,27 +238,38 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       ) : (
         <>
-          {/* Full-Width Edge-to-Edge Hero Banner (Neutral soft-gray placeholder -> smooth opacity fade-in, zero green flash) */}
-          <section className="w-full overflow-hidden bg-[#F3F4F6] border-b border-[#E5E7EB]">
+          {/* Full-Width Official High-Res Hero Banner (Zero cropping on any viewport, slide-in after splash + gentle float) */}
+          <section
+            data-testid="storefront-hero-banner"
+            className="w-full overflow-hidden bg-gradient-to-r from-[#FCFEFD] via-[#F9FDFA] to-[#EDF7F1] border-b border-[#E5E7EB]"
+          >
             {!heroImgError ? (
-              <img
-                ref={heroImgRef}
-                src="/banner-en.webp"
-                alt="Fresh vegetables and fruits delivered to your doorstep in Arifwala by Tokra"
-                width={1600}
-                height={900}
-                loading="eager"
-                fetchPriority="high"
-                referrerPolicy="no-referrer"
-                decoding="async"
-                onLoad={() => setHeroLoaded(true)}
-                onError={() => setHeroImgError(true)}
-                className={`block w-full h-auto lg:max-h-[560px] object-cover object-center select-none transition-opacity duration-250 ease-out ${
-                  heroLoaded ? 'opacity-100' : 'opacity-0'
+              <div
+                className={`w-full max-w-[1160px] mx-auto pt-2 ${
+                  entranceReady ? 'tokra-hero-in' : 'opacity-0'
                 }`}
-              />
+              >
+                <div className={entranceReady && heroLoaded ? 'tokra-float-y' : ''}>
+                  <img
+                    ref={heroImgRef}
+                    src={HERO_IMAGE_URL}
+                    alt="Arifwala Mein Fresh Sabziyan Aur Phal — Ab Aap Ke Darwaze Par — 100% Fresh & Clean Direct From Mandi"
+                    width={1920}
+                    height={1080}
+                    loading="eager"
+                    fetchPriority="high"
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onLoad={() => setHeroLoaded(true)}
+                    onError={() => setHeroImgError(true)}
+                    className={`block w-full h-auto max-h-[560px] object-contain object-center mx-auto select-none transition-opacity duration-300 ease-out ${
+                      heroLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                </div>
+              </div>
             ) : (
-              <div className="w-full min-h-[200px] sm:min-h-[300px] flex flex-col items-center justify-center bg-[#F3F4F6] text-[#0D6E3E] p-6 text-center gap-2">
+              <div className="w-full min-h-[200px] sm:min-h-[300px] flex flex-col items-center justify-center bg-[#F8FAF9] text-[#0D6E3E] p-6 text-center gap-2">
                 <img
                   src="/tokra-icon.png"
                   alt={businessTitle}
@@ -267,9 +282,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </section>
 
-          <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-7 sm:pt-9 space-y-10">
+          <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-7 sm:pt-9 space-y-9">
             {/* Shop By Category: Compact Circular Realistic Basket Icons */}
-            <ScrollReveal as="section" className="space-y-4 sm:space-y-5">
+            <ScrollReveal as="section" ready={entranceReady} className="space-y-4 sm:space-y-5">
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
                 Shop By Category
               </h2>
@@ -330,8 +345,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             {/* Vegetables Section */}
             <ScrollReveal
               as="section"
+              ready={entranceReady}
               id="vegetables-section"
-              className="space-y-5 scroll-mt-24 pt-2 border-t border-gray-100"
+              className="space-y-5 scroll-mt-24 pt-2 border-t border-[#E5E7EB]"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
@@ -353,8 +369,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             {/* Fruits Section */}
             <ScrollReveal
               as="section"
+              ready={entranceReady}
               id="fruits-section"
-              className="space-y-5 scroll-mt-24 pt-2 border-t border-gray-100"
+              className="space-y-5 scroll-mt-24 pt-2 border-t border-[#E5E7EB]"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
@@ -376,8 +393,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             {/* Page 1: 100% Freshness & Quality Guarantee Flat Banner */}
             <ScrollReveal
               as="section"
+              ready={entranceReady}
               aria-label="Freshness and Quality Guarantee"
-              className="border-y border-[#CBE6D6] bg-[#F4FBF7] px-4 sm:px-6 py-5 sm:py-6"
+              className="rounded-2xl border border-[#CBE6D6] bg-[#F0FDF4] px-4 sm:px-6 py-5 sm:py-6"
             >
               <div className="flex items-start gap-3.5">
                 <span className="mt-0.5 text-[#0D6E3E] shrink-0" aria-hidden="true">

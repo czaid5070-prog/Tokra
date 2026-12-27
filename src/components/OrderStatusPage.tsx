@@ -148,7 +148,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
   };
 
   return (
-    <div className="max-w-xl mx-auto bg-white py-5 px-4 sm:px-6 pb-28 space-y-5">
+    <div className="max-w-xl mx-auto bg-white rounded-2xl border border-[#E5E7EB] py-5 px-4 sm:px-6 pb-10 space-y-5">
       <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
         <button
           type="button"
@@ -200,9 +200,9 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
                   {formatDisplayOrderNumber(order.orderNumber)}
                 </h1>
                 {order.isUrgent && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-[#C62828] px-2 py-0.5 text-[11px] font-bold">
-                    <Zap className="w-3 h-3" />
-                    <span>Urgent</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF7ED] border border-[#F97316]/30 text-[#EA580C] px-2.5 py-0.5 text-[11px] font-bold">
+                    <Zap className="w-3 h-3 text-[#F97316]" />
+                    <span>Urgent Express</span>
                   </span>
                 )}
               </div>

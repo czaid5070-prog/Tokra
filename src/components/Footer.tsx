@@ -33,11 +33,12 @@ export const Footer: React.FC<FooterProps> = ({ settings, hasFloatingCart = fals
 
   return (
     <footer
-      className={`mt-14 w-full bg-[#061C2E] text-white no-print ${
-        hasFloatingCart ? 'pb-[84px]' : ''
+      data-testid="tokra-footer"
+      className={`mt-6 w-full bg-[#062C1E] text-white no-print ${
+        hasFloatingCart ? 'pb-[92px]' : ''
       }`}
     >
-      <ScrollReveal className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-12 pb-10 text-center space-y-5">
+      <ScrollReveal className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-11 pb-9 text-center space-y-5">
         <div className="flex flex-col items-center">
           <img
             src="/tokra-icon.png"
