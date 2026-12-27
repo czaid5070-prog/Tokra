@@ -1,4 +1,4 @@
-/* v8 - Tokra 100% Flat "Zero-Dabba" Pure-White Hairline Design System */
+/* v9 - Tokra 100% Flat "Zero-Dabba" Pure-White Hairline Design System + Micro-Animations */
 @import "tailwindcss";
 
 @layer base {
@@ -14,6 +14,8 @@
     --tokra-bg: #FFFFFF;
     --tokra-ink: #111827;
     --tokra-muted: #6B7280;
+    --tokra-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --tokra-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
   *,
@@ -55,6 +57,19 @@
   select,
   textarea {
     touch-action: manipulation;
+  }
+
+  /* Global tactile tap & smooth hover transition for interactive buttons & pills */
+  button:not(:disabled),
+  a[href] {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 160ms;
+    transition-timing-function: ease;
+  }
+
+  button:not(:disabled):not([role='switch']):not([data-no-press='true']):active {
+    transform: scale(0.97);
+    transition-duration: 120ms;
   }
 }
 
@@ -106,7 +121,7 @@
   font-size: 0.9375rem;
   color: #111827;
   outline: none;
-  transition: border-color 150ms ease;
+  transition: border-color 160ms ease;
 }
 
 .flat-input::placeholder {
@@ -117,11 +132,24 @@
   border-bottom-color: #0D6E3E;
 }
 
-/* Smooth slide-up bottom sheet animation */
-@keyframes tokraSheetUp {
+/* ============================================================================
+   PHASE 1: BUYER WELCOME / WELCOME BACK INTRO SPLASH
+   ============================================================================ */
+@keyframes tokraSplashLogoIn {
   from {
     opacity: 0;
-    transform: translateY(24px);
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tokraSplashTextUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -129,8 +157,406 @@
   }
 }
 
-.animate-sheet-up {
-  animation: tokraSheetUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+@keyframes tokraSplashProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes tokraSplashExit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+.tokra-splash-enter {
+  opacity: 1;
+}
+
+.tokra-splash-logo {
+  animation: tokraSplashLogoIn 300ms var(--tokra-ease-out) both;
+}
+
+.tokra-splash-headline {
+  animation: tokraSplashTextUp 320ms var(--tokra-ease-out) 80ms both;
+}
+
+.tokra-splash-subline {
+  animation: tokraSplashTextUp 300ms var(--tokra-ease-out) 200ms both;
+}
+
+.tokra-splash-progress {
+  animation: tokraSplashProgress 980ms var(--tokra-ease-out) 80ms both;
+}
+
+.tokra-splash-exit {
+  animation: tokraSplashExit 320ms var(--tokra-ease-out) forwards;
+}
+
+/* ============================================================================
+   PHASE 2: WHOLE-APP MICRO-ANIMATIONS (PURE CSS, COMPOSITOR-ONLY)
+   ============================================================================ */
+
+/* Backdrop & Sheet / Modal / Drawer Transitions */
+@keyframes tokraBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tokraBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tokraSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tokraSheetDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes tokraDrawerLeftIn {
+  from {
+    opacity: 0.6;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tokraDrawerLeftOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0.6;
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes tokraDrawerRightIn {
+  from {
+    opacity: 0.6;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.tokra-backdrop-in {
+  animation: tokraBackdropIn 180ms ease-out both;
+}
+
+.tokra-backdrop-out {
+  animation: tokraBackdropOut 180ms ease-in forwards;
+}
+
+.animate-sheet-up,
+.tokra-sheet-in {
+  animation: tokraSheetUp 240ms var(--tokra-ease-out) both;
+}
+
+.tokra-sheet-out {
+  animation: tokraSheetDown 180ms ease-in forwards;
+}
+
+.tokra-drawer-in-left {
+  animation: tokraDrawerLeftIn 240ms var(--tokra-ease-out) both;
+}
+
+.tokra-drawer-out-left {
+  animation: tokraDrawerLeftOut 190ms ease-in forwards;
+}
+
+.tokra-drawer-in-right {
+  animation: tokraDrawerRightIn 240ms var(--tokra-ease-out) both;
+}
+
+/* Tab Content & View Fade-Up Transition */
+@keyframes tokraTabFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tokra-tab-panel {
+  animation: tokraTabFadeIn 180ms var(--tokra-ease-out) both;
+}
+
+/* KPI Value Gentle Fade-Up */
+.tokra-kpi-in {
+  animation: tokraTabFadeIn 220ms var(--tokra-ease-out) both;
+}
+
+/* Ultra-Light Flat Shimmer Placeholder */
+@keyframes tokraShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.tokra-shimmer {
+  background: linear-gradient(90deg, #F3F4F6 25%, #FAFAFA 50%, #F3F4F6 75%);
+  background-size: 200% 100%;
+  animation: tokraShimmer 1.4s ease-in-out infinite;
+}
+
+/* Flat Toast Notification Entry */
+@keyframes tokraToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tokra-toast-in {
+  animation: tokraToastIn 200ms var(--tokra-ease-out) both;
+}
+
+/* Header Refresh Icon 360° Spin */
+@keyframes tokraSpinOnce {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tokra-spin-once {
+  animation: tokraSpinOnce 520ms var(--tokra-ease-out);
+}
+
+/* Storefront: Cart Counter Tactile Pop */
+@keyframes tokraCartPop {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.1);
+  }
+  72% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tokra-cart-pop {
+  animation: tokraCartPop 240ms var(--tokra-ease-out);
+}
+
+/* Storefront: Product Card Staggered Entrance (capped delay via --stagger-delay) */
+@keyframes tokraStaggerIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tokra-stagger-item {
+  animation: tokraStaggerIn 200ms var(--tokra-ease-out) both;
+  animation-delay: var(--stagger-delay, 0ms);
+}
+
+/* Storefront: Order Confirmed Checkmark Pop & Draw */
+@keyframes tokraCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tokra-check-pop {
+  animation: tokraCheckPop 380ms var(--tokra-spring) both;
+}
+
+/* Storefront: Track Order Active Step Breathing Dot */
+@keyframes tokraStepBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.32);
+    opacity: 0.65;
+  }
+}
+
+.tokra-step-breathe {
+  animation: tokraStepBreathe 1.9s ease-in-out infinite;
+}
+
+.tokra-step-done-pop {
+  animation: tokraCheckPop 260ms var(--tokra-spring) both;
+}
+
+/* Admin: Sales & Profit 7-Day Bar Grow Upward */
+@keyframes tokraBarGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.tokra-bar-grow {
+  transform-origin: bottom;
+  animation: tokraBarGrow 350ms ease-out both;
+  animation-delay: var(--bar-delay, 0ms);
+}
+
+/* Admin: Spring Toggle Thumb Slide */
+.tokra-toggle-thumb {
+  transition: transform 180ms var(--tokra-spring);
+}
+
+/* Admin Site Health & Rider Live Telemetry Dot Pulse */
+@keyframes tokraLiveRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.tokra-live-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #0D6E3E;
+  flex-shrink: 0;
+}
+
+.tokra-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: #0D6E3E;
+  animation: tokraLiveRing 2.2s ease-out infinite;
+}
+
+.tokra-alert-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #C62828;
+  flex-shrink: 0;
+}
+
+.tokra-alert-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: #C62828;
+  animation: tokraLiveRing 1.4s ease-out infinite;
+}
+
+/* Admin & Rider: New Row Highlight Fade + Smooth Row Collapse Exit */
+@keyframes tokraRowHighlight {
+  0% {
+    background-color: #E8F5EE;
+  }
+  100% {
+    background-color: #FFFFFF;
+  }
+}
+
+.tokra-row-highlight {
+  animation: tokraRowHighlight 900ms ease-out both;
+}
+
+@keyframes tokraRowExit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scaleY(0.95);
+  }
+}
+
+.tokra-row-exit {
+  transform-origin: top;
+  animation: tokraRowExit 200ms ease-in forwards;
+  pointer-events: none;
 }
 
 .tabular-nums {
@@ -168,6 +594,33 @@
 .leaflet-container {
   font-family: var(--font-body);
   z-index: 10;
+}
+
+/* ============================================================================
+   ACCESSIBILITY: RESPECT PREFERS-REDUCED-MOTION
+   ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .tokra-live-dot::after,
+  .tokra-alert-dot::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  button:not(:disabled):active {
+    transform: none !important;
+  }
 }
 
 @media print {

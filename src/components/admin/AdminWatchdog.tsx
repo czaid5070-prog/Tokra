@@ -71,12 +71,12 @@ const FlatToggle: React.FC<{
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 disabled:opacity-50 ${
         checked ? 'bg-[#0D6E3E]' : 'bg-gray-200'
       }`}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+        className={`inline-block h-4 w-4 rounded-full bg-white tokra-toggle-thumb ${
           checked ? 'translate-x-6' : 'translate-x-1'
         }`}
       />
@@ -543,7 +543,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
       {statusNotice && (
         <div
           role="status"
-          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E] tokra-toast-in"
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -626,7 +626,8 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                     </p>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5EE] px-2.5 py-0.5 font-bold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
-                    UP · {storage?.d1PingMs ?? 0} ms
+                    <span className="tokra-live-dot" aria-hidden="true" />
+                    <span>UP · {storage?.d1PingMs ?? 0} ms</span>
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between gap-3">
@@ -676,7 +677,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                               {m.friendlyName}
                             </span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase shrink-0 whitespace-nowrap ${
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase shrink-0 whitespace-nowrap ${
                                 m.statusLabel === 'UP'
                                   ? 'bg-[#E8F5EE] text-[#0D6E3E]'
                                   : m.statusLabel === 'DOWN'
@@ -684,7 +685,13 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                                   : 'bg-amber-50 text-amber-800'
                               }`}
                             >
-                              {m.statusLabel}
+                              {m.statusLabel === 'UP' && (
+                                <span className="tokra-live-dot" aria-hidden="true" />
+                              )}
+                              {m.statusLabel === 'DOWN' && (
+                                <span className="tokra-alert-dot" aria-hidden="true" />
+                              )}
+                              <span>{m.statusLabel}</span>
                             </span>
                           </div>
                           <p className="text-xs text-gray-500 truncate">{m.displayUrl || m.url}</p>

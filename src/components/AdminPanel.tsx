@@ -15,6 +15,7 @@ import {
   unlockOrderAlertAudio,
 } from '../utils/notifications';
 import { getTurnstileSiteKey, TurnstileWidget } from './TurnstileWidget';
+import { FlatPanelSkeleton } from './ui/FlatSkeleton';
 
 const AdminOrders = lazy(() =>
   import('./admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
@@ -83,11 +84,7 @@ function isWithinActiveDeliveryWindow(order: Order, yesterdayKey: string): boole
   return effDelivery >= yesterdayKey || order.dateKey >= yesterdayKey;
 }
 
-const TabLoadingFallback: React.FC = () => (
-  <div className="w-full py-12 text-center text-sm text-slate-400">
-    Loading section...
-  </div>
-);
+const TabLoadingFallback: React.FC = () => <FlatPanelSkeleton withKpis rows={4} />;
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   activeTab,
@@ -343,7 +340,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {panelError && (
         <div
           role="alert"
-          className="mb-3 rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#C62828]"
+          className="mb-3 rounded-lg bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#C62828] tokra-toast-in"
         >
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -360,7 +357,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      <Suspense fallback={<TabLoadingFallback />}>
+      <div key={activeTab} className="tokra-tab-panel">
+        <Suspense fallback={<TabLoadingFallback />}>
         {activeTab === 'orders' && (
           <AdminOrders
             orders={orders}
@@ -431,17 +429,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }}
           />
         )}
-      </Suspense>
+        </Suspense>
+      </div>
 
       {/* Initial Admin Recovery Codes Modal (shown after first-time setup so codes are never discarded) */}
       {initialAdminRecoveryCodes && initialAdminRecoveryCodes.length > 0 && (
         <div
-          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4 tokra-backdrop-in"
           role="dialog"
           aria-modal="true"
           aria-label="Save Admin Recovery Codes"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-5 h-5" />
@@ -488,12 +487,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* Graceful 401 Re-Login Modal (preserves unsaved form data without unmounting AdminPanel) */}
       {adminReloginRequired && (
         <div
-          className="fixed inset-0 z-[80] bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/55 flex items-center justify-center p-4 tokra-backdrop-in"
           role="dialog"
           aria-modal="true"
           aria-label="Session Expired — Re-authenticate"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />

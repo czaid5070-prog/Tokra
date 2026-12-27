@@ -454,7 +454,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 24) */}
-      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
         <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
           <p className="kpi-label">Active Riders</p>
           <p className="mt-1 kpi-value text-gray-900">{activeRidersCount} Online</p>
@@ -482,7 +482,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
         >
           <span>{errorMsg}</span>
           <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
@@ -493,7 +493,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       {successMsg && (
         <div
           role="status"
-          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+          className="tokra-toast-in mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -548,7 +548,10 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
           No riders match this filter.
         </div>
       ) : (
-        <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+        <div
+          key={filterTab}
+          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+        >
           {filteredRiders.map((r) => {
             const isBusy = busyUid === r.uid;
             const unsettled = unsettledByRider[r.uid];

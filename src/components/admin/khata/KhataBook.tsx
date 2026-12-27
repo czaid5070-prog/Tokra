@@ -29,6 +29,7 @@ import { KhataPartiesTab } from './KhataPartiesTab';
 import { KhataDailyActivityTab } from './KhataDailyActivityTab';
 import { KhataStaffBookTab } from './KhataStaffBookTab';
 import { KhataTijoriFridayTab } from './KhataTijoriFridayTab';
+import { FlatPanelSkeleton } from '../../ui/FlatSkeleton';
 
 export type KhataSubTab = 'parties' | 'daily' | 'team' | 'tijori';
 
@@ -200,11 +201,9 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
 
       {/* Active Sub-Tab Body */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-slate-400">
-          Loading Tokra Khata Book...
-        </div>
+        <FlatPanelSkeleton withKpis rows={4} />
       ) : (
-        <>
+        <div key={activeTab} className="tokra-tab-panel">
           {activeTab === 'parties' && (
             <KhataPartiesTab
               credits={credits}
@@ -240,7 +239,7 @@ export const KhataBook: React.FC<KhataBookProps> = ({ initialSubTab = 'parties' 
               onRefresh={() => loadAll(false)}
             />
           )}
-        </>
+        </div>
       )}
     </div>
   );

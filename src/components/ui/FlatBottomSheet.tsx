@@ -1,5 +1,5 @@
 // Shared 100% Flat White Slide-Up Bottom Sheet matching Pages 8, 10, 11, 13, 14, 17-21, 25, 26
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 export interface FlatBottomSheetProps {
@@ -47,6 +47,17 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
   const resolvedPrimaryLabel = hideFooter ? undefined : (primaryLabel ?? submitLabel);
   const resolvedVariant = primaryVariant ?? submitTone ?? 'green';
   const resolvedHint = footerHint ?? helperNote;
+  const [rendered, setRendered] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      return;
+    }
+    if (!rendered) return;
+    const t = window.setTimeout(() => setRendered(false), 185);
+    return () => window.clearTimeout(t);
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) return;
@@ -57,7 +68,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, isBusy, onClose]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   const ctaClass =
     resolvedVariant === 'crimson'
@@ -74,7 +85,11 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
   };
 
   const content = (
-    <div className="flex flex-col max-h-[90vh] w-full max-w-lg mx-auto bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden animate-sheet-up">
+    <div
+      className={`flex flex-col max-h-[90vh] w-full max-w-lg mx-auto bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden border border-[#E5E7EB] ${
+        open ? 'tokra-sheet-in' : 'tokra-sheet-out'
+      }`}
+    >
       {/* Top Drag Handle */}
       <div className="pt-2.5 pb-1 flex justify-center shrink-0">
         <span className="w-10 h-1 rounded-full bg-gray-200" aria-hidden="true" />
@@ -146,7 +161,9 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4"
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 ${
+        open ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}

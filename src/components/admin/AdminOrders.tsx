@@ -31,6 +31,7 @@ import {
   splitHouseAndLandmark,
 } from '../../utils/calculations';
 import { getOrderStatusLabel } from '../../utils/labels';
+import { FlatListSkeleton } from '../ui/FlatSkeleton';
 
 interface AdminOrdersProps {
   orders: Order[];
@@ -84,6 +85,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [activeTab, setActiveTab] = useState<OrderQuickTab>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [exitingOrderId, setExitingOrderId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -228,12 +230,15 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     setActionError(null);
     try {
       await adminResolveOrderCancelRequest(order.id, action);
+      setExitingOrderId(order.id);
+      await new Promise((resolve) => window.setTimeout(resolve, 180));
       await onRefresh();
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Failed to resolve cancellation request.'
       );
     } finally {
+      setExitingOrderId(null);
       setBusyId(null);
     }
   };
@@ -285,7 +290,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         : 'Morning (9–1 PM)';
 
     return (
-      <article key={order.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
+      <article
+        key={order.id}
+        className={`py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB] ${
+          exitingOrderId === order.id ? 'tokra-row-exit' : ''
+        }`}
+      >
         {/* Top Row: Order # + Status + Total */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -696,7 +706,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       {actionError && (
         <div
           role="alert"
-          className="border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
         >
           <span>{actionError}</span>
           <button
@@ -743,10 +753,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           )}
 
           {archiveLoading ? (
-            <div className="space-y-3 animate-pulse py-4">
-              <div className="h-20 bg-gray-100 rounded" />
-              <div className="h-20 bg-gray-100 rounded" />
-            </div>
+            <FlatListSkeleton rows={3} />
           ) : filteredArchivedOrders.length === 0 ? (
             <div className="py-10 text-center text-sm text-gray-500">
               No archived orders found for {dateFilter}.
@@ -760,12 +767,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           )}
         </section>
       ) : loading ? (
-        <div className="space-y-3 animate-pulse py-4">
-          <div className="h-20 bg-gray-100 rounded" />
-          <div className="h-20 bg-gray-100 rounded" />
-        </div>
+        <FlatListSkeleton rows={4} />
       ) : (
-        <div className="space-y-7">
+        <div key={activeTab} className="tokra-tab-panel space-y-7">
           {upcomingDeliveryOrders.length > 0 && (
             <section aria-label="Upcoming Scheduled Deliveries">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">

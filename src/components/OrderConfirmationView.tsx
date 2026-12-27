@@ -62,11 +62,11 @@ export const OrderConfirmationView: React.FC<OrderConfirmationViewProps> = ({
   return (
     <div
       data-testid="order-confirmation-view"
-      className="max-w-lg mx-auto bg-white pt-6 pb-20 px-4 sm:px-6 space-y-5"
+      className="max-w-lg mx-auto bg-white pt-6 pb-20 px-4 sm:px-6 space-y-5 tokra-tab-panel"
     >
       {/* Top confirmation header */}
       <div className="text-center space-y-2.5 pb-6 border-b border-[#E5E7EB]">
-        <div className="w-12 h-12 rounded-full border-2 border-[#0D6E3E] text-[#0D6E3E] flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-full border-2 border-[#0D6E3E] bg-[#E8F5EE]/50 text-[#0D6E3E] flex items-center justify-center mx-auto tokra-check-pop">
           <Check className="w-6 h-6 stroke-[2.5]" />
         </div>
         <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight">Order Confirmed</h1>

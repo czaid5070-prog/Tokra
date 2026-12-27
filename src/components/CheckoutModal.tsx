@@ -1450,10 +1450,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     )}
 
+                    {liveSettings.maintenanceMode && (
+                      <div
+                        role="alert"
+                        className="tokra-toast-in rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900"
+                      >
+                        {liveSettings.maintenanceMessage ||
+                          'Tokra is temporarily paused for maintenance. New orders will resume shortly.'}
+                      </div>
+                    )}
+
                     {errorMsg && (
                       <div
                         role="alert"
-                        className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700"
+                        className="tokra-toast-in rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700"
                       >
                         {errorMsg}
                       </div>
@@ -1461,10 +1471,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                     <button
                       type="submit"
-                      disabled={submitting || belowMinimumOrder || (!shipDifferent && hasMapPin && !geofenceStatus.inside)}
-                      className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition disabled:opacity-60 shadow-md"
+                      disabled={
+                        submitting ||
+                        Boolean(liveSettings.maintenanceMode) ||
+                        belowMinimumOrder ||
+                        (!shipDifferent && hasMapPin && !geofenceStatus.inside)
+                      }
+                      className="w-full min-h-[48px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-sm sm:text-base font-bold transition disabled:opacity-60"
                     >
-                      {submitting ? 'Placing Order...' : `Place Order · ${formatRs(summary.total)}`}
+                      {liveSettings.maintenanceMode
+                        ? 'Orders Temporarily Paused'
+                        : submitting
+                        ? 'Placing Order...'
+                        : `Place Order · ${formatRs(summary.total)}`}
                     </button>
 
                     {whatsappHelpUrl && (
@@ -1495,7 +1514,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           rel="noopener noreferrer"
           aria-label="Help on WhatsApp"
           title="Help on WhatsApp"
-          className="hidden lg:flex fixed bottom-6 right-6 z-[60] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-xl items-center justify-center transition-transform active:scale-95"
+          className="hidden lg:flex fixed bottom-6 right-6 z-[60] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white items-center justify-center transition-transform active:scale-95"
         >
           <MessageCircle className="w-7 h-7 fill-current" />
         </a>

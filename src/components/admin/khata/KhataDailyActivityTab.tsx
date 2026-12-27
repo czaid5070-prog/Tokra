@@ -38,6 +38,7 @@ import {
   updateExpense,
 } from '../../../lib/apiService';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
+import { FlatListSkeleton } from '../../ui/FlatSkeleton';
 
 interface KhataDailyActivityTabProps {
   refreshSignal: number;
@@ -74,6 +75,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [deletingSaleId, setDeletingSaleId] = useState<string | null>(null);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [toastError, setToastError] = useState('');
+  const [highlightTopRow, setHighlightTopRow] = useState(false);
 
   // Modal state: Add Expense (Page 11), Add Offline Sale (Page 10), OR Record Refund / Return
   const [activeModal, setActiveModal] = useState<'expense' | 'sale' | 'refund' | null>(null);
@@ -276,6 +278,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       }
       setEditingExpenseId(null);
       setActiveModal(null);
+      setHighlightTopRow(true);
+      window.setTimeout(() => setHighlightTopRow(false), 1200);
       await onMutated();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save entry.');
@@ -289,7 +293,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   return (
     <div className="bg-white">
       {toastError && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="tokra-toast-in mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
           <span>{toastError}</span>
           <button
             type="button"
@@ -374,7 +378,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       </div>
 
       {/* Page 9: 3-Column KPI Strip (MONEY IN | MONEY OUT | DAY NET) */}
-      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
         <div className="pr-2 sm:pr-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Money In</p>
           <p className="mt-1 kpi-value text-[#0D6E3E]">+{formatRs(cashIn)}</p>
@@ -412,7 +416,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         </div>
 
         {loading ? (
-          <div className="py-10 text-center text-sm text-gray-400">Loading activity...</div>
+          <FlatListSkeleton rows={4} />
         ) : entries.length === 0 ? (
           <div className="py-10 text-center">
             <p className="text-sm font-semibold text-gray-700">
@@ -424,7 +428,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-[#E5E7EB]">
-            {entries.map((entry) => {
+            {entries.map((entry, idx) => {
               const isIn = entry.direction === 'in';
               const entryTitle = entry.partyName
                 ? `${cashbookCategoryLabel(entry.category)} · ${entry.partyName}`
@@ -433,7 +437,9 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               return (
                 <div
                   key={entry.id}
-                  className="flex items-start justify-between gap-3 py-3.5"
+                  className={`flex items-start justify-between gap-3 py-3.5 ${
+                    highlightTopRow && idx === 0 ? 'tokra-row-highlight' : ''
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-[#111827] truncate">{entryTitle}</p>

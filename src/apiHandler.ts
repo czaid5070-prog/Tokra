@@ -1974,7 +1974,7 @@ const orderIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 10);
 const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
 const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
 const authLoginIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 30);
-const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
+const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 5);
 const changePasswordLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
 const orderTrackIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 12);
@@ -7789,14 +7789,13 @@ export async function handleApiRequest(
             .bind(adminUsername, adminUsername, passwordHash, nextVersion)
             .run();
         }
-        if (user.jti) {
-          const safeExp = Math.min(Number(user.exp) || Date.now() + 3600_000, Date.now() + 86400_000);
-          await env.DB.prepare(
-            "INSERT OR REPLACE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)"
-          )
-            .bind(user.jti, safeExp)
-            .run()
-            .catch(() => {});
+        const authHeaderVal = request.headers.get('Authorization') || '';
+        if (authHeaderVal.startsWith('Bearer ')) {
+          const rawOldToken = authHeaderVal.slice(7).trim();
+          if (rawOldToken) {
+            const safeExp = Math.min(Number(user.exp) || Date.now() + 3600_000, Date.now() + 86400_000);
+            await revokeAuthToken(env.DB, rawOldToken, safeExp);
+          }
         }
 
         const freshToken = await signAuthToken(

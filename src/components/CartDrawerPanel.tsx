@@ -23,7 +23,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
 }) => {
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex justify-end"
+      className="fixed inset-0 z-50 bg-black/45 flex justify-end tokra-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -32,7 +32,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Shopping Cart"
-        className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
+        className="w-full max-w-md h-full bg-white border-s border-[#E5E7EB] flex flex-col tokra-drawer-in-right"
       >
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -69,7 +69,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-6 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-semibold transition shadow-sm"
+                className="min-h-[44px] px-6 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-sm font-semibold transition"
               >
                 Continue Shopping
               </button>
@@ -151,7 +151,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
         </div>
 
         {items.length > 0 && (
-          <div className="border-t border-stone-200 bg-[#FAF9F6] p-5 space-y-3.5 shrink-0">
+          <div className="border-t border-[#E5E7EB] bg-white p-5 space-y-3.5 shrink-0">
             <div className="flex items-center justify-between text-base">
               <span className="font-semibold text-[#5C665F]">Subtotal</span>
               <span className="text-lg font-extrabold text-[#1A201C] tabular-nums">
@@ -162,7 +162,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
             <button
               type="button"
               onClick={onProceedToCheckout}
-              className="w-full min-h-[50px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm sm:text-base font-bold transition shadow-md flex items-center justify-center gap-2"
+              className="w-full min-h-[50px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-sm sm:text-base font-bold transition flex items-center justify-center gap-2"
             >
               <span>Proceed to Checkout</span>
               <ArrowRight className="w-4 h-4" />

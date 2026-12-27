@@ -1,5 +1,5 @@
 // v1 - Flat, modern borderless ProductCard (Blinkit / Krave Mart grocery aesthetic)
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, Sprout } from 'lucide-react';
 import type { Product } from '../types';
 import { formatQtyLabel, formatRs } from '../utils/calculations';
@@ -8,6 +8,7 @@ interface ProductCardProps {
   product: Product;
   cartQty: number;
   onUpdateCart: (product: Product, qty: number) => void;
+  staggerIndex?: number;
 }
 
 const KG_PRESETS = [
@@ -28,6 +29,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   cartQty,
   onUpdateCart,
+  staggerIndex = 0,
 }) => {
   const isKg = product.unit === 'kg';
   const defaultQty = isKg ? 0.5 : 1;
@@ -36,6 +38,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [customInput, setCustomInput] = useState('');
   const [customUnit, setCustomUnit] = useState<'g' | 'kg'>('g');
   const [customError, setCustomError] = useState('');
+  const [justUpdated, setJustUpdated] = useState(false);
+  const flashTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const triggerCartUpdate = (qty: number) => {
+    onUpdateCart(product, qty);
+    if (qty > 0) {
+      setJustUpdated(true);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = window.setTimeout(() => setJustUpdated(false), 480);
+    }
+  };
 
   const activeQty = cartQty > 0 ? cartQty : selectedQty;
   const presets = isKg ? KG_PRESETS : UNIT_PRESETS;
@@ -70,14 +89,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     }
     const normalized = Number(qtyVal.toFixed(3));
     setSelectedQty(normalized);
-    onUpdateCart(product, normalized);
+    triggerCartUpdate(normalized);
     setCustomOpen(false);
     setCustomError('');
   };
 
+  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 6) * 26;
+
   return (
     <article
-      className="bg-white flex flex-col justify-between min-w-0 overflow-hidden group"
+      className="bg-white flex flex-col justify-between min-w-0 overflow-hidden group tokra-stagger-item"
+      style={{ '--stagger-delay': `${staggerDelayMs}ms` } as React.CSSProperties}
       data-testid={`product-card-${product.id}`}
     >
       {/* Top: Clean borderless image & crisp typography */}
@@ -150,7 +172,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                       setSelectedQty(preset.qty);
                       setCustomOpen(false);
                       setCustomError('');
-                      if (cartQty > 0) onUpdateCart(product, preset.qty);
+                      if (cartQty > 0) triggerCartUpdate(preset.qty);
                     }}
                     className={`min-w-0 h-7 px-0.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center ${
                       isSelected
@@ -245,25 +267,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
             {/* Row 3: Full-width Emerald Add to Cart CTA or Stepper */}
             {cartQty > 0 ? (
-              <div className="flex items-center justify-between gap-1 bg-emerald-50/90 rounded-xl px-1 py-1 min-w-0">
+              <div
+                className={`flex items-center justify-between gap-1 rounded-xl px-1 py-1 min-w-0 transition-colors duration-200 ${
+                  justUpdated
+                    ? 'bg-[#d4f0e1] ring-1 ring-[#0D6E3E]/40'
+                    : 'bg-[#E8F5EE]'
+                }`}
+              >
                 <button
                   type="button"
                   aria-label={`Decrease ${product.nameEn}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
                     const next = Number((cartQty - step).toFixed(3));
-                    onUpdateCart(product, next > 0 ? next : 0);
+                    triggerCartUpdate(next > 0 ? next : 0);
                   }}
-                  className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[#1B7F4B] hover:bg-emerald-100 shrink-0 shadow-2xs"
+                  className="w-8 h-8 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[#0D6E3E] hover:bg-emerald-50 shrink-0"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
 
                 <div className="text-center min-w-0 px-0.5">
-                  <div className="text-[11px] font-bold text-[#1B7F4B] tabular-nums truncate leading-tight">
-                    {formatQtyLabel(cartQty, product.unit)}
+                  <div className="text-[11px] font-bold text-[#0D6E3E] tabular-nums truncate leading-tight inline-flex items-center justify-center gap-0.5">
+                    {justUpdated && (
+                      <Check className="w-3 h-3 shrink-0 tokra-check-pop" aria-hidden="true" />
+                    )}
+                    <span>{formatQtyLabel(cartQty, product.unit)}</span>
                   </div>
-                  <div className="text-[10px] font-semibold text-emerald-900 tabular-nums truncate leading-tight">
+                  <div className="text-[10px] font-semibold text-emerald-950 tabular-nums truncate leading-tight">
                     {formatRs(Math.round(cartQty * product.pricePerUnit))}
                   </div>
                 </div>
@@ -273,9 +304,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   aria-label={`Increase ${product.nameEn}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
-                    onUpdateCart(product, Number((cartQty + step).toFixed(3)));
+                    triggerCartUpdate(Number((cartQty + step).toFixed(3)));
                   }}
-                  className="w-8 h-8 rounded-lg bg-[#1B7F4B] flex items-center justify-center text-white hover:bg-[#15663C] shrink-0"
+                  className="w-8 h-8 rounded-lg bg-[#0D6E3E] flex items-center justify-center text-white hover:bg-[#0A5A32] shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -283,8 +314,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => onUpdateCart(product, activeQty)}
-                className="w-full min-h-[38px] rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] active:scale-[0.98] text-white text-xs sm:text-[13px] font-semibold transition flex items-center justify-center px-2"
+                onClick={() => triggerCartUpdate(activeQty)}
+                className="w-full min-h-[38px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-[13px] font-semibold flex items-center justify-center px-2"
               >
                 <span className="truncate">Add to cart</span>
               </button>

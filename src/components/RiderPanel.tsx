@@ -37,6 +37,7 @@ import {
   triggerOrderBrowserNotification,
   unlockOrderAlertAudio,
 } from '../utils/notifications';
+import { FlatListSkeleton } from './ui/FlatSkeleton';
 
 interface RiderPanelProps {
   refreshNonce?: number;
@@ -66,6 +67,8 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [justPaidId, setJustPaidId] = useState<string | null>(null);
   const [unsettledCashTotal, setUnsettledCashTotal] = useState(0);
   const [settledHandoversCount, setSettledHandoversCount] = useState(0);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -243,6 +246,8 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
     setErrorMsg(null);
     try {
       await riderMarkPaymentReceived(order.id);
+      setJustPaidId(order.id);
+      window.setTimeout(() => setJustPaidId((cur) => (cur === order.id ? null : cur)), 700);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -277,20 +282,24 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       const res = await riderCompleteDelivery(order.id, resolvedMethod, undefined, txnId);
       setMoreOptionsOrderId(null);
       setVerifiedTxnId('');
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === order.id
-            ? {
-                ...o,
-                status: 'delivered',
-                failedReason: '',
-                paymentStatus: resolvedMethod === 'udhaar' ? 'credit' : 'paid',
-                paymentCollectedMethod: resolvedMethod,
-                transactionId: res.transactionId || txnId?.trim() || o.transactionId,
-              }
-            : o
-        )
-      );
+      setCompletingId(order.id);
+      window.setTimeout(() => {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? {
+                  ...o,
+                  status: 'delivered',
+                  failedReason: '',
+                  paymentStatus: resolvedMethod === 'udhaar' ? 'credit' : 'paid',
+                  paymentCollectedMethod: resolvedMethod,
+                  transactionId: res.transactionId || txnId?.trim() || o.transactionId,
+                }
+              : o
+          )
+        );
+        setCompletingId((cur) => (cur === order.id ? null : cur));
+      }, 210);
       void loadSettlements();
       showToast(`Order #${order.orderNumber} marked as Delivered.`);
     } catch (err) {
@@ -342,9 +351,9 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           <span>·</span>
           <span>{riderZone}</span>
           <span>·</span>
-          <span className="inline-flex items-center gap-1 font-semibold text-[#0D6E3E]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#0D6E3E]" />
-            GPS Active
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0D6E3E]">
+            <span className="tokra-live-dot" aria-hidden="true" />
+            <span>GPS Active</span>
           </span>
         </p>
       </section>
@@ -354,7 +363,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
         aria-label="Rider Shift Summary"
         className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]"
       >
-        <div className="pr-2 sm:pr-5 py-4 min-w-0">
+        <div className="pr-2 sm:pr-5 py-4 min-w-0 tokra-kpi-in">
           <p className="kpi-label">Cash (COD)</p>
           <p className="mt-1 kpi-value text-gray-900">
             {formatRs(unsettledCashTotal)}
@@ -364,7 +373,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           </p>
         </div>
 
-        <div className="px-2.5 sm:px-5 py-4 min-w-0">
+        <div className="px-2.5 sm:px-5 py-4 min-w-0 tokra-kpi-in">
           <p className="kpi-label">Assigned</p>
           <p className="mt-1 kpi-value text-gray-900">
             {activeDeliveries.length} Active
@@ -372,7 +381,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           <p className="mt-0.5 text-[10px] text-gray-400 truncate">Pending delivery</p>
         </div>
 
-        <div className="pl-2.5 sm:pl-5 py-4 min-w-0">
+        <div className="pl-2.5 sm:pl-5 py-4 min-w-0 tokra-kpi-in">
           <p className="kpi-label">Delivered</p>
           <p className="mt-1 kpi-value text-[#0D6E3E]">
             {completedDeliveries.length}
@@ -385,7 +394,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828] tokra-toast-in"
         >
           <span>{errorMsg}</span>
           <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
@@ -397,7 +406,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       {statusNotice && (
         <div
           role="status"
-          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E] tokra-toast-in"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -422,10 +431,7 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
         </div>
 
         {loading ? (
-          <div className="py-8 space-y-4 animate-pulse">
-            <div className="h-24 bg-gray-100 rounded" />
-            <div className="h-24 bg-gray-100 rounded" />
-          </div>
+          <FlatListSkeleton rows={3} />
         ) : activeDeliveries.length === 0 ? (
           /* Borderless Zero-Dabba Empty State (Page 33) */
           <div className="py-12 text-center space-y-2">
@@ -439,6 +445,8 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
             {activeDeliveries.map((order) => {
               const isBusy = updatingId === order.id;
+              const isCompleting = completingId === order.id;
+              const isJustPaid = justPaidId === order.id;
               const isPaid = order.paymentStatus === 'paid';
               const { houseAddress, landmark } = splitHouseAndLandmark(order.houseNo);
               const mapsUrl =
@@ -451,15 +459,23 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
               const isExpanded = moreOptionsOrderId === order.id;
 
               return (
-                <article key={order.id} className="py-5 space-y-3.5 bg-white lg:border-b lg:border-[#E5E7EB]">
+                <article
+                  key={order.id}
+                  className={`py-5 space-y-3.5 bg-white lg:border-b lg:border-[#E5E7EB] ${
+                    isCompleting ? 'tokra-row-exit' : ''
+                  }`}
+                >
                   {/* Order # + Status Badge + Timestamp */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-sm font-extrabold text-gray-900">
                         #{order.orderNumber}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[10px] font-bold">
-                        {order.status === 'confirmed' ? 'Ready to Deliver' : 'Assigned'}
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[10px] font-bold">
+                        {order.status === 'confirmed' && (
+                          <span className="tokra-live-dot" aria-hidden="true" />
+                        )}
+                        <span>{order.status === 'confirmed' ? 'Ready to Deliver' : 'Assigned'}</span>
                       </span>
                       {order.isUrgent && (
                         <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[10px] font-bold">
@@ -559,25 +575,31 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
                       type="button"
                       disabled={isBusy || isPaid}
                       onClick={() => void handleCashPaidOk(order)}
-                      className={`min-h-[42px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                      className={`min-h-[42px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                         isPaid
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] opacity-80'
+                          ? 'bg-[#d4f0e1] text-[#0D6E3E] border border-[#0D6E3E]/30'
                           : 'bg-[#E8F5EE] hover:bg-[#d6ede0] text-[#0D6E3E]'
-                      } disabled:opacity-60`}
+                      } ${isJustPaid ? 'tokra-cart-pop' : ''} disabled:opacity-75`}
                     >
-                      <Banknote className="w-3.5 h-3.5" />
-                      <span>{isPaid ? '✓ Cash Paid OK' : 'Cash Paid OK'}</span>
+                      {isPaid ? (
+                        <Check className="w-3.5 h-3.5 tokra-check-pop" />
+                      ) : (
+                        <Banknote className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isPaid ? 'Cash Paid OK' : 'Cash Paid OK'}</span>
                     </button>
 
                     {/* Row 2 Right: ✓ Mark Delivered (Solid Deep Forest Green Pill) */}
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isCompleting}
                       onClick={() => void handleMarkDelivered(order)}
-                      className="min-h-[42px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                      className="min-h-[42px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{isBusy ? 'Saving...' : 'Mark Delivered'}</span>
+                      <Check className={`w-3.5 h-3.5 ${isCompleting ? 'tokra-check-pop' : ''}`} />
+                      <span>
+                        {isCompleting ? 'Delivered!' : isBusy ? 'Saving...' : 'Mark Delivered'}
+                      </span>
                     </button>
                   </div>
 

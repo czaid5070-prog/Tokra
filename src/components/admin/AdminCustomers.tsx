@@ -20,6 +20,7 @@ import type { Customer, Order } from '../../types';
 import { formatQtyLabel, formatRs } from '../../utils/calculations';
 import { formatShortDate, getOrderStatusLabel } from '../../utils/labels';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
+import { FlatListSkeleton } from '../ui/FlatSkeleton';
 
 interface AdminCustomersProps {
   refreshNonce?: number;
@@ -181,7 +182,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 28) */}
-      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
         <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
           <p className="kpi-label">Customers</p>
           <p className="mt-1 kpi-value text-gray-900">{kpis.total}</p>
@@ -246,7 +247,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
         >
           <span className="inline-flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -261,7 +262,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       {statusMsg && (
         <div
           role="status"
-          className="mt-3 flex items-center justify-between gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
+          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -275,21 +276,15 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
 
       {/* Flat Borderless Customer Directory Rows */}
       {loading ? (
-        <div className="divide-y divide-[#E5E7EB] animate-pulse">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="py-4 space-y-2">
-              <div className="h-4 bg-gray-100 rounded w-40" />
-              <div className="h-3 bg-gray-100 rounded w-56" />
-            </div>
-          ))}
-        </div>
+        <FlatListSkeleton rows={4} />
       ) : filtered.length === 0 ? (
         <div className="py-12 text-center text-sm text-gray-400">
           No customers match this search or filter.
         </div>
       ) : (
         <div
-          className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          key={filterTab}
+          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
           data-testid="admin-customers-list"
         >
           {filtered.map((c) => {

@@ -5567,8 +5567,8 @@ test('Watchdog Security Events, Zero-Secret Redaction, Auth Guards & Throttled E
     // Clear the Brevo OTP call so we can count emergency alerts cleanly
     externalCalls.length = 0;
 
-    // 4. Trigger Admin Brute-Force Lockout (8 failed attempts -> trips lockout + sends 1 Brevo + 1 Discord emergency alert)
-    for (let i = 0; i < 8; i++) {
+    // 4. Trigger Admin Brute-Force Lockout (5 failed attempts -> trips lockout + sends 1 Brevo + 1 Discord emergency alert)
+    for (let i = 0; i < 5; i++) {
       const badReq = new Request('https://tokra.test/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `198.51.100.${10 + i}` },
@@ -5579,7 +5579,7 @@ test('Watchdog Security Events, Zero-Secret Redaction, Auth Guards & Throttled E
       assert.equal(badRes.status, 401);
     }
 
-    // 9th attempt returns 429; emergency alert MUST NOT re-fire within 30-min throttle window!
+    // 6th attempt returns 429; emergency alert MUST NOT re-fire within 30-min throttle window!
     const lockedRes = await handleApiRequest(
       new Request('https://tokra.test/api/login', {
         method: 'POST',
@@ -5590,7 +5590,7 @@ test('Watchdog Security Events, Zero-Secret Redaction, Auth Guards & Throttled E
     );
     assert.equal(lockedRes.status, 429);
 
-    assert.equal(externalCalls.length, 2, 'Expected 1 Brevo + 1 Discord alert (throttled on 9th attempt)');
+    assert.equal(externalCalls.length, 2, 'Expected 1 Brevo + 1 Discord alert (throttled on 6th attempt)');
     assert.ok(externalCalls.every((c) => c.hasAbortSignal), 'Every external fetch must have AbortSignal.timeout');
     const brevoLockoutCall = externalCalls.find((c) => c.url.includes('brevo.com'))!;
     assert.ok(brevoLockoutCall.body.includes('owner.alerts@tokra.pk'));
@@ -6417,6 +6417,9 @@ test('33-Page Upgrade: Extended Riders, Bank Rider Settlement, Security Controls
   assert.equal(revokeBody.ok, true);
   assert.ok(revokeBody.token && revokeBody.token !== oldToken);
   adminToken = revokeBody.token;
+
+  const revokedCountRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM revoked_tokens').first<{ cnt: number }>();
+  assert.ok(Number(revokedCountRow?.cnt ?? 0) >= 1, 'Expected revoked token hash persisted in revoked_tokens');
 
   const oldTokenCheck = await handleApiRequest(
     new Request('https://tokra.test/api/admin/security-controls', {

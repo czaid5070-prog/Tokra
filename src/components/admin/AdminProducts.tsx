@@ -208,7 +208,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   return (
     <div className="bg-white py-3 space-y-5">
       {actionError && (
-        <div className="flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]">
+        <div className="tokra-toast-in flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]">
           <span>{actionError}</span>
           <button
             type="button"
@@ -294,7 +294,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         <p className="py-10 text-center text-sm text-gray-400">No matching items found.</p>
       ) : (
         <div
-          className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          key={categoryTab}
+          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
           data-testid="admin-items-cards"
         >
           {filtered.map((p) => {

@@ -1,11 +1,13 @@
 # Security Summary
 
-**Reviewed Files**: 31  
-**Issues Resolved**: 16
+**Reviewed Files**: 33  
+**Issues Resolved**: 18
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
+| Admin Session Revoke-All Token Persistence | `src/apiHandler.ts` | 7791 | `POST /api/admin/sessions/revoke-all` wrote to a non-existent `jti` column in `revoked_tokens` (whose schema primary key is `token_hash`), causing the insert to fail silently while relying only on `token_version`. | High | Fixed | Replaced the broken raw SQL insert with `revokeAuthToken(env.DB, rawOldToken, safeExp)`, immediately persisting the SHA-256 hash of the revoked token in `revoked_tokens` alongside incrementing `token_version`. |
+| Login Account Brute-Force Threshold | `src/apiHandler.ts` | 1977 | Per-account login lockout allowed 8 failed attempts before triggering temporary lockout, exceeding the 5-attempt protection policy shown in Site Health & Security. | Medium | Fixed | Tightened `authAccountLimiter` to lock out after 5 failed attempts within 15 minutes and trigger the emergency Brevo/Discord alert immediately on lockout. |
 | Unauthenticated Protected API Status Codes | `src/apiHandler.ts` | 2925, 3730, 3842 | Unauthenticated requests to `/api/admin/*`, `/api/rider/*`, and `/api/customer/*` returned HTTP `403` instead of `401 Unauthorized`, and lacked a `WWW-Authenticate: Bearer` header. | High | Fixed | Split authentication checks cleanly: missing or invalid tokens return HTTP `401 Unauthorized` with `WWW-Authenticate: Bearer realm="Tokra API"`, while authenticated wrong-role tokens return `403 Forbidden`. |
 | Dynamic Table-Name Interpolation in Export/Reset SQL | `src/apiHandler.ts` | 6391 | Admin export and reset handlers interpolated an allowlisted table name string into SQL templates (`SELECT * FROM ${tableName}` and `DELETE FROM ${tableName}`). | Medium | Fixed | Replaced dynamic SQL string interpolation with static `EXPORT_SQL_BY_KEY` and `RESET_SQL_BY_KEY` literal query maps checked with `Object.hasOwn`, achieving zero table-name interpolation across the entire codebase. |
 | Per-IP Login Password-Spraying Throttle | `src/apiHandler.ts` | 1105, 2405 | `/api/login` rate-limited failed attempts per IP+username pair only, allowing a single IP to test passwords across many distinct usernames. | High | Fixed | Added a per-IP failed-login sliding window (`authLoginIpLimiter`, 30 failures per 15 minutes per IP) alongside per-account throttling and strict `uid === 'admin'` validation on admin tokens. |
@@ -106,3 +108,29 @@ Added `sanitizePlainText` to strip ASCII control chars and Unicode bidi override
 
 #### Conclusion
 **Fix Verified** - Verified by automated security test in `src/apiHandler.test.ts`; all public review, checkout, registration, lookup, and search inputs are sanitized and bounded.
+
+---
+
+### 4. Admin Session Revocation (`revoke-all`) & 5-Attempt Brute-Force Lockout
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Session Revocation Persistence & Login Rate Limiting |
+| Impact | High |
+| Affected File | `src/apiHandler.ts:1977, 7791-7798` |
+| Test Scenario | (a) Submitting 5 consecutive invalid passwords for `admintokra` followed by a 6th attempt; (b) Calling `POST /api/admin/sessions/revoke-all` with an active admin Bearer token, verifying the old token is stored in `revoked_tokens` and immediately rejected on subsequent admin API calls. |
+
+#### How It Was Fixed
+Tightened `authAccountLimiter` from 8 to 5 failed attempts per 15 minutes and updated `POST /api/admin/sessions/revoke-all` to persist the revoked token's SHA-256 hash into `revoked_tokens (token_hash, expires_at)` via `revokeAuthToken(...)` in addition to rotating `token_version`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | 5 failed `POST /api/login` attempts for `admintokra` (`src/apiHandler.ts:1977, 3600+`) | 5th attempt hits the 5-attempt threshold and dispatches the emergency Brevo/Discord alert; 6th attempt returns HTTP `429 Too Many Requests`. |
+| 2 | `POST /api/admin/sessions/revoke-all` (`src/apiHandler.ts:7791-7798`) | Increments `admin_credentials.token_version`, calls `revokeAuthToken(env.DB, rawOldToken, safeExp)` to insert the SHA-256 `token_hash` into `revoked_tokens`, and issues a fresh session token. |
+| 3 | Replaying the previous Bearer token against `GET /api/admin/site-health` | Both `isAuthTokenRevoked` (`revoked_tokens` match) and `token_version` mismatch reject the token with HTTP `401 Unauthorized`. |
+
+#### Conclusion
+**Fix Verified** - Verified by automated tests in `src/apiHandler.test.ts` (including direct D1 `SELECT COUNT(*) FROM revoked_tokens` assertion and 5-attempt lockout verification; 74/74 tests passing).
+

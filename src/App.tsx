@@ -6,6 +6,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
 import { OfflineIndicator, PWAInstallBanner } from './components/PWAInstallBanner';
+import { WelcomeSplash } from './components/WelcomeSplash';
+import { FlatPanelSkeleton } from './components/ui/FlatSkeleton';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
 import {
@@ -64,9 +66,8 @@ function parseLocationRoute(): RouteView {
 
 function PanelSkeleton() {
   return (
-    <div className="max-w-3xl mx-auto py-8 px-4 space-y-4 animate-pulse">
-      <div className="h-8 bg-stone-200 rounded-xl w-48" />
-      <div className="h-44 bg-stone-200 rounded-3xl" />
+    <div className="w-full max-w-[1160px] mx-auto py-4">
+      <FlatPanelSkeleton withKpis={false} rows={4} />
     </div>
   );
 }
@@ -83,11 +84,22 @@ function AppContent() {
   const [loadingProducts, setLoadingProducts] = useState<boolean>(() => !hasCachedProducts());
   const [cartOpen, setCartOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [returnToReviewsAfterLogin, setReturnToReviewsAfterLogin] = useState(false);
   const [staffRefreshNonce, setStaffRefreshNonce] = useState(0);
   const [headerSpinning, setHeaderSpinning] = useState(false);
+
+  useEffect(() => {
+    if (menuOpen) {
+      setMenuMounted(true);
+      return;
+    }
+    if (!menuMounted) return;
+    const t = window.setTimeout(() => setMenuMounted(false), 195);
+    return () => window.clearTimeout(t);
+  }, [menuOpen, menuMounted]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -239,6 +251,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-white text-[#111827]">
+      <WelcomeSplash />
       <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E7EB] no-print">
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
           {/* Left: Compact Log Out pill (Rider Panel Page 33 — NO hamburger) OR Green square hamburger (Storefront & Admin) */}
@@ -312,7 +325,8 @@ function AppContent() {
                 className="w-10 h-10 flex items-center justify-center text-gray-800 hover:text-gray-950 transition-colors focus-visible:outline-none"
               >
                 <RefreshCw
-                  className={`w-5 h-5 ${headerSpinning ? 'animate-spin' : ''}`}
+                  key={staffRefreshNonce}
+                  className={`w-5 h-5 ${headerSpinning ? 'tokra-spin-once' : ''}`}
                   aria-hidden="true"
                 />
               </button>
@@ -374,16 +388,28 @@ function AppContent() {
       <OfflineIndicator />
 
       {/* Slide-out navigation drawer: Admin menu OR Customer/Guest clean storefront menu */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label="Navigation Menu">
+      {menuMounted && (
+        <div
+          className="fixed inset-0 z-50 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation Menu"
+        >
           <button
             type="button"
+            data-no-press="true"
             aria-label="Close menu"
-            className="absolute inset-0 bg-black/40"
+            className={`absolute inset-0 bg-black/40 ${
+              menuOpen ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
+            }`}
             onClick={() => setMenuOpen(false)}
           />
 
-          <aside className="absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col">
+          <aside
+            className={`absolute top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col ${
+              menuOpen ? 'tokra-drawer-in-left' : 'tokra-drawer-out-left'
+            }`}
+          >
             <div className="flex items-center justify-between px-5 h-16 border-b border-[#E5E7EB]">
               <div className="flex items-center gap-3 min-w-0">
                 <img

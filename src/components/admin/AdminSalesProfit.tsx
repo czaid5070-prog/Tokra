@@ -28,6 +28,7 @@ import {
   shouldShowMarginPercent,
 } from '../../utils/calculations';
 import { formatRs, formatShortDate } from '../../utils/labels';
+import { FlatPanelSkeleton } from '../ui/FlatSkeleton';
 
 interface AdminSalesProfitProps {
   refreshNonce?: number;
@@ -425,22 +426,20 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-gray-400">
-          Calculating Sales &amp; Profit report...
-        </div>
+        <FlatPanelSkeleton withKpis rows={5} />
       ) : (
-        <>
+        <div key={`${dateRange.start}:${dateRange.end}:${channelFilter}`} className="tokra-tab-panel">
           {/* Page 22 Top 3-Column KPI Strip */}
           <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
-            <div className="min-w-0 pr-2 sm:pr-5 py-3.5 sm:py-4">
+            <div className="min-w-0 pr-2 sm:pr-5 py-3.5 sm:py-4 tokra-kpi-in">
               <p className="kpi-label">Gross Sales</p>
               <p className="kpi-value text-gray-900">{formatRs(pnl.sales)}</p>
             </div>
-            <div className="min-w-0 px-2 sm:px-5 py-3.5 sm:py-4">
+            <div className="min-w-0 px-2 sm:px-5 py-3.5 sm:py-4 tokra-kpi-in">
               <p className="kpi-label">Total Costs</p>
               <p className="kpi-value text-[#C62828]">{formatRs(pnl.totalOutflow)}</p>
             </div>
-            <div className="min-w-0 pl-2 sm:pl-5 py-3.5 sm:py-4">
+            <div className="min-w-0 pl-2 sm:pl-5 py-3.5 sm:py-4 tokra-kpi-in">
               <p className="kpi-label">Net Profit</p>
               <p
                 className={`kpi-value ${
@@ -554,7 +553,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                   </div>
 
                   <div className="grid grid-cols-7 gap-2 items-end h-32 pt-4 border-b border-[#E5E7EB] pb-2">
-                    {trendDays.map((d) => {
+                    {trendDays.map((d, idx) => {
                       const pct = Math.max(
                         10,
                         Math.round((Math.abs(d.netProfit) / maxAbsTrendProfit) * 100)
@@ -573,10 +572,15 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
                           </span>
                           <div className="w-full max-w-[28px] flex-1 flex items-end">
                             <div
-                              className={`w-full rounded-t ${
+                              className={`w-full rounded-t tokra-bar-grow ${
                                 isPos ? 'bg-[#0D6E3E]' : 'bg-[#C62828]'
                               }`}
-                              style={{ height: `${d.netProfit === 0 ? 4 : pct}%` }}
+                              style={
+                                {
+                                  height: `${d.netProfit === 0 ? 4 : pct}%`,
+                                  '--bar-delay': `${idx * 32}ms`,
+                                } as React.CSSProperties
+                              }
                             />
                           </div>
                           <span className="text-[10px] font-semibold text-gray-500">
@@ -801,7 +805,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
               </section>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

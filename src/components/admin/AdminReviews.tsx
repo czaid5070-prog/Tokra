@@ -24,6 +24,7 @@ import {
 import type { AdminReview, RefundMode } from '../../types';
 import { computeReviewSummary, formatRs } from '../../utils/calculations';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
+import { FlatListSkeleton } from '../ui/FlatSkeleton';
 
 interface AdminReviewsProps {
   refreshNonce?: number;
@@ -72,6 +73,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
   const [featuringId, setFeaturingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [exitingReviewId, setExitingReviewId] = useState<string | null>(null);
 
   // Page 27: Issue Refund / Credit Bottom Sheet (wired to POST /api/admin/refunds)
   const [refundReview, setRefundReview] = useState<AdminReview | null>(null);
@@ -183,12 +185,16 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
     setSuccessMsg('');
     try {
       await deleteAdminReview(reviewId);
-      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+      setExitingReviewId(reviewId);
       setConfirmDeleteId(null);
       if (replyingId === reviewId) {
         setReplyingId(null);
         setReplyDraft('');
       }
+      window.setTimeout(() => {
+        setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+        setExitingReviewId(null);
+      }, 190);
       setSuccessMsg('Review deleted permanently.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete review.');
@@ -334,7 +340,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828] tokra-toast-in"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
@@ -344,7 +350,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {successMsg && (
         <div
           role="status"
-          className="mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E] tokra-toast-in"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{successMsg}</span>
@@ -353,15 +359,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
 
       {/* Flat Borderless Reviews List */}
       {loading ? (
-        <div className="divide-y divide-[#E5E7EB] animate-pulse">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="py-5 space-y-2.5">
-              <div className="h-4 bg-gray-100 rounded w-36" />
-              <div className="h-3 bg-gray-100 rounded w-24" />
-              <div className="h-4 bg-gray-100 rounded w-full" />
-            </div>
-          ))}
-        </div>
+        <FlatListSkeleton rows={3} />
       ) : visibleReviews.length === 0 ? (
         <div className="py-12 text-center space-y-1.5">
           <MessageSquare className="w-7 h-7 text-gray-300 mx-auto" aria-hidden="true" />
@@ -371,14 +369,22 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           </p>
         </div>
       ) : (
-        <div data-testid="admin-reviews-list" className="divide-y divide-[#E5E7EB]">
+        <div
+          key={filterMode}
+          data-testid="admin-reviews-list"
+          className="divide-y divide-[#E5E7EB] tokra-tab-panel"
+        >
           {visibleReviews.map((rev) => {
             const isReplying = replyingId === rev.id;
             const isConfirmingDelete = confirmDeleteId === rev.id;
             const hasReply = Boolean(rev.adminReply.trim());
+            const isExiting = exitingReviewId === rev.id;
 
             return (
-              <article key={rev.id} className="py-5 space-y-3 bg-white">
+              <article
+                key={rev.id}
+                className={`py-5 space-y-3 bg-white ${isExiting ? 'tokra-row-exit' : ''}`}
+              >
                 {/* Top Meta Row */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">

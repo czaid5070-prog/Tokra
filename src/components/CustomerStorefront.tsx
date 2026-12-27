@@ -133,11 +133,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       return (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-6 sm:gap-y-8">
           {Array.from({ length: 4 }).map((_, idx) => (
-            <div key={idx} className="animate-pulse space-y-2.5">
-              <div className="aspect-[4/3] rounded-2xl bg-gray-100" />
-              <div className="h-4 bg-gray-100 rounded w-3/4" />
-              <div className="h-3 bg-gray-100 rounded w-1/2" />
-              <div className="h-9 bg-gray-100 rounded-xl" />
+            <div key={idx} className="space-y-2.5">
+              <div className="aspect-[4/3] rounded-2xl tokra-shimmer" />
+              <div className="h-4 tokra-shimmer rounded w-3/4" />
+              <div className="h-3 tokra-shimmer rounded w-1/2" />
+              <div className="h-9 tokra-shimmer rounded-xl" />
             </div>
           ))}
         </div>
@@ -146,7 +146,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
     if (list.length === 0) {
       return (
-        <div className="rounded-2xl bg-gray-50/70 p-8 text-center space-y-1.5">
+        <div className="border-y border-[#E5E7EB] py-10 text-center space-y-1.5">
           <Sprout className="w-7 h-7 text-gray-400 mx-auto" aria-hidden="true" />
           <p className="text-sm sm:text-base font-semibold text-[#111827]">
             {emptyTitle || 'No items available right now'}
@@ -159,13 +159,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     }
 
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-6 sm:gap-y-8">
-        {list.map((product) => (
+      <div
+        key={`${viewMode}:${q}`}
+        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-6 sm:gap-y-8"
+      >
+        {list.map((product, idx) => (
           <ProductCard
             key={product.id}
             product={product}
             cartQty={getCartQty(product.id)}
             onUpdateCart={handleTrackAndUpdateCart}
+            staggerIndex={idx}
           />
         ))}
       </div>

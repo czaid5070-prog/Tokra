@@ -163,15 +163,16 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({
           onClick={loadOrder}
           className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] px-3.5 py-1.5 text-xs font-semibold text-gray-800 hover:border-[#0D6E3E]"
         >
-          <RefreshCw className="w-3.5 h-3.5 text-[#0D6E3E]" />
+          <RefreshCw className={`w-3.5 h-3.5 text-[#0D6E3E] ${loading ? 'tokra-spin-once' : ''}`} />
           <span>Refresh</span>
         </button>
       </div>
 
       {loading ? (
-        <div className="py-8 animate-pulse space-y-4">
-          <div className="h-6 bg-gray-100 rounded w-1/2" />
-          <div className="h-24 bg-gray-100 rounded" />
+        <div className="py-6 space-y-4">
+          <div className="h-6 tokra-shimmer rounded w-1/2" />
+          <div className="h-24 tokra-shimmer rounded" />
+          <div className="h-16 tokra-shimmer rounded" />
         </div>
       ) : error || !order ? (
         <div className="py-12 text-center space-y-2">
