@@ -1,4 +1,4 @@
-// Lightweight Essentia-style IntersectionObserver Scroll-Reveal (triggers once, respects reduced motion)
+// Bidirectional IntersectionObserver Scroll-Reveal (300ms calibrated glide, never leaves cards blank)
 import React, { useEffect, useRef, useState } from 'react';
 
 interface ScrollRevealProps {
@@ -6,6 +6,8 @@ interface ScrollRevealProps {
   className?: string;
   delayMs?: number;
   ready?: boolean;
+  /** Default false = bidirectional reveal when scrolling down or back up; true = reveal once */
+  once?: boolean;
   as?: 'div' | 'section' | 'article' | 'footer';
   id?: string;
   ariaLabel?: string;
@@ -16,6 +18,7 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   className = '',
   delayMs = 0,
   ready = true,
+  once = false,
   as = 'div',
   id,
   ariaLabel,
@@ -34,15 +37,27 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   });
 
   useEffect(() => {
-    if (revealed || !ready) return;
+    if (!ready) return;
+    if (once && revealed) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      setRevealed(true);
+      return;
+    }
+
     const node = ref.current;
     if (!node) return;
 
-    // Immediately reveal elements already within viewport once ready
+    // Immediately show elements currently intersecting viewport so fast scroll never leaves blanks
     const rect = node.getBoundingClientRect();
-    if (rect.top < window.innerHeight * 0.96) {
-      const raf = window.requestAnimationFrame(() => setRevealed(true));
-      return () => window.cancelAnimationFrame(raf);
+    const inViewportNow = rect.bottom > 0 && rect.top < window.innerHeight * 0.98;
+    if (inViewportNow) {
+      setRevealed(true);
+      if (once) return;
     }
 
     const observer = new IntersectionObserver(
@@ -50,24 +65,32 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
         for (const entry of entries) {
           if (entry.isIntersecting) {
             setRevealed(true);
-            observer.disconnect();
-            break;
+            if (once) {
+              observer.disconnect();
+              break;
+            }
+          } else if (!once) {
+            // Only reset once element is clearly outside viewport
+            const r = entry.boundingClientRect;
+            if (r.bottom < -40 || r.top > window.innerHeight + 40) {
+              setRevealed(false);
+            }
           }
         }
       },
       {
-        threshold: 0.06,
-        rootMargin: '0px 0px -20px 0px',
+        threshold: 0.08,
+        rootMargin: '40px 0px -12px 0px',
       }
     );
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [revealed, ready]);
+  }, [ready, once, revealed]);
 
   const Component = as;
   const style: React.CSSProperties | undefined =
-    delayMs > 0 ? { transitionDelay: `${Math.min(delayMs, 360)}ms` } : undefined;
+    delayMs > 0 ? { transitionDelay: `${Math.min(delayMs, 240)}ms` } : undefined;
 
   return (
     <Component

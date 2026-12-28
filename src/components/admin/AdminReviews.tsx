@@ -50,7 +50,7 @@ const StarRow: React.FC<{ rating: number }> = ({ rating }) => (
       <Star
         key={s}
         className={`w-3.5 h-3.5 ${
-          s <= rating ? 'fill-amber-400 text-amber-400' : 'fill-gray-200 text-gray-200'
+          s <= rating ? 'fill-[#1E2420] text-[#1E2420]' : 'fill-[#E4DFD3] text-[#E4DFD3]'
         }`}
         aria-hidden="true"
       />
@@ -249,34 +249,34 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
   };
 
   return (
-    <div className="bg-white pb-12">
+    <div className="bg-[#F8F6F0] pb-12">
       {/* Header */}
-      <div className="pt-3 pb-3 border-b border-[#E5E7EB]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+      <div className="pt-3 pb-3 border-b border-[#E4DFD3]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
           Tokra Admin
         </p>
-        <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5">
+        <h2 className="text-[20px] sm:text-2xl font-extrabold text-[#1E2420] mt-0.5">
           Reviews &amp; Ratings
         </h2>
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 27) */}
-      <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
           <p className="kpi-label">Avg Rating</p>
-          <p className="mt-1 kpi-value text-gray-900 inline-flex items-center gap-1">
+          <p className="mt-1 kpi-value text-[#1E2420] inline-flex items-center gap-1">
             <span>{summary.totalReviews > 0 ? summary.averageRating.toFixed(1) : '—'}</span>
-            <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" aria-hidden="true" />
+            <Star className="w-4 h-4 fill-[#1E2420] text-[#1E2420] shrink-0" aria-hidden="true" />
           </p>
-          <p className="text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="text-[10px] text-[#5B635D] tabular-nums truncate">
             {summary.totalReviews} reviews
           </p>
         </div>
 
         <div className="px-2.5 sm:px-5 py-3.5 min-w-0">
           <p className="kpi-label">Positive</p>
-          <p className="mt-1 kpi-value text-[#0D6E3E]">{positiveSplitPct}%</p>
-          <p className="text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#2E7D32]">{positiveSplitPct}%</p>
+          <p className="text-[10px] text-[#5B635D] tabular-nums truncate">
             5★ {fiveStarCount} · 4★ {fourStarCount}
           </p>
         </div>
@@ -285,27 +285,27 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           <p className="kpi-label">Unreplied</p>
           <p
             className={`mt-1 kpi-value ${
-              unansweredCount > 0 ? 'text-[#C62828]' : 'text-gray-900'
+              unansweredCount > 0 ? 'text-[#A63A3A]' : 'text-[#1E2420]'
             }`}
           >
             {unansweredCount}
           </p>
-          <p className="text-[10px] text-gray-400 truncate">
+          <p className="text-[10px] text-[#5B635D] truncate">
             {unansweredCount > 0 ? 'Needs reply' : 'All caught up'}
           </p>
         </div>
       </div>
 
       {/* Search + Underline Filter Tabs (All | Pending | Critical 1-3★) */}
-      <div className="pt-3 space-y-3 border-b border-[#E5E7EB]">
-        <div className="flex items-center border-b border-[#E5E7EB] pb-1">
-          <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
+      <div className="pt-3 space-y-3 border-b border-[#E4DFD3]">
+        <div className="flex items-center border-b border-[#E4DFD3] pb-1">
+          <Search className="w-4 h-4 text-[#5B635D] shrink-0 me-2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search customer name, phone, or review text..."
-            className="w-full py-1.5 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+            className="w-full py-1.5 bg-transparent text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
           />
         </div>
 
@@ -325,8 +325,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                 onClick={() => setFilterMode(tab.id)}
                 className={`shrink-0 pb-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
                   active
-                    ? 'border-[#0D6E3E] text-[#0D6E3E]'
-                    : 'border-transparent text-gray-500 hover:text-gray-900'
+                    ? 'border-[#2E7D32] text-[#2E7D32]'
+                    : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
                 }`}
               >
                 {tab.label}
@@ -340,7 +340,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828] tokra-toast-in"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#A63A3A] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A] tokra-toast-in"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{errorMsg}</span>
@@ -350,7 +350,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       {successMsg && (
         <div
           role="status"
-          className="mt-3 flex items-start gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E] tokra-toast-in"
+          className="mt-3 flex items-start gap-2 border-l-2 border-[#2E7D32] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32] tokra-toast-in"
         >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{successMsg}</span>
@@ -362,9 +362,9 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
         <FlatListSkeleton rows={3} />
       ) : visibleReviews.length === 0 ? (
         <div className="py-12 text-center space-y-1.5">
-          <MessageSquare className="w-7 h-7 text-gray-300 mx-auto" aria-hidden="true" />
-          <p className="text-sm font-semibold text-gray-900">No reviews in this view</p>
-          <p className="text-xs text-gray-500">
+          <MessageSquare className="w-7 h-7 text-[#5B635D] mx-auto" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[#1E2420]">No reviews in this view</p>
+          <p className="text-xs text-[#5B635D]">
             Verified customer reviews will appear here as shoppers share their feedback.
           </p>
         </div>
@@ -372,7 +372,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
         <div
           key={filterMode}
           data-testid="admin-reviews-list"
-          className="divide-y divide-[#E5E7EB] tokra-tab-panel"
+          className="divide-y divide-[#E4DFD3] tokra-tab-panel"
         >
           {visibleReviews.map((rev) => {
             const isReplying = replyingId === rev.id;
@@ -383,21 +383,21 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
             return (
               <article
                 key={rev.id}
-                className={`py-5 space-y-3 bg-white ${isExiting ? 'tokra-row-exit' : ''}`}
+                className={`py-5 space-y-3 bg-[#F8F6F0] ${isExiting ? 'tokra-row-exit' : ''}`}
               >
                 {/* Top Meta Row */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm sm:text-base font-bold text-gray-900">
+                      <span className="text-sm sm:text-base font-bold text-[#1E2420]">
                         {rev.customerName}
                       </span>
                       <StarRow rating={rev.rating} />
-                      <span className="text-xs font-semibold text-gray-600 tabular-nums">
+                      <span className="text-xs font-semibold text-[#5B635D] tabular-nums">
                         {rev.rating}.0
                       </span>
                       {rev.featured && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[10px] font-bold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-[10px] font-bold">
                           <Sparkles className="w-2.5 h-2.5" />
                           Featured
                         </span>
@@ -405,8 +405,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                     </div>
 
                     {rev.phone && (
-                      <div className="inline-flex items-center gap-1.5 text-xs text-gray-500 tabular-nums">
-                        <Phone className="w-3 h-3 text-gray-400" aria-hidden="true" />
+                      <div className="inline-flex items-center gap-1.5 text-xs text-[#5B635D] tabular-nums">
+                        <Phone className="w-3 h-3 text-[#5B635D]" aria-hidden="true" />
                         <span>{rev.phone}</span>
                       </div>
                     )}
@@ -414,37 +414,37 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
 
                   <div className="text-right shrink-0 space-y-1">
                     {rev.rating <= 3 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[10px] font-bold">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F9EFEF] text-[#A63A3A] text-[10px] font-bold">
                         <AlertTriangle className="w-2.5 h-2.5" />
                         Critical
                       </span>
                     )}
-                    <time className="block text-xs text-gray-400 tabular-nums">
+                    <time className="block text-xs text-[#5B635D] tabular-nums">
                       {formatReviewDate(rev.createdAt)}
                     </time>
                   </div>
                 </div>
 
                 {/* Review Comment */}
-                <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line">
+                <p className="text-sm text-[#1E2420] leading-relaxed whitespace-pre-line">
                   {rev.comment}
                 </p>
 
                 {/* Existing Official Tokra Reply */}
                 {hasReply && !isReplying && (
-                  <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 space-y-1">
+                  <div className="border-l-2 border-[#2E7D32] pl-3 py-1 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E]">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E7D32]">
                         <CornerDownRight className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Tokra Reply</span>
                       </span>
                       {rev.repliedAt && (
-                        <time className="text-[11px] text-gray-400 tabular-nums">
+                        <time className="text-[11px] text-[#5B635D] tabular-nums">
                           {formatReviewDate(rev.repliedAt)}
                         </time>
                       )}
                     </div>
-                    <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                    <p className="text-xs sm:text-sm text-[#5B635D] leading-relaxed whitespace-pre-line">
                       {rev.adminReply}
                     </p>
                   </div>
@@ -452,10 +452,10 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
 
                 {/* Inline Reply Composer */}
                 {isReplying && (
-                  <div className="border-t border-[#E5E7EB] pt-3 space-y-3">
+                  <div className="border-t border-[#E4DFD3] pt-3 space-y-3">
                     <label
                       htmlFor={`admin-reply-${rev.id}`}
-                      className="block text-[11px] font-bold uppercase tracking-wider text-gray-500"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D]"
                     >
                       Official Tokra Reply
                     </label>
@@ -467,7 +467,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       value={replyDraft}
                       onChange={(e) => setReplyDraft(e.target.value)}
                       placeholder="Write a warm, helpful reply from Tokra..."
-                      className="w-full border-b border-[#E5E7EB] focus:border-[#0D6E3E] bg-transparent py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none resize-none"
+                      className="w-full border-b border-[#E4DFD3] focus:border-[#2E7D32] bg-transparent py-2 text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none resize-none"
                     />
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
@@ -476,7 +476,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                           setReplyingId(null);
                           setReplyDraft('');
                         }}
-                        className="min-h-[36px] px-3.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                        className="min-h-[36px] px-3.5 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                       >
                         Cancel
                       </button>
@@ -485,7 +485,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                         disabled={savingReply}
                         data-testid={`admin-reply-save-${rev.id}`}
                         onClick={() => void handleSaveReply(rev.id)}
-                        className="inline-flex items-center gap-1.5 min-h-[36px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] disabled:opacity-60 text-white text-xs font-bold"
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-4 rounded-full bg-[#2E7D32] hover:bg-[#256628] disabled:opacity-60 text-[#F8F6F0] text-xs font-bold"
                       >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{savingReply ? 'Saving...' : 'Save Reply'}</span>
@@ -503,8 +503,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       onClick={() => openReplyEditor(rev)}
                       className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         hasReply
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] hover:bg-[#d6ede0]'
-                          : 'bg-[#0D6E3E] hover:bg-[#0A5A32] text-white'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] hover:bg-[#EBF2EC]'
+                          : 'bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0]'
                       }`}
                     >
                       <MessageSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -517,8 +517,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       onClick={() => void handleToggleFeatured(rev)}
                       className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         rev.featured
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                          : 'border border-[#E5E7EB] text-gray-700 hover:border-[#0D6E3E]'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#2E7D32]'
                       }`}
                     >
                       <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -531,8 +531,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                       onClick={() => openRefundSheet(rev)}
                       className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         rev.rating <= 3
-                          ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          : 'border border-[#E5E7EB] text-gray-600 hover:border-amber-500 hover:text-amber-800'
+                          ? 'bg-[#F1EDE4] text-[#1E2420] hover:bg-[#F1EDE4]'
+                          : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#1E2420] hover:text-[#1E2420]'
                       }`}
                     >
                       <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -542,9 +542,9 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                     {rev.phone && (
                       <a
                         href={`tel:${rev.phone.replace(/[^\d+]/g, '')}`}
-                        className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold whitespace-nowrap"
+                        className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-[#5B635D] text-xs font-semibold whitespace-nowrap"
                       >
-                        <Phone className="w-3 h-3 text-[#0D6E3E] shrink-0" aria-hidden="true" />
+                        <Phone className="w-3 h-3 text-[#2E7D32] shrink-0" aria-hidden="true" />
                         <span>Call</span>
                       </a>
                     )}
@@ -558,14 +558,14 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                             disabled={deletingId === rev.id}
                             data-testid={`confirm-delete-review-${rev.id}`}
                             onClick={() => void handleDeleteReview(rev.id)}
-                            className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold whitespace-nowrap"
+                            className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#A63A3A] hover:bg-[#8E2F2F] text-[#F8F6F0] text-xs font-bold whitespace-nowrap"
                           >
                             {deletingId === rev.id ? 'Deleting...' : 'Confirm Delete'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                            className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                           >
                             Cancel
                           </button>
@@ -575,7 +575,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                           type="button"
                           data-testid={`delete-review-btn-${rev.id}`}
                           onClick={() => setConfirmDeleteId(rev.id)}
-                          className="inline-flex items-center gap-1 min-h-[30px] px-2 py-1 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-semibold whitespace-nowrap transition-colors"
+                          className="inline-flex items-center gap-1 min-h-[30px] px-2 py-1 rounded-full text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-semibold whitespace-nowrap transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>Delete</span>
@@ -607,7 +607,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
               Refund / Credit Amount (Rs) *
             </label>
             <input
@@ -623,7 +623,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
               Refund Method *
             </label>
             <div className="flex flex-wrap gap-2">
@@ -640,8 +640,8 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
                   onClick={() => setRefundMode(m.id)}
                   className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition ${
                     refundMode === m.id
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                      : 'border border-[#E5E7EB] text-gray-600'
+                      ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                      : 'border border-[#E4DFD3] text-[#5B635D]'
                   }`}
                 >
                   {refundMode === m.id ? '✓ ' : ''}
@@ -652,7 +652,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
               Order Number (Optional)
             </label>
             <input
@@ -665,7 +665,7 @@ export const AdminReviews: React.FC<AdminReviewsProps> = ({ refreshNonce = 0 }) 
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
               Reason / Quality Note
             </label>
             <input

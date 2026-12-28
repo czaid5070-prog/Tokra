@@ -61,8 +61,8 @@ const FlatToggle: React.FC<{
 }> = ({ checked, disabled, label, description, onChange }) => (
   <div className="py-3 flex items-center justify-between gap-3">
     <div className="min-w-0 flex-1">
-      <p className="text-sm font-bold text-gray-900 truncate">{label}</p>
-      <p className="text-xs text-gray-500 mt-0.5 truncate">{description}</p>
+      <p className="text-sm font-bold text-[#1E2420] truncate">{label}</p>
+      <p className="text-xs text-[#5B635D] mt-0.5 truncate">{description}</p>
     </div>
     <button
       type="button"
@@ -72,11 +72,11 @@ const FlatToggle: React.FC<{
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 disabled:opacity-50 ${
-        checked ? 'bg-[#0D6E3E]' : 'bg-gray-200'
+        checked ? 'bg-[#2E7D32]' : 'bg-[#CFC8B8]'
       }`}
     >
       <span
-        className={`inline-block h-4 w-4 rounded-full bg-white tokra-toggle-thumb ${
+        className={`inline-block h-4 w-4 rounded-full bg-[#F8F6F0] tokra-toggle-thumb ${
           checked ? 'translate-x-6' : 'translate-x-1'
         }`}
       />
@@ -353,14 +353,14 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
   if (loading && !report) {
     return (
-      <div className="bg-white py-8 space-y-6 animate-pulse">
-        <div className="h-14 bg-gray-100 rounded" />
+      <div className="bg-[#F8F6F0] py-8 space-y-6 animate-pulse">
+        <div className="h-14 bg-[#F1EDE4] rounded" />
         <div className="grid grid-cols-3 gap-3">
-          <div className="h-16 bg-gray-100 rounded" />
-          <div className="h-16 bg-gray-100 rounded" />
-          <div className="h-16 bg-gray-100 rounded" />
+          <div className="h-16 bg-[#F1EDE4] rounded" />
+          <div className="h-16 bg-[#F1EDE4] rounded" />
+          <div className="h-16 bg-[#F1EDE4] rounded" />
         </div>
-        <div className="h-40 bg-gray-100 rounded" />
+        <div className="h-40 bg-[#F1EDE4] rounded" />
       </div>
     );
   }
@@ -393,29 +393,29 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
   const verdictBadgeClass =
     verdict?.level === 'action_needed'
-      ? 'bg-red-50 text-[#C62828]'
+      ? 'bg-[#F9EFEF] text-[#A63A3A]'
       : verdict?.level === 'warning'
-      ? 'bg-amber-50 text-amber-800'
-      : 'bg-[#E8F5EE] text-[#0D6E3E]';
+      ? 'bg-[#F1EDE4] text-[#1E2420]'
+      : 'bg-[#EBF2EC] text-[#2E7D32]';
 
   const verdictDotClass =
     verdict?.level === 'action_needed'
-      ? 'bg-[#C62828]'
+      ? 'bg-[#A63A3A]'
       : verdict?.level === 'warning'
-      ? 'bg-amber-500'
-      : 'bg-[#0D6E3E]';
+      ? 'bg-[#1E2420]'
+      : 'bg-[#2E7D32]';
 
   return (
-    <div className="bg-white pb-14">
+    <div className="bg-[#F8F6F0] pb-14">
       {/* Page Header */}
-      <div className="pt-4 pb-3 border-b border-[#E5E7EB] space-y-3">
+      <div className="pt-4 pb-3 border-b border-[#E4DFD3] space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
               Tokra Admin
             </p>
             <div className="flex flex-wrap items-center gap-2 mt-0.5">
-              <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-gray-900">
+              <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-[#1E2420]">
                 Site Health &amp; Security
               </h2>
               {verdict && (
@@ -427,9 +427,9 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs text-gray-500 mt-0.5 truncate">
+            <p className="text-xs text-[#5B635D] mt-0.5 truncate">
               {report?.generatedAtPkt || '—'} · Daily digest at{' '}
-              <span className="font-semibold text-gray-700">8:00 PM PKT</span>
+              <span className="font-semibold text-[#5B635D]">8:00 PM PKT</span>
             </p>
           </div>
 
@@ -438,10 +438,10 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               type="button"
               disabled={refreshing || sendingNow}
               onClick={() => void loadReport(true)}
-              className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+              className="min-h-[34px] px-3 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 text-[#0D6E3E] ${refreshing ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 text-[#2E7D32] ${refreshing ? 'animate-spin' : ''}`}
               />
               <span>Sync Now</span>
             </button>
@@ -449,7 +449,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               type="button"
               disabled={sendingNow}
               onClick={() => void handleSendReportNow()}
-              className="min-h-[34px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              className="min-h-[34px] px-3.5 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
               <Send className="h-3.5 w-3.5" />
               <span>{sendingNow ? 'Sending...' : 'Send 8 PM Report'}</span>
@@ -460,7 +460,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
         {verdict && verdict.level !== 'operational' && verdict.reasons.length > 0 && (
           <p
             className={`text-xs font-semibold ${
-              verdict.level === 'action_needed' ? 'text-[#C62828]' : 'text-amber-800'
+              verdict.level === 'action_needed' ? 'text-[#A63A3A]' : 'text-[#1E2420]'
             }`}
           >
             {verdict.reasons.join(' · ')}
@@ -470,21 +470,21 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
       {/* Page 29 Top 3-Column KPI Strip */}
       {summary && ur && (
-        <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        <div className="grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
           <div className="min-w-0 pr-2 sm:pr-5 py-3.5 sm:py-4">
             <p className="kpi-label">Uptime (30d)</p>
             <p
               className={`kpi-value ${
                 ur.monitorsDown > 0
-                  ? 'text-[#C62828]'
+                  ? 'text-[#A63A3A]'
                   : ur.available
-                  ? 'text-[#0D6E3E]'
-                  : 'text-gray-700'
+                  ? 'text-[#2E7D32]'
+                  : 'text-[#5B635D]'
               }`}
             >
               {avg30dUptime !== null ? `${avg30dUptime}%` : ur.configured ? '—' : 'Off'}
             </p>
-            <p className="text-[10px] text-gray-400 truncate mt-0.5">
+            <p className="text-[10px] text-[#5B635D] truncate mt-0.5">
               {ur.configured && ur.available
                 ? `${ur.monitorsUp}/${ur.monitorsTotal} monitors up`
                 : 'Add secret to enable'}
@@ -493,26 +493,26 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
           <div className="min-w-0 px-2 sm:px-5 py-3.5 sm:py-4">
             <p className="kpi-label">Avg Response</p>
-            <p className="kpi-value text-gray-900">
+            <p className="kpi-value text-[#1E2420]">
               {storage?.d1PingMs != null
                 ? `${storage.d1PingMs} ms`
                 : perf?.storefrontAvgApiMs != null
                 ? `${perf.storefrontAvgApiMs} ms`
                 : '—'}
             </p>
-            <p className="text-[10px] text-gray-400 truncate mt-0.5">Worker &amp; D1 ping</p>
+            <p className="text-[10px] text-[#5B635D] truncate mt-0.5">Worker &amp; D1 ping</p>
           </div>
 
           <div className="min-w-0 pl-2 sm:pl-5 py-3.5 sm:py-4">
             <p className="kpi-label">Failed Logins</p>
             <p
               className={`kpi-value ${
-                summary.failedAdminLoginsCount > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                summary.failedAdminLoginsCount > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
               }`}
             >
               {summary.failedAdminLoginsCount}
             </p>
-            <p className="text-[10px] text-gray-400 truncate mt-0.5">
+            <p className="text-[10px] text-[#5B635D] truncate mt-0.5">
               {controls.rateLimitEnabled ? 'Rate-limit active' : 'Rate-limit off'}
             </p>
           </div>
@@ -523,7 +523,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="mt-3 border-l-2 border-[#A63A3A] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#A63A3A]"
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -543,7 +543,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
       {statusNotice && (
         <div
           role="status"
-          className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E] tokra-toast-in"
+          className="mt-3 border-l-2 border-[#2E7D32] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#2E7D32] tokra-toast-in"
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -561,9 +561,9 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
       )}
 
       {sendResult && (
-        <div className="mt-3 border-l-2 border-[#0D6E3E] pl-3 py-2 flex items-start justify-between gap-2 text-xs text-gray-700">
+        <div className="mt-3 border-l-2 border-[#2E7D32] pl-3 py-2 flex items-start justify-between gap-2 text-xs text-[#5B635D]">
           <div className="space-y-0.5 min-w-0 flex-1">
-            <p className="font-bold text-[#0D6E3E]">8 PM Report Dispatch Completed</p>
+            <p className="font-bold text-[#2E7D32]">8 PM Report Dispatch Completed</p>
             <p className="break-words">
               Email:{' '}
               <strong>
@@ -589,26 +589,26 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
             aria-label="Dismiss delivery"
             className="shrink-0"
           >
-            <X className="h-3.5 w-3.5 text-gray-400" />
+            <X className="h-3.5 w-3.5 text-[#5B635D]" />
           </button>
         </div>
       )}
 
       {report && ur && perf && errs && sec && traffic && (
-        <div className="divide-y divide-[#E5E7EB]">
+        <div className="divide-y divide-[#E4DFD3]">
           {/* PAIR 1: UptimeRobot Live Monitors (Left) + Security & Store Controls (Right) */}
-          <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+          <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]">
             {/* SECTION 1: UptimeRobot Live Monitors & Cloudflare Stack */}
-            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5 min-w-0">
-                  <Globe className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5 min-w-0">
+                  <Globe className="h-4 w-4 text-[#2E7D32] shrink-0" />
                   <span className="truncate">UptimeRobot &amp; Stack</span>
                 </h3>
                 {ur.configured && ur.available && (
                   <span
                     className={`text-xs font-bold shrink-0 whitespace-nowrap ${
-                      ur.monitorsDown > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                      ur.monitorsDown > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                     }`}
                   >
                     {ur.statusHeadline}
@@ -617,25 +617,25 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               </div>
 
               {/* Built-in Cloudflare Stack Checks */}
-              <div className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB] text-xs">
+              <div className="divide-y divide-[#E4DFD3] border-y border-[#E4DFD3] text-xs">
                 <div className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-gray-900 truncate">Cloudflare D1 Database</p>
-                    <p className="text-[11px] text-gray-500 truncate">
+                    <p className="font-bold text-[#1E2420] truncate">Cloudflare D1 Database</p>
+                    <p className="text-[11px] text-[#5B635D] truncate">
                       Live Worker → D1 query ping (/api/health)
                     </p>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5EE] px-2.5 py-0.5 font-bold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF2EC] px-2.5 py-0.5 font-bold text-[#2E7D32] tabular-nums shrink-0 whitespace-nowrap">
                     <span className="tokra-live-dot" aria-hidden="true" />
                     <span>UP · {storage?.d1PingMs ?? 0} ms</span>
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-gray-900 truncate">
+                    <p className="font-bold text-[#1E2420] truncate">
                       Brevo Email OTP &amp; Turnstile
                     </p>
-                    <p className="text-[11px] text-gray-500 truncate">
+                    <p className="text-[11px] text-[#5B635D] truncate">
                       Email: {report.channels.emailConfigured ? 'Configured' : 'Missing'} · Discord:{' '}
                       {report.channels.discordConfigured ? 'Active' : 'Optional'}
                     </p>
@@ -643,8 +643,8 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   <span
                     className={`rounded-full px-2.5 py-0.5 font-bold shrink-0 whitespace-nowrap ${
                       report.channels.emailConfigured
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                        : 'bg-amber-50 text-amber-800'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                        : 'bg-[#F1EDE4] text-[#1E2420]'
                     }`}
                   >
                     {report.channels.emailConfigured ? 'Ready' : 'Setup Needed'}
@@ -653,19 +653,19 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               </div>
 
               {!ur.configured ? (
-                <p className="text-xs text-gray-500">
-                  Configure <code className="font-semibold text-gray-800">UPTIMEROBOT_API_KEY</code>{' '}
+                <p className="text-xs text-[#5B635D]">
+                  Configure <code className="font-semibold text-[#1E2420]">UPTIMEROBOT_API_KEY</code>{' '}
                   in Cloudflare Worker secrets for live 30-day Storefront and{' '}
-                  <code className="font-semibold text-gray-800">/api/health</code> monitors.
+                  <code className="font-semibold text-[#1E2420]">/api/health</code> monitors.
                 </p>
               ) : !ur.available ? (
-                <p className="border-l-2 border-amber-500 pl-3 py-1 text-xs text-amber-800">
+                <p className="border-l-2 border-[#1E2420] pl-3 py-1 text-xs text-[#1E2420]">
                   UptimeRobot feed temporarily unavailable ({ur.error || 'timeout'}). Local health
                   checks remain active.
                 </p>
               ) : (
                 <div className="space-y-3">
-                  <div className="divide-y divide-[#E5E7EB]">
+                  <div className="divide-y divide-[#E4DFD3]">
                     {ur.monitors.map((m) => (
                       <div
                         key={m.id}
@@ -673,16 +673,16 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-gray-900 truncate">
+                            <span className="text-sm font-bold text-[#1E2420] truncate">
                               {m.friendlyName}
                             </span>
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase shrink-0 whitespace-nowrap ${
                                 m.statusLabel === 'UP'
-                                  ? 'bg-[#E8F5EE] text-[#0D6E3E]'
+                                  ? 'bg-[#EBF2EC] text-[#2E7D32]'
                                   : m.statusLabel === 'DOWN'
-                                  ? 'bg-red-50 text-[#C62828]'
-                                  : 'bg-amber-50 text-amber-800'
+                                  ? 'bg-[#F9EFEF] text-[#A63A3A]'
+                                  : 'bg-[#F1EDE4] text-[#1E2420]'
                               }`}
                             >
                               {m.statusLabel === 'UP' && (
@@ -694,9 +694,9 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                               <span>{m.statusLabel}</span>
                             </span>
                           </div>
-                          <p className="text-xs text-gray-500 truncate">{m.displayUrl || m.url}</p>
+                          <p className="text-xs text-[#5B635D] truncate">{m.displayUrl || m.url}</p>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 tabular-nums shrink-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B635D] tabular-nums shrink-0">
                           <span>
                             24h:{' '}
                             <strong>
@@ -726,17 +726,17 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   </div>
 
                   {ur.downtimeIncidents24h.length > 0 && (
-                    <div className="border-l-2 border-[#C62828] pl-3 py-1 space-y-1.5 text-xs">
-                      <p className="font-bold text-[#C62828]">Downtime Incidents (Last 24h)</p>
+                    <div className="border-l-2 border-[#A63A3A] pl-3 py-1 space-y-1.5 text-xs">
+                      <p className="font-bold text-[#A63A3A]">Downtime Incidents (Last 24h)</p>
                       {ur.downtimeIncidents24h.map((inc, idx) => (
                         <div
                           key={`${inc.monitorId}-${idx}`}
                           className="flex flex-wrap justify-between gap-1"
                         >
-                          <span className="font-semibold text-gray-900">
+                          <span className="font-semibold text-[#1E2420]">
                             {inc.monitorName} · {inc.reason}
                           </span>
-                          <span className="text-gray-600 tabular-nums">
+                          <span className="text-[#5B635D] tabular-nums">
                             {inc.startedAtPkt} · {inc.durationLabel}
                           </span>
                         </div>
@@ -749,12 +749,12 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
             {/* SECTION 2: Security & Store Controls (Real D1 Persisted Toggles) */}
             <section className="py-5 lg:pl-7 space-y-2 min-w-0">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-[#2E7D32] shrink-0" />
                 Security &amp; Store Controls
               </h3>
 
-              <div className="divide-y divide-[#E5E7EB]">
+              <div className="divide-y divide-[#E4DFD3]">
                 <FlatToggle
                   checked={controls.turnstileEnabled}
                   disabled={savingControls}
@@ -779,8 +779,8 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
                 <div className="py-3.5 flex items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-gray-900 truncate">Active Admin Sessions</p>
-                    <p className="text-xs text-gray-500 truncate">
+                    <p className="text-sm font-bold text-[#1E2420] truncate">Active Admin Sessions</p>
+                    <p className="text-xs text-[#5B635D] truncate">
                       Invalidate admin tokens across all devices
                     </p>
                   </div>
@@ -790,14 +790,14 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                         type="button"
                         disabled={revokingSessions}
                         onClick={() => void handleRevokeAllSessions()}
-                        className="min-h-[32px] px-3 rounded-full bg-[#C62828] text-white text-xs font-bold whitespace-nowrap"
+                        className="min-h-[32px] px-3 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-xs font-bold whitespace-nowrap"
                       >
                         {revokingSessions ? 'Revoking...' : 'Confirm'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmRevoke(false)}
-                        className="min-h-[32px] px-2.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600 whitespace-nowrap"
+                        className="min-h-[32px] px-2.5 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D] whitespace-nowrap"
                       >
                         Cancel
                       </button>
@@ -806,7 +806,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmRevoke(true)}
-                      className="min-h-[32px] px-3 rounded-full border border-[#C62828] text-[#C62828] hover:bg-red-50 text-xs font-bold shrink-0 whitespace-nowrap"
+                      className="min-h-[32px] px-3 rounded-full border border-[#A63A3A] text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-bold shrink-0 whitespace-nowrap"
                     >
                       Revoke All
                     </button>
@@ -817,46 +817,46 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
           </div>
 
           {/* PAIR 2: Database & Storage Health (Left) + Data Backups & CSV Exports (Right) */}
-          <div className={storage ? 'lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]' : ''}>
+          <div className={storage ? 'lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]' : ''}>
             {storage && (
-              <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+              <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-3 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5 min-w-0">
-                    <Database className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5 min-w-0">
+                    <Database className="h-4 w-4 text-[#2E7D32] shrink-0" />
                     <span className="truncate">Database &amp; Storage Health</span>
                   </h3>
                   <button
                     type="button"
                     disabled={refreshing}
                     onClick={() => void loadReport(true)}
-                    className="text-xs font-bold text-[#0D6E3E] hover:underline shrink-0 whitespace-nowrap"
+                    className="text-xs font-bold text-[#2E7D32] hover:underline shrink-0 whitespace-nowrap"
                   >
                     Refresh Stats
                   </button>
                 </div>
 
-                <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="divide-y divide-[#E4DFD3] text-xs">
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-gray-600 min-w-0 truncate">
+                    <span className="text-[#5B635D] min-w-0 truncate">
                       D1 Orders &amp; Items Storage
                     </span>
-                    <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                    <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                       {storage.activeOrdersCount} orders · {storage.productsCount} items
                     </span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-gray-600 min-w-0 truncate">
+                    <span className="text-[#5B635D] min-w-0 truncate">
                       Archived Orders Compression
                     </span>
-                    <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                    <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                       {storage.archivedDaysCount} archived days
                     </span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-gray-600 min-w-0 truncate">
+                    <span className="text-[#5B635D] min-w-0 truncate">
                       Khata &amp; Tijori Integrity
                     </span>
-                    <span className="font-bold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+                    <span className="font-bold text-[#2E7D32] tabular-nums shrink-0 whitespace-nowrap">
                       {storage.khataEntriesCount} rows · {storage.fridaySettlementsCount} Fridays
                     </span>
                   </div>
@@ -866,19 +866,19 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
             {/* SECTION 4: Data Backups & CSV Exports */}
             <section className={`py-5 space-y-3 min-w-0 ${storage ? 'lg:pl-7' : ''}`}>
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-                <HardDrive className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                <HardDrive className="h-4 w-4 text-[#2E7D32] shrink-0" />
                 Data Backups &amp; CSV Exports
               </h3>
 
               {storage && (
-                <div className="flex items-center justify-between gap-3 text-xs pb-2 border-b border-[#E5E7EB]">
-                  <span className="text-gray-600 min-w-0 truncate">
+                <div className="flex items-center justify-between gap-3 text-xs pb-2 border-b border-[#E4DFD3]">
+                  <span className="text-[#5B635D] min-w-0 truncate">
                     Gmail / Drive Auto-Backup
                   </span>
                   <span
                     className={`font-bold shrink-0 whitespace-nowrap ${
-                      storage.backupWebhookConfigured ? 'text-[#0D6E3E]' : 'text-gray-500'
+                      storage.backupWebhookConfigured ? 'text-[#2E7D32]' : 'text-[#5B635D]'
                     }`}
                   >
                     {storage.backupWebhookConfigured
@@ -895,12 +895,12 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   type="button"
                   disabled={exportBusy !== null}
                   onClick={() => void handleDownloadJsonBackup()}
-                  className="min-h-[38px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                  className="min-h-[38px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                 >
                   {exportBusy === 'json' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E] shrink-0" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2E7D32] shrink-0" />
                   ) : (
-                    <FileJson className="h-3.5 w-3.5 text-[#0D6E3E] shrink-0" />
+                    <FileJson className="h-3.5 w-3.5 text-[#2E7D32] shrink-0" />
                   )}
                   <span>Full JSON Backup</span>
                 </button>
@@ -908,12 +908,12 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   type="button"
                   disabled={exportBusy !== null}
                   onClick={() => void handleDownloadOrdersExpensesCsv()}
-                  className="min-h-[38px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                  className="min-h-[38px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                 >
                   {exportBusy === 'orders_exp' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E] shrink-0" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2E7D32] shrink-0" />
                   ) : (
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#0D6E3E] shrink-0" />
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#2E7D32] shrink-0" />
                   )}
                   <span>Orders &amp; Exp CSV</span>
                 </button>
@@ -921,12 +921,12 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   type="button"
                   disabled={exportBusy !== null}
                   onClick={() => void handleDownloadCustomersCsv()}
-                  className="min-h-[38px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                  className="min-h-[38px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
                 >
                   {exportBusy === 'customers' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E3E] shrink-0" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2E7D32] shrink-0" />
                   ) : (
-                    <Download className="h-3.5 w-3.5 text-[#0D6E3E] shrink-0" />
+                    <Download className="h-3.5 w-3.5 text-[#2E7D32] shrink-0" />
                   )}
                   <span>Customers CSV</span>
                 </button>
@@ -935,18 +935,18 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
           </div>
 
           {/* PAIR 3: Admin Account & Recovery Health (Left) + Website Speed & API Performance (Right) */}
-          <div className={storage ? 'lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]' : ''}>
+          <div className={storage ? 'lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]' : ''}>
             {storage && (
-              <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+              <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-3 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 truncate">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] truncate">
                     Admin Account &amp; Recovery Health
                   </h3>
                   {onOpenSettings && (
                     <button
                       type="button"
                       onClick={onOpenSettings}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0D6E3E] hover:underline shrink-0 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#2E7D32] hover:underline shrink-0 whitespace-nowrap"
                     >
                       <span>Settings</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -954,24 +954,24 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   )}
                 </div>
 
-                <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="divide-y divide-[#E4DFD3] text-xs">
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-gray-700 font-semibold min-w-0 truncate">
+                    <span className="text-[#5B635D] font-semibold min-w-0 truncate">
                       Admin ({storage.adminUsername})
                     </span>
                     <span
                       className={`font-bold tabular-nums shrink-0 whitespace-nowrap ${
-                        storage.recoveryCodesRemaining <= 2 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                        storage.recoveryCodesRemaining <= 2 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                       }`}
                     >
                       {storage.recoveryCodesRemaining} / 8 recovery codes active
                     </span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-gray-700 font-semibold min-w-0 truncate">
+                    <span className="text-[#5B635D] font-semibold min-w-0 truncate">
                       Rider Accounts Access
                     </span>
-                    <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                    <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                       {storage.activeRidersCount} Active
                     </span>
                   </div>
@@ -981,39 +981,39 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
             {/* SECTION 6: Website Speed & API Performance */}
             <section className={`py-5 space-y-3 min-w-0 ${storage ? 'lg:pl-7' : ''}`}>
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-                <Gauge className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                <Gauge className="h-4 w-4 text-[#2E7D32] shrink-0" />
                 Website Speed &amp; API Performance
               </h3>
 
-              <div className="divide-y divide-[#E5E7EB] text-xs">
+              <div className="divide-y divide-[#E4DFD3] text-xs">
                 <div className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-gray-500 min-w-0 truncate">Customer Page Load</span>
-                  <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="text-[#5B635D] min-w-0 truncate">Customer Page Load</span>
+                  <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                     {perf.avgPageLoadSec !== null
                       ? `${perf.avgPageLoadSec.toFixed(2)}s (${perf.pageLoadSamples})`
                       : 'No samples yet'}
                   </span>
                 </div>
                 <div className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-gray-500 min-w-0 truncate">Storefront API</span>
-                  <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="text-[#5B635D] min-w-0 truncate">Storefront API</span>
+                  <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                     {perf.storefrontAvgApiMs !== null
                       ? `${perf.storefrontAvgApiMs} ms (${perf.storefrontApiSamples})`
                       : 'No calls yet'}
                   </span>
                 </div>
                 <div className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-gray-500 min-w-0 truncate">Admin API</span>
-                  <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="text-[#5B635D] min-w-0 truncate">Admin API</span>
+                  <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                     {perf.adminAvgApiMs !== null
                       ? `${perf.adminAvgApiMs} ms (${perf.adminApiSamples})`
                       : 'No calls yet'}
                   </span>
                 </div>
                 <div className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-gray-500 min-w-0 truncate">Peak API Response Today</span>
-                  <span className="font-bold text-gray-900 tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="text-[#5B635D] min-w-0 truncate">Peak API Response Today</span>
+                  <span className="font-bold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
                     {perf.peakApiMs !== null ? `${perf.peakApiMs} ms` : '—'}
                   </span>
                 </div>
@@ -1021,19 +1021,19 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
 
               {perf.slowestEndpoints.length > 0 && (
                 <div className="pt-2 space-y-1.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
                     Top 3 Slowest Endpoints Today
                   </p>
-                  <div className="divide-y divide-[#E5E7EB] text-xs">
+                  <div className="divide-y divide-[#E4DFD3] text-xs">
                     {perf.slowestEndpoints.map((ep) => (
                       <div
                         key={ep.route}
                         className="py-2 flex items-center justify-between gap-3"
                       >
-                        <code className="text-[11px] font-semibold text-gray-900 truncate min-w-0 flex-1">
+                        <code className="text-[11px] font-semibold text-[#1E2420] truncate min-w-0 flex-1">
                           {ep.route}
                         </code>
-                        <span className="text-gray-600 tabular-nums shrink-0 whitespace-nowrap">
+                        <span className="text-[#5B635D] tabular-nums shrink-0 whitespace-nowrap">
                           avg <strong>{ep.avgMs} ms</strong> · {ep.calls} calls
                         </span>
                       </div>
@@ -1045,12 +1045,12 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
           </div>
 
           {/* PAIR 4: Blocked Requests & Auth Logs (Left) + Traffic & 7-Day History (Right) */}
-          <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+          <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]">
             {/* SECTION 7: Blocked Requests, Errors & Security Logs */}
-            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+            <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5 min-w-0">
-                  <AlertOctagon className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5 min-w-0">
+                  <AlertOctagon className="h-4 w-4 text-[#2E7D32] shrink-0" />
                   <span className="truncate">Blocked Requests &amp; Auth Logs</span>
                 </h3>
 
@@ -1060,14 +1060,14 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                       type="button"
                       disabled={clearingLogs}
                       onClick={() => void handleClearBlockedLogs()}
-                      className="px-3 py-1 rounded-full bg-[#C62828] text-white text-[11px] font-bold whitespace-nowrap"
+                      className="px-3 py-1 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-[11px] font-bold whitespace-nowrap"
                     >
                       {clearingLogs ? 'Clearing...' : 'Confirm'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClearLogs(false)}
-                      className="px-2.5 py-1 rounded-full border border-[#E5E7EB] text-[11px] font-semibold text-gray-600 whitespace-nowrap"
+                      className="px-2.5 py-1 rounded-full border border-[#E4DFD3] text-[11px] font-semibold text-[#5B635D] whitespace-nowrap"
                     >
                       Cancel
                     </button>
@@ -1076,7 +1076,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmClearLogs(true)}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#C62828] hover:underline shrink-0 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#A63A3A] hover:underline shrink-0 whitespace-nowrap"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Clear Logs</span>
@@ -1085,29 +1085,29 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               </div>
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
-                <span className="text-gray-500">
+                <span className="text-[#5B635D]">
                   500s:{' '}
-                  <strong className={errs.server500Count > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'}>
+                  <strong className={errs.server500Count > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'}>
                     {errs.server500Count}
                   </strong>
                 </span>
-                <span className="text-gray-500">
+                <span className="text-[#5B635D]">
                   429s: <strong>{errs.rateLimitBlocks}</strong>
                 </span>
-                <span className="text-gray-500">
-                  Sign-ins: <strong className="text-[#0D6E3E]">{sec.adminLoginsToday.length}</strong>
+                <span className="text-[#5B635D]">
+                  Sign-ins: <strong className="text-[#2E7D32]">{sec.adminLoginsToday.length}</strong>
                 </span>
-                <span className="text-gray-500">
+                <span className="text-[#5B635D]">
                   Lockouts:{' '}
                   <strong
                     className={
-                      sec.adminLockoutCountToday > 0 ? 'text-[#C62828]' : 'text-gray-900'
+                      sec.adminLockoutCountToday > 0 ? 'text-[#A63A3A]' : 'text-[#1E2420]'
                     }
                   >
                     {sec.adminLockoutCountToday + sec.customerLockoutCountToday}
                   </strong>
                 </span>
-                <span className="text-gray-500">
+                <span className="text-[#5B635D]">
                   OTP: <strong>{sec.passwordResetRequestsCountToday}</strong>
                 </span>
               </div>
@@ -1115,11 +1115,11 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               {errs.recentEvents.length === 0 &&
               sec.adminLoginsToday.length === 0 &&
               sec.failedAdminLoginsToday.length === 0 ? (
-                <p className="text-xs text-[#0D6E3E] font-medium">
+                <p className="text-xs text-[#2E7D32] font-medium">
                   No server errors, rate-limit blocks, or security alerts recorded today.
                 </p>
               ) : (
-                <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="divide-y divide-[#E4DFD3] text-xs">
                   {errs.recentEvents.map((ev) => (
                     <div
                       key={ev.id}
@@ -1129,16 +1129,16 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                         <span
                           className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold me-1.5 ${
                             ev.httpStatus === 500
-                              ? 'bg-red-50 text-[#C62828]'
-                              : 'bg-amber-50 text-amber-800'
+                              ? 'bg-[#F9EFEF] text-[#A63A3A]'
+                              : 'bg-[#F1EDE4] text-[#1E2420]'
                           }`}
                         >
                           {ev.httpStatus}
                         </span>
-                        <code className="font-semibold text-gray-900">{ev.normalizedRoute}</code>
-                        {ev.message && <span className="text-gray-500 ms-1.5">· {ev.message}</span>}
+                        <code className="font-semibold text-[#1E2420]">{ev.normalizedRoute}</code>
+                        {ev.message && <span className="text-[#5B635D] ms-1.5">· {ev.message}</span>}
                       </div>
-                      <span className="text-[11px] text-gray-400 tabular-nums shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] text-[#5B635D] tabular-nums shrink-0 whitespace-nowrap">
                         {ev.timePkt}
                       </span>
                     </div>
@@ -1149,13 +1149,13 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                       key={`fail-${ev.id || idx}`}
                       className="py-2 flex items-center justify-between gap-2"
                     >
-                      <span className="text-[#C62828] font-semibold inline-flex items-center gap-1.5 min-w-0 flex-1 truncate">
+                      <span className="text-[#A63A3A] font-semibold inline-flex items-center gap-1.5 min-w-0 flex-1 truncate">
                         <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">
                           Failed login ({ev.username || 'unknown'}) · {ev.ip}
                         </span>
                       </span>
-                      <span className="text-[11px] text-gray-400 tabular-nums shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] text-[#5B635D] tabular-nums shrink-0 whitespace-nowrap">
                         {ev.timePkt}
                       </span>
                     </div>
@@ -1166,13 +1166,13 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                       key={`ok-${ev.id || idx}`}
                       className="py-2 flex items-center justify-between gap-2"
                     >
-                      <span className="text-gray-800 font-medium inline-flex items-center gap-1.5 min-w-0 flex-1 truncate">
-                        <Activity className="h-3.5 w-3.5 text-[#0D6E3E] shrink-0" />
+                      <span className="text-[#1E2420] font-medium inline-flex items-center gap-1.5 min-w-0 flex-1 truncate">
+                        <Activity className="h-3.5 w-3.5 text-[#2E7D32] shrink-0" />
                         <span className="truncate">
                           Admin sign-in ({ev.username}) · {ev.ip}
                         </span>
                       </span>
-                      <span className="text-[11px] text-gray-400 tabular-nums shrink-0 whitespace-nowrap">
+                      <span className="text-[11px] text-[#5B635D] tabular-nums shrink-0 whitespace-nowrap">
                         {ev.timePkt}
                       </span>
                     </div>
@@ -1184,19 +1184,19 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
             {/* SECTION 8: Lightweight Traffic & 7-Day Health History */}
             <section className="py-5 lg:pl-7 space-y-4 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-                  <Eye className="h-4 w-4 text-[#0D6E3E] shrink-0" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                  <Eye className="h-4 w-4 text-[#2E7D32] shrink-0" />
                   Traffic &amp; 7-Day History
                 </h3>
-                <div className="flex items-center gap-3 text-xs text-gray-600 tabular-nums">
+                <div className="flex items-center gap-3 text-xs text-[#5B635D] tabular-nums">
                   <span>
-                    Visitors: <strong className="text-gray-900">{traffic.uniqueVisitorsToday}</strong>
+                    Visitors: <strong className="text-[#1E2420]">{traffic.uniqueVisitorsToday}</strong>
                   </span>
                   <span>
-                    Views: <strong className="text-gray-900">{traffic.pageViewsToday}</strong>
+                    Views: <strong className="text-[#1E2420]">{traffic.pageViewsToday}</strong>
                   </span>
                   <span>
-                    Signups: <strong className="text-[#0D6E3E]">{traffic.newSignupsToday}</strong>
+                    Signups: <strong className="text-[#2E7D32]">{traffic.newSignupsToday}</strong>
                   </span>
                 </div>
               </div>
@@ -1205,7 +1205,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs tabular-nums">
                     <thead>
-                      <tr className="border-b border-[#E5E7EB] text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      <tr className="border-b border-[#E4DFD3] text-[10px] font-bold uppercase tracking-wider text-[#5B635D]">
                         <th className="py-2 pr-3">Date</th>
                         <th className="py-2 px-2 text-right">Visitors</th>
                         <th className="py-2 px-2 text-right">Load</th>
@@ -1214,31 +1214,31 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
                         <th className="py-2 pl-2 text-right">Failed</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E7EB]">
+                    <tbody className="divide-y divide-[#E4DFD3]">
                       {report.last7Days.map((day) => (
                         <tr key={day.dateKey}>
-                          <td className="py-2 pr-3 font-semibold text-gray-900 whitespace-nowrap">
+                          <td className="py-2 pr-3 font-semibold text-[#1E2420] whitespace-nowrap">
                             {formatShortDate(day.dateKey)}
                           </td>
-                          <td className="py-2 px-2 text-right text-gray-700">
+                          <td className="py-2 px-2 text-right text-[#5B635D]">
                             {day.uniqueVisitors}
                           </td>
-                          <td className="py-2 px-2 text-right text-gray-700">
+                          <td className="py-2 px-2 text-right text-[#5B635D]">
                             {day.avgPageLoadSec !== null
                               ? `${day.avgPageLoadSec.toFixed(1)}s`
                               : '—'}
                           </td>
-                          <td className="py-2 px-2 text-right text-gray-700">
+                          <td className="py-2 px-2 text-right text-[#5B635D]">
                             {day.avgApiResponseMs !== null ? `${day.avgApiResponseMs}ms` : '—'}
                           </td>
                           <td
                             className={`py-2 px-2 text-right font-bold ${
-                              day.server500Count > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                              day.server500Count > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                             }`}
                           >
                             {day.server500Count}
                           </td>
-                          <td className="py-2 pl-2 text-right text-gray-700">
+                          <td className="py-2 pl-2 text-right text-[#5B635D]">
                             {day.failedAdminLogins}
                           </td>
                         </tr>
@@ -1256,7 +1256,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               type="button"
               disabled={runningDiagnostic}
               onClick={() => void handleRunDiagnostic()}
-              className="w-full min-h-[44px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+              className="w-full min-h-[44px] rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
             >
               {runningDiagnostic ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1271,18 +1271,18 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
             </button>
 
             {diagnosticResult && (
-              <div className="border-t border-[#E5E7EB] pt-3 space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-[#0D6E3E]" />
+              <div className="border-t border-[#E4DFD3] pt-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#2E7D32]" />
                   Diagnostic Result · {diagnosticResult.checkedAtPkt}
                 </p>
-                <div className="divide-y divide-[#E5E7EB] text-xs">
+                <div className="divide-y divide-[#E4DFD3] text-xs">
                   {diagnosticResult.checks.map((c) => (
                     <div key={c.name} className="py-2 flex items-center justify-between gap-3">
-                      <span className="font-semibold text-gray-900 min-w-0 truncate">{c.name}</span>
+                      <span className="font-semibold text-[#1E2420] min-w-0 truncate">{c.name}</span>
                       <span
                         className={`font-bold shrink-0 whitespace-nowrap ${
-                          c.ok ? 'text-[#0D6E3E]' : 'text-amber-700'
+                          c.ok ? 'text-[#2E7D32]' : 'text-[#1E2420]'
                         }`}
                       >
                         {c.ok ? '✓ ' : '⚠ '}
@@ -1294,7 +1294,7 @@ export const AdminWatchdog: React.FC<AdminWatchdogProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-gray-400">
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-[#5B635D]">
               <span className="inline-flex items-center gap-1">
                 <Mail className="h-3 w-3" />
                 {report.channels.emailConfigured

@@ -632,18 +632,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   if (!open) return null;
 
-  // STEP 2: Full Smooth Checkout View (Portaled above all headers)
+  // STEP 2: Full Smooth Silent Luxury Checkout View (Portaled above all headers)
   return (
     <ModalPortal>
-    <div className="fixed inset-0 z-[9999] bg-white flex flex-col overflow-hidden tokra-tab-panel">
+    <div className="fixed inset-0 z-[9999] bg-[#F8F6F0] text-[#1E2420] flex flex-col overflow-hidden tokra-tab-panel">
       {/* Top Checkout Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-[#E5E7EB] px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
+      <header className="sticky top-0 z-30 bg-[#F8F6F0] border-b border-[#E4DFD3] px-3 sm:px-6 h-14 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setStep('cart')}
             aria-label="Back to cart"
-            className="min-h-[36px] px-2.5 rounded-xl bg-gray-100/80 hover:bg-gray-100 text-xs sm:text-sm font-semibold text-[#1A201C] inline-flex items-center gap-1.5 transition"
+            className="min-h-[36px] px-2.5 rounded-lg bg-[#F1EDE4] hover:bg-[#E4DFD3]/80 text-xs sm:text-sm font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">Shopping Cart</span>
@@ -656,7 +656,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               height={24}
               className="w-6 h-6 object-contain shrink-0 select-none"
             />
-            <h2 className="text-sm sm:text-base font-bold text-[#1A201C]">Checkout</h2>
+            <h2 className="text-sm sm:text-base font-bold text-[#1E2420]">Checkout</h2>
           </div>
         </div>
 
@@ -664,33 +664,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           type="button"
           aria-label="Close checkout"
           onClick={onClose}
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-[#1A201C] transition"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4] hover:text-[#1E2420] transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
       </header>
 
       <div ref={checkoutScrollRef} className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-        <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 flex-1">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 flex-1">
           {items.length === 0 ? (
-            <div className="bg-gray-50/70 rounded-2xl p-8 text-center space-y-3 max-w-md mx-auto mt-6">
-              <ShoppingBasket className="w-10 h-10 text-gray-300 mx-auto" />
-              <p className="font-bold text-[#1A201C]">Your cart is empty</p>
+            <div className="border-y border-[#E4DFD3] py-10 text-center space-y-3 max-w-md mx-auto mt-6">
+              <ShoppingBasket className="w-10 h-10 text-[#5B635D] mx-auto" />
+              <p className="font-bold text-[#1E2420]">Your cart is empty</p>
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] px-6 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-bold transition"
+                className="min-h-[42px] px-6 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-sm font-bold transition-colors"
               >
                 Continue Shopping
               </button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-5">
               {!user ? (
-                <div className="bg-gray-50/80 rounded-2xl overflow-hidden">
-                  <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                    <div className="flex items-center gap-1.5 text-[#1A201C]">
-                      <LogIn className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
+                <div className="border-y border-[#E4DFD3] py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                    <div className="flex items-center gap-1.5 text-[#1E2420]">
+                      <LogIn className="w-3.5 h-3.5 text-[#2E7D32] shrink-0" />
                       <span>Returning customer?</span>
                       <button
                         type="button"
@@ -699,7 +699,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           setLoginError(null);
                         }}
                         aria-expanded={showInlineLogin}
-                        className="font-bold text-[#15803d] underline underline-offset-2 hover:text-[#166534]"
+                        className="font-bold text-[#2E7D32] underline underline-offset-2 hover:text-[#256628]"
                       >
                         Click here to login
                       </button>
@@ -709,16 +709,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   {showInlineLogin && (
                     <form
                       onSubmit={handleInlineLogin}
-                      className="border-t border-stone-100 bg-[#FAF9F6] px-4 py-4 space-y-3"
+                      className="mt-3 pt-3 border-t border-[#E4DFD3] space-y-3"
                     >
-                      <p className="text-xs text-[#5C665F]">
+                      <p className="text-xs text-[#5B635D]">
                         Sign in to auto-fill your saved address, phone number, and satellite map pin.
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label
                             htmlFor="checkout-login-username"
-                            className="block text-xs font-semibold text-[#1A201C] mb-1"
+                            className="block text-xs font-semibold text-[#5B635D] mb-1"
                           >
                             Username *
                           </label>
@@ -729,13 +729,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             value={loginUsername}
                             onChange={(e) => setLoginUsername(e.target.value)}
                             placeholder="Enter your username"
-                            className="w-full min-h-[42px] rounded-lg border border-stone-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                            className="flat-input text-sm"
                           />
                         </div>
                         <div>
                           <label
                             htmlFor="checkout-login-password"
-                            className="block text-xs font-semibold text-[#1A201C] mb-1"
+                            className="block text-xs font-semibold text-[#5B635D] mb-1"
                           >
                             Password *
                           </label>
@@ -747,13 +747,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               value={loginPassword}
                               onChange={(e) => setLoginPassword(e.target.value)}
                               placeholder="••••••••"
-                              className="w-full min-h-[42px] rounded-lg border border-stone-300 bg-white px-3 pe-10 text-sm focus:outline-none focus:ring-2 focus:ring-[#15803d]"
+                              className="flat-input pe-10 text-sm"
                             />
                             <button
                               type="button"
                               aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                               onClick={() => setShowLoginPassword((s) => !s)}
-                              className="absolute inset-y-0 end-0 px-3 flex items-center text-stone-500 hover:text-[#1A201C]"
+                              className="absolute inset-y-0 end-0 px-2 flex items-center text-[#5B635D] hover:text-[#1E2420]"
                             >
                               {showLoginPassword ? (
                                 <EyeOff className="w-4 h-4" />
@@ -772,7 +772,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       />
 
                       {loginError && (
-                        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                        <p className="text-xs font-semibold text-[#A63A3A] bg-[#F9EFEF] rounded-lg px-3 py-2">
                           {loginError}
                         </p>
                       )}
@@ -781,14 +781,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         <button
                           type="submit"
                           disabled={loginSubmitting}
-                          className="min-h-[40px] px-5 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white text-xs sm:text-sm font-bold transition disabled:opacity-60"
+                          className="min-h-[40px] px-5 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs sm:text-sm font-bold transition-colors disabled:opacity-50"
                         >
                           {loginSubmitting ? 'Signing in...' : 'Sign In'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setShowInlineLogin(false)}
-                          className="min-h-[40px] px-3 text-xs font-semibold text-[#5C665F] hover:text-[#1A201C]"
+                          className="min-h-[40px] px-3 text-xs font-semibold text-[#5B635D] hover:text-[#1E2420]"
                         >
                           Cancel
                         </button>
@@ -797,7 +797,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs sm:text-sm text-[#15803d] font-medium">
+                <div className="flex items-center gap-2.5 border-y border-[#E4DFD3] bg-[#EBF2EC]/70 px-4 py-3 text-xs sm:text-sm text-[#2E7D32] font-medium">
                   <UserCheck className="w-4 h-4 shrink-0" />
                   <span>Signed in as {user.username}. Your saved details have been filled in.</span>
                 </div>
@@ -808,19 +808,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 id="tokra-checkout-form"
                 onSubmit={handleSubmitOrder}
                 noValidate
-                className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-3 sm:gap-5 items-start"
+                className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 sm:gap-8 items-start"
               >
                 {/* LEFT COLUMN: Flat Billing Details, Horizontal 3-Col Slots, Satellite Map, Account/Shipping, Notes */}
-                <div className="space-y-5 divide-y divide-gray-100">
-                  <section className="space-y-3">
-                    <div className="pb-2 border-b border-gray-100">
-                      <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">Delivery Details</h3>
+                <div className="space-y-6 divide-y divide-[#E4DFD3]">
+                  <section className="space-y-4">
+                    <div className="pb-2 border-b border-[#E4DFD3]">
+                      <h3 className="text-sm sm:text-base font-bold text-[#1E2420]">Delivery Details</h3>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="checkout-full-name" className="block text-xs font-semibold text-[#1A201C] mb-1">
-                          Full Name <span className="text-red-500">*</span>
+                        <label htmlFor="checkout-full-name" className="block text-xs font-semibold text-[#5B635D] mb-1">
+                          Full Name <span className="text-[#A63A3A]">*</span>
                         </label>
                         <input
                           id="checkout-full-name"
@@ -830,13 +830,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           placeholder="Enter your full name"
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                          className="flat-input text-sm"
                         />
                       </div>
 
                       <div>
-                        <label htmlFor="checkout-phone" className="block text-xs font-semibold text-[#1A201C] mb-1">
-                          Phone Number <span className="text-red-500">*</span>
+                        <label htmlFor="checkout-phone" className="block text-xs font-semibold text-[#5B635D] mb-1">
+                          Phone Number <span className="text-[#A63A3A]">*</span>
                         </label>
                         <input
                           id="checkout-phone"
@@ -846,33 +846,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           placeholder="03001234567"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm tabular-nums text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                          className="flat-input text-sm tabular-nums"
                         />
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-semibold text-[#1A201C]">
-                        Delivery Slot <span className="text-red-500">*</span>
+                    <div className="space-y-2 pt-1">
+                      <span className="block text-xs font-semibold text-[#5B635D]">
+                        Delivery Slot <span className="text-[#A63A3A]">*</span>
                       </span>
 
-                      <div className="grid grid-cols-3 gap-1.5" data-testid="delivery-slots-grid">
+                      <div className="grid grid-cols-3 gap-2" data-testid="delivery-slots-grid">
                         <button
                           type="button"
                           onClick={() => setDeliverySlot('morning')}
                           aria-pressed={deliverySlot === 'morning'}
-                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                          className={`rounded-lg p-2.5 text-start border transition-colors flex flex-col justify-between gap-1 min-w-0 ${
                             deliverySlot === 'morning'
-                              ? 'border-[#1B7F4B] bg-emerald-50/80'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
+                              ? 'border-[#1E2420] bg-[#1E2420] text-[#F8F6F0]'
+                              : 'border-[#E4DFD3] bg-transparent text-[#1E2420] hover:border-[#1E2420]'
                           }`}
                         >
                           <div className="w-full flex items-center justify-between gap-0.5">
-                            <span className="text-[11px] sm:text-xs font-bold text-[#1A201C] truncate inline-flex items-center gap-0.5">
-                              <Clock className="w-3 h-3 text-[#1B7F4B] shrink-0 hidden sm:inline" />
+                            <span className="text-[11px] sm:text-xs font-bold truncate inline-flex items-center gap-0.5">
+                              <Clock className={`w-3 h-3 shrink-0 hidden sm:inline ${deliverySlot === 'morning' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`} />
                               <span>Morning</span>
                             </span>
-                            <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
+                            <span className={`text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${deliverySlot === 'morning' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`}>
                               {liveSettings.freeDeliveryAbove > 0 && summary.subtotal >= liveSettings.freeDeliveryAbove
                                 ? 'Free'
                                 : standardFee === 0
@@ -880,15 +880,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 : formatRs(standardFee)}
                             </span>
                           </div>
-                          <span className="text-[10px] sm:text-[11px] text-[#5C665F] whitespace-nowrap">
+                          <span className={`text-[10px] sm:text-[11px] whitespace-nowrap ${deliverySlot === 'morning' ? 'text-[#F8F6F0]/75' : 'text-[#5B635D]'}`}>
                             9–1 PM
                           </span>
                           {slotSchedules.morning.isTomorrow ? (
-                            <span className="mt-0.5 inline-flex items-center text-[9.5px] font-bold text-amber-900 bg-amber-100 rounded px-1 py-0.5 w-fit leading-none">
+                            <span className={`mt-0.5 inline-flex items-center text-[9.5px] font-bold rounded px-1.5 py-0.5 w-fit leading-none ${deliverySlot === 'morning' ? 'bg-[#F8F6F0]/15 text-[#F8F6F0]' : 'bg-[#F1EDE4] text-[#1E2420]'}`}>
                               Tomorrow AM
                             </span>
                           ) : (
-                            <span className="text-[9.5px] font-semibold text-[#1B7F4B] leading-tight">
+                            <span className={`text-[9.5px] font-semibold leading-tight ${deliverySlot === 'morning' ? 'text-[#F8F6F0]/85' : 'text-[#2E7D32]'}`}>
                               Today
                             </span>
                           )}
@@ -898,18 +898,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           type="button"
                           onClick={() => setDeliverySlot('evening')}
                           aria-pressed={deliverySlot === 'evening'}
-                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                          className={`rounded-lg p-2.5 text-start border transition-colors flex flex-col justify-between gap-1 min-w-0 ${
                             deliverySlot === 'evening'
-                              ? 'border-[#1B7F4B] bg-emerald-50/80'
-                              : 'border-stone-200 bg-[#FAF9F6] hover:border-stone-300'
+                              ? 'border-[#1E2420] bg-[#1E2420] text-[#F8F6F0]'
+                              : 'border-[#E4DFD3] bg-transparent text-[#1E2420] hover:border-[#1E2420]'
                           }`}
                         >
                           <div className="w-full flex items-center justify-between gap-0.5">
-                            <span className="text-[11px] sm:text-xs font-bold text-[#1A201C] truncate inline-flex items-center gap-0.5">
-                              <Clock className="w-3 h-3 text-[#1B7F4B] shrink-0 hidden sm:inline" />
+                            <span className="text-[11px] sm:text-xs font-bold truncate inline-flex items-center gap-0.5">
+                              <Clock className={`w-3 h-3 shrink-0 hidden sm:inline ${deliverySlot === 'evening' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`} />
                               <span>Evening</span>
                             </span>
-                            <span className="text-[10px] sm:text-[11px] font-bold text-[#1B7F4B] tabular-nums shrink-0">
+                            <span className={`text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${deliverySlot === 'evening' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`}>
                               {liveSettings.freeDeliveryAbove > 0 && summary.subtotal >= liveSettings.freeDeliveryAbove
                                 ? 'Free'
                                 : standardFee === 0
@@ -917,15 +917,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 : formatRs(standardFee)}
                             </span>
                           </div>
-                          <span className="text-[10px] sm:text-[11px] text-[#5C665F] whitespace-nowrap">
+                          <span className={`text-[10px] sm:text-[11px] whitespace-nowrap ${deliverySlot === 'evening' ? 'text-[#F8F6F0]/75' : 'text-[#5B635D]'}`}>
                             3–6 PM
                           </span>
                           {slotSchedules.evening.isTomorrow ? (
-                            <span className="mt-0.5 inline-flex items-center text-[9.5px] font-bold text-amber-900 bg-amber-100 rounded px-1 py-0.5 w-fit leading-none">
+                            <span className={`mt-0.5 inline-flex items-center text-[9.5px] font-bold rounded px-1.5 py-0.5 w-fit leading-none ${deliverySlot === 'evening' ? 'bg-[#F8F6F0]/15 text-[#F8F6F0]' : 'bg-[#F1EDE4] text-[#1E2420]'}`}>
                               Tomorrow PM
                             </span>
                           ) : (
-                            <span className="text-[9.5px] font-semibold text-[#1B7F4B] leading-tight">
+                            <span className={`text-[9.5px] font-semibold leading-tight ${deliverySlot === 'evening' ? 'text-[#F8F6F0]/85' : 'text-[#2E7D32]'}`}>
                               Today
                             </span>
                           )}
@@ -936,33 +936,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           onClick={() => setDeliverySlot('urgent')}
                           aria-pressed={deliverySlot === 'urgent'}
                           data-testid="delivery-slot-urgent"
-                          className={`rounded-lg p-2 text-start border-2 transition flex flex-col justify-between gap-0.5 min-w-0 ${
+                          className={`rounded-lg p-2.5 text-start border transition-colors flex flex-col justify-between gap-1 min-w-0 ${
                             deliverySlot === 'urgent'
-                              ? 'border-[#F97316] bg-[#FFF7ED]'
-                              : 'border-[#F97316]/35 bg-[#FFF7ED]/50 hover:border-[#F97316]'
+                              ? 'border-[#1E2420] bg-[#1E2420] text-[#F8F6F0]'
+                              : 'border-[#E4DFD3] bg-transparent text-[#1E2420] hover:border-[#2E7D32]'
                           }`}
                         >
                           <div className="w-full flex items-center justify-between gap-0.5">
-                            <span className="text-[11px] sm:text-xs font-bold text-[#9A3412] truncate inline-flex items-center gap-0.5">
-                              <Zap className="w-3 h-3 text-[#F97316] shrink-0 hidden sm:inline" />
+                            <span className="text-[11px] sm:text-xs font-bold truncate inline-flex items-center gap-0.5">
+                              <Zap className={`w-3 h-3 shrink-0 hidden sm:inline ${deliverySlot === 'urgent' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`} />
                               <span>Urgent</span>
                             </span>
-                            <span className="text-[10px] sm:text-[11px] font-bold text-[#EA580C] tabular-nums shrink-0">
+                            <span className={`text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${deliverySlot === 'urgent' ? 'text-[#F8F6F0]' : 'text-[#2E7D32]'}`}>
                               {urgentFeeAmount === 0 ? 'FREE' : formatRs(urgentFeeAmount)}
                             </span>
                           </div>
-                          <span className="text-[10px] sm:text-[11px] text-[#9A3412]/80 whitespace-nowrap">
+                          <span className={`text-[10px] sm:text-[11px] whitespace-nowrap ${deliverySlot === 'urgent' ? 'text-[#F8F6F0]/75' : 'text-[#5B635D]'}`}>
                             45–60m
                           </span>
-                          <span className="inline-flex items-center w-fit rounded px-1 py-0.5 bg-[#F97316] text-white text-[9px] font-bold leading-none">
+                          <span className={`inline-flex items-center w-fit rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none ${
+                            deliverySlot === 'urgent'
+                              ? 'bg-[#2E7D32] text-[#F8F6F0]'
+                              : 'bg-[#EBF2EC] text-[#2E7D32]'
+                          }`}>
                             Express
                           </span>
                         </button>
                       </div>
 
                       {activeSlotSchedule.isTomorrow && (
-                        <div className="flex items-center gap-1.5 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
-                          <CalendarClock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <div className="flex items-center gap-1.5 bg-[#F1EDE4] border border-[#E4DFD3] rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#1E2420]">
+                          <CalendarClock className="w-3.5 h-3.5 text-[#2E7D32] shrink-0" />
                           <span>
                             Scheduled for {activeSlotSchedule.badgeEn} ({activeSlotSchedule.deliveryDate}).
                           </span>
@@ -970,16 +974,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="checkout-street" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                        <label htmlFor="checkout-street" className="block text-xs font-semibold text-[#5B635D] mb-1">
                           House / Street Address{' '}
                           {hasMapPin ? (
-                            <span className="text-[11px] font-medium text-[#1B7F4B]">
+                            <span className="text-[11px] font-medium text-[#2E7D32]">
                               (Optional — pin set)
                             </span>
                           ) : (
-                            <span className="text-red-500">*</span>
+                            <span className="text-[#A63A3A]">*</span>
                           )}
                         </label>
                         <input
@@ -989,14 +993,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           placeholder="House no., street & area"
                           value={houseNo}
                           onChange={(e) => setHouseNo(e.target.value)}
-                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                          className="flat-input text-sm"
                         />
                       </div>
 
                       <div>
-                        <label htmlFor="checkout-landmark" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                        <label htmlFor="checkout-landmark" className="block text-xs font-semibold text-[#5B635D] mb-1">
                           Nearby Landmark{' '}
-                          <span className="text-[11px] font-normal text-[#5C665F]">(optional)</span>
+                          <span className="text-[11px] font-normal text-[#5B635D]">(optional)</span>
                         </label>
                         <input
                           id="checkout-landmark"
@@ -1005,28 +1009,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           placeholder="e.g. Near Masjid, School, or Chowk"
                           value={landmark}
                           onChange={(e) => setLandmark(e.target.value)}
-                          className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                          className="flat-input text-sm"
                         />
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-stone-200 bg-[#FAF9F6] p-2.5 space-y-2">
+                    <div className="border-y border-[#E4DFD3] py-3 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-xs font-bold text-[#1A201C] flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
+                        <span className="text-xs font-bold text-[#1E2420] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#2E7D32] shrink-0" />
                           <span>Pin Location</span>
-                          <span className="text-[11px] font-normal text-[#5C665F]">
+                          <span className="text-[11px] font-normal text-[#5B635D]">
                             ({hasWrittenAddress ? 'Optional' : 'or address above'})
                           </span>
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={handleUseCurrentLocation}
                           disabled={locating}
-                          className="min-h-[36px] px-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#1B7F4B] hover:bg-emerald-100 transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                          className="min-h-[38px] px-3 rounded-lg bg-[#EBF2EC] text-xs font-bold text-[#2E7D32] hover:bg-[#E4DFD3]/70 transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                         >
                           <Crosshair className="w-3.5 h-3.5 shrink-0" />
                           <span>{locating ? 'Locating...' : 'My Location'}</span>
@@ -1035,21 +1039,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         <button
                           type="button"
                           onClick={handleDropPinOnSatelliteMap}
-                          className="min-h-[36px] px-2.5 rounded-lg bg-white border border-stone-300 text-xs font-bold text-[#1A201C] hover:bg-stone-50 transition inline-flex items-center justify-center gap-1.5"
+                          className="min-h-[38px] px-3 rounded-lg bg-transparent border border-[#E4DFD3] text-xs font-bold text-[#1E2420] hover:bg-[#F1EDE4] transition-colors inline-flex items-center justify-center gap-1.5"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B] shrink-0" />
+                          <MapPin className="w-3.5 h-3.5 text-[#2E7D32] shrink-0" />
                           <span>Drop Pin</span>
                         </button>
                       </div>
 
                       {hasMapPin && (
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-white border border-emerald-200 px-2.5 py-1.5 text-[11px]">
-                          <span className="text-[#1B7F4B] font-semibold inline-flex items-center gap-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[#EBF2EC]/70 px-3 py-2 text-[11px]">
+                          <span className="text-[#2E7D32] font-semibold inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                             <span>Location captured</span>
-                            <span className="font-mono text-[#5C665F]">
+                            <span className="font-mono text-[#5B635D]">
                               ({lat.toFixed(4)}, {lng.toFixed(4)})
                             </span>
+                            {geoAccuracy ? (
+                              <span className="text-[#5B635D]">±{geoAccuracy}m</span>
+                            ) : null}
                           </span>
                           <div className="flex items-center gap-2.5">
                             {!showMap && (
@@ -1059,7 +1066,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   setShowMap(true);
                                   setMapResizeTick((n) => n + 1);
                                 }}
-                                className="font-semibold text-[#1B7F4B] hover:underline"
+                                className="font-semibold text-[#2E7D32] hover:underline"
                               >
                                 Adjust on Map
                               </button>
@@ -1072,7 +1079,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 setGeoAccuracy(null);
                                 setShowMap(false);
                               }}
-                              className="font-semibold text-stone-500 hover:text-red-600"
+                              className="font-semibold text-[#5B635D] hover:text-[#A63A3A]"
                             >
                               Clear
                             </button>
@@ -1081,7 +1088,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       )}
 
                       {geoError && (
-                        <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        <p className="text-[11px] text-[#1E2420] bg-[#F1EDE4] border border-[#E4DFD3] rounded-lg px-2.5 py-1.5">
                           {geoError}
                         </p>
                       )}
@@ -1089,7 +1096,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       {showMap && lat != null && lng != null && (
                         <Suspense
                           fallback={
-                            <div className="w-full h-36 rounded-xl border border-stone-200 bg-stone-200 animate-pulse flex items-center justify-center text-xs text-[#5C665F]">
+                            <div className="w-full h-36 rounded-xl border border-[#E4DFD3] tokra-shimmer flex items-center justify-center text-xs text-[#5B635D]">
                               Loading satellite map...
                             </div>
                           }
@@ -1108,12 +1115,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
 
                     <div>
-                      <label htmlFor="checkout-email" className="block text-xs font-semibold text-[#1A201C] mb-1">
+                      <label htmlFor="checkout-email" className="block text-xs font-semibold text-[#5B635D] mb-1">
                         Email{' '}
                         {!user && createAccount ? (
-                          <span className="text-red-500">*</span>
+                          <span className="text-[#A63A3A]">*</span>
                         ) : (
-                          <span className="text-[11px] font-normal text-[#5C665F]">(optional)</span>
+                          <span className="text-[11px] font-normal text-[#5B635D]">(optional)</span>
                         )}
                       </label>
                       <input
@@ -1123,39 +1130,39 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         placeholder="you@example.com"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                        className="flat-input text-sm"
                       />
                     </div>
                   </section>
 
-                  <section className="pt-4 space-y-3">
+                  <section className="pt-5 space-y-3">
                     {!user && (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                           <input
                             type="checkbox"
                             checked={createAccount}
                             onChange={(e) => setCreateAccount(e.target.checked)}
-                            className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
+                            className="w-4 h-4 rounded border-[#CFC8B8] accent-[#2E7D32]"
                           />
-                          <span className="text-xs sm:text-sm font-semibold text-[#1A201C]">
+                          <span className="text-xs sm:text-sm font-semibold text-[#1E2420]">
                             Create an account?
                           </span>
                         </label>
 
                         {createAccount && (
-                          <div className="rounded-lg bg-[#FAF9F6] border border-stone-200 p-2.5 space-y-2">
-                            <p className="text-[11px] text-[#5C665F] flex items-center gap-1.5">
-                              <Lock className="w-3 h-3 text-[#1B7F4B] shrink-0" />
+                          <div className="border-s-2 border-[#2E7D32] ps-3.5 py-1 space-y-3">
+                            <p className="text-[11px] text-[#5B635D] flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-[#2E7D32] shrink-0" />
                               <span>Choose a username &amp; password (email above is required).</span>
                             </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label
                                   htmlFor="checkout-new-username"
-                                  className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
+                                  className="block text-[11px] font-semibold text-[#5B635D] mb-0.5"
                                 >
-                                  Username <span className="text-red-500">*</span>
+                                  Username <span className="text-[#A63A3A]">*</span>
                                 </label>
                                 <input
                                   id="checkout-new-username"
@@ -1164,15 +1171,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   placeholder="e.g. ali_arifwala"
                                   value={newUsername}
                                   onChange={(e) => setNewUsername(e.target.value)}
-                                  className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                                  className="flat-input text-sm"
                                 />
                               </div>
                               <div>
                                 <label
                                   htmlFor="checkout-new-password"
-                                  className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
+                                  className="block text-[11px] font-semibold text-[#5B635D] mb-0.5"
                                 >
-                                  Password <span className="text-red-500">*</span>
+                                  Password <span className="text-[#A63A3A]">*</span>
                                 </label>
                                 <div className="relative">
                                   <input
@@ -1182,13 +1189,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                     placeholder="Min 6 characters"
                                     value={newPassword}
                                     onChange={(e) => setNewPassword(e.target.value)}
-                                    className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 pe-9 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                                    className="flat-input pe-9 text-sm"
                                   />
                                   <button
                                     type="button"
                                     aria-label={showNewPassword ? 'Hide account password' : 'Show account password'}
                                     onClick={() => setShowNewPassword((v) => !v)}
-                                    className="absolute inset-y-0 end-0 px-2.5 flex items-center text-stone-500 hover:text-[#1A201C]"
+                                    className="absolute inset-y-0 end-0 px-2 flex items-center text-[#5B635D] hover:text-[#1E2420]"
                                   >
                                     {showNewPassword ? (
                                       <EyeOff className="w-4 h-4" />
@@ -1209,26 +1216,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     )}
 
-                    <div className={!user ? 'pt-2 border-t border-stone-100 space-y-2' : 'space-y-2'}>
+                    <div className={!user ? 'pt-3 border-t border-[#E4DFD3] space-y-2.5' : 'space-y-2.5'}>
                       <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={shipDifferent}
                           onChange={(e) => setShipDifferent(e.target.checked)}
-                          className="w-4 h-4 rounded border-stone-300 text-[#1B7F4B] focus:ring-[#1B7F4B]"
+                          className="w-4 h-4 rounded border-[#CFC8B8] accent-[#2E7D32]"
                         />
-                        <span className="text-xs sm:text-sm font-semibold text-[#1A201C]">
+                        <span className="text-xs sm:text-sm font-semibold text-[#1E2420]">
                           Ship to a different address?
                         </span>
                       </label>
 
                       {shipDifferent && (
-                        <div className="rounded-lg bg-[#FAF9F6] border border-stone-200 p-2.5 space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="border-s-2 border-[#1E2420] ps-3.5 py-1 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <label
                                 htmlFor="checkout-ship-name"
-                                className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
+                                className="block text-[11px] font-semibold text-[#5B635D] mb-0.5"
                               >
                                 Recipient Name (optional)
                               </label>
@@ -1238,13 +1245,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 value={shipName}
                                 onChange={(e) => setShipName(e.target.value)}
                                 placeholder="Recipient name"
-                                className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                                className="flat-input text-sm"
                               />
                             </div>
                             <div>
                               <label
                                 htmlFor="checkout-ship-phone"
-                                className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
+                                className="block text-[11px] font-semibold text-[#5B635D] mb-0.5"
                               >
                                 Recipient Phone (optional)
                               </label>
@@ -1254,16 +1261,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 value={shipPhone}
                                 onChange={(e) => setShipPhone(e.target.value)}
                                 placeholder="03001234567"
-                                className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                                className="flat-input text-sm tabular-nums"
                               />
                             </div>
                           </div>
                           <div>
                             <label
                               htmlFor="checkout-ship-address"
-                              className="block text-[11px] font-semibold text-[#1A201C] mb-0.5"
+                              className="block text-[11px] font-semibold text-[#5B635D] mb-0.5"
                             >
-                              Shipping Street / House Address <span className="text-red-500">*</span>
+                              Shipping Street / House Address <span className="text-[#A63A3A]">*</span>
                             </label>
                             <input
                               id="checkout-ship-address"
@@ -1271,7 +1278,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               value={shipAddress}
                               onChange={(e) => setShipAddress(e.target.value)}
                               placeholder="House number, street name, and mohalla"
-                              className="w-full min-h-[36px] rounded-lg border border-stone-300 bg-white px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B]"
+                              className="flat-input text-sm"
                             />
                           </div>
                         </div>
@@ -1279,8 +1286,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </section>
 
-                  <section className="pt-4 space-y-1.5">
-                    <label htmlFor="checkout-order-notes" className="block text-xs font-bold text-[#1A201C]">
+                  <section className="pt-5 space-y-1.5">
+                    <label htmlFor="checkout-order-notes" className="block text-xs font-semibold text-[#5B635D]">
                       Order Notes (optional)
                     </label>
                     <textarea
@@ -1290,21 +1297,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       placeholder="Notes about your order, e.g. special delivery instructions."
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      className="w-full rounded-xl border border-gray-200 bg-gray-50/60 focus:bg-white px-3 py-2 text-sm text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] resize-y"
+                      className="w-full bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] py-2 text-sm text-[#1E2420] placeholder:text-[#5B635D]/70 focus:outline-none resize-y"
                     />
                   </section>
                 </div>
 
-                <div className="space-y-3 lg:sticky lg:top-16">
-                  <section className="bg-gray-50/70 rounded-2xl p-4 sm:p-5 space-y-3.5">
-                    <h3 className="text-sm sm:text-base font-bold text-[#1A201C]">Your Order</h3>
+                {/* RIGHT COLUMN: Flat Hairline Order Summary & Place Order CTA */}
+                <div className="space-y-4 lg:sticky lg:top-16 lg:border-s lg:border-[#E4DFD3] lg:ps-7">
+                  <section className="space-y-4">
+                    <h3 className="text-sm sm:text-base font-bold text-[#1E2420] pb-2 border-b border-[#E4DFD3]">
+                      Your Order
+                    </h3>
 
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-gray-500 pb-2 border-b border-gray-200/80">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-[#5B635D]">
                       <span>Product</span>
                       <span>Subtotal</span>
                     </div>
 
-                    <div className="divide-y divide-gray-200/60">
+                    <div className="divide-y divide-[#E4DFD3] border-y border-[#E4DFD3]">
                       {items.map((item) => {
                         const isKg = item.product.unit === 'kg';
                         const stepQty = isKg ? 0.25 : 1;
@@ -1317,26 +1327,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         return (
                           <div key={item.product.id} className="py-3 flex items-center justify-between gap-3">
                             <div className="min-w-0 space-y-1.5">
-                              <p className="text-sm font-semibold text-[#1A201C] leading-snug">
+                              <p className="text-sm font-semibold text-[#1E2420] leading-snug">
                                 {formatProductName(item.product.nameEn)}
                               </p>
                               <div className="flex items-center gap-1.5">
-                                <div className="inline-flex items-center rounded-lg bg-white">
+                                <div className="inline-flex items-center rounded-md bg-[#F1EDE4] border border-[#E4DFD3]">
                                   <button
                                     type="button"
+                                    data-no-press="true"
                                     aria-label={`Decrease ${formatProductName(item.product.nameEn)} in order`}
                                     onClick={() =>
                                       addOrUpdateItem(item.product, Number((item.qty - stepQty).toFixed(3)))
                                     }
-                                    className="w-7 h-7 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-s-lg"
+                                    className="w-7 h-7 flex items-center justify-center text-[#1E2420] hover:bg-[#E4DFD3]/70 rounded-s-md"
                                   >
                                     <Minus className="w-3 h-3" />
                                   </button>
-                                  <span className="px-2 text-xs font-bold text-[#1A201C] tabular-nums min-w-[48px] text-center">
+                                  <span className="px-2 text-xs font-bold text-[#1E2420] tabular-nums min-w-[48px] text-center">
                                     {formatQtyLabel(item.qty, item.product.unit)}
                                   </span>
                                   <button
                                     type="button"
+                                    data-no-press="true"
                                     disabled={atMaxStock}
                                     aria-label={`Increase ${formatProductName(item.product.nameEn)} in order`}
                                     onClick={() => {
@@ -1344,7 +1356,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                       const clamped = maxStock !== null ? Math.min(maxStock, next) : next;
                                       addOrUpdateItem(item.product, clamped);
                                     }}
-                                    className="w-7 h-7 flex items-center justify-center text-[#1A201C] hover:bg-stone-100 rounded-e-lg disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className="w-7 h-7 flex items-center justify-center text-[#1E2420] hover:bg-[#E4DFD3]/70 rounded-e-md disabled:opacity-40 disabled:cursor-not-allowed"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>
@@ -1353,14 +1365,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   type="button"
                                   aria-label={`Remove ${formatProductName(item.product.nameEn)} from order`}
                                   onClick={() => removeItem(item.product.id)}
-                                  className="w-7 h-7 rounded-lg text-stone-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
+                                  className="w-7 h-7 rounded-md text-[#5B635D] hover:text-[#A63A3A] hover:bg-[#F9EFEF] flex items-center justify-center"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </div>
 
-                            <span className="text-sm font-bold text-[#1A201C] tabular-nums shrink-0">
+                            <span className="text-sm font-bold text-[#1E2420] tabular-nums whitespace-nowrap shrink-0">
                               {formatRs(lineTotal)}
                             </span>
                           </div>
@@ -1368,59 +1380,59 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       })}
                     </div>
 
-                    <div className="border-t border-stone-200 pt-3.5 space-y-2.5 text-sm">
-                      <div className="flex items-center justify-between text-[#5C665F]">
+                    <div className="space-y-2 text-sm">
+                      <div className="flex items-center justify-between text-[#5B635D]">
                         <span>Subtotal</span>
-                        <span className="font-semibold text-[#1A201C] tabular-nums">
+                        <span className="font-semibold text-[#1E2420] tabular-nums whitespace-nowrap">
                           {formatRs(summary.subtotal)}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-[#5C665F]">
+                      <div className="flex items-center justify-between text-[#5B635D]">
                         <span>
                           Delivery Fee{' '}
-                          <span className="text-xs text-[#15803d] font-semibold">
+                          <span className="text-xs text-[#2E7D32] font-semibold">
                             ({isUrgent ? 'Urgent' : 'Standard'})
                           </span>
                         </span>
-                        <span className="font-semibold text-[#1A201C] tabular-nums">
+                        <span className="font-semibold text-[#1E2420] tabular-nums whitespace-nowrap">
                           {totalDeliveryCharge === 0 ? 'Free' : formatRs(totalDeliveryCharge)}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-base font-extrabold text-[#1A201C] pt-3 border-t border-stone-200">
+                      <div className="flex items-center justify-between text-base font-extrabold text-[#1E2420] pt-3 border-t border-[#E4DFD3]">
                         <span>Total</span>
-                        <span className="text-lg text-[#15803d] tabular-nums">{formatRs(summary.total)}</span>
+                        <span className="text-lg text-[#2E7D32] tabular-nums whitespace-nowrap">{formatRs(summary.total)}</span>
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-semibold text-[#15803d] flex items-start gap-2">
-                      <Truck className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="border-y border-[#E4DFD3] py-2.5 text-xs font-medium text-[#5B635D] flex items-start gap-2">
+                      <Truck className="w-4 h-4 shrink-0 mt-0.5 text-[#2E7D32]" />
                       <div className="space-y-0.5">
-                        <p>Fresh handpicked produce delivered straight to your doorstep in Arifwala.</p>
+                        <p className="text-[#1E2420]">Fresh handpicked produce delivered straight to your doorstep in Arifwala.</p>
                         {activeSlotSchedule.isTomorrow && (
-                          <p className="text-[11px] text-amber-800">
+                          <p className="text-[11px] text-[#2E7D32] font-semibold">
                             {activeSlotSchedule.badgeEn} · {activeSlotSchedule.deliveryDate}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-gray-200/80 space-y-2.5">
-                      <span className="block text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                    <div className="space-y-2.5">
+                      <span className="block text-[11px] font-bold uppercase tracking-wide text-[#5B635D]">
                         Payment Method
                       </span>
 
-                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-3">
+                      <div className="flex items-center justify-between gap-2 border border-[#E4DFD3] rounded-lg px-3.5 py-3">
                         <span className="flex items-center gap-2.5 min-w-0">
-                          <Banknote className="w-4 h-4 text-[#1B7F4B] shrink-0" />
-                          <span className="text-[13px] sm:text-sm font-bold text-[#1A201C] leading-tight">
+                          <Banknote className="w-4 h-4 text-[#2E7D32] shrink-0" />
+                          <span className="text-[13px] sm:text-sm font-bold text-[#1E2420] leading-tight">
                             {activeMethod === 'online_on_delivery'
                               ? 'Online Bank Payment on Delivery'
                               : 'Cash on Delivery'}
                           </span>
                         </span>
-                        <span className="text-[11px] font-bold text-[#1B7F4B] bg-emerald-50 px-2 py-0.5 rounded-md shrink-0">
+                        <span className="text-[11px] font-bold text-[#2E7D32] bg-[#EBF2EC] px-2 py-0.5 rounded-full shrink-0">
                           Selected
                         </span>
                       </div>
@@ -1435,7 +1447,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               prev === 'online_on_delivery' ? 'cod' : 'online_on_delivery'
                             )
                           }
-                          className="w-full min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold text-[#1B7F4B] bg-emerald-50/70 hover:bg-emerald-100/70 transition flex items-center justify-center gap-1.5"
+                          className="w-full min-h-[38px] px-3 py-2 rounded-lg text-xs font-semibold text-[#2E7D32] bg-[#EBF2EC] hover:bg-[#E4DFD3]/70 transition-colors flex items-center justify-center gap-1.5"
                         >
                           <Truck className="w-3.5 h-3.5 shrink-0" />
                           <span>
@@ -1449,7 +1461,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       {isOnlinePaymentMethod(activeMethod) && onlineConfig.enabled && (
                         <div className="space-y-2 pt-1">
                           <OnlinePaymentDetailsCard settings={liveSettings} />
-                          <p className="text-xs font-medium text-[#1A201C] bg-white rounded-xl px-3.5 py-2.5 leading-relaxed">
+                          <p className="text-xs font-medium text-[#5B635D] leading-relaxed">
                             You can transfer via bank when the rider arrives at your doorstep.
                           </p>
                         </div>
@@ -1465,7 +1477,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {!shipDifferent && hasMapPin && !geofenceStatus.inside && (
                       <div
                         role="alert"
-                        className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-semibold text-red-700"
+                        className="rounded-lg bg-[#F9EFEF] border border-[#A63A3A]/25 p-3 text-xs font-semibold text-[#A63A3A]"
                       >
                         Selected map pin is {geofenceStatus.distanceKm} km from Arifwala — outside our 15 km Arifwala delivery area. Please move the pin inside Arifwala.
                       </div>
@@ -1474,7 +1486,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {belowMinimumOrder && (
                       <div
                         role="status"
-                        className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900"
+                        className="rounded-lg bg-[#F1EDE4] border border-[#E4DFD3] p-3 text-xs font-semibold text-[#1E2420]"
                       >
                         Minimum order is {formatRs(minOrderAmount)}. Add {formatRs(minOrderAmount - summary.subtotal)} more to place your order.
                       </div>
@@ -1483,7 +1495,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {liveSettings.maintenanceMode && (
                       <div
                         role="alert"
-                        className="tokra-toast-in rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-semibold text-amber-900 flex items-center gap-2.5"
+                        className="tokra-toast-in rounded-lg bg-[#F1EDE4] border border-[#E4DFD3] p-3 text-xs font-semibold text-[#1E2420] flex items-center gap-2.5"
                       >
                         <img
                           src="/tokra-icon.png"
@@ -1502,7 +1514,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {errorMsg && (
                       <div
                         role="alert"
-                        className="tokra-toast-in rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700"
+                        className="tokra-toast-in rounded-lg bg-[#F9EFEF] p-3 text-xs font-semibold text-[#A63A3A]"
                       >
                         {errorMsg}
                       </div>
@@ -1516,7 +1528,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         belowMinimumOrder ||
                         (!shipDifferent && hasMapPin && !geofenceStatus.inside)
                       }
-                      className="w-full min-h-[48px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-sm sm:text-base font-bold transition disabled:opacity-60"
+                      className="w-full min-h-[50px] rounded-lg bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-sm sm:text-base font-bold transition-colors disabled:opacity-50"
                     >
                       {liveSettings.maintenanceMode
                         ? 'Orders Temporarily Paused'
@@ -1530,9 +1542,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         href={whatsappHelpUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="lg:hidden w-full min-h-[42px] rounded-xl bg-[#25D366]/10 hover:bg-[#25D366]/15 text-[#15803d] text-xs font-bold flex items-center justify-center gap-2 transition"
+                        className="lg:hidden w-full min-h-[42px] rounded-lg bg-[#EBF2EC] hover:bg-[#E4DFD3]/70 text-[#2E7D32] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                       >
-                        <MessageCircle className="w-4 h-4 fill-current text-[#25D366]" />
+                        <MessageCircle className="w-4 h-4 text-[#2E7D32]" />
                         <span>Need help? Chat on WhatsApp</span>
                       </a>
                     )}
@@ -1553,9 +1565,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           rel="noopener noreferrer"
           aria-label="Help on WhatsApp"
           title="Help on WhatsApp"
-          className="hidden lg:flex fixed bottom-6 right-6 z-[10000] w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white items-center justify-center transition-transform active:scale-95"
+          className="hidden lg:flex fixed bottom-6 right-6 z-[10000] w-13 h-13 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] items-center justify-center transition-colors"
         >
-          <MessageCircle className="w-7 h-7 fill-current" />
+          <MessageCircle className="w-6 h-6" />
         </a>
       )}
     </div>

@@ -55,11 +55,11 @@ const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
 ];
 
 const STATUS_BADGE_MAP: Record<OrderStatus, string> = {
-  pending: 'bg-amber-50 text-amber-800',
-  confirmed: 'bg-sky-50 text-sky-800',
-  delivered: 'bg-[#E8F5EE] text-[#0D6E3E]',
-  failed: 'bg-red-50 text-[#C62828]',
-  cancelled: 'bg-red-50 text-[#C62828]',
+  pending: 'bg-[#F1EDE4] text-[#1E2420]',
+  confirmed: 'bg-[#F1EDE4] text-[#1E2420]',
+  delivered: 'bg-[#EBF2EC] text-[#2E7D32]',
+  failed: 'bg-[#F9EFEF] text-[#A63A3A]',
+  cancelled: 'bg-[#F9EFEF] text-[#A63A3A]',
 };
 
 function sortOrdersNewestFirst(list: Order[]): Order[] {
@@ -293,7 +293,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     return (
       <article
         key={order.id}
-        className={`py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB] ${
+        className={`py-4 space-y-3 bg-[#F8F6F0] lg:border-b lg:border-[#E4DFD3] ${
           exitingOrderId === order.id ? 'tokra-row-exit' : ''
         }`}
       >
@@ -301,11 +301,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-xs font-extrabold text-gray-900">
+              <span className="font-mono text-xs font-extrabold text-[#1E2420]">
                 #{order.orderNumber}
               </span>
               {hasCancelReq ? (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[11px] font-bold">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#F9EFEF] text-[#A63A3A] text-[11px] font-bold">
                   Cancel Requested
                 </span>
               ) : (
@@ -318,16 +318,16 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 </span>
               )}
               {order.isUrgent && (
-                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[10px] font-bold">
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#F9EFEF] text-[#A63A3A] text-[10px] font-bold">
                   <Zap className="w-3 h-3" />
                   <span>Urgent</span>
                 </span>
               )}
             </div>
-            <p className="text-sm font-bold text-gray-900 mt-1 truncate">
+            <p className="text-sm font-bold text-[#1E2420] mt-1 truncate">
               {order.customerName}
               {order.customerPhone ? (
-                <span className="font-normal text-xs text-gray-500 ms-1.5 tabular-nums">
+                <span className="font-normal text-xs text-[#5B635D] ms-1.5 tabular-nums">
                   · {order.customerPhone}
                 </span>
               ) : null}
@@ -335,21 +335,21 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           </div>
 
           <div className="text-end shrink-0">
-            <div className="text-base font-extrabold text-[#0D6E3E] tabular-nums">
+            <div className="text-base font-extrabold text-[#2E7D32] tabular-nums">
               {formatRs(order.total)}
             </div>
-            <div className="text-[11px] text-gray-500">{slotText}</div>
+            <div className="text-[11px] text-[#5B635D]">{slotText}</div>
           </div>
         </div>
 
         {/* Cancel Request Banner & Direct Approve/Keep Actions (Page 5) */}
         {hasCancelReq && (
-          <div className="border-l-2 border-[#C62828] pl-3 py-1 space-y-2.5">
-            <div className="text-xs text-gray-800">
-              <span className="font-bold text-[#C62828] uppercase tracking-wide text-[10px] block">
+          <div className="border-l-2 border-[#A63A3A] pl-3 py-1 space-y-2.5">
+            <div className="text-xs text-[#1E2420]">
+              <span className="font-bold text-[#A63A3A] uppercase tracking-wide text-[10px] block">
                 Customer Reason
               </span>
-              <p className="mt-0.5 text-gray-900 font-medium">
+              <p className="mt-0.5 text-[#1E2420] font-medium">
                 {order.cancelReason || 'Customer requested order cancellation.'}
               </p>
             </div>
@@ -359,7 +359,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => handleResolveCancelRequest(order, 'approve')}
-                  className="min-h-[36px] px-3.5 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                  className="min-h-[36px] px-3.5 rounded-full bg-[#A63A3A] hover:bg-[#8E2F2F] text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Approve Cancel</span>
@@ -368,9 +368,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => handleResolveCancelRequest(order, 'keep')}
-                  className="min-h-[36px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-800 text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                  className="min-h-[36px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-[#1E2420] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2E7D32]" />
                   <span>Keep Order</span>
                 </button>
               </div>
@@ -379,10 +379,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         )}
 
         {/* Address, Note & Payment Metadata */}
-        <div className="space-y-1.5 text-xs text-gray-600">
+        <div className="space-y-1.5 text-xs text-[#5B635D]">
           {(houseAddress || landmark) && (
             <p className="flex items-start gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-[#0D6E3E] shrink-0 mt-0.5" />
+              <MapPin className="w-3.5 h-3.5 text-[#2E7D32] shrink-0 mt-0.5" />
               <span className="break-words">
                 {houseAddress}
                 {landmark ? ` (${landmark})` : ''}
@@ -390,12 +390,12 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             </p>
           )}
           {order.note && (
-            <p className="border-l-2 border-amber-400 pl-2.5 py-0.5 text-[11px] text-amber-900">
+            <p className="border-l-2 border-[#1E2420] pl-2.5 py-0.5 text-[11px] text-[#1E2420]">
               <span className="font-semibold">Note:</span> {order.note}
             </p>
           )}
           {order.status === 'failed' && order.failedReason && (
-            <p className="border-l-2 border-[#C62828] pl-2.5 py-0.5 text-[11px] text-[#C62828] flex items-start gap-1.5">
+            <p className="border-l-2 border-[#A63A3A] pl-2.5 py-0.5 text-[11px] text-[#A63A3A] flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>
                 <span className="font-bold">Failed Reason:</span> {order.failedReason}
@@ -404,16 +404,16 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {isCredit ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 text-[11px] font-semibold">
-                <BookOpen className="w-3 h-3 text-amber-700" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F1EDE4] text-[#1E2420] text-[11px] font-semibold">
+                <BookOpen className="w-3 h-3 text-[#1E2420]" />
                 <span>Credit / Udhaar</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#E5E7EB] text-gray-700 text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#E4DFD3] text-[#5B635D] text-[11px] font-medium">
                 {isOnline ? (
-                  <CreditCard className="w-3 h-3 text-[#0D6E3E]" />
+                  <CreditCard className="w-3 h-3 text-[#2E7D32]" />
                 ) : (
-                  <Banknote className="w-3 h-3 text-[#0D6E3E]" />
+                  <Banknote className="w-3 h-3 text-[#2E7D32]" />
                 )}
                 <span>{isOnline ? 'Online on Delivery' : 'COD'}</span>
               </span>
@@ -421,21 +421,21 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <span
               className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                 isCredit
-                  ? 'bg-amber-50 text-amber-800'
+                  ? 'bg-[#F1EDE4] text-[#1E2420]'
                   : isPaid
-                  ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                  : 'bg-amber-50 text-amber-800'
+                  ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                  : 'bg-[#F1EDE4] text-[#1E2420]'
               }`}
             >
               {isCredit ? 'Udhaar' : isPaid ? 'Paid' : 'Unpaid'}
             </span>
             {order.transactionId && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#E5E7EB] text-gray-700 text-[11px] font-mono font-semibold">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#E4DFD3] text-[#5B635D] text-[11px] font-mono font-semibold">
                 Txn: {order.transactionId}
               </span>
             )}
             {order.riderName && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-[11px] font-semibold">
                 <Truck className="w-3 h-3" />
                 <span>{order.riderName}</span>
               </span>
@@ -444,31 +444,31 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
 
         {/* Borderless Hairline Itemized List */}
-        <div className="border-t border-b border-[#E5E7EB] py-2 divide-y divide-gray-100">
+        <div className="border-t border-b border-[#E4DFD3] py-2 divide-y divide-[#E4DFD3]">
           {order.items.map((item, idx) => (
             <div
               key={`${order.id}-${item.productId}-${idx}`}
               className="py-1 first:pt-0 flex items-center justify-between gap-2 text-xs"
             >
-              <span className="text-gray-900 font-medium truncate">
+              <span className="text-[#1E2420] font-medium truncate">
                 {formatProductName(item.nameEn)}
-                <span className="text-gray-500 ms-1.5 font-normal">
+                <span className="text-[#5B635D] ms-1.5 font-normal">
                   × {formatQtyLabel(item.qty, item.unit)}
                 </span>
               </span>
-              <span className="font-semibold text-gray-900 tabular-nums shrink-0">
+              <span className="font-semibold text-[#1E2420] tabular-nums shrink-0">
                 {formatRs(item.lineTotal)}
               </span>
             </div>
           ))}
-          <div className="pt-1.5 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="pt-1.5 flex items-center justify-between text-[11px] text-[#5B635D]">
             <span>
               Subtotal {formatRs(order.subtotal)} · Delivery{' '}
               {order.deliveryFee + (order.urgentFee || 0) === 0
                 ? 'Free'
                 : formatRs(order.deliveryFee + (order.urgentFee || 0))}
             </span>
-            <span className="font-semibold text-gray-700">{order.deliveryDate || order.dateKey}</span>
+            <span className="font-semibold text-[#5B635D]">{order.deliveryDate || order.dateKey}</span>
           </div>
         </div>
 
@@ -477,9 +477,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           {order.customerPhone && (
             <a
               href={`tel:${order.customerPhone.replace(/[^\d+]/g, '')}`}
-              className="min-h-[36px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[36px] px-3 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-xs font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors"
             >
-              <Phone className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <Phone className="w-3.5 h-3.5 text-[#2E7D32]" />
               <span>Call</span>
             </a>
           )}
@@ -488,9 +488,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               href={mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[36px] px-3 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[36px] px-3 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-xs font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <MapPin className="w-3.5 h-3.5 text-[#2E7D32]" />
               <span>Map</span>
             </a>
           )}
@@ -501,7 +501,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               disabled={isBusy}
               value={order.riderId || ''}
               onChange={(e) => handleAssignRider(order, e.target.value)}
-              className="min-h-[36px] px-2.5 border-b border-[#E5E7EB] bg-transparent text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#0D6E3E] flex-1 min-w-[140px]"
+              className="min-h-[36px] px-2.5 border-b border-[#E4DFD3] bg-transparent text-xs font-semibold text-[#1E2420] focus:outline-none focus:border-[#2E7D32] flex-1 min-w-[140px]"
             >
               <option value="">Assign Rider</option>
               {activeRiders.map((r) => (
@@ -521,7 +521,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleUpdateStatus(order, 'confirmed')}
-                className="min-h-[36px] px-3.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3.5 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Confirm</span>
@@ -533,7 +533,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleUpdateStatus(order, 'confirmed')}
-                className="min-h-[36px] px-3.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3.5 rounded-full bg-[#1E2420] hover:bg-[#1E2420] text-[#F8F6F0] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Re-open / Confirm</span>
@@ -545,7 +545,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleUpdateStatus(order, 'delivered')}
-                className="min-h-[36px] px-3.5 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] text-[#0D6E3E] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3.5 rounded-full bg-[#EBF2EC] hover:bg-[#EBF2EC] text-[#2E7D32] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 <Truck className="w-3.5 h-3.5" />
                 <span>Mark Delivered</span>
@@ -557,9 +557,9 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleMarkPaymentPaid(order)}
-                className="min-h-[36px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                className="min-h-[36px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-[#1E2420] text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60"
               >
-                <Banknote className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                <Banknote className="w-3.5 h-3.5 text-[#2E7D32]" />
                 <span>Mark Paid</span>
               </button>
             )}
@@ -571,14 +571,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleUpdateStatus(order, 'cancelled')}
-                    className="min-h-[34px] px-3 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-semibold"
+                    className="min-h-[34px] px-3 rounded-full bg-[#A63A3A] hover:bg-[#8E2F2F] text-[#F8F6F0] text-xs font-semibold"
                   >
                     Confirm Cancel
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmCancelId(null)}
-                    className="min-h-[34px] px-2.5 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                    className="min-h-[34px] px-2.5 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                   >
                     No
                   </button>
@@ -588,7 +588,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => setConfirmCancelId(order.id)}
-                  className="min-h-[36px] px-3 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1 transition disabled:opacity-60 ms-auto"
+                  className="min-h-[36px] px-3 rounded-full text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-semibold inline-flex items-center gap-1 transition disabled:opacity-60 ms-auto"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Cancel</span>
@@ -601,15 +601,15 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   };
 
   return (
-    <div className="bg-white py-3 space-y-5">
+    <div className="bg-[#F8F6F0] py-3 space-y-5">
       {/* Page Header */}
-      <div className="pb-3 border-b border-[#E5E7EB]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+      <div className="pb-3 border-b border-[#E4DFD3]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
           Tokra Admin
         </p>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900">Orders</h2>
-          <span className="text-xs font-semibold text-gray-500 tabular-nums shrink-0">
+          <h2 className="text-[20px] sm:text-2xl font-extrabold text-[#1E2420]">Orders</h2>
+          <span className="text-xs font-semibold text-[#5B635D] tabular-nums shrink-0">
             {orders.length} active
           </span>
         </div>
@@ -617,17 +617,17 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
       {/* Hairline Date & Status Filters */}
       <div
-        className="grid grid-cols-2 gap-3 items-center pb-3 border-b border-[#E5E7EB]"
+        className="grid grid-cols-2 gap-3 items-center pb-3 border-b border-[#E4DFD3]"
         data-testid="admin-orders-filter-bar"
       >
         <div
-          className="relative flex items-center min-h-[38px] border-b border-[#E5E7EB] pb-1"
+          className="relative flex items-center min-h-[38px] border-b border-[#E4DFD3] pb-1"
           data-testid="admin-orders-date-filter"
         >
-          <Calendar className="w-4 h-4 text-[#0D6E3E] shrink-0 me-2 pointer-events-none" />
+          <Calendar className="w-4 h-4 text-[#2E7D32] shrink-0 me-2 pointer-events-none" />
           <span
             className={`text-xs sm:text-sm font-semibold truncate pointer-events-none ${
-              dateFilter ? 'text-gray-900 tabular-nums' : 'text-gray-500'
+              dateFilter ? 'text-[#1E2420] tabular-nums' : 'text-[#5B635D]'
             }`}
           >
             {dateFilter || 'Filter by Date'}
@@ -644,7 +644,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               type="button"
               onClick={() => setDateFilter('')}
               aria-label="Clear date filter"
-              className="relative z-10 ms-auto w-6 h-6 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100"
+              className="relative z-10 ms-auto w-6 h-6 rounded-full flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -655,7 +655,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
-          className="w-full min-h-[38px] pb-1 border-b border-[#E5E7EB] bg-transparent text-xs sm:text-sm font-semibold text-gray-800 focus:outline-none focus:border-[#0D6E3E]"
+          className="w-full min-h-[38px] pb-1 border-b border-[#E4DFD3] bg-transparent text-xs sm:text-sm font-semibold text-[#1E2420] focus:outline-none focus:border-[#2E7D32]"
         >
           {STATUS_FILTERS.map((sf) => (
             <option key={sf.id} value={sf.id}>
@@ -666,7 +666,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       </div>
 
       {/* Underline Quick Filter Tabs: All | Pending | Cancel Requests | Delivered */}
-      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
+      <div className="flex items-center gap-4 border-b border-[#E4DFD3] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
         {(
           [
             { id: 'all', label: 'All', count: 0 },
@@ -683,8 +683,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
               onClick={() => setActiveTab(tab.id)}
               className={`shrink-0 pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
                 isActive
-                  ? 'border-[#0D6E3E] text-[#0D6E3E]'
-                  : 'border-transparent text-gray-500 hover:text-gray-800'
+                  ? 'border-[#2E7D32] text-[#2E7D32]'
+                  : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
               }`}
             >
               <span>{tab.label}</span>
@@ -692,8 +692,8 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
                     tab.id === 'cancel_requests'
-                      ? 'bg-red-50 text-[#C62828]'
-                      : 'bg-[#E8F5EE] text-[#0D6E3E]'
+                      ? 'bg-[#F9EFEF] text-[#A63A3A]'
+                      : 'bg-[#EBF2EC] text-[#2E7D32]'
                   }`}
                 >
                   {tab.count}
@@ -707,14 +707,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       {actionError && (
         <div
           role="alert"
-          className="tokra-toast-in border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in border-l-2 border-[#A63A3A] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#A63A3A]"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Dismiss error"
-            className="p-1 text-gray-500 hover:text-[#C62828]"
+            className="p-1 text-[#5B635D] hover:text-[#A63A3A]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -724,13 +724,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       {/* Older Archived Date View */}
       {isOlderDateSelected ? (
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
             <div className="flex items-center gap-2">
-              <Archive className="w-4 h-4 text-[#0D6E3E]" />
-              <h3 className="text-base font-extrabold text-gray-900">
+              <Archive className="w-4 h-4 text-[#2E7D32]" />
+              <h3 className="text-base font-extrabold text-[#1E2420]">
                 Archived Orders · {dateFilter}
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-[#E8F5EE] text-xs font-bold text-[#0D6E3E] tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-[#EBF2EC] text-xs font-bold text-[#2E7D32] tabular-nums">
                 {filteredArchivedOrders.length}
               </span>
             </div>
@@ -738,16 +738,16 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <button
               type="button"
               onClick={() => setDateFilter('')}
-              className="min-h-[34px] px-3 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] text-xs font-semibold text-[#0D6E3E]"
+              className="min-h-[34px] px-3 rounded-full bg-[#EBF2EC] hover:bg-[#EBF2EC] text-xs font-semibold text-[#2E7D32]"
             >
               Back to Today &amp; Yesterday
             </button>
           </div>
 
           {archiveMeta && (
-            <p className="text-xs font-medium text-gray-500">
+            <p className="text-xs font-medium text-[#5B635D]">
               Total Sales:{' '}
-              <span className="text-gray-900 font-bold tabular-nums">
+              <span className="text-[#1E2420] font-bold tabular-nums">
                 {formatRs(archiveMeta.totalSales)}
               </span>
             </p>
@@ -756,11 +756,11 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
           {archiveLoading ? (
             <FlatListSkeleton rows={3} />
           ) : filteredArchivedOrders.length === 0 ? (
-            <div className="py-10 text-center text-sm text-gray-500">
+            <div className="py-10 text-center text-sm text-[#5B635D]">
               No archived orders found for {dateFilter}.
             </div>
           ) : (
-            <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+            <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
               {filteredArchivedOrders.map((ord) =>
                 renderOrderRow(ord, Boolean(archiveMeta?.isArchived))
               )}
@@ -773,21 +773,21 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         <div key={activeTab} className="tokra-tab-panel space-y-7">
           {upcomingDeliveryOrders.length > 0 && (
             <section aria-label="Upcoming Scheduled Deliveries">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-extrabold text-gray-900">
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
                     Upcoming Scheduled Deliveries
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-xs font-bold text-amber-800 tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-[#F1EDE4] text-xs font-bold text-[#1E2420] tabular-nums">
                     {upcomingDeliveryOrders.length}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-gray-400">
+                <span className="text-xs font-mono text-[#5B635D]">
                   {upcomingDeliveryOrders[0]?.deliveryDate}
                 </span>
               </div>
 
-              <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+              <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {upcomingDeliveryOrders.map((order) => renderOrderRow(order, false))}
               </div>
             </section>
@@ -795,26 +795,26 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
           {(dateFilter === '' || dateFilter === todayKey) && (
             <section aria-label="Today's Deliveries">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-extrabold text-gray-900">
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
                     Today&apos;s Deliveries
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-[#E8F5EE] text-xs font-bold text-[#0D6E3E] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-[#EBF2EC] text-xs font-bold text-[#2E7D32] tabular-nums">
                     {todayOrders.length}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-gray-400">{todayKey}</span>
+                <span className="text-xs font-mono text-[#5B635D]">{todayKey}</span>
               </div>
 
               {todayOrders.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-400">
+                <p className="py-8 text-center text-sm text-[#5B635D]">
                   {activeTab === 'cancel_requests'
                     ? 'No cancellation requests today.'
                     : 'No deliveries scheduled for today yet.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+                <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                   {todayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}
@@ -823,26 +823,26 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
           {(dateFilter === '' || dateFilter === yesterdayKey) && (
             <section aria-label="Yesterday's Deliveries">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-extrabold text-gray-900">
+                  <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
                     Yesterday&apos;s Deliveries
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full border border-[#E5E7EB] text-xs font-bold text-gray-600 tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full border border-[#E4DFD3] text-xs font-bold text-[#5B635D] tabular-nums">
                     {yesterdayOrders.length}
                   </span>
                 </div>
-                <span className="text-xs font-mono text-gray-400">{yesterdayKey}</span>
+                <span className="text-xs font-mono text-[#5B635D]">{yesterdayKey}</span>
               </div>
 
               {yesterdayOrders.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-400">
+                <p className="py-8 text-center text-sm text-[#5B635D]">
                   {activeTab === 'cancel_requests'
                     ? 'No cancellation requests from yesterday.'
                     : 'No deliveries from yesterday.'}
                 </p>
               ) : (
-                <div className="divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+                <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                   {yesterdayOrders.map((order) => renderOrderRow(order, false))}
                 </div>
               )}

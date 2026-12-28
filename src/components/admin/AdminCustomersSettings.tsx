@@ -44,6 +44,8 @@ import {
 import type { AuditLogEntry, BusinessSettings, OnlinePaymentMode } from '../../types';
 import { downloadJson, getTodayDateKey } from '../../utils/calculations';
 import { compressImageFile } from '../../utils/imageCompress';
+import { StaffPWAInstallControl } from '../PWAInstallBanner';
+import { StaffPushAlertsControl } from '../StaffPushAlertsControl';
 
 interface AdminCustomersSettingsProps {
   settings: BusinessSettings;
@@ -487,29 +489,50 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   };
 
   return (
-    <div className="bg-white pb-14">
+    <div className="bg-[#F8F6F0] pb-14">
       {/* Header */}
-      <div className="pt-4 pb-3 border-b border-[#E5E7EB]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+      <div className="pt-4 pb-3 border-b border-[#E4DFD3]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
           Tokra Admin
         </p>
-        <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-gray-900 mt-0.5">
+        <h2 className="text-[20px] sm:text-2xl font-extrabold tracking-tight text-[#1E2420] mt-0.5">
           Settings &amp; Store Controls
         </h2>
       </div>
 
+      {/* Staff-Only App Install & Instant Background Order Alerts */}
+      <section className="py-5 border-b border-[#E4DFD3] space-y-4">
+        <div>
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D]">
+            App &amp; Instant Order Alerts
+          </h3>
+          <p className="text-xs text-[#5B635D] mt-0.5">
+            Install Tokra Admin on your phone or desktop and turn on real-time background alerts.
+          </p>
+        </div>
+
+        <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]">
+          <div className="pb-4 lg:pb-0 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3]">
+            <StaffPushAlertsControl roleLabel="Order Alerts (Push Notifications)" />
+          </div>
+          <div className="pt-4 lg:pt-0 lg:pl-7">
+            <StaffPWAInstallControl variant="row" />
+          </div>
+        </div>
+      </section>
+
       {/* PART 1 (Page 31): Delivery Fees, Online Payment & Social Links */}
-      <form onSubmit={handleSaveSettings} className="divide-y divide-[#E5E7EB]">
+      <form onSubmit={handleSaveSettings} className="divide-y divide-[#E4DFD3]">
         {settingsError && (
           <div className="py-3">
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]">
               {settingsError}
             </div>
           </div>
         )}
         {settingsSuccess && (
           <div className="py-3">
-            <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E] inline-flex items-center gap-1.5">
+            <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32] inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {settingsSuccess}
             </div>
@@ -517,17 +540,17 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         )}
 
         {/* Desktop 2-Col Split 1: Delivery Fees & Limits (Left) + Online Payment Details (Right) */}
-        <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+        <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]">
           {/* 1. Delivery Fees & Limits */}
-          <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-4 min-w-0">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-              <Truck className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+          <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-4 min-w-0">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+              <Truck className="w-4 h-4 text-[#2E7D32] shrink-0" />
               Delivery Fees &amp; Limits
             </h3>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1 truncate">
                   Standard Fee (Rs)
                 </label>
                 <input
@@ -546,7 +569,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1 truncate">
                   Urgent Fee (Rs)
                 </label>
                 <input
@@ -559,7 +582,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1 truncate">
                   Free Above (Rs · 0 off)
                 </label>
                 <input
@@ -572,7 +595,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 truncate">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1 truncate">
                   Min Order (Rs · 0 none)
                 </label>
                 <input
@@ -589,16 +612,16 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           {/* 2. Online Payment Details */}
           <section className="py-5 lg:pl-7 space-y-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4 text-[#2E7D32] shrink-0" />
                 Online Payment Details
               </h3>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer shrink-0">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1E2420] cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={form.onlinePaymentEnabled}
                   onChange={(e) => setForm({ ...form, onlinePaymentEnabled: e.target.checked })}
-                  className="w-4 h-4 rounded accent-[#0D6E3E]"
+                  className="w-4 h-4 rounded accent-[#2E7D32]"
                 />
                 <span>Enabled on Checkout</span>
               </label>
@@ -611,8 +634,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onClick={() => setForm({ ...form, onlinePaymentMode: 'business' })}
                 className={`min-h-[36px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
                   form.onlinePaymentMode === 'business'
-                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                    : 'border border-[#E5E7EB] text-gray-600'
+                    ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                    : 'border border-[#E4DFD3] text-[#5B635D]'
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5 shrink-0" />
@@ -623,8 +646,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 onClick={() => setForm({ ...form, onlinePaymentMode: 'personal' })}
                 className={`min-h-[36px] rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
                   form.onlinePaymentMode === 'personal'
-                    ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                    : 'border border-[#E5E7EB] text-gray-600'
+                    ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                    : 'border border-[#E4DFD3] text-[#5B635D]'
                 }`}
               >
                 <User className="w-3.5 h-3.5 shrink-0" />
@@ -634,7 +657,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Account Title
                 </label>
                 <input
@@ -647,7 +670,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Account Number / IBAN
                 </label>
                 <input
@@ -662,7 +685,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               {form.onlinePaymentMode === 'business' && (
                 <>
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                       Bank / Merchant Name
                     </label>
                     <input
@@ -674,7 +697,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                       Till ID (Optional)
                     </label>
                     <input
@@ -690,7 +713,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3.5 py-2 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#CFC8B8] px-3.5 py-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]">
                 <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>{form.onlineQrCode ? 'Replace Payment QR' : 'Upload Payment QR'}</span>
                 <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
@@ -702,14 +725,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                     type="button"
                     disabled={clearingOnlinePayment}
                     onClick={() => void handleClearOnlinePayment()}
-                    className="min-h-[34px] px-3.5 rounded-full bg-[#C62828] text-white text-xs font-bold"
+                    className="min-h-[34px] px-3.5 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-xs font-bold"
                   >
                     {clearingOnlinePayment ? 'Clearing...' : 'Confirm Clear'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmClearOnlinePayment(false)}
-                    className="min-h-[34px] px-3 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                    className="min-h-[34px] px-3 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                   >
                     Cancel
                   </button>
@@ -718,7 +741,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmClearOnlinePayment(true)}
-                  className="text-xs font-bold text-[#C62828] hover:underline"
+                  className="text-xs font-bold text-[#A63A3A] hover:underline"
                 >
                   Clear / Disable Online Payment
                 </button>
@@ -729,14 +752,14 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
         {/* 3. Social & WhatsApp Links */}
         <section className="py-5 space-y-4">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <Share2 className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+            <Share2 className="w-4 h-4 text-[#2E7D32] shrink-0" />
             Social &amp; WhatsApp Links
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 WhatsApp Number
               </label>
               <input
@@ -748,7 +771,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Facebook Page URL
               </label>
               <input
@@ -760,7 +783,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 TikTok Account URL
               </label>
               <input
@@ -776,7 +799,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           <button
             type="submit"
             disabled={savingSettings}
-            className="w-full min-h-[44px] rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+            className="w-full min-h-[44px] rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             <span>{savingSettings ? 'Saving...' : 'Save Delivery, Payment & Social Settings'}</span>
@@ -785,25 +808,25 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </form>
 
       {/* 4. Admin Security (Page 31) */}
-      <section className="py-5 border-t border-[#E5E7EB] space-y-4">
+      <section className="py-5 border-t border-[#E4DFD3] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#2E7D32] shrink-0" />
             Admin Security
           </h3>
-          <span className="text-xs font-semibold text-gray-500">
-            Account: <strong className="text-gray-900">{adminUsername}</strong> ·{' '}
-            <strong className="text-[#0D6E3E]">{recoveryCodesRemaining}/8 codes</strong>
+          <span className="text-xs font-semibold text-[#5B635D]">
+            Account: <strong className="text-[#1E2420]">{adminUsername}</strong> ·{' '}
+            <strong className="text-[#2E7D32]">{recoveryCodesRemaining}/8 codes</strong>
           </span>
         </div>
 
         {securityError && (
-          <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+          <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]">
             {securityError}
           </div>
         )}
         {securitySuccess && (
-          <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+          <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32]">
             {securitySuccess}
           </div>
         )}
@@ -811,7 +834,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         <form onSubmit={handleChangeAdminPassword} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Current Admin Password
               </label>
               <div className="relative">
@@ -826,7 +849,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   type="button"
                   onClick={() => setShowCurrentPw((v) => !v)}
                   aria-label="Toggle current password visibility"
-                  className="absolute inset-y-0 end-0 px-2 text-gray-500"
+                  className="absolute inset-y-0 end-0 px-2 text-[#5B635D] hover:text-[#1E2420]"
                 >
                   {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -834,7 +857,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 New Password (min 12 chars)
               </label>
               <div className="relative">
@@ -849,7 +872,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   type="button"
                   onClick={() => setShowNewPw((v) => !v)}
                   aria-label="Toggle new password visibility"
-                  className="absolute inset-y-0 end-0 px-2 text-gray-500"
+                  className="absolute inset-y-0 end-0 px-2 text-[#5B635D] hover:text-[#1E2420]"
                 >
                   {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -857,7 +880,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Confirm New Password
               </label>
               <div className="relative">
@@ -872,7 +895,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                   type="button"
                   onClick={() => setShowConfirmPw((v) => !v)}
                   aria-label="Toggle confirm password visibility"
-                  className="absolute inset-y-0 end-0 px-2 text-gray-500"
+                  className="absolute inset-y-0 end-0 px-2 text-[#5B635D] hover:text-[#1E2420]"
                 >
                   {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -884,7 +907,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <button
               type="submit"
               disabled={updatingSecurity}
-              className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              className="min-h-[38px] px-4 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>{updatingSecurity ? 'Updating...' : 'Change Password'}</span>
@@ -893,32 +916,32 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               type="button"
               disabled={regeneratingCodes}
               onClick={() => void handleRegenerateRecoveryCodes()}
-              className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              className="min-h-[38px] px-4 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-[#1E2420] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
-              <KeyRound className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <KeyRound className="w-3.5 h-3.5 text-[#2E7D32]" />
               <span>{regeneratingCodes ? 'Generating...' : 'Regenerate Recovery Codes'}</span>
             </button>
           </div>
         </form>
 
         {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-          <div className="border-l-2 border-[#0D6E3E] pl-3.5 py-2 space-y-2.5">
+          <div className="border-l-2 border-[#2E7D32] pl-3.5 py-2 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#0D6E3E]">
+              <p className="text-xs font-bold text-[#2E7D32]">
                 Save Your 8 One-Time Recovery Codes Now
               </p>
               <button
                 type="button"
                 onClick={() => void handleCopyRecoveryCodes()}
-                className="inline-flex items-center gap-1 rounded-full bg-[#E8F5EE] px-3 py-1 text-[11px] font-bold text-[#0D6E3E] shrink-0"
+                className="inline-flex items-center gap-1 rounded-full bg-[#EBF2EC] px-3 py-1 text-[11px] font-bold text-[#2E7D32] shrink-0"
               >
                 {copiedCodes ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs font-bold text-gray-900">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs font-bold text-[#1E2420]">
               {freshRecoveryCodes.map((code) => (
-                <div key={code} className="border-b border-[#E5E7EB] py-1">
+                <div key={code} className="border-b border-[#E4DFD3] py-1">
                   {code}
                 </div>
               ))}
@@ -928,11 +951,11 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </section>
 
       {/* Desktop 2-Col Split 2: Activity / Audit Log (Left) + Auto-Backup Webhook (Right) */}
-      <div className="border-t border-[#E5E7EB] lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB]">
+      <div className="border-t border-[#E4DFD3] lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3]">
         {/* PART 2 (Page 32): Activity / Audit Log */}
-        <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E5E7EB] space-y-3 min-w-0">
+        <section className="py-5 lg:pr-7 border-b lg:border-b-0 border-[#E4DFD3] space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 truncate">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] truncate">
               Activity / Audit Log
             </h3>
             <div className="flex items-center gap-2 shrink-0">
@@ -940,7 +963,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 aria-label="Filter audit logs"
                 value={auditFilter}
                 onChange={(e) => setAuditFilter(e.target.value)}
-                className="border-b border-[#E5E7EB] bg-transparent py-1 text-xs font-semibold text-gray-700 focus:outline-none focus:border-[#0D6E3E]"
+                className="border-b border-[#CFC8B8] bg-transparent py-1 text-xs font-semibold text-[#1E2420] focus:outline-none focus:border-[#2E7D32]"
               >
                 <option value="">All Actions</option>
                 <option value="order">Orders</option>
@@ -955,7 +978,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 disabled={loadingAudit}
                 onClick={() => void loadAuditLogs(auditFilter)}
                 aria-label="Refresh audit log"
-                className="p-1.5 text-gray-500 hover:text-[#0D6E3E]"
+                className="p-1.5 text-[#5B635D] hover:text-[#2E7D32]"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
               </button>
@@ -963,22 +986,22 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           </div>
 
           {auditLogs.length === 0 ? (
-            <p className="text-xs text-gray-400 py-4">No audit trail entries recorded yet.</p>
+            <p className="text-xs text-[#5B635D] py-4">No audit trail entries recorded yet.</p>
           ) : (
-            <div className="divide-y divide-[#E5E7EB] max-h-64 overflow-y-auto text-xs">
+            <div className="divide-y divide-[#E4DFD3] max-h-64 overflow-y-auto text-xs">
               {auditLogs.slice(0, 30).map((log) => (
                 <div key={log.id} className="py-2 flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-gray-900 truncate">
-                      {log.action} · <span className="text-gray-500">{log.entityType}</span>
+                    <p className="font-semibold text-[#1E2420] truncate">
+                      {log.action} · <span className="text-[#5B635D]">{log.entityType}</span>
                     </p>
                     {log.details && (
-                      <p className="text-[11px] text-gray-500 break-words break-all line-clamp-2 mt-0.5">
+                      <p className="text-[11px] text-[#5B635D] break-words break-all line-clamp-2 mt-0.5">
                         {log.details}
                       </p>
                     )}
                   </div>
-                  <span className="text-[10px] text-gray-400 tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="text-[10px] text-[#5B635D] tabular-nums shrink-0 whitespace-nowrap">
                     {log.createdAt.slice(0, 16).replace('T', ' ')}
                   </span>
                 </div>
@@ -989,25 +1012,25 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
         {/* Auto-Backup to Gmail / Drive (Page 32) */}
         <section className="py-5 lg:pl-7 space-y-3 min-w-0">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500 inline-flex items-center gap-1.5">
-            <CloudUpload className="w-4 h-4 text-[#0D6E3E] shrink-0" />
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
+            <CloudUpload className="w-4 h-4 text-[#2E7D32] shrink-0" />
             Auto-Backup to Gmail / Drive
           </h3>
 
           {webhookError && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]">
               {webhookError}
             </div>
           )}
           {webhookSuccess && (
-            <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+            <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32]">
               {webhookSuccess}
             </div>
           )}
 
           <form onSubmit={handleSaveBackupWebhook} className="space-y-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Google Apps Script Webhook URL
               </label>
               <input
@@ -1023,7 +1046,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
               <button
                 type="submit"
                 disabled={savingWebhook}
-                className="min-h-[38px] px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                className="min-h-[38px] px-4 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{savingWebhook ? 'Saving...' : 'Save Webhook URL'}</span>
@@ -1032,9 +1055,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 type="button"
                 disabled={sendingWebhookBackup}
                 onClick={() => void handleSendBackupNow()}
-                className="min-h-[38px] px-4 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                className="min-h-[38px] px-4 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-[#1E2420] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
               >
-                <Send className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                <Send className="w-3.5 h-3.5 text-[#2E7D32]" />
                 <span>{sendingWebhookBackup ? 'Sending...' : 'Send Test Backup'}</span>
               </button>
             </div>
@@ -1043,9 +1066,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       </div>
 
       {/* Danger Zone (Page 32) */}
-      <section className="py-5 border-t border-[#E5E7EB] space-y-4">
+      <section className="py-5 border-t border-[#E4DFD3] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#C62828] inline-flex items-center gap-1.5">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#A63A3A] inline-flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             Danger Zone
           </h3>
@@ -1054,24 +1077,24 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             type="button"
             disabled={downloadingBackup}
             onClick={() => void handleDownloadFullBackup()}
-            className="min-h-[34px] px-3.5 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-bold text-gray-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[34px] px-3.5 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             {downloadingBackup ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0D6E3E]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2E7D32]" />
             ) : (
-              <FileJson className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <FileJson className="w-3.5 h-3.5 text-[#2E7D32]" />
             )}
             <span>Download Full Backup (JSON)</span>
           </button>
         </div>
 
         {backupNotice && (
-          <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+          <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32]">
             {backupNotice}
           </div>
         )}
         {dangerError && (
-          <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828] flex items-center justify-between gap-2">
+          <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A] flex items-center justify-between gap-2">
             <span>{dangerError}</span>
             <button type="button" onClick={() => setDangerError('')} aria-label="Dismiss error">
               <X className="w-3.5 h-3.5" />
@@ -1079,46 +1102,46 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           </div>
         )}
         {resetStatus && (
-          <div className="border-l-2 border-[#0D6E3E] pl-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+          <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32]">
             {resetStatus}
           </div>
         )}
 
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-bold text-gray-800">Selective / Full Data Reset</p>
+            <p className="text-xs font-bold text-[#1E2420]">Selective / Full Data Reset</p>
             <div className="flex items-center gap-3 text-xs font-bold shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedDangerKeys(DANGER_OPTIONS.map((o) => o.key))}
-                className="text-[#0D6E3E] hover:underline"
+                className="text-[#2E7D32] hover:underline"
               >
                 Select All
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedDangerKeys([])}
-                className="text-gray-500 hover:underline"
+                className="text-[#5B635D] hover:underline"
               >
                 Clear
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 sm:gap-x-6 gap-y-2.5 border-y border-[#E5E7EB] py-3">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 sm:gap-x-6 gap-y-2.5 border-y border-[#E4DFD3] py-3">
             {DANGER_OPTIONS.map((opt) => (
               <label key={opt.key} className="flex items-start gap-2 py-0.5 cursor-pointer min-w-0">
                 <input
                   type="checkbox"
                   checked={selectedDangerKeys.includes(opt.key)}
                   onChange={() => toggleDangerKey(opt.key)}
-                  className="mt-0.5 w-4 h-4 rounded accent-[#C62828] shrink-0"
+                  className="mt-0.5 w-4 h-4 rounded accent-[#A63A3A] shrink-0"
                 />
                 <span className="min-w-0">
-                  <span className="block text-xs font-bold text-gray-900 leading-snug">
+                  <span className="block text-xs font-bold text-[#1E2420] leading-snug">
                     {opt.label}
                   </span>
-                  <span className="block text-[11px] text-gray-500 leading-snug">
+                  <span className="block text-[11px] text-[#5B635D] leading-snug">
                     {opt.description}
                   </span>
                 </span>
@@ -1128,7 +1151,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
           <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
             <div className="flex-1 min-w-0">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Type RESET to confirm
               </label>
               <input
@@ -1148,7 +1171,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 resetConfirmText.trim() !== 'RESET'
               }
               onClick={() => void handleRunDangerReset()}
-              className="min-h-[42px] px-5 rounded-full bg-[#C62828] hover:bg-[#a61f1f] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 shrink-0 whitespace-nowrap"
+              className="min-h-[42px] px-5 rounded-full bg-[#A63A3A] hover:bg-[#8E2F2F] text-[#F8F6F0] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 shrink-0 whitespace-nowrap"
             >
               {runningReset ? (
                 <RotateCcw className="w-3.5 h-3.5 animate-spin" />

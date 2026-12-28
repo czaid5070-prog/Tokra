@@ -173,7 +173,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
   if (!workspace) {
     return (
-      <div className="bg-white px-4 py-12 text-center text-sm text-gray-400">
+      <div className="bg-[#F8F6F0] px-4 py-12 text-center text-sm text-[#5B635D]">
         Loading Tijori &amp; Weekly Friday Settlement workspace...
       </div>
     );
@@ -384,14 +384,14 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   };
 
   return (
-    <div className="bg-white">
+    <div className="bg-[#F8F6F0]">
       {tijoriToastError && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-semibold text-[#A63A3A]">
           <span>{tijoriToastError}</span>
           <button
             type="button"
             onClick={() => setTijoriToastError('')}
-            className="text-[#C62828]"
+            className="text-[#A63A3A]"
             aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
@@ -402,11 +402,11 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       {/* ================================================================= */}
       {/* DESKTOP 2-COL HAIRLINE GRID: LIVE BALANCES (LEFT) | INVESTMENT (RIGHT) */}
       {/* ================================================================= */}
-      <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-[#E4DFD3] border-b border-[#E4DFD3]">
         {/* LEFT COLUMN: LIVE BUSINESS BALANCES + RESERVE + SADQAH */}
-        <section className="border-b lg:border-b-0 border-[#E5E7EB] lg:pr-7">
+        <section className="border-b lg:border-b-0 border-[#E4DFD3] lg:pr-7">
           <div className="flex flex-wrap items-center justify-between gap-2 pt-4 pb-2">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
               Live Business Balances
             </h3>
             <button
@@ -418,7 +418,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 setTransferDate(today);
                 setTransferErr('');
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E7D32] hover:underline whitespace-nowrap"
             >
               <ArrowRightLeft className="h-3.5 w-3.5" />
               <span>Cash → Bank Transfer</span>
@@ -426,48 +426,48 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           </div>
 
           {/* Row 1: Cash in Hand & Bank Balance */}
-          <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+          <div className="grid grid-cols-2 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
             <div className="pr-3 sm:pr-5 py-4 min-w-0">
-              <div className="flex items-center gap-1.5 text-gray-500">
+              <div className="flex items-center gap-1.5 text-[#5B635D]">
                 <Wallet className="h-4 w-4 shrink-0" />
                 <span className="text-xs font-semibold truncate">Cash in Hand</span>
               </div>
               <p
                 className={`mt-1.5 kpi-value ${
-                  cashInHand >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
+                  cashInHand >= 0 ? 'text-[#1E2420]' : 'text-[#A63A3A]'
                 }`}
               >
                 {formatRs(cashInHand)}
               </p>
-              <p className="mt-0.5 text-[11px] text-gray-400 truncate">Physical Galla</p>
+              <p className="mt-0.5 text-[11px] text-[#5B635D] truncate">Physical Galla</p>
             </div>
 
             <div className="pl-3 sm:pl-5 py-4 min-w-0">
-              <div className="flex items-center gap-1.5 text-gray-500">
+              <div className="flex items-center gap-1.5 text-[#5B635D]">
                 <Landmark className="h-4 w-4 shrink-0" />
                 <span className="text-xs font-semibold truncate">Bank Balance</span>
               </div>
               <p
                 className={`mt-1.5 kpi-value ${
-                  bankBalance >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
+                  bankBalance >= 0 ? 'text-[#1E2420]' : 'text-[#A63A3A]'
                 }`}
               >
                 {formatRs(bankBalance)}
               </p>
-              <p className="mt-0.5 text-[11px] text-gray-400 truncate">Business Bank Account</p>
+              <p className="mt-0.5 text-[11px] text-[#5B635D] truncate">Business Bank Account</p>
             </div>
           </div>
 
           {/* Row 2: 10% Business Reserve Fund */}
-          <div className="flex items-center justify-between gap-3 py-4 border-b border-[#E5E7EB]">
+          <div className="flex items-center justify-between gap-3 py-4 border-b border-[#E4DFD3]">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <ShieldCheck className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+              <ShieldCheck className="h-4 w-4 text-[#2E7D32] shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-[#111827] truncate">10% Business Reserve Fund</p>
-                <p className="text-xs text-gray-500 truncate">Locked 10% weekly growth reserve</p>
+                <p className="text-sm font-bold text-[#1E2420] truncate">10% Business Reserve Fund</p>
+                <p className="text-xs text-[#5B635D] truncate">Locked 10% weekly growth reserve</p>
               </div>
             </div>
-            <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+            <span className="text-base sm:text-lg font-extrabold text-[#2E7D32] tabular-nums shrink-0 whitespace-nowrap">
               {formatRs(businessReserveFund)}
             </span>
           </div>
@@ -476,17 +476,17 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           <div className="py-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Heart className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+                <Heart className="h-4 w-4 text-[#2E7D32] shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#111827] truncate">
+                  <p className="text-sm font-bold text-[#1E2420] truncate">
                     10% Allah&apos;s Share (Sadqah Fund)
                   </p>
-                  <p className="text-xs text-gray-500 truncate">
+                  <p className="text-xs text-[#5B635D] truncate">
                     Auto 10% charity fund · Separate from operating expenses
                   </p>
                 </div>
               </div>
-              <span className="text-base sm:text-lg font-extrabold text-[#0D6E3E] tabular-nums shrink-0 whitespace-nowrap">
+              <span className="text-base sm:text-lg font-extrabold text-[#2E7D32] tabular-nums shrink-0 whitespace-nowrap">
                 {formatRs(allahFundBalance)}
               </span>
             </div>
@@ -504,7 +504,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   setSadqahNote('');
                   setSadqahErr('');
                 }}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3 py-1.5 text-xs font-bold text-[#F8F6F0] whitespace-nowrap"
               >
                 <HeartHandshake className="h-3.5 w-3.5" />
                 <span>Give Sadqah</span>
@@ -513,7 +513,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSadqahHistory((v) => !v)}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-gray-400 whitespace-nowrap"
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#5B635D] hover:border-[#CFC8B8] whitespace-nowrap"
               >
                 <span>History ({allahEntries.length})</span>
                 {showSadqahHistory ? (
@@ -527,13 +527,13 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
           {/* Expandable Flat Allah's Share History */}
           {showSadqahHistory && allahEntries.length > 0 && (
-            <div className="border-t border-[#E5E7EB]">
-              <div className="py-2.5 border-b border-[#E5E7EB]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            <div className="border-t border-[#E4DFD3]">
+              <div className="py-2.5 border-b border-[#E4DFD3]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
                   Allah&apos;s Share (Sadqah) Ledger
                 </p>
               </div>
-              <div className="divide-y divide-[#E5E7EB]">
+              <div className="divide-y divide-[#E4DFD3]">
                 {allahEntries.slice(0, 15).map((entry) => {
                   const isAdd = entry.entryType === 'friday_allocation';
                   return (
@@ -542,11 +542,11 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       className="flex items-center justify-between gap-2 py-3 text-xs"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-[#111827] truncate">
+                        <p className="font-bold text-[#1E2420] truncate">
                           {isAdd ? 'Weekly 10% Allocation' : 'Sadqah Distributed'}
                           {entry.note ? ` · ${entry.note}` : ''}
                         </p>
-                        <p className="text-[11px] text-gray-400 truncate">
+                        <p className="text-[11px] text-[#5B635D] truncate">
                           {formatShortDate(entry.dateKey)}
                           {!isAdd && entry.paymentMethod
                             ? ` · Paid via ${getPaymentMethodLabel(entry.paymentMethod)}`
@@ -556,7 +556,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                         <span
                           className={`font-extrabold tabular-nums ${
-                            isAdd ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                            isAdd ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
                           }`}
                         >
                           {isAdd ? '+' : '-'}
@@ -585,14 +585,14 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                                     setDeletingActionId(null);
                                   }
                                 }}
-                                className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white"
+                                className="rounded bg-[#A63A3A] px-2 py-0.5 text-[11px] font-bold text-[#F8F6F0]"
                               >
                                 Confirm
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteAllahId(null)}
-                                className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
+                                className="rounded border border-[#E4DFD3] px-2 py-0.5 text-[11px] text-[#5B635D]"
                               >
                                 Cancel
                               </button>
@@ -601,7 +601,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteAllahId(entry.id)}
-                              className="p-1 text-gray-400 hover:text-[#C62828]"
+                              className="p-1 text-[#5B635D] hover:text-[#A63A3A]"
                               aria-label="Delete Sadqah entry"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -620,12 +620,12 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         <section className="lg:pl-7">
           <div className="py-4 sm:py-5 space-y-4">
             <div className="flex items-start gap-2.5">
-              <Building2 className="h-4 w-4 text-[#0D6E3E] shrink-0 mt-0.5" />
+              <Building2 className="h-4 w-4 text-[#2E7D32] shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-extrabold text-[#111827]">
+                <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
                   Investment (Bank-Only Capital)
                 </h3>
-                <p className="mt-0.5 text-xs text-gray-500">
+                <p className="mt-0.5 text-xs text-[#5B635D]">
                   100% Bank Account only · Separate from Galla cash flow &amp; weekly profit.
                 </p>
               </div>
@@ -634,14 +634,14 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="kpi-label">Invested Capital</p>
-                <p className="mt-0.5 text-2xl font-extrabold text-[#111827] tabular-nums">
+                <p className="mt-0.5 text-2xl font-extrabold text-[#1E2420] tabular-nums">
                   {formatRs(totalInvestedCapital)}
                 </p>
               </div>
               {totalCapitalPurchases > 0 && (
                 <div className="text-right">
-                  <p className="kpi-label text-gray-400">Asset Purchases</p>
-                  <p className="text-base font-extrabold text-gray-700 tabular-nums">
+                  <p className="kpi-label text-[#5B635D]">Asset Purchases</p>
+                  <p className="text-base font-extrabold text-[#5B635D] tabular-nums">
                     {formatRs(totalCapitalPurchases)}
                   </p>
                 </div>
@@ -653,7 +653,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               <button
                 type="button"
                 onClick={() => openCapitalModal('in')}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] px-2.5 py-2 text-xs font-bold text-white whitespace-nowrap truncate transition"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#2E7D32] hover:bg-[#256628] px-2.5 py-2 text-xs font-bold text-[#F8F6F0] whitespace-nowrap truncate transition"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">Add Investment</span>
@@ -661,7 +661,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               <button
                 type="button"
                 onClick={() => openCapitalModal('reinvest')}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#E8F5EE] hover:bg-[#d8eee1] px-2.5 py-2 text-xs font-bold text-[#0D6E3E] whitespace-nowrap truncate transition"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#EBF2EC] hover:bg-[#d8eee1] px-2.5 py-2 text-xs font-bold text-[#2E7D32] whitespace-nowrap truncate transition"
               >
                 <RefreshCw className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">Reinvest Profit</span>
@@ -669,14 +669,14 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               <button
                 type="button"
                 onClick={() => openCapitalModal('purchase')}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#CBD5E1] bg-slate-50 hover:bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-900 whitespace-nowrap truncate transition"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#CBD5E1] bg-[#F1EDE4] hover:bg-[#F1EDE4] px-2.5 py-2 text-xs font-bold text-[#1E2420] whitespace-nowrap truncate transition"
               >
                 <span className="truncate">Spend Investment</span>
               </button>
               <button
                 type="button"
                 onClick={() => openCapitalModal('out')}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-red-50 hover:bg-red-100 px-2.5 py-2 text-xs font-bold text-[#C62828] whitespace-nowrap truncate transition"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl bg-[#F9EFEF] hover:bg-[#F9EFEF] px-2.5 py-2 text-xs font-bold text-[#A63A3A] whitespace-nowrap truncate transition"
               >
                 <span className="truncate">Withdraw Capital</span>
               </button>
@@ -685,20 +685,20 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
           {/* Per-Person Capital Breakdown */}
           {workspace.capitalByPerson.length > 0 && (
-            <div className="divide-y divide-[#E5E7EB] border-t border-[#E5E7EB]">
+            <div className="divide-y divide-[#E4DFD3] border-t border-[#E4DFD3]">
               {workspace.capitalByPerson.map((p) => (
                 <div
                   key={p.personId}
                   className="flex items-center justify-between gap-2 py-3 text-xs"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-[#111827] truncate">{p.personName}</p>
-                    <p className="text-[11px] text-gray-500 tabular-nums truncate">
+                    <p className="font-bold text-[#1E2420] truncate">{p.personName}</p>
+                    <p className="text-[11px] text-[#5B635D] tabular-nums truncate">
                       Fresh {formatRs(p.totalAdded)} · Reinvest {formatRs(p.totalReinvested)}
                       {p.totalWithdrawn > 0 ? ` · Withdrawn ${formatRs(p.totalWithdrawn)}` : ''}
                     </p>
                   </div>
-                  <span className="shrink-0 text-sm font-extrabold text-[#111827] tabular-nums whitespace-nowrap">
+                  <span className="shrink-0 text-sm font-extrabold text-[#1E2420] tabular-nums whitespace-nowrap">
                     {formatRs(p.netInvestedCapital)}
                   </span>
                 </div>
@@ -708,13 +708,13 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
           {/* Capital Transaction Ledger */}
           {workspace.capitalTransactions.length > 0 && (
-            <div className="border-t border-[#E5E7EB]">
-              <div className="py-2.5 border-b border-[#E5E7EB]">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            <div className="border-t border-[#E4DFD3]">
+              <div className="py-2.5 border-b border-[#E4DFD3]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
                   Investment Ledger (Bank Only)
                 </p>
               </div>
-              <div className="divide-y divide-[#E5E7EB]">
+              <div className="divide-y divide-[#E4DFD3]">
                 {workspace.capitalTransactions.slice(0, 12).map((tx) => {
                   const isOut = tx.txType === 'out' || tx.txType === 'purchase';
                   return (
@@ -723,7 +723,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       className="flex items-center justify-between gap-2 py-3 text-xs"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-[#111827] truncate">
+                        <p className="font-bold text-[#1E2420] truncate">
                           {tx.txType === 'purchase'
                             ? tx.title || 'Capital Purchase'
                             : `${tx.personName} · ${
@@ -734,7 +734,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                                   : 'Capital Withdrawn'
                               }`}
                         </p>
-                        <p className="text-[11px] text-gray-400 truncate">
+                        <p className="text-[11px] text-[#5B635D] truncate">
                           {formatShortDate(tx.dateKey)}
                           {tx.txType === 'reinvest' ? ' · Internal Transfer' : ' · Bank'}
                           {tx.note ? ` · ${tx.note}` : ''}
@@ -745,7 +745,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setZoomReceipt(tx.receiptImageUrl || null)}
-                            className="overflow-hidden rounded border border-[#E5E7EB]"
+                            className="overflow-hidden rounded border border-[#E4DFD3]"
                             aria-label="View capital purchase receipt"
                           >
                             <img
@@ -757,7 +757,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                         )}
                         <span
                           className={`font-extrabold tabular-nums ${
-                            isOut ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                            isOut ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                           }`}
                         >
                           {isOut ? '-' : '+'}
@@ -785,14 +785,14 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                                   setDeletingActionId(null);
                                 }
                               }}
-                              className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white"
+                              className="rounded bg-[#A63A3A] px-2 py-0.5 text-[11px] font-bold text-[#F8F6F0]"
                             >
                               Confirm
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteCapId(null)}
-                              className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] text-gray-600"
+                              className="rounded border border-[#E4DFD3] px-2 py-0.5 text-[11px] text-[#5B635D]"
                             >
                               Cancel
                             </button>
@@ -801,7 +801,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteCapId(tx.id)}
-                            className="p-1 text-gray-400 hover:text-[#C62828]"
+                            className="p-1 text-[#5B635D] hover:text-[#A63A3A]"
                             aria-label={`Delete capital transaction for ${tx.title || tx.personName}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -821,12 +821,12 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       {/* PAGE 16: WEEKLY FRIDAY SETTLEMENT (100% SPLIT)                    */}
       {/* ================================================================= */}
       <section>
-        <div className="flex flex-wrap items-start justify-between gap-2 pt-5 pb-3 border-b border-[#E5E7EB]">
+        <div className="flex flex-wrap items-start justify-between gap-2 pt-5 pb-3 border-b border-[#E4DFD3]">
           <div className="min-w-0">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#1E2420]">
               Weekly Friday Settlement (100% Split)
             </h3>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-[#5B635D] mt-0.5">
               Auto-calculating net profit from {formatShortDate(fridayHisab.periodStart)} to{' '}
               {formatShortDate(fridayHisab.periodEnd)}
             </p>
@@ -834,7 +834,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           <button
             type="button"
             onClick={() => setShowReport(true)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D6E3E] hover:underline shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E7D32] hover:underline shrink-0 whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5" />
             <span>Friday Report</span>
@@ -842,16 +842,16 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         </div>
 
         {/* Page 16: NET WEEKLY PROFIT TO SETTLE */}
-        <div className="py-4 border-b border-[#E5E7EB]">
+        <div className="py-4 border-b border-[#E4DFD3]">
           <p className="kpi-label">Net Weekly Profit to Settle</p>
           <p
             className={`mt-1 text-2xl sm:text-3xl font-extrabold tabular-nums ${
-              fridayHisab.split.netProfit >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+              fridayHisab.split.netProfit >= 0 ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
             }`}
           >
             {formatRs(fridayHisab.split.netProfit)}
           </p>
-          <p className="mt-1 text-xs text-gray-500 tabular-nums">
+          <p className="mt-1 text-xs text-[#5B635D] tabular-nums">
             Total Sales {formatRs(fridayHisab.combinedSales)} · Total Costs{' '}
             {formatRs(
               fridayHisab.totalCosts ??
@@ -861,7 +861,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   (fridayHisab.refundsTotal ?? 0)
             )}
           </p>
-          <p className="mt-0.5 text-[11px] text-gray-400 tabular-nums">
+          <p className="mt-0.5 text-[11px] text-[#5B635D] tabular-nums">
             Mandi {formatRs(fridayHisab.mandiPurchases)} · OpEx &amp; Salaries{' '}
             {formatRs(fridayHisab.dailyExpenses + fridayHisab.staffSalaries)}
             {(fridayHisab.refundsTotal ?? 0) > 0
@@ -871,23 +871,23 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         </div>
 
         {/* Page 16: Complete 100% Split Breakdown */}
-        <div className="divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]">
+        <div className="divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]">
           <div className="flex items-center justify-between gap-3 py-3.5 text-xs sm:text-sm">
             <div className="min-w-0 flex-1">
-              <p className="font-bold text-[#111827] truncate">10% Business Reserve (Tijori)</p>
-              <p className="text-[11px] text-gray-400 truncate">Locked 10% growth reserve</p>
+              <p className="font-bold text-[#1E2420] truncate">10% Business Reserve (Tijori)</p>
+              <p className="text-[11px] text-[#5B635D] truncate">Locked 10% growth reserve</p>
             </div>
-            <span className="font-extrabold text-[#111827] tabular-nums shrink-0 whitespace-nowrap">
+            <span className="font-extrabold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
               10% · {formatRs(fridayHisab.split.investmentFundShare)}
             </span>
           </div>
 
           <div className="flex items-center justify-between gap-3 py-3.5 text-xs sm:text-sm">
             <div className="min-w-0 flex-1">
-              <p className="font-bold text-[#111827] truncate">10% Allah&apos;s Share (Sadqah Fund)</p>
-              <p className="text-[11px] text-gray-400 truncate">Charity &amp; welfare fund</p>
+              <p className="font-bold text-[#1E2420] truncate">10% Allah&apos;s Share (Sadqah Fund)</p>
+              <p className="text-[11px] text-[#5B635D] truncate">Charity &amp; welfare fund</p>
             </div>
-            <span className="font-extrabold text-[#111827] tabular-nums shrink-0 whitespace-nowrap">
+            <span className="font-extrabold text-[#1E2420] tabular-nums shrink-0 whitespace-nowrap">
               10% · {formatRs(fridayHisab.split.allahFundShare)}
             </span>
           </div>
@@ -900,10 +900,10 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3.5 text-xs sm:text-sm"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold text-[#111827] truncate">
+                  <p className="font-bold text-[#1E2420] truncate">
                     Partner {idx + 1}: {acc.personName}
                   </p>
-                  <p className="text-[11px] text-gray-500 tabular-nums truncate">
+                  <p className="text-[11px] text-[#5B635D] tabular-nums truncate">
                     {acc.sharePercent}% {acc.role === 'owner' ? 'Operating Share' : 'Share'} · Net
                     Payable {formatRs(acc.netPayableThisWeek)}
                   </p>
@@ -912,7 +912,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
                   <span
                     className={`font-extrabold tabular-nums ${
-                      idx === 0 ? 'text-[#0D6E3E]' : 'text-[#111827]'
+                      idx === 0 ? 'text-[#2E7D32]' : 'text-[#1E2420]'
                     }`}
                   >
                     {acc.sharePercent}% · {formatRs(acc.weeklyProfitShare)}
@@ -927,7 +927,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                           [acc.personId]: e.target.value as PartnerDispositionChoice,
                         }))
                       }
-                      className="border-b border-[#E5E7EB] bg-transparent py-1 text-xs font-semibold text-gray-700 focus:border-[#0D6E3E] focus:outline-none"
+                      className="border-b border-[#E4DFD3] bg-transparent py-1 text-xs font-semibold text-[#5B635D] focus:border-[#2E7D32] focus:outline-none"
                     >
                       <option value="payout">Payout ({payoutMethod === 'bank' ? 'Bank' : 'Cash'})</option>
                       <option value="reinvest">Reinvest (Bank)</option>
@@ -942,12 +942,12 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
 
         {/* Owner-Only Qarz Deduction Option during Friday Settlement */}
         {openLoans.length > 0 && (ownerAccount?.netPayableThisWeek ?? 0) > 0 && (
-          <div className="py-4 border-b border-[#E5E7EB] space-y-3">
+          <div className="py-4 border-b border-[#E4DFD3] space-y-3">
             <div>
-              <p className="text-xs font-bold text-[#111827]">
+              <p className="text-xs font-bold text-[#1E2420]">
                 Pay My Qarz from My Profit Share (Owner Only)
               </p>
-              <p className="text-[11px] text-gray-500">
+              <p className="text-[11px] text-[#5B635D]">
                 Deducts strictly from your Owner net payable. Partner shares &amp; reserves are untouched.
               </p>
             </div>
@@ -996,15 +996,15 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         )}
 
         {/* Settle & Distribute CTA */}
-        <div className="py-4 space-y-3 border-b border-[#E5E7EB]">
+        <div className="py-4 space-y-3 border-b border-[#E4DFD3]">
           {settleSuccess && (
-            <div className="tokra-toast-in flex items-center gap-2 rounded-lg bg-[#E8F5EE] px-3.5 py-2.5 text-xs font-semibold text-[#0D6E3E]">
+            <div className="tokra-toast-in flex items-center gap-2 rounded-lg bg-[#EBF2EC] px-3.5 py-2.5 text-xs font-semibold text-[#2E7D32]">
               <CheckCircle2 className="h-4 w-4 shrink-0 tokra-check-pop" />
               <span>{settleSuccess}</span>
             </div>
           )}
           {settleError && (
-            <div className="rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+            <div className="rounded-lg bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-semibold text-[#A63A3A]">
               {settleError}
             </div>
           )}
@@ -1018,8 +1018,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   onClick={() => setPayoutMethod(m)}
                   className={`flex-1 min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition whitespace-nowrap ${
                     payoutMethod === m
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                      : 'border border-[#E5E7EB] text-gray-600'
+                      ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                      : 'border border-[#E4DFD3] text-[#5B635D]'
                   }`}
                 >
                   Pay via {m === 'cash' ? 'Cash' : 'Bank'}
@@ -1039,11 +1039,11 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             <div
               role="status"
               data-testid="unsettled-rider-cod-warning"
-              className="flex items-start gap-2.5 border-l-2 border-amber-500 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900"
+              className="flex items-start gap-2.5 border-l-2 border-[#1E2420] bg-[#F1EDE4] px-3.5 py-2.5 text-xs text-[#1E2420]"
             >
-              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#1E2420] mt-0.5" />
               <div className="min-w-0">
-                <p className="font-bold text-amber-900 tabular-nums">
+                <p className="font-bold text-[#1E2420] tabular-nums">
                   Note: Riders still hold {formatRs(workspace.unsettledRiderCodTotal ?? 0)} in unsettled COD cash
                   {(workspace.unsettledRidersCount ?? 0) > 0
                     ? ` (${workspace.unsettledRidersCount} ${
@@ -1053,7 +1053,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   — collect before settling for accurate cash balance.
                 </p>
                 {workspace.unsettledRiders && workspace.unsettledRiders.length > 0 && (
-                  <p className="mt-0.5 text-[11px] text-amber-800/90 tabular-nums">
+                  <p className="mt-0.5 text-[11px] text-[#1E2420] tabular-nums">
                     {workspace.unsettledRiders
                       .map((r) => `${r.riderName}: ${formatRs(r.unsettledCashTotal)} (${r.orderCount})`)
                       .join(' · ')}
@@ -1067,15 +1067,15 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             <div
               role="status"
               data-testid="breakeven-loss-notice"
-              className="border-l-2 border-[#C62828] bg-red-50/60 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]"
+              className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-semibold text-[#A63A3A]"
             >
               Break-even / Net Loss week — Rs 0 to distribute. All partner shares, 10% Business Reserve, and 10% Allah’s Share are set to Rs 0. You can still close the week cleanly to start a fresh Friday cycle.
             </div>
           )}
 
           {confirmSettleFriday ? (
-            <div className="border-t border-[#E5E7EB] pt-3 space-y-2.5">
-              <p className="text-xs font-semibold text-[#111827]">
+            <div className="border-t border-[#E4DFD3] pt-3 space-y-2.5">
+              <p className="text-xs font-semibold text-[#1E2420]">
                 {fridayHisab.split.netProfit <= 0
                   ? `Close this week with ${formatRs(fridayHisab.split.netProfit)} net result and Rs 0 distributed? This permanently locks the Friday period and resets the weekly counter.`
                   : `Lock & distribute ${formatRs(fridayHisab.split.netProfit)} weekly profit now? This permanently locks the Friday period, credits reserves & partners, and updates balances.`}
@@ -1088,7 +1088,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                     setConfirmSettleFriday(false);
                     void handleSettleFriday();
                   }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#2E7D32] hover:bg-[#256628] px-3 py-2 text-xs font-extrabold text-[#F8F6F0] disabled:opacity-50"
                 >
                   {settling
                     ? 'Settling...'
@@ -1100,7 +1100,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   type="button"
                   disabled={settling}
                   onClick={() => setConfirmSettleFriday(false)}
-                  className="min-h-[44px] rounded-xl border border-[#E5E7EB] px-4 py-2 text-xs font-bold text-gray-700"
+                  className="min-h-[44px] rounded-xl border border-[#E4DFD3] px-4 py-2 text-xs font-bold text-[#5B635D]"
                 >
                   Cancel
                 </button>
@@ -1111,7 +1111,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               type="button"
               disabled={settling}
               onClick={() => setConfirmSettleFriday(true)}
-              className="w-full min-h-[46px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] py-3 text-sm font-extrabold text-white disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              className="w-full min-h-[46px] rounded-xl bg-[#2E7D32] hover:bg-[#256628] py-3 text-sm font-extrabold text-[#F8F6F0] disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Check className="h-4 w-4" />
               <span>
@@ -1123,7 +1123,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
               </span>
             </button>
           )}
-          <p className="text-center text-[11px] text-gray-400">
+          <p className="text-center text-[11px] text-[#5B635D]">
             Closes the week, credits reserves &amp; partners, and resets weekly counter.
           </p>
         </div>
@@ -1131,31 +1131,31 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         {/* Page 16: PAST WEEKLY SETTLEMENTS (HISTORY) with View Split */}
         {fridayHisab.settlements.length > 0 && (
           <div>
-            <div className="py-3 border-b border-[#E5E7EB]">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            <div className="py-3 border-b border-[#E4DFD3]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
                 Past Weekly Settlements (History)
               </p>
             </div>
-            <div className="divide-y divide-[#E5E7EB]">
+            <div className="divide-y divide-[#E4DFD3]">
               {fridayHisab.settlements.slice(0, 8).map((s) => (
                 <div
                   key={s.id}
                   className="flex items-center justify-between gap-3 py-3.5 text-xs"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-[#111827] truncate">
+                    <p className="font-bold text-[#1E2420] truncate">
                       {formatShortDate(s.periodStart)} – {formatShortDate(s.periodEnd)}
                     </p>
-                    <p className="text-[11px] text-gray-500 tabular-nums truncate">
+                    <p className="text-[11px] text-[#5B635D] tabular-nums truncate">
                       Profit: {formatRs(s.netProfit)} · 100% Distributed
                     </p>
                   </div>
                   <div className="text-right shrink-0 whitespace-nowrap">
-                    <p className="font-bold text-[#0D6E3E]">Settled ✓</p>
+                    <p className="font-bold text-[#2E7D32]">Settled ✓</p>
                     <button
                       type="button"
                       onClick={() => setViewingSettlement(s)}
-                      className="text-[11px] font-semibold text-gray-500 hover:text-[#0D6E3E] hover:underline"
+                      className="text-[11px] font-semibold text-[#5B635D] hover:text-[#2E7D32] hover:underline"
                     >
                       View Split
                     </button>
@@ -1166,7 +1166,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           </div>
         )}
 
-        <p className="py-5 text-center text-xs text-gray-400 border-t border-[#E5E7EB]">
+        <p className="py-5 text-center text-xs text-[#5B635D] border-t border-[#E4DFD3]">
           All weekly settlements are immutable and recorded in the permanent audit ledger.
         </p>
       </section>
@@ -1188,57 +1188,57 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
         hideFooter
       >
         {viewingSettlement && (
-          <div className="divide-y divide-[#E5E7EB] text-sm">
+          <div className="divide-y divide-[#E4DFD3] text-sm">
             <div className="py-3 flex justify-between">
-              <span className="text-gray-500">Net Profit Settled</span>
-              <span className="font-extrabold text-[#0D6E3E] tabular-nums">
+              <span className="text-[#5B635D]">Net Profit Settled</span>
+              <span className="font-extrabold text-[#2E7D32] tabular-nums">
                 {formatRs(viewingSettlement.netProfit)}
               </span>
             </div>
             <div className="py-3 flex justify-between">
-              <span className="text-gray-700">10% Business Reserve (Tijori)</span>
-              <span className="font-bold text-[#111827] tabular-nums">
+              <span className="text-[#5B635D]">10% Business Reserve (Tijori)</span>
+              <span className="font-bold text-[#1E2420] tabular-nums">
                 {formatRs(viewingSettlement.investmentFundShare)}
               </span>
             </div>
             <div className="py-3 flex justify-between">
-              <span className="text-gray-700">10% Allah&apos;s Share (Sadqah)</span>
-              <span className="font-bold text-[#111827] tabular-nums">
+              <span className="text-[#5B635D]">10% Allah&apos;s Share (Sadqah)</span>
+              <span className="font-bold text-[#1E2420] tabular-nums">
                 {formatRs(viewingSettlement.allahFundShare)}
               </span>
             </div>
             <div className="py-3 flex justify-between">
-              <span className="text-gray-700">Owner Gross Share</span>
-              <span className="font-bold text-[#111827] tabular-nums">
+              <span className="text-[#5B635D]">Owner Gross Share</span>
+              <span className="font-bold text-[#1E2420] tabular-nums">
                 {formatRs(viewingSettlement.ownerGross)}
               </span>
             </div>
             {(viewingSettlement.partner1Gross ?? 0) > 0 && (
               <div className="py-3 flex justify-between">
-                <span className="text-gray-700">{viewingSettlement.partner1Name || 'Partner 1'}</span>
-                <span className="font-bold text-[#111827] tabular-nums">
+                <span className="text-[#5B635D]">{viewingSettlement.partner1Name || 'Partner 1'}</span>
+                <span className="font-bold text-[#1E2420] tabular-nums">
                   {formatRs(viewingSettlement.partner1Gross)}
                 </span>
               </div>
             )}
             {(viewingSettlement.partner2Gross ?? 0) > 0 && (
               <div className="py-3 flex justify-between">
-                <span className="text-gray-700">{viewingSettlement.partner2Name || 'Partner 2'}</span>
-                <span className="font-bold text-[#111827] tabular-nums">
+                <span className="text-[#5B635D]">{viewingSettlement.partner2Name || 'Partner 2'}</span>
+                <span className="font-bold text-[#1E2420] tabular-nums">
                   {formatRs(viewingSettlement.partner2Gross)}
                 </span>
               </div>
             )}
             {(viewingSettlement.ownerQarzRepayment ?? 0) > 0 && (
               <div className="py-3 flex justify-between">
-                <span className="text-gray-700">Owner Qarz Paid</span>
-                <span className="font-bold text-[#C62828] tabular-nums">
+                <span className="text-[#5B635D]">Owner Qarz Paid</span>
+                <span className="font-bold text-[#A63A3A] tabular-nums">
                   -{formatRs(viewingSettlement.ownerQarzRepayment || 0)}
                 </span>
               </div>
             )}
             {viewingSettlement.note && (
-              <div className="py-3 text-xs text-gray-500">Note: {viewingSettlement.note}</div>
+              <div className="py-3 text-xs text-[#5B635D]">Note: {viewingSettlement.note}</div>
             )}
           </div>
         )}
@@ -1260,7 +1260,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       >
         <div className="space-y-4">
           {sadqahErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {sadqahErr}
             </div>
           )}
@@ -1268,21 +1268,21 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           <div>
             <label className="flat-label">Source Fund</label>
             <div className="mt-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5EE] border border-[#0D6E3E]/40 px-3.5 py-1.5 text-xs font-bold text-[#0D6E3E]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF2EC] border border-[#2E7D32]/40 px-3.5 py-1.5 text-xs font-bold text-[#2E7D32]">
                 <Check className="h-3.5 w-3.5" />
                 <span>Allah&apos;s Share (Sadqah Fund)</span>
               </span>
-              <p className="mt-1.5 text-xs text-gray-500">
+              <p className="mt-1.5 text-xs text-[#5B635D]">
                 Available Sadqah Balance:{' '}
-                <strong className="text-[#0D6E3E] tabular-nums">{formatRs(allahFundBalance)}</strong>
+                <strong className="text-[#2E7D32] tabular-nums">{formatRs(allahFundBalance)}</strong>
               </p>
             </div>
           </div>
 
           <div>
             <label className="flat-label">Sadqah Amount (Rs) *</label>
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E]">
-              <span className="text-sm font-bold text-gray-500">Rs</span>
+            <div className="flex items-center gap-2 border-b border-[#E4DFD3] focus-within:border-[#2E7D32]">
+              <span className="text-sm font-bold text-[#5B635D]">Rs</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -1293,10 +1293,10 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 value={sadqahAmt}
                 onChange={(e) => setSadqahAmt(e.target.value)}
                 placeholder={`e.g. ${allahFundBalance || 375}`}
-                className="w-full py-2.5 bg-transparent text-base font-bold text-[#111827] placeholder:text-gray-400 focus:outline-none tabular-nums"
+                className="w-full py-2.5 bg-transparent text-base font-bold text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none tabular-nums"
               />
             </div>
-            <p className="mt-1 text-[11px] text-gray-400">
+            <p className="mt-1 text-[11px] text-[#5B635D]">
               Enter amount to distribute from available charity fund
             </p>
           </div>
@@ -1313,8 +1313,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                     onClick={() => setSadqahCategory(cat)}
                     className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700 hover:border-gray-400'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#CFC8B8]'
                     }`}
                   >
                     {active && <Check className="h-3 w-3" />}
@@ -1342,8 +1342,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                     onClick={() => setSadqahMode(m.value)}
                     className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {active && <Check className="h-3.5 w-3.5" />}
@@ -1429,7 +1429,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       >
         <div className="space-y-4">
           {capErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {capErr}
             </div>
           )}
@@ -1457,9 +1457,9 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                         active
                           ? capitalModal === 'out'
-                            ? 'bg-red-50 text-[#C62828] border border-[#C62828]/40'
-                            : 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                            ? 'bg-[#F9EFEF] text-[#A63A3A] border border-[#A63A3A]/40'
+                            : 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1485,8 +1485,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       onClick={() => setCapReinvestSource(src)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1495,9 +1495,9 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-1.5 text-xs text-gray-500">
+              <p className="mt-1.5 text-xs text-[#5B635D]">
                 Available Reserve Balance:{' '}
-                <strong className="text-[#0D6E3E] tabular-nums">
+                <strong className="text-[#2E7D32] tabular-nums">
                   {formatRs(businessReserveFund)}
                 </strong>
               </p>
@@ -1518,8 +1518,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       onClick={() => setCapSpendCategory(cat)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-gray-100 text-[#111827] border border-gray-400'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#F1EDE4] text-[#1E2420] border border-[#CFC8B8]'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1542,8 +1542,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 ? 'Amount to Spend (Rs) *'
                 : 'Withdrawal Amount (Rs) *'}
             </label>
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E]">
-              <span className="text-sm font-bold text-gray-500">Rs</span>
+            <div className="flex items-center gap-2 border-b border-[#E4DFD3] focus-within:border-[#2E7D32]">
+              <span className="text-sm font-bold text-[#5B635D]">Rs</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -1553,11 +1553,11 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                 value={capAmt}
                 onChange={(e) => setCapAmt(e.target.value)}
                 placeholder={capitalModal === 'reinvest' ? 'e.g. 3,000' : 'e.g. 50,000'}
-                className="w-full py-2.5 bg-transparent text-base font-bold text-[#111827] placeholder:text-gray-400 focus:outline-none tabular-nums"
+                className="w-full py-2.5 bg-transparent text-base font-bold text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none tabular-nums"
               />
             </div>
             {(capitalModal === 'purchase' || capitalModal === 'out') && (
-              <p className="mt-1 text-xs text-gray-500 tabular-nums">
+              <p className="mt-1 text-xs text-[#5B635D] tabular-nums">
                 Available Invested Capital: <strong>{formatRs(totalInvestedCapital)}</strong>
               </p>
             )}
@@ -1577,8 +1577,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       onClick={() => setCapPersonId(p.personId)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1606,8 +1606,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       onClick={() => setCapDepositMethod(m)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1620,18 +1620,18 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           )}
 
           {/* Bank Account Line */}
-          <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2.5 text-xs">
+          <div className="flex items-center justify-between border-b border-[#E4DFD3] pb-2.5 text-xs">
             <div>
               <p className="flat-label">
                 {capitalModal === 'purchase' || capitalModal === 'out'
                   ? 'Source Bank Account *'
                   : 'Destination Bank Account *'}
               </p>
-              <p className="mt-1 font-semibold text-[#111827]">
+              <p className="mt-1 font-semibold text-[#1E2420]">
                 Business Bank Account (Bank-Only Ledger)
               </p>
             </div>
-            <span className="font-extrabold text-[#111827] tabular-nums shrink-0">
+            <span className="font-extrabold text-[#1E2420] tabular-nums shrink-0">
               {formatRs(bankBalance)}
             </span>
           </div>
@@ -1650,8 +1650,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                       onClick={() => setCapWithdrawMethod(m)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-red-50 text-[#C62828] border border-[#C62828]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#F9EFEF] text-[#A63A3A] border border-[#A63A3A]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -1711,8 +1711,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           {capitalModal === 'purchase' && (
             <div>
               <label className="flat-label">Bill / Receipt Photo (Optional)</label>
-              <label className="mt-1.5 inline-flex items-center gap-2 rounded-xl border border-[#E5E7EB] px-3.5 py-2 text-xs font-bold text-[#111827] hover:border-[#0D6E3E] cursor-pointer">
-                <Upload className="h-4 w-4 text-gray-600" />
+              <label className="mt-1.5 inline-flex items-center gap-2 rounded-xl border border-[#E4DFD3] px-3.5 py-2 text-xs font-bold text-[#1E2420] hover:border-[#2E7D32] cursor-pointer">
+                <Upload className="h-4 w-4 text-[#5B635D]" />
                 <span>{capReceipt ? 'Change Bill / Receipt' : 'Upload Bill / Receipt'}</span>
                 <input
                   type="file"
@@ -1722,18 +1722,18 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   className="hidden"
                 />
               </label>
-              <span className="ml-2 text-[11px] text-gray-400">Max 2MB · JPG, PNG</span>
+              <span className="ml-2 text-[11px] text-[#5B635D]">Max 2MB · JPG, PNG</span>
               {capReceipt && (
                 <div className="mt-2 flex items-center gap-3">
                   <img
                     src={capReceipt}
                     alt="Capital receipt preview"
-                    className="h-12 w-12 rounded-lg border border-[#E5E7EB] object-cover"
+                    className="h-12 w-12 rounded-lg border border-[#E4DFD3] object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => setCapReceipt('')}
-                    className="text-xs font-semibold text-[#C62828] hover:underline"
+                    className="text-xs font-semibold text-[#A63A3A] hover:underline"
                   >
                     Remove Photo
                   </button>
@@ -1784,7 +1784,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       >
         <div className="space-y-4">
           {transferErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {transferErr}
             </div>
           )}
@@ -1830,13 +1830,13 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
       {zoomReceipt && (
         <ModalPortal>
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#1E2420]/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomReceipt(null)}
           >
             <button
               type="button"
               onClick={() => setZoomReceipt(null)}
-              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-[#F8F6F0]/15 p-2 text-[#F8F6F0] hover:bg-[#F8F6F0]/25"
               aria-label="Close receipt"
             >
               <X className="h-6 w-6" />

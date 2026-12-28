@@ -1,4 +1,9 @@
 import { DEFAULT_SETTINGS } from './data/defaultSettings';
+import {
+  dispatchPushToTargets,
+  hasVapidConfig,
+  isSafePushEndpoint,
+} from './api/webPush';
 import type {
   AdminReview,
   AllahFundEntry,
@@ -153,6 +158,9 @@ export interface WorkerEnv {
   BREVO_FROM_NAME?: string;
   DISCORD_WEBHOOK_URL?: string;
   UPTIMEROBOT_API_KEY?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   ENVIRONMENT?: string;
   NODE_ENV?: string;
 }
@@ -392,7 +400,7 @@ async function sendBrevoOtpEmail(
         sender: { name: fromName, email: fromEmail },
         to: [{ email: targetEmail }],
         subject: 'Tokra Account Recovery Code',
-        htmlContent: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;background:#FFFFFF;color:rgb(17,24,39);padding:24px 20px;border:1px solid #E5E7EB;border-radius:12px;"><div style="text-align:center;padding-bottom:16px;border-bottom:1px solid #E5E7EB;margin-bottom:18px;"><img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="52" height="52" style="display:block;margin:0 auto;width:52px;height:52px;object-fit:contain;" /><div style="margin-top:6px;font-size:18px;font-weight:800;color:#0D6E3E;">Tokra</div><div style="font-size:10px;font-weight:700;letter-spacing:0.22em;color:#0D6E3E;">FRESH &amp; CLEAN</div></div><p style="margin:0 0 12px;font-size:14px;color:rgb(55,65,81);">Your Tokra verification code is:</p><div style="margin:12px 0 16px;text-align:center;padding:12px;background:#E8F5EE;border-radius:10px;"><strong style="font-size:24px;letter-spacing:4px;color:#0D6E3E;">${otp}</strong></div><p style="margin:0;font-size:12px;color:#6B7280;line-height:1.5;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
+        htmlContent: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;background:#F8F6F0;color:#1E2420;padding:28px 22px;border:1px solid #E4DFD3;border-radius:12px;"><div style="text-align:center;padding-bottom:16px;border-bottom:1px solid #E4DFD3;margin-bottom:20px;"><img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="52" height="52" style="display:block;margin:0 auto;width:52px;height:52px;object-fit:contain;" /><div style="margin-top:8px;font-size:18px;font-weight:800;color:#1E2420;">Tokra</div><div style="font-size:10px;font-weight:700;letter-spacing:0.22em;color:#2E7D32;">FRESH &amp; CLEAN</div></div><p style="margin:0 0 12px;font-size:14px;color:#1E2420;">Your Tokra verification code is:</p><div style="margin:14px 0 18px;text-align:center;padding:14px;background:#EBF2EC;border:1px solid #E4DFD3;border-radius:10px;"><strong style="font-size:26px;letter-spacing:5px;color:#2E7D32;">${otp}</strong></div><p style="margin:0;font-size:12px;color:#5B635D;line-height:1.55;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p></div>`,
         textContent: `Your Tokra verification code is: ${otp}. It expires in 15 minutes.`,
       }),
       signal: getExternalTimeoutSignal(),
@@ -517,7 +525,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 7;
+const CURRENT_SCHEMA_VERSION = 8;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1248,6 +1256,25 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   } catch {
     customersHasLegacyColonyCol = false;
   }
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY,
+      role TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      device_label TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_push_subscriptions_role_user ON push_subscriptions(role, user_id)'
+  );
 
   await safeRun(
     db,
@@ -4450,6 +4477,91 @@ export async function handleApiRequest(
       return jsonResponse({ ok: true });
     }
 
+    // ---------- STAFF WEB PUSH NOTIFICATIONS (ADMIN & RIDER ONLY) ----------
+    if (path.startsWith('/api/push/')) {
+      const pushUser = await authenticateRequest(request, env);
+      if (!pushUser || (pushUser.role !== 'admin' && pushUser.role !== 'rider')) {
+        return errorResponse('Staff authentication required for push alerts.', 403);
+      }
+
+      if (path === '/api/push/vapid-public-key' && method === 'GET') {
+        const configured = hasVapidConfig(env);
+        return jsonResponse({
+          configured,
+          publicKey: configured ? String(env.VAPID_PUBLIC_KEY ?? '').trim() : '',
+        });
+      }
+
+      if (path === '/api/push/subscribe' && method === 'POST') {
+        const body = await readJsonBody<{
+          endpoint?: string;
+          p256dh?: string;
+          auth?: string;
+          deviceLabel?: string;
+        }>(request, AUTH_JSON_MAX_BYTES);
+        const endpoint = String(body?.endpoint ?? '').trim();
+        const p256dh = String(body?.p256dh ?? '').trim();
+        const auth = String(body?.auth ?? '').trim();
+        const deviceLabel = sanitizePlainText(body?.deviceLabel ?? '', 100);
+
+        if (!isSafePushEndpoint(endpoint)) {
+          return errorResponse('Invalid or unsafe push subscription endpoint.', 400);
+        }
+        if (p256dh.length < 40 || p256dh.length > 200 || auth.length < 16 || auth.length > 100) {
+          return errorResponse('Invalid push encryption keys (p256dh/auth).', 400);
+        }
+
+        const subId = `psub_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+        await env.DB.prepare(
+          `INSERT INTO push_subscriptions (
+            id, role, user_id, endpoint, p256dh, auth, device_label, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+          ON CONFLICT(endpoint) DO UPDATE SET
+            role = excluded.role,
+            user_id = excluded.user_id,
+            p256dh = excluded.p256dh,
+            auth = excluded.auth,
+            device_label = excluded.device_label,
+            updated_at = datetime('now')`
+        )
+          .bind(subId, pushUser.role, pushUser.uid, endpoint, p256dh, auth, deviceLabel)
+          .run();
+
+        return jsonResponse({ ok: true });
+      }
+
+      if (path === '/api/push/unsubscribe' && method === 'POST') {
+        const body = await readJsonBody<{ endpoint?: string }>(request, AUTH_JSON_MAX_BYTES);
+        const endpoint = String(body?.endpoint ?? '').trim();
+        if (!endpoint || endpoint.length > 2048) {
+          return errorResponse('Push endpoint is required.', 400);
+        }
+        await env.DB.prepare(
+          'DELETE FROM push_subscriptions WHERE endpoint = ? AND role = ? AND user_id = ?'
+        )
+          .bind(endpoint, pushUser.role, pushUser.uid)
+          .run();
+        return jsonResponse({ ok: true });
+      }
+
+      if (path === '/api/push/test' && method === 'POST') {
+        const target =
+          pushUser.role === 'rider'
+            ? { role: 'rider' as const, userId: pushUser.uid }
+            : { role: 'admin' as const };
+        const result = await dispatchPushToTargets(env.DB, env, target, {
+          title: 'Tokra Test Alert',
+          body:
+            pushUser.role === 'rider'
+              ? 'Rider delivery alerts are active on this device.'
+              : 'Admin order alerts are active on this device.',
+          url: pushUser.role === 'rider' ? '/rider' : '/admin',
+          tag: `tokra-test-${Date.now()}`,
+        });
+        return jsonResponse({ ok: true, ...result });
+      }
+    }
+
     // ---------- AUTHENTICATION ----------
 
     if (path === '/api/auth/status' && method === 'GET') {
@@ -7044,6 +7156,25 @@ export async function handleApiRequest(
         await invalidateProductsCache(env.DB, url.origin);
       }
 
+      const slotText =
+        deliverySlot === 'urgent' ? 'Urgent Express' : deliverySlot === 'evening' ? 'Evening' : 'Morning';
+      const adminOrderPush = dispatchPushToTargets(
+        env.DB,
+        env,
+        { role: 'admin' },
+        {
+          title: `New Tokra Order #${orderNumber}`,
+          body: `${customerName} · Rs ${Math.round(total).toLocaleString()} · ${slotText}`,
+          url: '/admin',
+          tag: `order-${orderNumber}`,
+        }
+      ).catch(() => undefined);
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(adminOrderPush);
+      } else {
+        void adminOrderPush;
+      }
+
       return jsonResponse(
         {
           ok: true,
@@ -7207,6 +7338,25 @@ export async function handleApiRequest(
       const updatedRow = await env.DB.prepare('SELECT * FROM orders WHERE id = ? LIMIT 1')
         .bind(String(orderRow.id))
         .first<Record<string, unknown>>();
+
+      const cancelOrderNum = String(orderRow.order_number || orderRow.id);
+      const cancelCustName = String(orderRow.customer_name || 'Customer').slice(0, 60);
+      const cancelPush = dispatchPushToTargets(
+        env.DB,
+        env,
+        { role: 'admin' },
+        {
+          title: `Cancel Request · #${cancelOrderNum}`,
+          body: `${cancelCustName}: ${reason.slice(0, 120)}`,
+          url: '/admin',
+          tag: `cancel-${cancelOrderNum}`,
+        }
+      ).catch(() => undefined);
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(cancelPush);
+      } else {
+        void cancelPush;
+      }
 
       return jsonResponse({
         ok: true,
@@ -8503,7 +8653,7 @@ export async function handleApiRequest(
         }
 
         const existingOrderForStats = await env.DB.prepare(
-          'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, total, items_json, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
+          'SELECT id, order_number, date_key, customer_name, status, customer_id, customer_phone, rider_id, total, items_json, payment_method, payment_status, payment_collected_method FROM orders WHERE id = ?'
         )
           .bind(orderId)
           .first<{
@@ -8514,6 +8664,7 @@ export async function handleApiRequest(
             status: string;
             customer_id?: string;
             customer_phone: string;
+            rider_id?: string;
             total: number;
             items_json?: string;
             payment_method: string;
@@ -8827,6 +8978,27 @@ export async function handleApiRequest(
           },
         });
         explicitAuditRecorded = true;
+
+        const nextRiderId = body.riderId !== undefined ? String(body.riderId).trim() : '';
+        const prevRiderId = String(existingOrderForStats.rider_id ?? '').trim();
+        if (nextRiderId && nextRiderId !== prevRiderId && nextStatus !== 'cancelled' && nextStatus !== 'delivered') {
+          const riderAssignPush = dispatchPushToTargets(
+            env.DB,
+            env,
+            { role: 'rider', userId: nextRiderId },
+            {
+              title: `New Delivery Assigned · #${orderNum}`,
+              body: `${custName} · Rs ${Math.round(orderTotal).toLocaleString()}`,
+              url: '/rider',
+              tag: `rider-${orderNum}`,
+            }
+          ).catch(() => undefined);
+          if (ctx?.waitUntil) {
+            ctx.waitUntil(riderAssignPush);
+          } else {
+            void riderAssignPush;
+          }
+        }
 
         return jsonResponse({ ok: true });
       }

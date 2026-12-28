@@ -172,50 +172,50 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
   };
 
   return (
-    <div className="bg-white pb-12">
+    <div className="bg-[#F8F6F0] pb-12">
       {/* Page Header */}
-      <div className="pt-3 pb-3 border-b border-[#E5E7EB]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+      <div className="pt-3 pb-3 border-b border-[#E4DFD3]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
           Tokra Admin
         </p>
-        <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5">Customers</h2>
+        <h2 className="text-[20px] sm:text-2xl font-extrabold text-[#1E2420] mt-0.5">Customers</h2>
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 28) */}
-      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
           <p className="kpi-label">Customers</p>
-          <p className="mt-1 kpi-value text-gray-900">{kpis.total}</p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#1E2420]">{kpis.total}</p>
+          <p className="mt-0.5 text-[10px] text-[#5B635D] tabular-nums truncate">
             +{kpis.newThisWeekCount} this week
           </p>
         </div>
         <div className="px-2.5 sm:px-5 py-3.5 min-w-0">
           <p className="kpi-label">Repeat</p>
-          <p className="mt-1 kpi-value text-[#0D6E3E]">{kpis.repeatPct}%</p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#2E7D32]">{kpis.repeatPct}%</p>
+          <p className="mt-0.5 text-[10px] text-[#5B635D] tabular-nums truncate">
             {kpis.repeatCount} returning
           </p>
         </div>
         <div className="pl-2.5 sm:pl-5 py-3.5 min-w-0">
           <p className="kpi-label">Avg Order</p>
-          <p className="mt-1 kpi-value text-gray-900">{formatRs(kpis.avgOrderValue)}</p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#1E2420]">{formatRs(kpis.avgOrderValue)}</p>
+          <p className="mt-0.5 text-[10px] text-[#5B635D] tabular-nums truncate">
             {kpis.sumOrders} total orders
           </p>
         </div>
       </div>
 
       {/* Search + Underline Filter Tabs (All | VIP | Blocked) */}
-      <div className="pt-3 space-y-3 border-b border-[#E5E7EB]">
-        <div className="flex items-center border-b border-[#E5E7EB] pb-1">
-          <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
+      <div className="pt-3 space-y-3 border-b border-[#E4DFD3]">
+        <div className="flex items-center border-b border-[#E4DFD3] pb-1">
+          <Search className="w-4 h-4 text-[#5B635D] shrink-0 me-2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, phone, area..."
-            className="w-full py-1.5 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+            className="w-full py-1.5 bg-transparent text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
           />
         </div>
 
@@ -233,8 +233,8 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
               onClick={() => setFilterTab(t.id)}
               className={`shrink-0 pb-2.5 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 transition-colors ${
                 filterTab === t.id
-                  ? 'border-[#0D6E3E] text-[#0D6E3E]'
-                  : 'border-transparent text-gray-500 hover:text-gray-900'
+                  ? 'border-[#2E7D32] text-[#2E7D32]'
+                  : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
               }`}
             >
               {t.label}
@@ -247,7 +247,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       {errorMsg && (
         <div
           role="alert"
-          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#A63A3A] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]"
         >
           <span className="inline-flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -262,7 +262,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       {statusMsg && (
         <div
           role="status"
-          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#0D6E3E] pl-3 py-1.5 text-xs font-semibold text-[#0D6E3E]"
+          className="tokra-toast-in mt-3 flex items-center justify-between gap-2 border-l-2 border-[#2E7D32] pl-3 py-1.5 text-xs font-semibold text-[#2E7D32]"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -278,13 +278,13 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
       {loading ? (
         <FlatListSkeleton rows={4} />
       ) : filtered.length === 0 ? (
-        <div className="py-12 text-center text-sm text-gray-400">
+        <div className="py-12 text-center text-sm text-[#5B635D]">
           No customers match this search or filter.
         </div>
       ) : (
         <div
           key={filterTab}
-          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          className="tokra-tab-panel divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
           data-testid="admin-customers-list"
         >
           {filtered.map((c) => {
@@ -292,40 +292,40 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
             const repeat = !c.blocked && !vip && c.totalOrders >= 2;
             const isBusy = busyId === c.id;
             return (
-              <article key={c.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
+              <article key={c.id} className="py-4 space-y-3 bg-[#F8F6F0] lg:border-b lg:border-[#E4DFD3]">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-sm sm:text-base font-bold text-gray-900 truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#1E2420] truncate">
                         {c.name}
                       </h3>
                       {c.blocked && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-50 text-[#C62828] text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-[#F9EFEF] text-[#A63A3A] text-[10px] font-bold">
                           Flagged / Blocked
                         </span>
                       )}
                       {vip && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-[10px] font-bold">
                           VIP
                         </span>
                       )}
                       {repeat && (
-                        <span className="px-2 py-0.5 rounded-full border border-[#E5E7EB] text-gray-600 text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-full border border-[#E4DFD3] text-[#5B635D] text-[10px] font-semibold">
                           Repeat
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5 tabular-nums truncate">
+                    <p className="text-xs text-[#5B635D] mt-0.5 tabular-nums truncate">
                       {c.phone}
                       {c.zone || c.lastHouseNo ? ` · ${c.zone || c.lastHouseNo}` : ''}
                     </p>
                   </div>
 
                   <div className="text-right shrink-0">
-                    <p className="text-sm sm:text-base font-extrabold text-gray-900 tabular-nums whitespace-nowrap">
+                    <p className="text-sm sm:text-base font-extrabold text-[#1E2420] tabular-nums whitespace-nowrap">
                       {formatRs(c.totalSpent)}
                     </p>
-                    <p className="text-[11px] text-gray-400 tabular-nums whitespace-nowrap">
+                    <p className="text-[11px] text-[#5B635D] tabular-nums whitespace-nowrap">
                       {c.totalOrders} {c.totalOrders === 1 ? 'Order' : 'Orders'}
                       {formatRelativeOrderDate(c.lastOrderAt)
                         ? ` · ${formatRelativeOrderDate(c.lastOrderAt)}`
@@ -339,9 +339,9 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                   {c.phone && (
                     <a
                       href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}
-                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-xs font-semibold text-gray-700 inline-flex items-center gap-1 whitespace-nowrap"
+                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-xs font-semibold text-[#5B635D] inline-flex items-center gap-1 whitespace-nowrap"
                     >
-                      <Phone className="w-3 h-3 text-[#0D6E3E]" />
+                      <Phone className="w-3 h-3 text-[#2E7D32]" />
                       <span>Call</span>
                     </a>
                   )}
@@ -350,7 +350,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                       href={buildWhatsAppCustomerUrl(c.phone, c.name)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] text-xs font-semibold text-[#0D6E3E] inline-flex items-center gap-1 whitespace-nowrap"
+                      className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#EBF2EC] hover:bg-[#EBF2EC] text-xs font-semibold text-[#2E7D32] inline-flex items-center gap-1 whitespace-nowrap"
                     >
                       <MessageCircle className="w-3 h-3" />
                       <span>WhatsApp</span>
@@ -359,9 +359,9 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                   <button
                     type="button"
                     onClick={() => void handleOpenHistory(c)}
-                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-xs font-semibold text-gray-700 inline-flex items-center gap-1 whitespace-nowrap"
+                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-xs font-semibold text-[#5B635D] inline-flex items-center gap-1 whitespace-nowrap"
                   >
-                    <ClipboardList className="w-3 h-3 text-[#0D6E3E]" />
+                    <ClipboardList className="w-3 h-3 text-[#2E7D32]" />
                     <span>Orders</span>
                   </button>
 
@@ -371,7 +371,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleToggleBlock(c, false)}
-                        className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#E8F5EE] text-[#0D6E3E] hover:bg-[#d6ede0] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#EBF2EC] text-[#2E7D32] hover:bg-[#EBF2EC] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         <ShieldCheck className="w-3 h-3" />
                         <span>Unblock</span>
@@ -382,14 +382,14 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleToggleBlock(c, true)}
-                          className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#C62828] text-white text-xs font-bold whitespace-nowrap"
+                          className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-xs font-bold whitespace-nowrap"
                         >
                           Confirm Block
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmBlockId(null)}
-                          className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                          className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                         >
                           Cancel
                         </button>
@@ -399,7 +399,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
                         type="button"
                         disabled={isBusy}
                         onClick={() => setConfirmBlockId(c.id)}
-                        className="min-h-[30px] px-2.5 py-1 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[30px] px-2.5 py-1 rounded-full text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         <Ban className="w-3 h-3" />
                         <span>Block</span>
@@ -413,7 +413,7 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
         </div>
       )}
 
-      <p className="pt-5 text-center text-[11px] text-gray-400 border-t border-[#E5E7EB]">
+      <p className="pt-5 text-center text-[11px] text-[#5B635D] border-t border-[#E4DFD3]">
         Customer profiles auto-sync from Tokra Buyer app &amp; WhatsApp orders.
       </p>
 
@@ -432,31 +432,31 @@ export const AdminCustomers: React.FC<AdminCustomersProps> = ({ refreshNonce = 0
         hideFooter
       >
         {historyLoading ? (
-          <p className="py-8 text-center text-xs text-gray-400">Loading order history...</p>
+          <p className="py-8 text-center text-xs text-[#5B635D]">Loading order history...</p>
         ) : historyOrders.length === 0 ? (
-          <p className="py-8 text-center text-xs text-gray-400">
+          <p className="py-8 text-center text-xs text-[#5B635D]">
             No active or recent orders found for this customer.
           </p>
         ) : (
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E4DFD3]">
             {historyOrders.map((ord) => (
               <div key={ord.id} className="py-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-extrabold text-gray-900">
+                  <span className="font-mono text-xs font-extrabold text-[#1E2420]">
                     #{ord.orderNumber}
                   </span>
-                  <span className="text-xs font-extrabold text-[#0D6E3E] tabular-nums">
+                  <span className="text-xs font-extrabold text-[#2E7D32] tabular-nums">
                     {formatRs(ord.total)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#5B635D]">
                   <span>{formatShortDate(ord.deliveryDate || ord.dateKey)}</span>
-                  <span className="font-semibold text-gray-700">
+                  <span className="font-semibold text-[#5B635D]">
                     {getOrderStatusLabel(ord.status)}
                   </span>
                 </div>
                 {ord.items.length > 0 && (
-                  <p className="text-xs text-gray-600">
+                  <p className="text-xs text-[#5B635D]">
                     {ord.items
                       .map((it) => `${it.nameEn} × ${formatQtyLabel(it.qty, it.unit)}`)
                       .join(', ')}

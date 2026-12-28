@@ -1,6 +1,5 @@
-// v3 - Activate non-render-blocking Google Fonts & safe PWA SW registration
+// v4 - Activate non-render-blocking Google Fonts & native /sw.js registration
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
@@ -24,11 +23,10 @@ if (fontLink) {
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
-    immediate: true,
-    onRegisterError() {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
       // Silently ignore SW registration errors in restricted or non-HTTPS previews
-    },
+    });
   });
 }
 

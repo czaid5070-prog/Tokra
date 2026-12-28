@@ -67,7 +67,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
 
   return (
     <div>
-      <label htmlFor={id} className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+      <label htmlFor={id} className="block text-xs font-semibold text-[#5B635D] mb-1.5">
         {label}
       </label>
       <div className="relative flex items-center">
@@ -80,14 +80,14 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full min-h-[46px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white ps-3.5 pe-11 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent transition"
+          className="flat-input pe-11 text-sm"
         />
         <button
           type="button"
           onClick={() => setVisible((prev) => !prev)}
           aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}
-          className="absolute end-1.5 w-9 h-9 rounded-lg flex items-center justify-center text-gray-500 hover:text-[#1A201C] hover:bg-gray-100 transition-colors"
+          className="absolute end-1 w-9 h-9 rounded-lg flex items-center justify-center text-[#5B635D] hover:text-[#1E2420] hover:bg-[#F1EDE4] transition-colors"
         >
           {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
         </button>
@@ -563,15 +563,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     }
   };
 
-  const inputClass =
-    'w-full min-h-[46px] rounded-xl border border-gray-200 bg-gray-50/70 focus:bg-white px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent transition';
+  const inputClass = 'flat-input text-sm';
 
   return (
-    <div className="max-w-md mx-auto py-4 px-1 sm:px-2 pb-24 bg-white">
+    <div className="max-w-md mx-auto py-4 px-1 sm:px-2 pb-24 bg-[#F8F6F0]">
       <button
         type="button"
         onClick={onBackToShop}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] mb-5 min-h-[36px]"
+        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B635D] hover:text-[#1E2420] mb-5 min-h-[36px]"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back to Shop</span>
@@ -580,7 +579,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       <div className="space-y-6">
         {!adminConfigured ? (
           <>
-            <div className="space-y-1.5 pb-4 border-b border-gray-100">
+            <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
               <div className="flex items-center gap-3 mb-3">
                 <img
                   src="/tokra-icon.png"
@@ -590,36 +589,36 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   className="w-11 h-11 object-contain shrink-0 select-none"
                 />
                 <div className="flex flex-col leading-none">
-                  <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#1B7F4B] mt-0.5">
+                  <span className="text-lg font-extrabold tracking-tight text-[#1E2420]">Tokra</span>
+                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#2E7D32] mt-0.5">
                     FRESH &amp; CLEAN
                   </span>
                 </div>
               </div>
-              <h1 className="text-2xl font-extrabold text-[#1A201C]">First-Time Main Admin Setup</h1>
-              <p className="text-sm text-[#5C665F]">
+              <h1 className="text-2xl font-extrabold text-[#1E2420]">First-Time Main Admin Setup</h1>
+              <p className="text-sm text-[#5B635D]">
                 Create the primary Main Admin username &amp; password for your database.
               </p>
             </div>
 
             {rotatedCodes && rotatedCodes.length > 0 && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-3">
+              <div className="rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-amber-900">
+                  <span className="text-xs font-bold text-[#1E2420]">
                     8 One-Time Recovery Codes (save offline now)
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleCopyCodes(rotatedCodes)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-950"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1E2420] px-2.5 py-1 text-[11px] font-bold text-[#F8F6F0] hover:bg-[#1E2420]/90"
                   >
                     {copiedCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-amber-950">
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-[#1E2420]">
                   {rotatedCodes.map((code) => (
-                    <div key={code} className="rounded-lg bg-white border border-amber-200 px-2.5 py-1.5 text-center">
+                    <div key={code} className="rounded-lg bg-[#F8F6F0] border border-[#E4DFD3] px-2.5 py-1.5 text-center">
                       {code}
                     </div>
                   ))}
@@ -629,7 +628,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
             <form onSubmit={handleClaimAdmin} className="space-y-4">
               <div>
-                <label htmlFor="setup-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                <label htmlFor="setup-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                   Username
                 </label>
                 <input
@@ -668,7 +667,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               />
 
               <div>
-                <label htmlFor="setup-secret" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                <label htmlFor="setup-secret" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                   Admin Setup Key (if configured on server)
                 </label>
                 <input
@@ -683,7 +682,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               </div>
 
               {errorMsg && (
-                <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                   {errorMsg}
                 </div>
               )}
@@ -691,7 +690,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
               >
                 {busy ? 'Creating Admin...' : 'Set Up Main Admin'}
               </button>
@@ -701,7 +700,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
           <>
             {mode === 'login' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
                   <div className="flex items-center gap-3 mb-3">
                     <img
                       src="/tokra-icon.png"
@@ -711,33 +710,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                       className="w-11 h-11 object-contain shrink-0 select-none"
                     />
                     <div className="flex flex-col leading-none">
-                      <span className="text-lg font-extrabold tracking-tight text-[#1A201C]">Tokra</span>
-                      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#1B7F4B] mt-0.5">
+                      <span className="text-lg font-extrabold tracking-tight text-[#1E2420]">Tokra</span>
+                      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#2E7D32] mt-0.5">
                         FRESH &amp; CLEAN
                       </span>
                     </div>
                   </div>
-                  <h1 className="text-2xl font-extrabold text-[#1A201C]">Sign In</h1>
-                  <p className="text-sm text-[#5C665F]">
+                  <h1 className="text-2xl font-extrabold text-[#1E2420]">Sign In</h1>
+                  <p className="text-sm text-[#5B635D]">
                     Sign in with your username and password to access your Tokra account.
                   </p>
                 </div>
 
                 {sessionExpiredNotice && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                  <div className="border-l-2 border-[#1E2420] bg-[#F1EDE4] px-3 py-2 text-xs text-[#1E2420] font-medium">
                     Your session expired after inactivity. Please sign in again to continue.
                   </div>
                 )}
 
                 {successMsg && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+                  <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] px-3 py-2 text-xs text-[#2E7D32] font-semibold">
                     {successMsg}
                   </div>
                 )}
 
                 <form onSubmit={handleLogin} className="space-y-4">
                   <div>
-                    <label htmlFor="login-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="login-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Username
                     </label>
                     <input
@@ -772,7 +771,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                         setOpt2Username(username.trim().toLowerCase());
                         switchMode('forgot_hub');
                       }}
-                      className="text-xs font-semibold text-[#1B7F4B] hover:underline"
+                      className="text-xs font-semibold text-[#2E7D32] hover:underline"
                     >
                       Forgot?
                     </button>
@@ -785,7 +784,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -793,17 +792,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Signing in...' : 'Sign In'}
                   </button>
 
-                  <div className="pt-4 border-t border-gray-100 text-center text-sm text-[#5C665F]">
+                  <div className="pt-4 border-t border-[#E4DFD3] text-center text-sm text-[#5B635D]">
                     <span>Don&apos;t have an account? </span>
                     <button
                       type="button"
                       onClick={() => switchMode('register')}
-                      className="font-bold text-[#1B7F4B] hover:underline"
+                      className="font-bold text-[#2E7D32] hover:underline"
                     >
                       Create Account
                     </button>
@@ -814,19 +813,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
             {mode === 'register' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <UserPlus className="w-5 h-5" />
                   </div>
-                  <h1 className="text-2xl font-extrabold text-[#1A201C]">Create Account</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-2xl font-extrabold text-[#1E2420]">Create Account</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Save your address &amp; GPS pin for faster checkouts. All fields below are required.
                   </p>
                 </div>
 
                 <form onSubmit={handleRegister} className="space-y-3.5">
                   <div>
-                    <label htmlFor="reg-name" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="reg-name" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       First Name *
                     </label>
                     <input
@@ -842,7 +841,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="reg-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="reg-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Username *
                     </label>
                     <input
@@ -859,7 +858,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="reg-email" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="reg-email" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Email *
                     </label>
                     <input
@@ -875,7 +874,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Mobile Number *
                     </label>
                     <input
@@ -912,7 +911,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -920,16 +919,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Creating Account...' : 'Create Account'}
                   </button>
 
-                  <div className="pt-4 border-t border-gray-100 text-center text-sm text-[#5C665F]">
+                  <div className="pt-4 border-t border-[#E4DFD3] text-center text-sm text-[#5B635D]">
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-bold text-[#1B7F4B] hover:underline"
+                      className="font-bold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -941,72 +940,72 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* 3-Option Flat Recovery Hub */}
             {mode === 'forgot_hub' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <KeyRound className="w-5 h-5" />
                   </div>
-                  <h1 className="text-2xl font-extrabold text-[#1A201C]">Account Recovery</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-2xl font-extrabold text-[#1E2420]">Account Recovery</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Choose how you would like to update or recover your account.
                   </p>
                 </div>
 
-                <div className="divide-y divide-gray-100 border-y border-gray-100">
+                <div className="divide-y divide-[#E4DFD3] border-y border-[#E4DFD3]">
                   <button
                     type="button"
                     onClick={() => switchMode('forgot_change')}
-                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-gray-50/80 transition px-1"
+                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F1EDE4] transition px-1"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center shrink-0 mt-0.5">
                         <Lock className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#1A201C]">Change Password with Old Password</p>
-                        <p className="text-xs text-[#5C665F] mt-0.5">
+                        <p className="text-sm font-bold text-[#1E2420]">Change Password with Old Password</p>
+                        <p className="text-xs text-[#5B635D] mt-0.5">
                           Enter your username and current password to set a new password.
                         </p>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-[#5B635D] shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => switchMode('forgot_user_phone')}
-                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-gray-50/80 transition px-1"
+                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F1EDE4] transition px-1"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center shrink-0 mt-0.5">
                         <UserCheck className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#1A201C]">Reset Password (I know my Username)</p>
-                        <p className="text-xs text-[#5C665F] mt-0.5">
+                        <p className="text-sm font-bold text-[#1E2420]">Reset Password (I know my Username)</p>
+                        <p className="text-xs text-[#5B635D] mt-0.5">
                           Verify with your username &amp; registered phone to receive a 6-digit email code.
                         </p>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-[#5B635D] shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => switchMode('forgot_email_phone')}
-                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-gray-50/80 transition px-1"
+                    className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F1EDE4] transition px-1"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center shrink-0 mt-0.5">
                         <Mail className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#1A201C]">Forgot Username &amp; Password</p>
-                        <p className="text-xs text-[#5C665F] mt-0.5">
+                        <p className="text-sm font-bold text-[#1E2420]">Forgot Username &amp; Password</p>
+                        <p className="text-xs text-[#5B635D] mt-0.5">
                           Verify with your registered email &amp; phone to reset both username and password.
                         </p>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-[#5B635D] shrink-0" />
                   </button>
                 </div>
 
@@ -1014,7 +1013,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
-                    className="text-xs font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                    className="text-xs font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                   >
                     Back to Sign In
                   </button>
@@ -1025,19 +1024,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Option 1: Change Password with Old Password (+ Smart Admin Username Routing) */}
             {mode === 'forgot_change' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Change Password with Old Password</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Change Password with Old Password</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter your username, old password, and a new password to update your account.
                   </p>
                 </div>
 
                 <form onSubmit={handleForgotChangeSubmit} className="space-y-3.5">
                   <div>
-                    <label htmlFor="fc-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="fc-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Username *
                     </label>
                     <input
@@ -1089,7 +1088,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1097,23 +1096,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Updating...' : 'Update Password'}
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4DFD3] text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot_hub')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                     >
                       All Recovery Options
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -1125,19 +1124,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Option 2 Step 1: Reset Password (Username + Registered Phone -> Brevo OTP) */}
             {mode === 'forgot_user_phone' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <UserCheck className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Password</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Reset Password</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter your username and registered phone number. We will send a 6-digit verification code to the email saved on your account.
                   </p>
                 </div>
 
                 <form onSubmit={handleOpt2SendOtp} className="space-y-3.5">
                   <div>
-                    <label htmlFor="opt2-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt2-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Username *
                     </label>
                     <input
@@ -1154,7 +1153,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="opt2-phone" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt2-phone" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Registered Phone Number *
                     </label>
                     <input
@@ -1180,7 +1179,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1188,23 +1187,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Sending Code...' : 'Send 6-Digit Code'}
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4DFD3] text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot_hub')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                     >
                       All Recovery Options
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -1216,25 +1215,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Option 2 Step 2: Verify OTP & Set New Password */}
             {mode === 'forgot_user_otp' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Enter Code &amp; New Password</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Enter Code &amp; New Password</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter the 6-digit code sent to your registered email and choose a new password.
                   </p>
                 </div>
 
                 {successMsg && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+                  <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] px-3 py-2 text-xs text-[#2E7D32] font-semibold">
                     {successMsg}
                   </div>
                 )}
 
                 <form onSubmit={handleOpt2ResetPassword} className="space-y-3.5">
                   <div>
-                    <label htmlFor="opt2-otp" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt2-otp" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       6-Digit Verification Code *
                     </label>
                     <input
@@ -1273,7 +1272,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1281,23 +1280,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Resetting Password...' : 'Reset Password'}
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4DFD3] text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot_user_phone')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                     >
                       Resend Code
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -1309,19 +1308,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Option 3 Step 1: Forgot Username & Password (Registered Email + Phone -> Brevo OTP) */}
             {mode === 'forgot_email_phone' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <Mail className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Forgot Username &amp; Password</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Forgot Username &amp; Password</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter your registered email address and registered phone number. We will send a 6-digit verification code to that email.
                   </p>
                 </div>
 
                 <form onSubmit={handleOpt3SendOtp} className="space-y-3.5">
                   <div>
-                    <label htmlFor="opt3-email" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt3-email" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Registered Email *
                     </label>
                     <input
@@ -1337,7 +1336,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="opt3-phone" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt3-phone" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Registered Phone Number *
                     </label>
                     <input
@@ -1363,7 +1362,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1371,23 +1370,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Sending Code...' : 'Send 6-Digit Code'}
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4DFD3] text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot_hub')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                     >
                       All Recovery Options
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -1399,25 +1398,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Option 3 Step 2: Verify OTP & Reset BOTH Username and Password */}
             {mode === 'forgot_email_otp' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#1B7F4B] flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center mb-2">
                     <Lock className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Reset Username &amp; Password</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Reset Username &amp; Password</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter the 6-digit code sent to your email along with a new username and password.
                   </p>
                 </div>
 
                 {successMsg && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+                  <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] px-3 py-2 text-xs text-[#2E7D32] font-semibold">
                     {successMsg}
                   </div>
                 )}
 
                 <form onSubmit={handleOpt3ResetBoth} className="space-y-3.5">
                   <div>
-                    <label htmlFor="opt3-otp" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt3-otp" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       6-Digit Verification Code *
                     </label>
                     <input
@@ -1434,7 +1433,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="opt3-new-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="opt3-new-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       New Username *
                     </label>
                     <input
@@ -1473,7 +1472,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1481,23 +1480,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-[#1B7F4B] text-white text-sm font-bold hover:bg-[#15663C] transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#2E7D32] text-[#F8F6F0] text-sm font-bold hover:bg-[#256628] transition disabled:opacity-60"
                   >
                     {busy ? 'Resetting Account...' : 'Reset Username & Password'}
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-100 text-xs">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4DFD3] text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot_email_phone')}
-                      className="font-semibold text-[#5C665F] hover:text-[#1A201C] hover:underline"
+                      className="font-semibold text-[#5B635D] hover:text-[#1E2420] hover:underline"
                     >
                       Resend Code
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>
@@ -1509,40 +1508,40 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
             {/* Admin High-Security Recovery (hidden from customer links; reachable via smart username routing) */}
             {mode === 'admin_reset' && (
               <>
-                <div className="space-y-1.5 pb-4 border-b border-gray-100">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center mb-2">
+                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
+                  <div className="w-10 h-10 rounded-xl bg-[#F1EDE4] text-[#1E2420] flex items-center justify-center mb-2">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
-                  <h1 className="text-xl font-extrabold text-[#1A201C]">Main Admin Recovery</h1>
-                  <p className="text-xs text-[#5C665F]">
+                  <h1 className="text-xl font-extrabold text-[#1E2420]">Main Admin Recovery</h1>
+                  <p className="text-xs text-[#5B635D]">
                     Enter one of your unused 1-time recovery codes (and Cloudflare Recovery Secret if enabled).
                   </p>
                 </div>
 
                 {successMsg && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+                  <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] px-3 py-2 text-xs text-[#2E7D32] font-semibold">
                     {successMsg}
                   </div>
                 )}
 
                 {rotatedCodes && rotatedCodes.length > 0 && (
-                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-3">
+                  <div className="rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-900">
+                      <span className="text-xs font-bold text-[#1E2420]">
                         8 New One-Time Recovery Codes (save offline now)
                       </span>
                       <button
                         type="button"
                         onClick={() => void handleCopyCodes(rotatedCodes)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-950"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#1E2420] px-2.5 py-1 text-[11px] font-bold text-[#F8F6F0] hover:bg-[#1E2420]/90"
                       >
                         {copiedCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-amber-950">
+                    <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-[#1E2420]">
                       {rotatedCodes.map((code) => (
-                        <div key={code} className="rounded-lg bg-white border border-amber-200 px-2.5 py-1.5 text-center">
+                        <div key={code} className="rounded-lg bg-[#F8F6F0] border border-[#E4DFD3] px-2.5 py-1.5 text-center">
                           {code}
                         </div>
                       ))}
@@ -1552,7 +1551,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                 <form onSubmit={handleAdminReset} className="space-y-3.5">
                   <div>
-                    <label htmlFor="ar-username" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="ar-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Admin Username
                     </label>
                     <input
@@ -1568,7 +1567,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="ar-code" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="ar-code" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       One-Time Recovery Code
                     </label>
                     <input
@@ -1585,7 +1584,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   </div>
 
                   <div>
-                    <label htmlFor="ar-secret" className="block text-xs font-semibold text-[#5C665F] mb-1.5">
+                    <label htmlFor="ar-secret" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                       Server Recovery Secret (optional unless enabled in Cloudflare)
                     </label>
                     <input
@@ -1611,7 +1610,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   />
 
                   {errorMsg && (
-                    <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
                       {errorMsg}
                     </div>
                   )}
@@ -1619,16 +1618,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full min-h-[48px] rounded-xl bg-amber-800 text-white text-sm font-bold hover:bg-amber-900 transition disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-full bg-[#1E2420] text-[#F8F6F0] text-sm font-bold hover:bg-[#1E2420]/90 transition disabled:opacity-60"
                   >
                     {busy ? 'Verifying Code...' : 'Reset Main Admin Password'}
                   </button>
 
-                  <div className="pt-3 border-t border-gray-100 text-center text-xs">
+                  <div className="pt-3 border-t border-[#E4DFD3] text-center text-xs">
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
-                      className="font-semibold text-[#1B7F4B] hover:underline"
+                      className="font-semibold text-[#2E7D32] hover:underline"
                     >
                       Back to Sign In
                     </button>

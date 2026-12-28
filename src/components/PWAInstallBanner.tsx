@@ -1,20 +1,17 @@
-// v4 - English-only PWA install support
+// Staff-Only PWA Install Controls (Admin & Rider ONLY — ZERO prompts ever shown on Buyer Storefront)
 import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, X } from 'lucide-react';
-import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
+import { Download } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-const BANNER_DISMISSED_KEY = 'tokra_pwa_banner_dismissed_v1';
-
 let latestDeferredPrompt: BeforeInstallPromptEvent | null = null;
 const promptSubscribers = new Set<(ev: BeforeInstallPromptEvent | null) => void>();
 let listenerAttached = false;
 
-function ensureGlobalPromptListener() {
+export function ensureGlobalPromptListener() {
   if (listenerAttached || typeof window === 'undefined') return;
   listenerAttached = true;
 
@@ -30,11 +27,13 @@ function ensureGlobalPromptListener() {
   });
 }
 
-// Attach early on module load before React mounts so beforeinstallprompt is never missed
+// Intercept beforeinstallprompt globally on boot so Admin/Rider can trigger native install later
 ensureGlobalPromptListener();
 
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(latestDeferredPrompt);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    latestDeferredPrompt
+  );
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
 
@@ -92,160 +91,79 @@ export function usePWAInstall() {
   };
 }
 
-const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
-  useBodyScrollLock(open);
-  if (!open) return null;
-  return (
-    <ModalPortal>
-      <div
-        className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4 tokra-backdrop-in no-print"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
-        <div className="relative z-[10000] w-full max-w-sm rounded-2xl bg-white border border-[#E5E7EB] p-6 space-y-4 tokra-sheet-in">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-[#111827]">Install on iPhone / iPad</h3>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={onClose}
-              className="p-2 rounded-lg text-gray-500 hover:bg-gray-100"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <p className="text-sm text-gray-600 leading-relaxed">
-            1. Tap the Share button in Safari. 2. Scroll down and tap &quot;Add to Home Screen&quot;.
-          </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full rounded-xl bg-[#0D6E3E] py-2.5 text-sm font-semibold text-white hover:bg-[#0A5A32]"
-          >
-            OK
-          </button>
-        </div>
-      </div>
-    </ModalPortal>
-  );
-};
-
-export const PWAInstallButton: React.FC = () => {
+/**
+ * Staff-only flat PWA install trigger — mount STRICTLY inside /admin and /rider views.
+ * Never render on Buyer Storefront.
+ */
+export const StaffPWAInstallControl: React.FC<{
+  variant?: 'row' | 'compact';
+}> = ({ variant = 'row' }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSModal, setShowIOSModal] = useState(false);
+  const [showManualTip, setShowManualTip] = useState(false);
 
   if (isInstalled) return null;
 
-  if (isInstallable) {
-    return (
-      <button
-        type="button"
-        onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B7F4B] px-3 py-2 text-xs font-semibold text-white hover:bg-[#15663C] transition whitespace-nowrap shrink-0"
-      >
-        <Download className="w-3.5 h-3.5" />
-        <span>Install App</span>
-      </button>
-    );
-  }
-
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOSModal(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-[#1A201C] hover:bg-stone-50 transition whitespace-nowrap shrink-0"
-        >
-          <Download className="w-3.5 h-3.5 text-[#1B7F4B]" />
-          <span>Install App</span>
-        </button>
-        <IOSInstallGuideModal open={showIOSModal} onClose={() => setShowIOSModal(false)} />
-      </>
-    );
-  }
-
-  return null;
-};
-
-export const PWAInstallBanner: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSModal, setShowIOSModal] = useState(false);
-  const [dismissed, setDismissed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(BANNER_DISMISSED_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  if (isInstalled || dismissed) return null;
-
-  const handleDismiss = () => {
-    setDismissed(true);
-    try {
-      localStorage.setItem(BANNER_DISMISSED_KEY, 'true');
-    } catch {
-      // ignore storage restrictions
+  const handleClick = async () => {
+    if (isInstallable) {
+      await install();
+    } else {
+      setShowManualTip((prev) => !prev);
     }
   };
 
-  return (
-    <>
-      <div className="my-2.5 bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-9 h-9 rounded-xl bg-[#1B7F4B] text-white flex items-center justify-center shrink-0">
-            <Smartphone className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-[#1A201C]">Install Tokra App</p>
-            <p className="text-[11px] sm:text-xs text-[#5C665F]">
-              {isInstallable
-                ? 'Save to your home screen for 1-tap fresh produce ordering.'
-                : isIOS
-                ? 'Add to your iPhone Home Screen for fast 1-tap ordering.'
-                : 'Tip: Open your browser menu (⋮) and tap "Install app" or "Add to Home screen".'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {isInstallable && (
-            <button
-              type="button"
-              onClick={() => void install()}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Install App</span>
-            </button>
-          )}
-          {!isInstallable && isIOS && (
-            <button
-              type="button"
-              onClick={() => setShowIOSModal(true)}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#1B7F4B] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#15663C] transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Install App</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Dismiss"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-500 hover:bg-white/80 hover:text-[#1A201C]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+  if (variant === 'compact') {
+    return (
+      <div className="flex flex-col items-end gap-1" data-testid="staff-pwa-install">
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          className="min-h-[34px] px-3 rounded-full border border-[#E4DFD3] text-[#1E2420] hover:border-[#2E7D32] hover:text-[#2E7D32] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <Download className="w-3.5 h-3.5 text-[#2E7D32]" />
+          <span>Install Tokra App</span>
+        </button>
+        {(isIOS || showManualTip) && !isInstallable && (
+          <p className="text-[11px] text-[#5B635D] text-right max-w-[240px]">
+            {isIOS
+              ? 'iOS Safari: Tap Share → Add to Home Screen.'
+              : 'Open browser menu (⋮) → Install app / Add to Home Screen.'}
+          </p>
+        )}
       </div>
+    );
+  }
 
-      <IOSInstallGuideModal open={showIOSModal} onClose={() => setShowIOSModal(false)} />
-    </>
+  return (
+    <div className="space-y-1.5" data-testid="staff-pwa-install">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-[#1E2420]">Install Tokra App</p>
+          <p className="text-xs text-[#5B635D]">
+            {isIOS
+              ? 'iOS Safari: Tap Share → Add to Home Screen for instant app access & alerts.'
+              : 'Install on this staff phone for 1-tap full-screen access and background order alerts.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          className="min-h-[36px] px-4 rounded-full bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Install Tokra App</span>
+        </button>
+      </div>
+      {showManualTip && !isInstallable && !isIOS && (
+        <p className="text-[11px] text-[#5B635D]">
+          Tip: Open your browser menu (⋮) and choose &quot;Install app&quot; or &quot;Add to Home Screen&quot;.
+        </p>
+      )}
+    </div>
   );
 };
+
+// Never render customer-facing install banner on Buyer Storefront
+export const PWAInstallBanner: React.FC = () => null;
 
 export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = ({ apiOffline = false }) => {
   const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
@@ -277,10 +195,10 @@ export const OfflineIndicator: React.FC<{ apiOffline?: boolean }> = ({ apiOfflin
       role="status"
       aria-live="polite"
       data-testid="offline-indicator"
-      className="bg-amber-600 text-white text-xs font-semibold px-4 py-2 text-center no-print"
+      className="bg-[#1E2420] text-[#F8F6F0] text-xs font-medium px-4 py-2 text-center no-print"
     >
       {browserOffline
-        ? 'You are currently offline. Check your internet connection — cached products are shown.'
+        ? 'You are currently offline. Cached products are shown.'
         : 'Connection issue detected. Reconnecting to Tokra servers...'}
     </div>
   );

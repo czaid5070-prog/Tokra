@@ -294,14 +294,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const netDay = cashIn - cashOut;
 
   return (
-    <div className="bg-white">
+    <div className="bg-[#F8F6F0]">
       {toastError && (
-        <div className="tokra-toast-in mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="tokra-toast-in mt-3 flex items-center justify-between gap-2 rounded-lg bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-semibold text-[#A63A3A]">
           <span>{toastError}</span>
           <button
             type="button"
             onClick={() => setToastError('')}
-            className="text-[#C62828]"
+            className="text-[#A63A3A]"
             aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
@@ -310,12 +310,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       )}
 
       {/* Page 9: Primary 2-Col Daily Actions + Centered Refund Link */}
-      <div className="py-4 space-y-3 border-b border-[#E5E7EB]">
+      <div className="py-4 space-y-3 border-b border-[#E4DFD3]">
         <div className="grid grid-cols-2 gap-2.5 sm:max-w-md">
           <button
             type="button"
             onClick={() => openModal('expense')}
-            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#C62828] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#a61f1f] transition whitespace-nowrap"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#A63A3A] px-3 py-2 text-xs sm:text-sm font-bold text-[#F8F6F0] hover:bg-[#8E2F2F] transition whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Add Expense</span>
@@ -323,7 +323,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           <button
             type="button"
             onClick={() => openModal('sale')}
-            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0D6E3E] px-3 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0A5A32] transition whitespace-nowrap"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#2E7D32] px-3 py-2 text-xs sm:text-sm font-bold text-[#F8F6F0] hover:bg-[#256628] transition whitespace-nowrap"
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Add Offline Sale</span>
@@ -335,7 +335,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
             type="button"
             onClick={() => openModal('refund')}
             data-testid="record-refund-btn"
-            className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-amber-800 hover:text-amber-950 transition"
+            className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-[#1E2420] hover:text-[#1E2420] transition"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             <span>Record Refund / Return</span>
@@ -344,15 +344,15 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       </div>
 
       {/* Page 9: Date Picker & Scrollable All | Cash | Bank Hairline Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 py-3 border-b border-[#E5E7EB]">
-        <label className="inline-flex min-h-[34px] items-center gap-2 text-xs font-semibold text-gray-700">
-          <Calendar className="h-4 w-4 text-gray-500" />
+      <div className="flex flex-wrap items-center justify-between gap-2.5 py-3 border-b border-[#E4DFD3]">
+        <label className="inline-flex min-h-[34px] items-center gap-2 text-xs font-semibold text-[#5B635D]">
+          <Calendar className="h-4 w-4 text-[#5B635D]" />
           <span>Date:</span>
           <input
             type="date"
             value={dateKey}
             onChange={(e) => setDateKey(e.target.value)}
-            className="bg-transparent font-bold text-[#111827] focus:outline-none"
+            className="bg-transparent font-bold text-[#1E2420] focus:outline-none"
           />
         </label>
 
@@ -370,8 +370,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
               onClick={() => setModeFilter(f.id)}
               className={`shrink-0 pb-1 text-xs font-bold border-b-2 transition whitespace-nowrap ${
                 modeFilter === f.id
-                  ? 'border-[#111827] text-[#111827]'
-                  : 'border-transparent text-gray-500 hover:text-gray-900'
+                  ? 'border-[#1E2420] text-[#1E2420]'
+                  : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
               }`}
             >
               {f.label}
@@ -381,20 +381,20 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       </div>
 
       {/* Page 9: 3-Column KPI Strip (MONEY IN | MONEY OUT | DAY NET) */}
-      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <div className="pr-2 sm:pr-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Money In</p>
-          <p className="mt-1 kpi-value text-[#0D6E3E]">+{formatRs(cashIn)}</p>
+          <p className="mt-1 kpi-value text-[#2E7D32]">+{formatRs(cashIn)}</p>
         </div>
         <div className="px-2 sm:px-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Money Out</p>
-          <p className="mt-1 kpi-value text-[#C62828]">-{formatRs(cashOut)}</p>
+          <p className="mt-1 kpi-value text-[#A63A3A]">-{formatRs(cashOut)}</p>
         </div>
         <div className="pl-2 sm:pl-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Day Net</p>
           <p
             className={`mt-1 kpi-value ${
-              netDay >= 0 ? 'text-[#111827]' : 'text-[#C62828]'
+              netDay >= 0 ? 'text-[#1E2420]' : 'text-[#A63A3A]'
             }`}
           >
             {netDay > 0 ? `+${formatRs(netDay)}` : formatRs(netDay)}
@@ -404,16 +404,16 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
       {/* Page 9: Daily Cash & Bank Activity Feed */}
       <div>
-        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] py-3.5">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E4DFD3] py-3.5">
           <div className="min-w-0 flex-1">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#1E2420]">
               Daily Cash &amp; Bank Activity Feed
             </h3>
-            <p className="text-[11px] text-gray-400 mt-0.5 truncate">
+            <p className="text-[11px] text-[#5B635D] mt-0.5 truncate">
               Auto-synced from Online Orders, Parties, Team, Tijori &amp; Daily Entries
             </p>
           </div>
-          <span className="text-xs font-semibold text-gray-500 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-xs font-semibold text-[#5B635D] tabular-nums whitespace-nowrap shrink-0">
             {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
           </span>
         </div>
@@ -422,15 +422,15 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           <FlatListSkeleton rows={4} />
         ) : entries.length === 0 ? (
           <div className="py-10 text-center">
-            <p className="text-sm font-semibold text-gray-700">
+            <p className="text-sm font-semibold text-[#5B635D]">
               No Cash or Bank activity on {formatShortDate(dateKey)}
             </p>
-            <p className="mt-1 text-xs text-gray-400">
+            <p className="mt-1 text-xs text-[#5B635D]">
               Delivered orders, party recoveries, supplier payments, staff salaries, expenses, and offline sales appear here automatically.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E4DFD3]">
             {entries.map((entry, idx) => {
               const isIn = entry.direction === 'in';
               const entryTitle = entry.partyName
@@ -445,8 +445,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#111827] truncate">{entryTitle}</p>
-                    <p className="mt-0.5 text-xs text-gray-500 truncate">
+                    <p className="text-sm font-bold text-[#1E2420] truncate">{entryTitle}</p>
+                    <p className="mt-0.5 text-xs text-[#5B635D] truncate">
                       {entryTime ? `${entryTime} · ` : `${formatShortDate(entry.dateKey)} · `}
                       {getPaymentMethodLabel(entry.paymentMode)}
                       {entry.note ? ` · ${entry.note}` : ''}
@@ -458,7 +458,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setZoomImg(entry.receiptImage)}
-                        className="overflow-hidden rounded border border-[#E5E7EB]"
+                        className="overflow-hidden rounded border border-[#E4DFD3]"
                         aria-label="View receipt photo"
                       >
                         <img
@@ -470,7 +470,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                     )}
                     <p
                       className={`text-sm sm:text-base font-extrabold tabular-nums ${
-                        isIn ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                        isIn ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
                       }`}
                     >
                       {isIn ? '+' : '-'}
@@ -483,14 +483,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             disabled={deletingExpenseId === entry.sourceId}
                             onClick={() => void handleDeleteExpense(entry.sourceId)}
-                            className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
+                            className="rounded bg-[#A63A3A] px-2 py-1 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
                           >
                             {deletingExpenseId === entry.sourceId ? '...' : 'Confirm'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteExpenseId(null)}
-                            className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
+                            className="rounded border border-[#E4DFD3] px-2 py-1 text-[11px] font-semibold text-[#5B635D]"
                           >
                             Cancel
                           </button>
@@ -501,7 +501,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             onClick={() => openEditExpense(entry)}
                             aria-label="Edit expense"
-                            className="p-1.5 rounded text-gray-400 hover:text-[#111827] transition"
+                            className="p-1.5 rounded text-[#5B635D] hover:text-[#1E2420] transition"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -509,7 +509,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteExpenseId(entry.sourceId)}
                             aria-label="Delete expense"
-                            className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
+                            className="p-1.5 rounded text-[#5B635D] hover:text-[#A63A3A] transition"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -523,14 +523,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                             type="button"
                             disabled={deletingSaleId === entry.sourceId}
                             onClick={() => void handleDeleteChannelSale(entry.sourceId)}
-                            className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
+                            className="rounded bg-[#A63A3A] px-2 py-1 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
                           >
                             {deletingSaleId === entry.sourceId ? '...' : 'Confirm'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteSaleId(null)}
-                            className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
+                            className="rounded border border-[#E4DFD3] px-2 py-1 text-[11px] font-semibold text-[#5B635D]"
                           >
                             Cancel
                           </button>
@@ -540,7 +540,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteSaleId(entry.sourceId)}
                           aria-label="Delete offline or mandi sale"
-                          className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
+                          className="p-1.5 rounded text-[#5B635D] hover:text-[#A63A3A] transition"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -556,36 +556,36 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
       {/* Recent Refunds & Returns History */}
       {refunds.length > 0 && (
-        <div className="border-t border-[#E5E7EB]">
-          <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] py-3">
+        <div className="border-t border-[#E4DFD3]">
+          <div className="flex items-center justify-between gap-3 border-b border-[#E4DFD3] py-3">
             <div className="min-w-0 flex-1">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#1E2420]">
                 Recent Refunds &amp; Returns
               </h3>
-              <p className="text-[11px] text-gray-400 truncate">
+              <p className="text-[11px] text-[#5B635D] truncate">
                 Deducted cleanly from Cash, Bank, or Customer Udhaar
               </p>
             </div>
-            <span className="text-xs font-bold text-gray-500 tabular-nums shrink-0">
+            <span className="text-xs font-bold text-[#5B635D] tabular-nums shrink-0">
               {refunds.length}
             </span>
           </div>
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E4DFD3]">
             {refunds.slice(0, 10).map((r) => (
               <div
                 key={r.id}
                 className="flex items-start justify-between gap-3 py-3"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#111827] truncate">
+                  <p className="text-sm font-bold text-[#1E2420] truncate">
                     {r.customerName}
                     {r.orderNumber ? (
-                      <span className="ml-1.5 text-xs font-semibold text-gray-500">
+                      <span className="ml-1.5 text-xs font-semibold text-[#5B635D]">
                         · Order #{r.orderNumber}
                       </span>
                     ) : null}
                   </p>
-                  <p className="text-xs text-gray-500 mt-0.5 truncate">
+                  <p className="text-xs text-[#5B635D] mt-0.5 truncate">
                     {r.refundMode === 'customer_credit'
                       ? 'Adjusted Customer Udhaar'
                       : r.refundMode === 'bank'
@@ -593,10 +593,10 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       : 'Refunded via Cash'}
                     {r.reason ? ` — ${r.reason}` : ''}
                   </p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">{formatShortDate(r.dateKey)}</p>
+                  <p className="text-[11px] text-[#5B635D] mt-0.5">{formatShortDate(r.dateKey)}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-                  <span className="text-sm font-extrabold text-amber-800 tabular-nums">
+                  <span className="text-sm font-extrabold text-[#1E2420] tabular-nums">
                     -{formatRs(r.amount)}
                   </span>
                   {confirmDeleteRefundId === r.id ? (
@@ -605,14 +605,14 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                         type="button"
                         disabled={deletingRefundId === r.id}
                         onClick={() => void handleDeleteRefund(r.id)}
-                        className="rounded bg-[#C62828] px-2 py-1 text-[11px] font-bold text-white disabled:opacity-60"
+                        className="rounded bg-[#A63A3A] px-2 py-1 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
                       >
                         {deletingRefundId === r.id ? '...' : 'Confirm'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteRefundId(null)}
-                        className="rounded border border-[#E5E7EB] px-2 py-1 text-[11px] font-semibold text-gray-600"
+                        className="rounded border border-[#E4DFD3] px-2 py-1 text-[11px] font-semibold text-[#5B635D]"
                       >
                         Cancel
                       </button>
@@ -623,7 +623,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       disabled={deletingRefundId === r.id}
                       onClick={() => setConfirmDeleteRefundId(r.id)}
                       aria-label={`Delete refund for ${r.customerName}`}
-                      className="p-1.5 rounded text-gray-400 hover:text-[#C62828] transition"
+                      className="p-1.5 rounded text-[#5B635D] hover:text-[#A63A3A] transition"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -673,7 +673,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       >
         <div className="space-y-4">
           {errorMsg && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {errorMsg}
             </div>
           )}
@@ -691,8 +691,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       onClick={() => setExpenseCategory(opt.value)}
                       className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-red-50 text-[#C62828] border border-[#C62828]/40'
-                          : 'border border-[#E5E7EB] text-gray-700 hover:border-gray-400'
+                          ? 'bg-[#F9EFEF] text-[#A63A3A] border border-[#A63A3A]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#CFC8B8]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -752,8 +752,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
 
           <div>
             <label className="flat-label">Amount (Rs) *</label>
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E]">
-              <span className="text-sm font-bold text-gray-500">Rs</span>
+            <div className="flex items-center gap-2 border-b border-[#E4DFD3] focus-within:border-[#2E7D32]">
+              <span className="text-sm font-bold text-[#5B635D]">Rs</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -763,7 +763,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder={activeModal === 'expense' ? 'e.g. 1,500' : 'e.g. 5,000'}
-                className="w-full py-2.5 bg-transparent text-base font-bold text-[#111827] placeholder:text-gray-400 focus:outline-none tabular-nums"
+                className="w-full py-2.5 bg-transparent text-base font-bold text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none tabular-nums"
               />
             </div>
           </div>
@@ -787,8 +787,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       onClick={() => setRefundMode(m.value)}
                       className={`inline-flex items-center gap-1 min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3.5 w-3.5" />}
@@ -823,8 +823,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       onClick={() => setPaymentMode(m.value)}
                       className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3.5 w-3.5" />}
@@ -854,8 +854,8 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                       onClick={() => setSaleChannel(ch.value)}
                       className={`inline-flex items-center gap-1.5 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-semibold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -899,13 +899,13 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           {activeModal === 'expense' && (
             <div>
               <label className="flat-label">Receipt / Bill Photo (Optional)</label>
-              <label className="mt-1.5 inline-flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] px-4 py-2.5 text-left cursor-pointer hover:border-[#0D6E3E] transition">
-                <Upload className="h-4 w-4 text-gray-600 shrink-0" />
+              <label className="mt-1.5 inline-flex items-center gap-2.5 rounded-xl border border-[#E4DFD3] px-4 py-2.5 text-left cursor-pointer hover:border-[#2E7D32] transition">
+                <Upload className="h-4 w-4 text-[#5B635D] shrink-0" />
                 <div>
-                  <span className="block text-xs font-bold text-[#111827]">
+                  <span className="block text-xs font-bold text-[#1E2420]">
                     {receiptImage ? 'Change Receipt Photo' : 'Upload Receipt Photo'}
                   </span>
-                  <span className="block text-[10px] text-gray-400">Max 2MB · JPG, PNG</span>
+                  <span className="block text-[10px] text-[#5B635D]">Max 2MB · JPG, PNG</span>
                 </div>
                 <input
                   type="file"
@@ -920,12 +920,12 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
                   <img
                     src={receiptImage}
                     alt="Receipt preview"
-                    className="h-12 w-12 rounded-lg border border-[#E5E7EB] object-cover"
+                    className="h-12 w-12 rounded-lg border border-[#E4DFD3] object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => setReceiptImage('')}
-                    className="text-xs font-semibold text-[#C62828] hover:underline"
+                    className="text-xs font-semibold text-[#A63A3A] hover:underline"
                   >
                     Remove Photo
                   </button>
@@ -963,13 +963,13 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
       {zoomImg && (
         <ModalPortal>
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#1E2420]/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomImg(null)}
           >
             <button
               type="button"
               onClick={() => setZoomImg(null)}
-              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-[#F8F6F0]/15 p-2 text-[#F8F6F0] hover:bg-[#F8F6F0]/25"
               aria-label="Close image"
             >
               <X className="h-6 w-6" />

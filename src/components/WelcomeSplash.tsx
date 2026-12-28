@@ -1,6 +1,6 @@
-// Smart "Welcome / Welcome Back" Intro Splash Screen (Buyer Storefront ONLY)
-// Luxury Matte Deep Charcoal (#111827) editorial typography, untouched /tokra-icon.png,
-// waits for BOTH minimum 4000ms display AND Storefront load readiness (max 8000ms fallback).
+// Minimal Text-Only Silent Luxury Welcome / Welcome Back Intro Splash (Buyer Storefront ONLY)
+// Soft Oat White (#F8F6F0) canvas, Fresh Leaf Green (#2E7D32) typography, STRICTLY NO LOGO & NO TAGLINE.
+// Waits for BOTH minimum 4000ms display AND Storefront load readiness (max 8000ms safety timeout).
 import React, { useEffect, useRef, useState } from 'react';
 import {
   resolveWelcomeIntroState,
@@ -58,14 +58,12 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
     onCompleteRef.current?.();
   };
 
-  // If splash is skipped for this route/session, signal entrance readiness immediately
   useEffect(() => {
     if (!resolution.shouldShow) {
       notifyCompleteOnce();
     }
   }, [resolution.shouldShow]);
 
-  // Start minimum 4000ms timer + 8000ms max safety timeout strictly AFTER first paint
   useEffect(() => {
     if (!resolution.shouldShow) return;
 
@@ -109,7 +107,6 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
     };
   }, [resolution.shouldShow]);
 
-  // Trigger smooth 550ms upward exit once BOTH minimum 4s AND storefrontReady are met (or 8s fallback)
   useEffect(() => {
     if (!resolution.shouldShow || dismissedRef.current) return;
     const readyToExit = (minTimeDone && storefrontReady) || maxFallbackHit;
@@ -123,7 +120,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const exitDurationMs = prefersReduced ? 100 : 550;
+    const exitDurationMs = prefersReduced ? 100 : 520;
 
     const finishTimer = window.setTimeout(() => {
       setPhase('gone');
@@ -144,7 +141,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
     window.setTimeout(() => {
       setPhase('gone');
       notifyCompleteOnce();
-    }, 320);
+    }, 300);
   };
 
   const isExiting = phase === 'exiting';
@@ -160,41 +157,28 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       data-variant={resolution.variant}
       data-phase={phase}
       onClick={handleEarlyDismiss}
-      className={`fixed inset-0 z-[10001] bg-white flex flex-col items-center justify-center px-6 select-none no-print ${
+      className={`fixed inset-0 z-[10001] bg-[#F8F6F0] flex flex-col items-center justify-center px-6 select-none no-print ${
         isExiting ? 'tokra-splash-exit pointer-events-none' : 'tokra-splash-enter'
       }`}
     >
       <div className="flex flex-col items-center text-center max-w-md w-full">
-        {/* Existing Official Tokra Logo Asset (100% Untouched) */}
-        <img
-          src="/tokra-icon.png"
-          alt="Tokra"
-          width={80}
-          height={80}
-          className="w-[80px] h-[80px] object-contain select-none tokra-splash-logo"
-        />
-        <span className="mt-2 text-[10px] font-bold tracking-[0.26em] text-[#0D6E3E]/85 leading-none tokra-splash-logo">
-          FRESH &amp; CLEAN
-        </span>
-
-        {/* Luxury Editorial Matte Deep Charcoal (#111827) Greeting */}
-        <h1 className="mt-6 text-2xl sm:text-[30px] font-bold tracking-tight text-[#111827] leading-tight tokra-splash-headline">
+        {/* Clean Text-Only Editorial Greeting — Fresh Leaf Green (#2E7D32), Zero Logo, Zero Tagline */}
+        <h1 className="text-[28px] sm:text-[34px] font-semibold tracking-tight text-[#2E7D32] leading-tight tokra-splash-headline">
           {resolution.headline}
         </h1>
 
-        {/* Returning Visitor Warm Muted Slate Italic Subline (250ms staggered fade-in) */}
         {resolution.subline && (
-          <p className="mt-2 text-sm sm:text-[15px] italic font-normal text-[#6B7280] tracking-[0.01em] tokra-splash-subline">
+          <p className="mt-2.5 text-sm sm:text-[15px] italic font-normal text-[#2E7D32]/80 tracking-[0.01em] tokra-splash-subline">
             {resolution.subline}
           </p>
         )}
 
-        {/* Minimal 2px Charcoal/Sage Smooth Loading Progress Line */}
+        {/* Minimal 2px Fresh Leaf Green Loading Progress Line on Soft Oat Hairline Track */}
         <div
           aria-hidden="true"
-          className="mt-8 w-40 h-[2px] rounded-full bg-[#E5E7EB] overflow-hidden"
+          className="mt-8 w-36 h-[2px] rounded-full bg-[#E4DFD3] overflow-hidden"
         >
-          <div className="h-full w-full bg-gradient-to-r from-[#111827] via-[#374151] to-[#6B8E7B] origin-left tokra-splash-progress" />
+          <div className="h-full w-full bg-[#2E7D32] origin-left tokra-splash-progress" />
         </div>
       </div>
     </div>

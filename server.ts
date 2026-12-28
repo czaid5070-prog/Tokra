@@ -262,6 +262,9 @@ async function startServer() {
     BREVO_FROM_NAME: process.env.BREVO_FROM_NAME,
     DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
     UPTIMEROBOT_API_KEY: process.env.UPTIMEROBOT_API_KEY,
+    VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+    VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+    VAPID_SUBJECT: process.env.VAPID_SUBJECT,
     ENVIRONMENT: process.env.ENVIRONMENT,
     NODE_ENV: process.env.NODE_ENV,
   };
@@ -291,7 +294,12 @@ async function startServer() {
         body: bodyBuffer ? new Uint8Array(bodyBuffer) : undefined,
       });
 
-      const webRes = await handleApiRequest(webReq, workerEnv);
+      const localCtx = {
+        waitUntil(promise: Promise<unknown>) {
+          void promise.catch((err) => console.error('[local waitUntil]', err));
+        },
+      };
+      const webRes = await handleApiRequest(webReq, workerEnv, localCtx);
       res.status(webRes.status);
       webRes.headers.forEach((value, key) => {
         res.setHeader(key, value);

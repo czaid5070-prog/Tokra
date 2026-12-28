@@ -1,4 +1,4 @@
-// Shared 100% Flat White Slide-Up Bottom Sheet rendered in document.body Portal (z-index 9999/10000)
+// Shared 100% Flat Soft Oat White Slide-Up Bottom Sheet rendered in document.body Portal (z-index 9999/10000)
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { ModalPortal, useBodyScrollLock } from './ModalPortal';
@@ -58,7 +58,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
       return;
     }
     if (!rendered) return;
-    const t = window.setTimeout(() => setRendered(false), 270);
+    const t = window.setTimeout(() => setRendered(false), 260);
     return () => window.clearTimeout(t);
   }, [open, rendered]);
 
@@ -75,10 +75,10 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
 
   const ctaClass =
     resolvedVariant === 'crimson'
-      ? 'bg-[#C62828] hover:bg-[#A81F1F] text-white'
+      ? 'bg-[#A63A3A] hover:bg-[#8E3030] text-[#F8F6F0]'
       : resolvedVariant === 'dark'
-      ? 'bg-[#0F172A] hover:bg-[#1E293B] text-white'
-      : 'bg-[#0D6E3E] hover:bg-[#0A5A32] text-white';
+      ? 'bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0]'
+      : 'bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0]';
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,31 +89,31 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
 
   const content = (
     <div
-      className={`relative z-[10000] flex flex-col max-h-[90vh] w-full max-w-lg mx-auto bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden border border-[#E5E7EB] ${
+      className={`relative z-[10000] flex flex-col max-h-[90vh] w-full max-w-lg mx-auto bg-[#F8F6F0] rounded-t-2xl sm:rounded-2xl overflow-hidden border border-[#E4DFD3] ${
         open ? 'tokra-sheet-in' : 'tokra-sheet-out'
       }`}
     >
       {/* Top Drag Handle */}
       <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-        <span className="w-10 h-1 rounded-full bg-gray-200" aria-hidden="true" />
+        <span className="w-10 h-1 rounded-full bg-[#CFC8B8]" aria-hidden="true" />
       </div>
 
-      {/* Sheet Header: X | Centered Title | Green Save */}
-      <div className="px-5 py-3 flex items-center justify-between gap-2 border-b border-[#E5E7EB] shrink-0">
+      {/* Sheet Header: X | Centered Title | Fresh Leaf Save */}
+      <div className="px-5 py-3 flex items-center justify-between gap-2 border-b border-[#E4DFD3] shrink-0">
         <button
           type="button"
           onClick={onClose}
           disabled={isBusy}
           aria-label={`Close ${title}`}
-          className="w-9 h-9 -ms-1.5 flex items-center justify-center text-gray-700 hover:text-gray-950 disabled:opacity-40 shrink-0"
+          className="w-9 h-9 -ms-1.5 flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] disabled:opacity-40 shrink-0"
         >
           <X className="w-5 h-5" />
         </button>
 
         <div className="min-w-0 text-center">
-          <h2 className="text-base font-bold text-gray-950 tracking-tight truncate">{title}</h2>
+          <h2 className="text-base font-bold text-[#1E2420] tracking-tight truncate">{title}</h2>
           {subtitle && (
-            <p className="text-[11px] text-gray-500 truncate mt-0.5">{subtitle}</p>
+            <p className="text-[11px] text-[#5B635D] truncate mt-0.5">{subtitle}</p>
           )}
         </div>
 
@@ -121,7 +121,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
           <button
             type="submit"
             disabled={isBusy || disabled}
-            className="min-w-[44px] h-9 text-sm font-bold text-[#0D6E3E] hover:text-[#0A5A32] text-right disabled:opacity-40 shrink-0"
+            className="min-w-[44px] h-9 text-sm font-bold text-[#2E7D32] hover:text-[#256628] text-right disabled:opacity-40 shrink-0"
           >
             {isBusy ? '...' : headerSaveLabel}
           </button>
@@ -135,13 +135,13 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
 
       {/* Footer: Cancel + Solid CTA + Subtle Caption */}
       {resolvedPrimaryLabel && (
-        <div className="px-5 pt-3.5 pb-5 border-t border-[#E5E7EB] bg-white space-y-2 shrink-0">
+        <div className="px-5 pt-3.5 pb-5 border-t border-[#E4DFD3] bg-[#F8F6F0] space-y-2 shrink-0">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isBusy}
-              className="min-h-[46px] px-4 text-sm font-semibold text-gray-700 hover:text-gray-950 disabled:opacity-40 shrink-0"
+              className="min-h-[46px] px-4 text-sm font-semibold text-[#5B635D] hover:text-[#1E2420] disabled:opacity-40 shrink-0"
             >
               Cancel
             </button>
@@ -155,7 +155,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
             </button>
           </div>
           {resolvedHint && (
-            <p className="text-[11px] text-center text-gray-400 leading-snug">{resolvedHint}</p>
+            <p className="text-[11px] text-center text-[#5B635D] leading-snug">{resolvedHint}</p>
           )}
         </div>
       )}
@@ -165,7 +165,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
   return (
     <ModalPortal>
       <div
-        className={`fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 no-print ${
+        className={`fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-[#1E2420]/35 p-0 sm:p-4 no-print ${
           open ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
         }`}
         role="dialog"

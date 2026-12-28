@@ -207,14 +207,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   };
 
   return (
-    <div className="bg-white py-3 space-y-5">
+    <div className="bg-[#F8F6F0] py-3 space-y-5">
       {actionError && (
-        <div className="tokra-toast-in flex items-center justify-between gap-2 border-l-2 border-[#C62828] pl-3 py-1.5 text-xs font-semibold text-[#C62828]">
+        <div className="tokra-toast-in flex items-center justify-between gap-2 border-l-2 border-[#A63A3A] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]">
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError('')}
-            className="text-gray-500 hover:text-[#C62828]"
+            className="text-[#5B635D] hover:text-[#A63A3A]"
             aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
@@ -223,15 +223,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       )}
 
       {/* Flat Header & Add Item Button */}
-      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E4DFD3]">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
             Tokra Admin
           </p>
-          <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5 leading-tight">
+          <h2 className="text-[20px] sm:text-2xl font-extrabold text-[#1E2420] mt-0.5 leading-tight">
             Items &amp; Daily Rates
           </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5 tabular-nums">
+          <p className="text-xs sm:text-sm text-[#5B635D] mt-0.5 tabular-nums">
             {products.length} {products.length === 1 ? 'item' : 'items'}
           </p>
         </div>
@@ -239,7 +239,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         <button
           type="button"
           onClick={startNew}
-          className="min-h-[38px] px-3.5 sm:px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
+          className="min-h-[38px] px-3.5 sm:px-4 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>Add Item</span>
@@ -247,20 +247,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       </div>
 
       {/* Hairline Search Input */}
-      <div className="relative flex items-center border-b border-[#E5E7EB] pb-1">
-        <Search className="w-4 h-4 text-gray-400 shrink-0 me-2.5" />
+      <div className="relative flex items-center border-b border-[#E4DFD3] pb-1">
+        <Search className="w-4 h-4 text-[#5B635D] shrink-0 me-2.5" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search items by name or category..."
           aria-label="Search items"
-          className="w-full min-h-[38px] bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+          className="w-full min-h-[38px] bg-transparent text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
         />
       </div>
 
       {/* Category Underline Tabs */}
-      <div className="flex items-center gap-4 border-b border-[#E5E7EB] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
+      <div className="flex items-center gap-4 border-b border-[#E4DFD3] overflow-x-auto whitespace-nowrap no-scrollbar -mx-1 px-1">
         {(
           [
             { id: 'all', label: `All (${products.length})` },
@@ -280,8 +280,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               onClick={() => setCategoryTab(tab.id)}
               className={`shrink-0 pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors ${
                 isActive
-                  ? 'border-[#0D6E3E] text-[#0D6E3E]'
-                  : 'border-transparent text-gray-500 hover:text-gray-800'
+                  ? 'border-[#2E7D32] text-[#2E7D32]'
+                  : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
               }`}
             >
               {tab.label}
@@ -292,11 +292,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
       {/* Flat Hairline-Divided Items List */}
       {filtered.length === 0 ? (
-        <p className="py-10 text-center text-sm text-gray-400">No matching items found.</p>
+        <p className="py-10 text-center text-sm text-[#5B635D]">No matching items found.</p>
       ) : (
         <div
           key={categoryTab}
-          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          className="tokra-tab-panel divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
           data-testid="admin-items-cards"
         >
           {filtered.map((p) => {
@@ -307,7 +307,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
             const displayName = formatProductName(p.nameEn);
             return (
-              <article key={p.id} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
+              <article key={p.id} className="py-4 space-y-3 bg-[#F8F6F0] lg:border-b lg:border-[#E4DFD3]">
                 {/* Top row: thumbnail + name/category + Edit/Delete */}
                 <div className="flex items-start gap-3">
                   {p.imageUrl ? (
@@ -316,26 +316,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       alt={displayName}
                       loading="lazy"
                       decoding="async"
-                      className="w-12 h-12 rounded-lg object-cover bg-gray-50 shrink-0"
+                      className="w-12 h-12 rounded-lg object-cover bg-[#F1EDE4] shrink-0"
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-lg border border-[#E5E7EB] shrink-0" />
+                    <div className="w-12 h-12 rounded-lg border border-[#E4DFD3] shrink-0" />
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold text-gray-900 truncate">{displayName}</h3>
+                    <h3 className="text-sm font-bold text-[#1E2420] truncate">{displayName}</h3>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-block px-2 py-0.5 rounded-full border border-[#E5E7EB] text-[11px] font-medium text-gray-600">
+                      <span className="inline-block px-2 py-0.5 rounded-full border border-[#E4DFD3] text-[11px] font-medium text-[#5B635D]">
                         {getCategoryLabel(p.category)}
                       </span>
                       {p.stockQty != null && (
                         <span
                           className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
                             p.stockQty <= 0
-                              ? 'bg-red-50 text-[#C62828]'
+                              ? 'bg-[#F9EFEF] text-[#A63A3A]'
                               : p.stockQty <= 5
-                              ? 'bg-amber-50 text-amber-800'
-                              : 'bg-[#E8F5EE] text-[#0D6E3E]'
+                              ? 'bg-[#F1EDE4] text-[#1E2420]'
+                              : 'bg-[#EBF2EC] text-[#2E7D32]'
                           }`}
                         >
                           {p.stockQty} {p.unit} left
@@ -349,7 +349,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       type="button"
                       onClick={() => setEditing(p)}
                       aria-label={`Edit ${p.nameEn}`}
-                      className="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-600"
+                      className="w-8 h-8 rounded-full hover:bg-[#F1EDE4] flex items-center justify-center text-[#5B635D]"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -360,7 +360,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleConfirmDelete(p.id)}
-                          className="px-2.5 h-8 rounded-full bg-[#C62828] text-white text-[11px] font-bold"
+                          className="px-2.5 h-8 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-[11px] font-bold"
                         >
                           Del
                         </button>
@@ -368,7 +368,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           aria-label={`Cancel deleting ${p.nameEn}`}
-                          className="w-7 h-8 rounded-full border border-[#E5E7EB] flex items-center justify-center text-gray-500"
+                          className="w-7 h-8 rounded-full border border-[#E4DFD3] flex items-center justify-center text-[#5B635D]"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -378,7 +378,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
                         aria-label={`Delete ${p.nameEn}`}
-                        className="w-8 h-8 rounded-full hover:bg-red-50 flex items-center justify-center text-[#C62828]"
+                        className="w-8 h-8 rounded-full hover:bg-[#F9EFEF] flex items-center justify-center text-[#A63A3A]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -391,7 +391,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   <div className="flex items-center gap-1.5">
                     {isQuickEditing ? (
                       <>
-                        <span className="text-xs font-semibold text-gray-500">Rs</span>
+                        <span className="text-xs font-semibold text-[#5B635D]">Rs</span>
                         <input
                           type="number"
                           min="0"
@@ -400,14 +400,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           onChange={(e) =>
                             setQuickPrices((prev) => ({ ...prev, [p.id]: e.target.value }))
                           }
-                          className="w-20 min-h-[34px] border-b border-[#0D6E3E] bg-transparent px-1 text-sm font-bold tabular-nums text-gray-900 focus:outline-none"
+                          className="w-20 min-h-[34px] border-b border-[#2E7D32] bg-transparent px-1 text-sm font-bold tabular-nums text-[#1E2420] focus:outline-none"
                         />
                         <select
                           aria-label={`Unit for ${p.nameEn}`}
                           disabled={isBusy}
                           value={p.unit}
                           onChange={(e) => handleQuickUnitChange(p, e.target.value as ProductUnit)}
-                          className="min-h-[34px] px-1 border-b border-[#E5E7EB] bg-transparent text-xs font-semibold text-gray-700"
+                          className="min-h-[34px] px-1 border-b border-[#E4DFD3] bg-transparent text-xs font-semibold text-[#5B635D]"
                         >
                           {UNITS.map((u) => (
                             <option key={u} value={u}>
@@ -420,7 +420,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                           disabled={isBusy}
                           onClick={() => handleQuickPriceSave(p)}
                           aria-label={`Save price for ${p.nameEn}`}
-                          className="min-h-[32px] px-2.5 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold inline-flex items-center gap-1"
+                          className="min-h-[32px] px-2.5 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold inline-flex items-center gap-1"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>Save</span>
@@ -436,7 +436,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                             });
                           }}
                           aria-label={`Cancel price edit for ${p.nameEn}`}
-                          className="p-1 text-gray-400 hover:text-gray-700"
+                          className="p-1 text-[#5B635D] hover:text-[#5B635D]"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -451,12 +451,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                             [p.id]: String(p.pricePerUnit),
                           }));
                         }}
-                        className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#0D6E3E] hover:underline tabular-nums"
+                        className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#2E7D32] hover:underline tabular-nums"
                       >
                         <span>
                           Rs {p.pricePerUnit}/{p.unit}
                         </span>
-                        <Pencil className="w-3 h-3 text-gray-400" />
+                        <Pencil className="w-3 h-3 text-[#5B635D]" />
                       </button>
                     )}
                   </div>
@@ -469,8 +469,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       aria-pressed={p.inStock}
                       className={`min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
                         p.inStock
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] hover:bg-[#d6ede0]'
-                          : 'bg-red-50 text-[#C62828] hover:bg-red-100'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] hover:bg-[#EBF2EC]'
+                          : 'bg-[#F9EFEF] text-[#A63A3A] hover:bg-[#F9EFEF]'
                       }`}
                     >
                       {p.inStock ? '✓ In Stock' : 'Out of Stock'}
@@ -484,7 +484,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                       className={`min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
                         p.showOnHome
                           ? 'bg-[#EBF3FF] text-[#1D4ED8] hover:bg-[#dbeafe]'
-                          : 'border border-[#E5E7EB] text-gray-500 hover:border-gray-400'
+                          : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#CFC8B8]'
                       }`}
                     >
                       <Home className="w-3 h-3 shrink-0" />
@@ -510,7 +510,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         {editing && (
           <div className="space-y-4" data-testid="admin-item-form">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Product Name *
               </label>
               <input
@@ -524,7 +524,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Category
               </label>
               <select
@@ -544,7 +544,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Price (Rs) *
                 </label>
                 <input
@@ -557,7 +557,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Unit
                 </label>
                 <select
@@ -578,7 +578,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
               <div>
                 <label
                   htmlFor="admin-item-stock-qty"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   Available Stock ({editing.unit || 'kg'})
                 </label>
@@ -598,12 +598,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   }}
                   className="flat-input tabular-nums"
                 />
-                <p className="text-[10px] text-gray-400 mt-1">Leave blank for unlimited</p>
+                <p className="text-[10px] text-[#5B635D] mt-1">Leave blank for unlimited</p>
               </div>
               <div>
                 <label
                   htmlFor="admin-item-sort-order"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   Sort Order
                 </label>
@@ -618,33 +618,33 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1.5">
                 Photo Upload
               </label>
-              <label className="min-h-[42px] px-3 rounded-lg border border-dashed border-[#E5E7EB] flex items-center gap-2 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/50">
+              <label className="min-h-[42px] px-3 rounded-lg border border-dashed border-[#E4DFD3] flex items-center gap-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/50">
                 <Upload className="w-4 h-4 shrink-0" />
                 <span>{editing.imageUrl ? 'Replace Image' : 'Choose Image'}</span>
                 <input type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-[#E5E7EB]">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-gray-800">
+            <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-[#E4DFD3]">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-[#1E2420]">
                 <input
                   type="checkbox"
                   checked={editing.inStock !== false}
                   onChange={(e) => setEditing({ ...editing, inStock: e.target.checked })}
-                  className="w-4 h-4 rounded accent-[#0D6E3E]"
+                  className="w-4 h-4 rounded accent-[#2E7D32]"
                 />
                 <span>In Stock</span>
               </label>
 
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-gray-800">
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-[#1E2420]">
                 <input
                   type="checkbox"
                   checked={Boolean(editing.showOnHome)}
                   onChange={(e) => setEditing({ ...editing, showOnHome: e.target.checked })}
-                  className="w-4 h-4 rounded accent-[#0D6E3E]"
+                  className="w-4 h-4 rounded accent-[#2E7D32]"
                 />
                 <span>Show on Home Page</span>
               </label>

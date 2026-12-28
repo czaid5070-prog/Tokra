@@ -1,4 +1,4 @@
-/* v9 - Tokra 100% Flat "Zero-Dabba" Pure-White Hairline Design System + Micro-Animations */
+/* v10 - Tokra Silent Luxury 60-30-10 Flat "Zero-Dabba" Design System + Calibrated Micro-Animations */
 @import "tailwindcss";
 
 @layer base {
@@ -6,14 +6,25 @@
     --font-display: 'Poppins', system-ui, -apple-system, sans-serif;
     --font-body: 'Poppins', system-ui, -apple-system, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --tokra-green: #0D6E3E;
-    --tokra-green-hover: #0A5A32;
-    --tokra-mint: #E8F5EE;
-    --tokra-crimson: #C62828;
-    --tokra-hairline: #E5E7EB;
-    --tokra-bg: #FFFFFF;
-    --tokra-ink: #111827;
-    --tokra-muted: #6B7280;
+
+    /* Strict 60-30-10 Silent Luxury Palette */
+    --tokra-base: #F8F6F0;
+    --tokra-hairline: #E4DFD3;
+    --tokra-tint: #F1EDE4;
+    --tokra-input-border: #CFC8B8;
+
+    --tokra-ink: #1E2420;
+    --tokra-muted: #5B635D;
+    --tokra-footer-muted: #9BA39D;
+
+    --tokra-green: #2E7D32;
+    --tokra-green-hover: #256628;
+    --tokra-green-wash: #EBF2EC;
+
+    /* Functional Safety ONLY */
+    --tokra-crimson: #A63A3A;
+    --tokra-crimson-wash: #F9EFEF;
+
     --tokra-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --tokra-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   }
@@ -26,7 +37,7 @@
 
   html {
     scroll-behavior: smooth;
-    background-color: #FFFFFF;
+    background-color: #F8F6F0;
     overflow-x: clip;
     width: 100%;
     max-width: 100%;
@@ -38,8 +49,8 @@
     max-width: 100%;
     overflow-x: clip;
     font-family: var(--font-body);
-    background-color: #FFFFFF;
-    color: #111827;
+    background-color: #F8F6F0;
+    color: #1E2420;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -59,7 +70,7 @@
     touch-action: manipulation;
   }
 
-  /* Global tactile tap & smooth hover transition for interactive buttons & pills */
+  /* Global tactile hover & tap transition for interactive controls */
   button:not(:disabled),
   a[href] {
     transition-property: color, background-color, border-color, opacity, transform;
@@ -69,7 +80,7 @@
 
   button:not(:disabled):not([role='switch']):not([data-no-press='true']):active {
     transform: scale(0.97);
-    transition-duration: 120ms;
+    transition-duration: 110ms;
   }
 }
 
@@ -79,7 +90,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #6B7280;
+  color: #5B635D;
   margin-bottom: 4px;
 }
 
@@ -89,7 +100,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #6B7280;
+  color: #5B635D;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -109,43 +120,33 @@
   }
 }
 
-/* Flat hairline-underline form input (Zero-Dabba standard) */
+/* Flat hairline-underline form input (Silent Luxury Zero-Dabba) */
 .flat-input {
   width: 100%;
   min-height: 42px;
   background-color: transparent;
   border: 0;
-  border-bottom: 1px solid #E5E7EB;
+  border-bottom: 1px solid #CFC8B8;
   border-radius: 0;
   padding: 8px 2px;
   font-size: 0.9375rem;
-  color: #111827;
+  color: #1E2420;
   outline: none;
   transition: border-color 160ms ease;
 }
 
 .flat-input::placeholder {
-  color: #9CA3AF;
+  color: #5B635D;
+  opacity: 0.7;
 }
 
 .flat-input:focus {
-  border-bottom-color: #0D6E3E;
+  border-bottom-color: #2E7D32;
 }
 
 /* ============================================================================
-   PHASE 1: BUYER WELCOME / WELCOME BACK INTRO SPLASH (MIN 4S + LOAD SYNC)
+   BUYER WELCOME / WELCOME BACK SPLASH (TEXT-ONLY EDITORIAL ON #F8F6F0)
    ============================================================================ */
-@keyframes tokraSplashLogoIn {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
 @keyframes tokraSplashTextUp {
   from {
     opacity: 0;
@@ -181,16 +182,12 @@
   opacity: 1;
 }
 
-.tokra-splash-logo {
-  animation: tokraSplashLogoIn 420ms var(--tokra-ease-out) both;
-}
-
 .tokra-splash-headline {
-  animation: tokraSplashTextUp 420ms var(--tokra-ease-out) 100ms both;
+  animation: tokraSplashTextUp 420ms var(--tokra-ease-out) 80ms both;
 }
 
 .tokra-splash-subline {
-  animation: tokraSplashTextUp 400ms var(--tokra-ease-out) 250ms both;
+  animation: tokraSplashTextUp 400ms var(--tokra-ease-out) 220ms both;
 }
 
 .tokra-splash-progress {
@@ -198,47 +195,30 @@
 }
 
 .tokra-splash-exit {
-  animation: tokraSplashExit 550ms var(--tokra-ease-out) forwards;
+  animation: tokraSplashExit 520ms var(--tokra-ease-out) forwards;
 }
 
-/* Top Announcement Marquee is driven by Web Animations API in AnnouncementMarquee.tsx */
+/* Top Announcement Marquee is driven by Web Animations API in AnnouncementMarquee.tsx (~48s) */
 
-/* Hero Banner Entrance (slide-in from left) + Gentle Continuous Float */
-@keyframes tokraHeroSlideIn {
+/* Static Hero Banner gentle first-load fade (no continuous float) */
+@keyframes tokraHeroFadeIn {
   from {
     opacity: 0;
-    transform: translateX(-24px);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes tokraFloatY {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-6px);
   }
 }
 
 .tokra-hero-in {
-  animation: tokraHeroSlideIn 600ms var(--tokra-ease-out) both;
+  animation: tokraHeroFadeIn 420ms var(--tokra-ease-out) both;
 }
 
-.tokra-float-y {
-  animation: tokraFloatY 3.2s ease-in-out infinite;
-  will-change: transform;
-}
-
-/* Essentia-style IntersectionObserver Scroll Reveal */
+/* Bidirectional Snappy Scroll-Reveal (300ms, 14px glide, never leaves cards blank) */
 .tokra-reveal {
   opacity: 0;
-  transform: translateY(24px);
-  transition: opacity 520ms var(--tokra-ease-out), transform 520ms var(--tokra-ease-out);
+  transform: translateY(14px);
+  transition: opacity 300ms var(--tokra-ease-out), transform 300ms var(--tokra-ease-out);
   will-change: opacity, transform;
 }
 
@@ -248,7 +228,7 @@
 }
 
 /* ============================================================================
-   PHASE 2: WHOLE-APP MICRO-ANIMATIONS (PURE CSS, COMPOSITOR-ONLY)
+   CALIBRATED WHOLE-APP MICRO-ANIMATIONS (PURE CSS, ZERO BOX SHADOWS)
    ============================================================================ */
 
 /* Backdrop & Sheet / Modal / Drawer Transitions */
@@ -337,36 +317,36 @@
 }
 
 .tokra-backdrop-in {
-  animation: tokraBackdropIn 260ms ease-out both;
+  animation: tokraBackdropIn 220ms ease-out both;
 }
 
 .tokra-backdrop-out {
-  animation: tokraBackdropOut 240ms ease-in forwards;
+  animation: tokraBackdropOut 200ms ease-in forwards;
 }
 
 .animate-sheet-up,
 .tokra-sheet-in {
-  animation: tokraSheetUp 300ms var(--tokra-ease-out) both;
+  animation: tokraSheetUp 280ms var(--tokra-ease-out) both;
 }
 
 .tokra-sheet-out {
-  animation: tokraSheetDown 260ms ease-in forwards;
+  animation: tokraSheetDown 240ms ease-in forwards;
 }
 
 .tokra-drawer-in-left {
-  animation: tokraDrawerLeftIn 320ms var(--tokra-ease-out) both;
+  animation: tokraDrawerLeftIn 280ms var(--tokra-ease-out) both;
 }
 
 .tokra-drawer-out-left {
-  animation: tokraDrawerLeftOut 280ms ease-in forwards;
+  animation: tokraDrawerLeftOut 240ms ease-in forwards;
 }
 
 .tokra-drawer-in-right {
-  animation: tokraDrawerRightIn 320ms var(--tokra-ease-out) both;
+  animation: tokraDrawerRightIn 280ms var(--tokra-ease-out) both;
 }
 
 .tokra-drawer-out-right {
-  animation: tokraDrawerRightOut 280ms ease-in forwards;
+  animation: tokraDrawerRightOut 240ms ease-in forwards;
 }
 
 /* Tab Content & View Fade-Up Transition */
@@ -385,12 +365,11 @@
   animation: tokraTabFadeIn 220ms var(--tokra-ease-out) both;
 }
 
-/* KPI Value Gentle Fade-Up */
 .tokra-kpi-in {
   animation: tokraTabFadeIn 220ms var(--tokra-ease-out) both;
 }
 
-/* Ultra-Light Flat Shimmer Placeholder */
+/* Ultra-Light Flat Shimmer Placeholder on Soft Oat White */
 @keyframes tokraShimmer {
   0% {
     background-position: 200% 0;
@@ -401,7 +380,7 @@
 }
 
 .tokra-shimmer {
-  background: linear-gradient(90deg, #F3F4F6 25%, #FAFAFA 50%, #F3F4F6 75%);
+  background: linear-gradient(90deg, #F1EDE4 25%, #F8F6F0 50%, #F1EDE4 75%);
   background-size: 200% 100%;
   animation: tokraShimmer 1.4s ease-in-out infinite;
 }
@@ -433,16 +412,16 @@
 }
 
 .tokra-spin-once {
-  animation: tokraSpinOnce 520ms var(--tokra-ease-out);
+  animation: tokraSpinOnce 480ms var(--tokra-ease-out);
 }
 
-/* Storefront: Floating Cart Bar Spring Bounce */
+/* Storefront: Floating Cart Bar Calibrated Spring Bounce (300ms) */
 @keyframes tokraCartSpring {
   0% {
     transform: translateY(0) scale(1);
   }
   45% {
-    transform: translateY(-8px) scale(1.04);
+    transform: translateY(-5px) scale(1.03);
   }
   100% {
     transform: translateY(0) scale(1);
@@ -450,7 +429,7 @@
 }
 
 .tokra-cart-spring {
-  animation: tokraCartSpring 360ms var(--tokra-spring) both;
+  animation: tokraCartSpring 300ms var(--tokra-spring) both;
 }
 
 /* Storefront: Cart Counter Tactile Pop */
@@ -458,11 +437,8 @@
   0% {
     transform: scale(1);
   }
-  38% {
-    transform: scale(1.16);
-  }
-  72% {
-    transform: scale(0.95);
+  40% {
+    transform: scale(1.14);
   }
   100% {
     transform: scale(1);
@@ -470,16 +446,16 @@
 }
 
 .tokra-cart-pop {
-  animation: tokraCartPop 300ms var(--tokra-spring);
+  animation: tokraCartPop 260ms var(--tokra-spring);
 }
 
-/* Weight Selector Price Pop (scale 1.14 -> 1, 260ms) */
+/* Weight Selector Price Pop (200ms crisp, no jitter) */
 @keyframes tokraPricePop {
   0% {
     transform: scale(1);
   }
-  42% {
-    transform: scale(1.14);
+  45% {
+    transform: scale(1.1);
   }
   100% {
     transform: scale(1);
@@ -489,16 +465,16 @@
 .tokra-price-pop {
   display: inline-block;
   transform-origin: left center;
-  animation: tokraPricePop 260ms var(--tokra-spring) both;
+  animation: tokraPricePop 200ms var(--tokra-ease-out) both;
 }
 
-/* Add to Cart "Added ✓" Crisp Bounce (300ms) */
+/* Add to Cart "Added ✓" Confirmation Flash (260ms) */
 @keyframes tokraAddedBounce {
   0% {
-    transform: scale(0.92);
+    transform: scale(0.95);
   }
-  50% {
-    transform: scale(1.05);
+  55% {
+    transform: scale(1.03);
   }
   100% {
     transform: scale(1);
@@ -506,10 +482,10 @@
 }
 
 .tokra-added-bounce {
-  animation: tokraAddedBounce 300ms var(--tokra-spring) both;
+  animation: tokraAddedBounce 260ms var(--tokra-ease-out) both;
 }
 
-/* Free Delivery Progress Bar 100% Shimmer / Sparkle Pulse */
+/* Free Delivery Progress Bar 100% Shimmer Pulse */
 @keyframes tokraProgressSparkle {
   0% {
     background-position: -150% 0;
@@ -522,23 +498,23 @@
 .tokra-progress-sparkle {
   background-image: linear-gradient(
     90deg,
-    #0D6E3E 0%,
-    #16A34A 38%,
-    #86EFAC 50%,
-    #16A34A 62%,
-    #0D6E3E 100%
+    #2E7D32 0%,
+    #3E8E42 38%,
+    #EBF2EC 50%,
+    #3E8E42 62%,
+    #2E7D32 100%
   );
   background-size: 200% 100%;
-  animation: tokraProgressSparkle 900ms var(--tokra-ease-out) 2;
+  animation: tokraProgressSparkle 850ms var(--tokra-ease-out) 2;
 }
 
 /* Quantity number crisp pop on + / - tap */
 @keyframes tokraQtyPop {
   0% {
-    transform: scale(0.84);
+    transform: scale(0.88);
   }
   55% {
-    transform: scale(1.14);
+    transform: scale(1.1);
   }
   100% {
     transform: scale(1);
@@ -547,35 +523,18 @@
 
 .tokra-qty-pop {
   display: inline-block;
-  animation: tokraQtyPop 220ms var(--tokra-spring) both;
+  animation: tokraQtyPop 200ms var(--tokra-ease-out) both;
 }
 
-/* Storefront: Product Card Staggered Entrance (60ms stagger, 520ms glide up 24px -> 0) */
-@keyframes tokraStaggerIn {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.tokra-stagger-item {
-  animation: tokraStaggerIn 520ms var(--tokra-ease-out) both;
-  animation-delay: var(--stagger-delay, 0ms);
-}
-
-/* Storefront: Order Confirmed SVG Circle + Checkmark Draw (700ms total) */
+/* Storefront: Order Confirmed SVG Circle + Checkmark Draw (650ms total) */
 @keyframes tokraCheckPop {
   0% {
     opacity: 0;
-    transform: scale(0.7);
+    transform: scale(0.75);
   }
   65% {
     opacity: 1;
-    transform: scale(1.06);
+    transform: scale(1.05);
   }
   100% {
     opacity: 1;
@@ -602,29 +561,29 @@
 }
 
 .tokra-check-pop {
-  animation: tokraCheckPop 420ms var(--tokra-spring) both;
+  animation: tokraCheckPop 380ms var(--tokra-spring) both;
 }
 
 .tokra-circle-stroke {
   stroke-dasharray: 132;
   stroke-dashoffset: 132;
-  animation: tokraCircleDraw 460ms var(--tokra-ease-out) forwards;
+  animation: tokraCircleDraw 400ms var(--tokra-ease-out) forwards;
 }
 
 .tokra-check-stroke {
   stroke-dasharray: 38;
   stroke-dashoffset: 38;
-  animation: tokraCheckStrokeDraw 340ms var(--tokra-ease-out) 360ms forwards;
+  animation: tokraCheckStrokeDraw 280ms var(--tokra-ease-out) 370ms forwards;
 }
 
-/* Storefront: Track Order Active Step Expanding Radar Pulse Ring */
+/* Storefront: Track Order Active Step Expanding Radar Pulse Ring (1.8s, scale 1 -> 2.1) */
 @keyframes radarPulse {
   0% {
     transform: scale(1);
-    opacity: 0.6;
+    opacity: 0.55;
   }
   100% {
-    transform: scale(2.2);
+    transform: scale(2.1);
     opacity: 0;
   }
 }
@@ -636,8 +595,8 @@
     opacity: 1;
   }
   50% {
-    transform: scale(1.22);
-    opacity: 0.78;
+    transform: scale(1.18);
+    opacity: 0.82;
   }
 }
 
@@ -645,7 +604,7 @@
   position: absolute;
   inset: 0;
   border-radius: 9999px;
-  background-color: #0D6E3E;
+  background-color: #2E7D32;
   animation: radarPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   pointer-events: none;
 }
@@ -670,7 +629,7 @@
 
 .tokra-bar-grow {
   transform-origin: bottom;
-  animation: tokraBarGrow 400ms ease-out both;
+  animation: tokraBarGrow 380ms ease-out both;
   animation-delay: var(--bar-delay, 0ms);
 }
 
@@ -683,7 +642,7 @@
 @keyframes tokraLiveRing {
   0% {
     transform: scale(1);
-    opacity: 0.65;
+    opacity: 0.6;
   }
   70% {
     transform: scale(2.1);
@@ -701,7 +660,7 @@
   width: 7px;
   height: 7px;
   border-radius: 9999px;
-  background-color: #0D6E3E;
+  background-color: #2E7D32;
   flex-shrink: 0;
 }
 
@@ -710,7 +669,7 @@
   position: absolute;
   inset: 0;
   border-radius: 9999px;
-  background-color: #0D6E3E;
+  background-color: #2E7D32;
   animation: tokraLiveRing 2.2s ease-out infinite;
 }
 
@@ -720,7 +679,7 @@
   width: 7px;
   height: 7px;
   border-radius: 9999px;
-  background-color: #C62828;
+  background-color: #A63A3A;
   flex-shrink: 0;
 }
 
@@ -729,22 +688,22 @@
   position: absolute;
   inset: 0;
   border-radius: 9999px;
-  background-color: #C62828;
+  background-color: #A63A3A;
   animation: tokraLiveRing 1.4s ease-out infinite;
 }
 
-/* Admin & Rider: New Row Highlight Fade + Smooth Row Collapse Exit */
+/* Admin & Rider: New Row 1s Soft Green Wash Highlight (#EBF2EC -> #F8F6F0) + Smooth Exit */
 @keyframes tokraRowHighlight {
   0% {
-    background-color: #E8F5EE;
+    background-color: #EBF2EC;
   }
   100% {
-    background-color: #FFFFFF;
+    background-color: #F8F6F0;
   }
 }
 
 .tokra-row-highlight {
-  animation: tokraRowHighlight 1200ms ease-out both;
+  animation: tokraRowHighlight 1000ms ease-out both;
 }
 
 @keyframes tokraRowExit {
@@ -818,13 +777,11 @@
   }
 
   .tokra-reveal,
-  .tokra-hero-in,
-  .tokra-stagger-item {
+  .tokra-hero-in {
     opacity: 1 !important;
     transform: none !important;
   }
 
-  .tokra-float-y,
   .tokra-progress-sparkle {
     animation: none !important;
   }

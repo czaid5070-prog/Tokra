@@ -1,4 +1,4 @@
-// v5 - Tokra Phase 2: sticky header, clean drawer, floating bottom-right cart, no bottom nav bar
+// v6 - Tokra Silent Luxury Shell: #F8F6F0 canvas, open #1E2420 icons, untouched official logo, staff-only PWA install
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
 import { AnnouncementMarquee } from './components/AnnouncementMarquee';
@@ -6,7 +6,7 @@ import { CustomerStorefront, type StorefrontViewMode } from './components/Custom
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingCartButton } from './components/FloatingCartButton';
 import { Footer } from './components/Footer';
-import { OfflineIndicator, PWAInstallBanner } from './components/PWAInstallBanner';
+import { OfflineIndicator, StaffPWAInstallControl } from './components/PWAInstallBanner';
 import { WelcomeSplash, readInitialWelcomeResolution } from './components/WelcomeSplash';
 import { FlatPanelSkeleton } from './components/ui/FlatSkeleton';
 import { ModalPortal, useBodyScrollLock } from './components/ui/ModalPortal';
@@ -102,7 +102,6 @@ function AppContent() {
 
   useBodyScrollLock(menuMounted);
 
-  // Preload official hero banner immediately so WelcomeSplash waits until hero + catalog are both ready
   useEffect(() => {
     let active = true;
     const img = new Image();
@@ -124,7 +123,7 @@ function AppContent() {
       return;
     }
     if (!menuMounted) return;
-    const t = window.setTimeout(() => setMenuMounted(false), 290);
+    const t = window.setTimeout(() => setMenuMounted(false), 260);
     return () => window.clearTimeout(t);
   }, [menuOpen, menuMounted]);
 
@@ -134,11 +133,10 @@ function AppContent() {
       return;
     }
     if (!cartMounted) return;
-    const t = window.setTimeout(() => setCartMounted(false), 290);
+    const t = window.setTimeout(() => setCartMounted(false), 260);
     return () => window.clearTimeout(t);
   }, [cartOpen, cartMounted]);
 
-  // Always start at the very top whenever route, storefront view, or admin tab changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [route.name, storefrontView, adminTab]);
@@ -265,7 +263,6 @@ function AppContent() {
   const brandName = settings.businessNameEn || 'Tokra';
 
   const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
-
   const isRiderScreen = route.name === 'rider' && effectiveRole === 'rider';
 
   const marqueeText = useMemo(
@@ -279,7 +276,7 @@ function AppContent() {
   const triggerStaffRefresh = useCallback(() => {
     setStaffRefreshNonce((n) => n + 1);
     setHeaderSpinning(true);
-    window.setTimeout(() => setHeaderSpinning(false), 700);
+    window.setTimeout(() => setHeaderSpinning(false), 650);
     if (isAdminScreen) {
       void loadPublicCatalog(true);
     }
@@ -303,11 +300,7 @@ function AppContent() {
   const storefrontReady = catalogFetched && heroBannerReady;
 
   return (
-    <div
-      className={`min-h-screen w-full flex flex-col text-[#111827] ${
-        isStaffView ? 'bg-white' : 'bg-[#F8FAF9]'
-      }`}
-    >
+    <div className="min-h-screen w-full flex flex-col bg-[#F8F6F0] text-[#1E2420]">
       <WelcomeSplash
         storefrontReady={storefrontReady}
         onComplete={() => setSplashDone(true)}
@@ -316,9 +309,9 @@ function AppContent() {
       {/* Dynamic Top Announcement Marquee Bar (WAAPI-driven smooth infinite scroll, 100% live Admin Settings driven) */}
       {!isStaffView && <AnnouncementMarquee text={marqueeText} />}
 
-      <header className="sticky top-0 z-50 w-full bg-white border-b border-[#E5E7EB] no-print">
+      <header className="sticky top-0 z-50 w-full bg-[#F8F6F0] border-b border-[#E4DFD3] no-print">
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
-          {/* Left: Compact Log Out pill (Rider Panel Page 33 — NO hamburger) OR Green square hamburger (Storefront & Admin) */}
+          {/* Left: Compact Log Out pill (Rider Panel) OR Open Minimalist #1E2420 Menu Icon (Storefront & Admin) */}
           <div className="flex items-center justify-start">
             {isRiderScreen ? (
               <button
@@ -328,9 +321,9 @@ function AppContent() {
                   navigateTo('/login', { name: 'login' });
                 }}
                 aria-label="Log Out"
-                className="min-h-[36px] px-3 rounded-lg border border-[#E5E7EB] bg-white hover:bg-gray-50 text-xs font-semibold text-gray-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[36px] px-3 rounded-lg border border-[#E4DFD3] bg-[#F8F6F0] hover:bg-[#F1EDE4] text-xs font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                <LogOut className="w-3.5 h-3.5 text-gray-600" aria-hidden="true" />
+                <LogOut className="w-3.5 h-3.5 text-[#5B635D]" aria-hidden="true" />
                 <span>Log Out</span>
               </button>
             ) : (
@@ -339,9 +332,9 @@ function AppContent() {
                 onClick={() => setMenuOpen(true)}
                 aria-label="Open menu"
                 aria-expanded={menuOpen}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white flex items-center justify-center shrink-0 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E3E] focus-visible:ring-offset-2"
+                className="w-10 h-10 rounded-lg text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
               >
-                <Menu className="w-5 h-5" aria-hidden="true" />
+                <Menu className="w-6 h-6 stroke-[1.9]" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -374,19 +367,19 @@ function AppContent() {
               height={50}
               className="h-[50px] w-[50px] object-contain shrink-0 select-none"
             />
-            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#0D6E3E] whitespace-nowrap leading-none">
+            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#2E7D32] whitespace-nowrap leading-none">
               FRESH &amp; CLEAN
             </span>
           </a>
 
-          {/* Right: Standalone minimalist dark charcoal Refresh icon (Admin & Rider) OR Search icon (Storefront) */}
+          {/* Right: Open Minimalist #1E2420 Refresh icon (Admin & Rider) OR Search icon (Storefront) */}
           <div className="flex items-center justify-end">
             {isAdminScreen || isRiderScreen ? (
               <button
                 type="button"
                 onClick={triggerStaffRefresh}
                 aria-label="Refresh data"
-                className="w-10 h-10 flex items-center justify-center text-gray-800 hover:text-gray-950 transition-colors focus-visible:outline-none"
+                className="w-10 h-10 rounded-lg flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
               >
                 <RefreshCw
                   key={staffRefreshNonce}
@@ -401,13 +394,13 @@ function AppContent() {
                   onClick={handleToggleSearch}
                   aria-label="Toggle search"
                   aria-expanded={searchOpen}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none ${
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] ${
                     searchOpen
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                      : 'text-gray-800 hover:text-gray-950'
+                      ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                      : 'text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70'
                   }`}
                 >
-                  {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+                  {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5 stroke-[1.9]" />}
                 </button>
               )
             )}
@@ -416,11 +409,11 @@ function AppContent() {
 
         {/* Toggleable search bar directly inside sticky header (storefront only) */}
         {searchOpen && route.name === 'shop' && (
-          <div className="border-t border-[#E5E7EB] bg-white">
+          <div className="border-t border-[#E4DFD3] bg-[#F8F6F0]">
             <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-2">
               <div className="relative flex items-center">
                 <Search
-                  className="w-4 h-4 text-gray-400 absolute start-1 pointer-events-none"
+                  className="w-4 h-4 text-[#5B635D] absolute start-1 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -431,14 +424,14 @@ function AppContent() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search vegetables & fruits..."
                   aria-label="Search vegetables & fruits"
-                  className="w-full min-h-[42px] ps-8 pe-9 py-2 bg-transparent border-0 border-b border-[#E5E7EB] focus:border-[#0D6E3E] rounded-none text-sm text-[#111827] placeholder:text-gray-400 focus:outline-none"
+                  className="w-full min-h-[42px] ps-8 pe-9 py-2 bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] rounded-none text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
-                    className="absolute end-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100"
+                    className="absolute end-0 w-8 h-8 rounded-lg flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4] hover:text-[#1E2420]"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -464,159 +457,172 @@ function AppContent() {
               type="button"
               data-no-press="true"
               aria-label="Close menu"
-              className={`absolute inset-0 bg-black/40 ${
+              className={`absolute inset-0 bg-[#1E2420]/35 ${
                 menuOpen ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
               }`}
               onClick={() => setMenuOpen(false)}
             />
 
             <aside
-              className={`absolute z-[10000] top-0 start-0 h-full w-[82%] max-w-xs bg-white border-e border-[#E5E7EB] flex flex-col ${
+              className={`absolute z-[10000] top-0 start-0 h-full w-[82%] max-w-xs bg-[#F8F6F0] border-e border-[#E4DFD3] flex flex-col ${
                 menuOpen ? 'tokra-drawer-in-left' : 'tokra-drawer-out-left'
               }`}
             >
-            <div className="flex items-center justify-between px-5 h-16 border-b border-[#E5E7EB]">
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src="/tokra-icon.png"
-                  alt=""
-                  width={44}
-                  height={44}
-                  className="w-11 h-11 object-contain shrink-0 select-none"
-                />
-                <div className="min-w-0">
-                  <p className="text-base font-extrabold text-[#111827] tracking-tight leading-none truncate">
-                    {isAdminScreen ? `${brandName} Admin` : brandName}
-                  </p>
-                  <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#0D6E3E] leading-none">
-                    {isAdminScreen ? 'ADMIN MENU' : 'FRESH & CLEAN'}
-                  </p>
+              <div className="flex items-center justify-between px-5 h-16 border-b border-[#E4DFD3]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src="/tokra-icon.png"
+                    alt=""
+                    width={44}
+                    height={44}
+                    className="w-11 h-11 object-contain shrink-0 select-none"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-base font-extrabold text-[#1E2420] tracking-tight leading-none truncate">
+                      {isAdminScreen ? `${brandName} Admin` : brandName}
+                    </p>
+                    <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.2em] text-[#2E7D32] leading-none">
+                      {isAdminScreen ? 'ADMIN MENU' : 'FRESH & CLEAN'}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[#5B635D] hover:text-[#1E2420] hover:bg-[#F1EDE4] shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setMenuOpen(false)}
-                aria-label="Close menu"
-                className="w-9 h-9 flex items-center justify-center text-gray-700 hover:text-gray-950 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            {isAdminScreen ? (
-              <nav className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]" aria-label="Admin Navigation">
-                {adminNavItems.map((item) => {
-                  const isActive = adminTab === item.id;
-                  return (
+              {isAdminScreen ? (
+                <>
+                  <nav
+                    className="flex-1 overflow-y-auto divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]"
+                    aria-label="Admin Navigation"
+                  >
+                    {adminNavItems.map((item) => {
+                      const isActive = adminTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setAdminTab(item.id);
+                            setMenuOpen(false);
+                            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                          }}
+                          className={`w-full text-start px-5 py-3.5 text-sm font-semibold transition-colors flex items-center justify-between ${
+                            isActive
+                              ? 'bg-[#EBF2EC]/70 text-[#2E7D32] border-s-2 border-[#2E7D32]'
+                              : 'text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32]'
+                          }`}
+                        >
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => {
-                        setAdminTab(item.id);
+                      onClick={async () => {
                         setMenuOpen(false);
-                        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                        setAdminTab('orders');
+                        await signOut();
+                        navigateTo('/', { name: 'shop' });
                       }}
-                      className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors flex items-center justify-between ${
-                        isActive
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                          : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
-                      }`}
+                      className="w-full text-start px-5 py-3.5 text-sm font-semibold text-[#A63A3A] hover:bg-[#F9EFEF] transition-colors"
                     >
-                      <span>{item.label}</span>
+                      Log Out
                     </button>
-                  );
-                })}
+                  </nav>
 
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setMenuOpen(false);
-                    setAdminTab('orders');
-                    await signOut();
-                    navigateTo('/', { name: 'shop' });
-                  }}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#C62828] hover:bg-red-50 transition-colors"
+                  {/* Staff-Only PWA Install Control (strictly inside Admin Menu Drawer) */}
+                  <div className="p-4 border-t border-[#E4DFD3] bg-[#F8F6F0] shrink-0">
+                    <StaffPWAInstallControl />
+                  </div>
+                </>
+              ) : (
+                <nav
+                  className="flex-1 overflow-y-auto divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]"
+                  aria-label="Storefront Navigation"
                 >
-                  Log Out
-                </button>
-              </nav>
-            ) : (
-              <nav className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB] border-b border-[#E5E7EB]" aria-label="Storefront Navigation">
-                <button
-                  type="button"
-                  onClick={() => openStorefrontCategory('vegetables')}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
-                >
-                  Vegetables
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openStorefrontCategory('fruits')}
-                  className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
-                >
-                  Fruits
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigateTo('/history', { name: 'history' });
-                  }}
-                  className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
-                    route.name === 'history'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                      : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
-                  }`}
-                >
-                  {isCustomerLoggedIn ? 'Your Orders' : 'Track / Your Orders'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigateTo('/reviews', { name: 'reviews' });
-                  }}
-                  className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
-                    route.name === 'reviews'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                      : 'text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E]'
-                  }`}
-                >
-                  Customer Reviews
-                </button>
-
-                {user ? (
                   <button
                     type="button"
-                    onClick={async () => {
-                      setMenuOpen(false);
-                      await signOut();
-                      navigateTo('/', { name: 'shop' });
-                    }}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#C62828] hover:bg-red-50 transition-colors"
+                    onClick={() => openStorefrontCategory('vegetables')}
+                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
                   >
-                    Log Out
+                    Vegetables
                   </button>
-                ) : (
+
+                  <button
+                    type="button"
+                    onClick={() => openStorefrontCategory('fruits')}
+                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
+                  >
+                    Fruits
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
-                      setReturnToReviewsAfterLogin(false);
                       setMenuOpen(false);
-                      navigateTo('/login', { name: 'login' });
+                      navigateTo('/history', { name: 'history' });
                     }}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#111827] hover:bg-gray-50 hover:text-[#0D6E3E] transition-colors"
+                    className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
+                      route.name === 'history'
+                        ? 'bg-[#EBF2EC]/70 text-[#2E7D32] border-s-2 border-[#2E7D32]'
+                        : 'text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32]'
+                    }`}
                   >
-                    Login
+                    {isCustomerLoggedIn ? 'Your Orders' : 'Track / Your Orders'}
                   </button>
-                )}
-              </nav>
-            )}
-          </aside>
-        </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigateTo('/reviews', { name: 'reviews' });
+                    }}
+                    className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
+                      route.name === 'reviews'
+                        ? 'bg-[#EBF2EC]/70 text-[#2E7D32] border-s-2 border-[#2E7D32]'
+                        : 'text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32]'
+                    }`}
+                  >
+                    Customer Reviews
+                  </button>
+
+                  {user ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMenuOpen(false);
+                        await signOut();
+                        navigateTo('/', { name: 'shop' });
+                      }}
+                      className="w-full text-start px-5 py-4 text-sm font-semibold text-[#A63A3A] hover:bg-[#F9EFEF] transition-colors"
+                    >
+                      Log Out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReturnToReviewsAfterLogin(false);
+                        setMenuOpen(false);
+                        navigateTo('/login', { name: 'login' });
+                      }}
+                      className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
+                    >
+                      Login
+                    </button>
+                  )}
+                </nav>
+              )}
+            </aside>
+          </div>
         </ModalPortal>
       )}
 
@@ -624,25 +630,20 @@ function AppContent() {
         className={
           route.name === 'shop'
             ? 'flex-1 w-full'
-            : 'flex-1 w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-2 pb-10'
+            : 'flex-1 w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-4 pb-8'
         }
       >
         {route.name === 'shop' && (
-          <>
-            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7">
-              <PWAInstallBanner />
-            </div>
-            <CustomerStorefront
-              products={products}
-              settings={settings}
-              productsLoading={loadingProducts}
-              entranceReady={splashDone}
-              viewMode={storefrontView}
-              onChangeViewMode={setStorefrontView}
-              searchQuery={searchQuery}
-              onClearSearch={() => setSearchQuery('')}
-            />
-          </>
+          <CustomerStorefront
+            products={products}
+            settings={settings}
+            productsLoading={loadingProducts}
+            entranceReady={splashDone}
+            viewMode={storefrontView}
+            onChangeViewMode={setStorefrontView}
+            searchQuery={searchQuery}
+            onClearSearch={() => setSearchQuery('')}
+          />
         )}
 
         {route.name === 'reviews' && (

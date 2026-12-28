@@ -22,9 +22,9 @@ const SATELLITE_LABELS_TILE_URL =
 const greenPinIcon = L.divIcon({
   className: 'custom-tokra-pin',
   html: `<div style="width:34px;height:34px;display:flex;align-items:center;justify-content:center;">
-    <svg width="34" height="34" viewBox="0 0 24 24" fill="#1B7F4B" stroke="#ffffff" stroke-width="2">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="#2E7D32" stroke="#F8F6F0" stroke-width="2">
       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
-      <circle cx="12" cy="10" r="3" fill="#ffffff"/>
+      <circle cx="12" cy="10" r="3" fill="#F8F6F0"/>
     </svg>
   </div>`,
   iconSize: [34, 34],
@@ -145,9 +145,9 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-[11px] text-[#5C665F]">
-        <span className="font-semibold text-[#1A201C] flex items-center gap-1">
-          <MapPin className="w-3.5 h-3.5 text-[#1B7F4B]" />
+      <div className="flex items-center justify-between text-[11px] text-[#5B635D]">
+        <span className="font-semibold text-[#1E2420] flex items-center gap-1">
+          <MapPin className="w-3.5 h-3.5 text-[#2E7D32]" />
           <span>Satellite Map Pin</span>
         </span>
         <span className="font-mono tabular-nums">
@@ -157,15 +157,15 @@ export const LeafletPinMap: React.FC<LeafletPinMapProps> = ({
 
       <div
         data-testid="satellite-pin-map"
-        className="relative w-full h-36 rounded-xl border border-stone-200 overflow-hidden bg-stone-900"
+        className="relative w-full h-36 rounded-xl border border-[#E4DFD3] overflow-hidden bg-[#1E2420]"
       >
         <div ref={containerRef} className="w-full h-full" />
-        <div className="pointer-events-none absolute top-2 right-2 z-[400] rounded-md bg-black/65 text-white text-[10px] font-semibold tracking-wide px-2 py-0.5 backdrop-blur-sm">
+        <div className="pointer-events-none absolute top-2 right-2 z-[400] rounded-md bg-[#1E2420]/75 text-[#F8F6F0] text-[10px] font-semibold tracking-wide px-2 py-0.5 backdrop-blur-sm">
           Satellite
         </div>
       </div>
 
-      <p className="text-[11px] text-[#5C665F] truncate">
+      <p className="text-[11px] text-[#5B635D] truncate">
         Tap map or drag pin to mark your house gate.
       </p>
     </div>

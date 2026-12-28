@@ -27,6 +27,9 @@ interface CloudflareEnv extends WorkerEnv {
   BREVO_FROM_NAME?: string;
   DISCORD_WEBHOOK_URL?: string;
   UPTIMEROBOT_API_KEY?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   ENVIRONMENT?: string;
 }
 
@@ -40,6 +43,8 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -59,6 +64,9 @@ const FALLBACK_LLMS_TXT = [
 
 function getStaticContentType(pathname: string): string | null {
   const lower = pathname.toLowerCase();
+  if (lower === '/manifest.json') {
+    return 'application/manifest+json; charset=utf-8';
+  }
   for (const [ext, contentType] of Object.entries(STATIC_CONTENT_TYPES)) {
     if (lower.endsWith(ext)) {
       return contentType;
@@ -130,7 +138,7 @@ export default {
       const hasFileExtension = /\.[a-z0-9]{2,12}$/i.test(url.pathname);
       const isHtmlRoute = url.pathname === '/' || url.pathname === '/index.html' || !hasFileExtension;
 
-      // Serve static files (e.g. /og-tokra.jpg) and HTML crawler requests directly without auth or redirect loops
+      // Serve static files (e.g. /og-tokra.jpg, /manifest.json, /sw.js) and HTML crawler requests directly without auth or redirect loops
       const targetUrl =
         url.pathname === '/index.html'
           ? new URL('/', url.origin)
@@ -150,7 +158,12 @@ export default {
       const headers = new Headers(assetRes.headers);
       if (staticContentType && assetRes.status === 200) {
         headers.set('Content-Type', staticContentType);
-        if (!headers.has('Cache-Control')) {
+        if (url.pathname === '/sw.js') {
+          headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+          headers.set('Service-Worker-Allowed', '/');
+        } else if (url.pathname === '/manifest.json') {
+          headers.set('Cache-Control', 'public, max-age=3600');
+        } else if (!headers.has('Cache-Control')) {
           headers.set('Cache-Control', 'public, max-age=86400');
         }
         headers.set('Access-Control-Allow-Origin', '*');

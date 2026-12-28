@@ -1,4 +1,4 @@
-// v2 - Upgraded Luxury White ProductCard (#FFFFFF, 1px #E5E7EB, 16px radius, #F0FDF4 mint 12px image container, 60ms stagger, price pop & Added ✓ bounce)
+// v3 - Silent Luxury Flat Zero-Dabba ProductCard (#F8F6F0 canvas, 1kg default, #1E2420 Add -> #2E7D32 Added ✓, zero ghost-flash/resize)
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Minus, Plus, Sprout } from 'lucide-react';
 import type { Product } from '../types';
@@ -8,8 +8,6 @@ interface ProductCardProps {
   product: Product;
   cartQty: number;
   onUpdateCart: (product: Product, qty: number) => void;
-  staggerIndex?: number;
-  entranceReady?: boolean;
 }
 
 const KG_PRESETS = [
@@ -30,12 +28,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   cartQty,
   onUpdateCart,
-  staggerIndex = 0,
-  entranceReady = true,
 }) => {
   const isKg = product.unit === 'kg';
-  const defaultQty = isKg ? 0.5 : 1;
-  const [selectedQty, setSelectedQty] = useState<number>(defaultQty);
+  // Always default to 1kg (for kg items) or 1 unit
+  const [selectedQty, setSelectedQty] = useState<number>(1);
   const [customOpen, setCustomOpen] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [customUnit, setCustomUnit] = useState<'g' | 'kg'>('g');
@@ -72,12 +68,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     if (qty > 0) {
       setJustUpdated(true);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = window.setTimeout(() => setJustUpdated(false), 520);
+      flashTimerRef.current = window.setTimeout(() => setJustUpdated(false), 420);
 
       if (isFirstAdd) {
         setAddedFlash(true);
         if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
-        addedTimerRef.current = window.setTimeout(() => setAddedFlash(false), 420);
+        addedTimerRef.current = window.setTimeout(() => setAddedFlash(false), 260);
       }
     }
   };
@@ -123,20 +119,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setCustomError('');
   };
 
-  // 60ms stagger per card (capped cleanly for large catalogs so bottom rows stay snappy)
-  const staggerDelayMs = Math.min(Math.max(0, staggerIndex), 7) * 60;
-
   return (
     <article
-      className={`bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_2px_8px_rgba(0,0,0,0.03)] p-2.5 sm:p-3 flex flex-col justify-between min-w-0 overflow-hidden group transition-transform duration-200 ease-out hover:scale-[1.02] active:scale-[0.97] ${
-        entranceReady ? 'tokra-stagger-item' : 'opacity-0'
-      }`}
-      style={{ '--stagger-delay': `${staggerDelayMs}ms` } as React.CSSProperties}
+      className="flex-1 bg-transparent border-b border-[#E4DFD3] pb-4 flex flex-col justify-between min-w-0 group"
       data-testid={`product-card-${product.id}`}
     >
-      {/* Top: Soft mint rounded image container (#F0FDF4, 12px radius) & crisp typography */}
+      {/* Top: Borderless studio product photo on warm subtle oat tint + crisp typography */}
       <div className="min-w-0">
-        <div className="relative aspect-[4/3] rounded-[12px] bg-[#F0FDF4] overflow-hidden">
+        <div className="relative aspect-[4/3] rounded-xl bg-[#F1EDE4]/70 overflow-hidden">
           {product.imageUrl && !imgError ? (
             <img
               ref={imgRef}
@@ -149,67 +139,67 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               referrerPolicy="no-referrer"
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgError(true)}
-              className={`w-full h-full object-cover transition-[opacity,transform] duration-300 ease-out ${
-                imgLoaded ? (product.inStock ? 'opacity-100' : 'opacity-50 grayscale') : 'opacity-0'
-              } ${product.inStock ? 'group-hover:scale-105' : ''}`}
+              className={`w-full h-full object-cover mix-blend-multiply transition-opacity duration-[250ms] ease-out ${
+                imgLoaded ? (product.inStock ? 'opacity-100' : 'opacity-45 grayscale') : 'opacity-0'
+              }`}
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-[#F0FDF4] text-[#0D6E3E] p-3 text-center">
+            <div className="w-full h-full flex flex-col items-center justify-center bg-[#F1EDE4]/70 text-[#2E7D32] p-3 text-center">
               <Sprout className="w-7 h-7 mb-1" aria-hidden="true" />
               <span className="text-xs font-semibold line-clamp-1 capitalize">{displayName}</span>
             </div>
           )}
 
           {!product.inStock && (
-            <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
-              <span className="px-2.5 py-1 rounded-lg bg-black/75 text-white text-[11px] font-semibold">
+            <div className="absolute inset-0 bg-[#F8F6F0]/65 flex items-center justify-center">
+              <span className="px-2.5 py-1 rounded-lg bg-[#F9EFEF] border border-[#A63A3A]/20 text-[#A63A3A] text-[11px] font-semibold">
                 Out of Stock
               </span>
             </div>
           )}
         </div>
 
-        <div className="pt-2.5 pb-2 px-0.5 space-y-0.5 min-w-0">
-          <h3 className="text-sm sm:text-[15px] font-bold text-[#111827] leading-snug line-clamp-1 capitalize">
+        <div className="pt-2.5 pb-2 space-y-0.5 min-w-0">
+          <h3 className="text-sm sm:text-[15px] font-bold text-[#1E2420] leading-snug line-clamp-1 capitalize">
             {displayName}
           </h3>
-          <div className="pt-0.5 flex items-baseline justify-between gap-1 flex-wrap">
-            <div className="flex items-baseline gap-1">
+          <div className="pt-0.5 flex items-baseline justify-between gap-1 flex-wrap min-h-[22px]">
+            <div className="flex items-baseline gap-1 min-w-0">
               <span
                 key={`price-${product.id}-${pricePopKey}`}
                 data-testid={`product-price-${product.id}`}
-                className={`text-sm sm:text-[15px] font-extrabold text-[#111827] tabular-nums ${
-                  pricePopKey > 0 ? 'tokra-price-pop text-[#0D6E3E]' : ''
+                className={`text-sm sm:text-[15px] font-extrabold text-[#1E2420] tabular-nums whitespace-nowrap ${
+                  pricePopKey > 0 ? 'tokra-price-pop text-[#2E7D32]' : ''
                 }`}
               >
-                Rs. {computedPrice.toLocaleString('en-PK')}
+                {formatRs(computedPrice)}
               </span>
-              <span className="text-[11px] font-medium text-gray-500">
+              <span className="text-[11px] font-medium text-[#5B635D] whitespace-nowrap">
                 / {formatQtyLabel(activeQty, product.unit)}
               </span>
             </div>
             {Math.abs(activeQty - 1) > 0.001 && (
-              <span className="text-[10px] text-gray-400 tabular-nums whitespace-nowrap">
-                Rs. {perUnitPrice.toLocaleString('en-PK')}/{unitSuffix}
+              <span className="text-[10px] text-[#5B635D] tabular-nums whitespace-nowrap">
+                {formatRs(perUnitPrice)}/{unitSuffix}
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Bottom Controls: 4 weights in 1 row -> Custom button -> Full-width Add to Cart */}
+      {/* Bottom Controls: Equal-width 4-col weight pills -> Custom toggle -> #1E2420 Add / #2E7D32 Added ✓ / Stepper */}
       <div className="pt-1 space-y-1.5 min-w-0">
         {!product.inStock ? (
           <button
             type="button"
             disabled
-            className="w-full min-h-[38px] rounded-xl bg-gray-100 text-gray-400 text-xs font-semibold cursor-not-allowed"
+            className="w-full min-h-[38px] rounded-lg bg-[#F9EFEF] border border-[#A63A3A]/20 text-[#A63A3A] text-xs font-semibold cursor-not-allowed"
           >
             Out of Stock
           </button>
         ) : (
           <>
-            {/* Row 1: All 4 preset weights in ONE single horizontal row with zero overflow */}
+            {/* Row 1: Equal-width 4 preset weights (data-no-press prevents any tap resize/shift) */}
             <div className="grid grid-cols-4 gap-1 min-w-0" data-testid="weight-presets-row">
               {presets.map((preset) => {
                 const isSelected = Math.abs(activeQty - preset.qty) < 0.001;
@@ -217,6 +207,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   <button
                     key={preset.label}
                     type="button"
+                    data-no-press="true"
                     aria-label={`${displayName} ${preset.label}`}
                     onClick={() => {
                       setSelectedQty(preset.qty);
@@ -225,10 +216,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                       setCustomError('');
                       if (cartQty > 0) triggerCartUpdate(preset.qty, false);
                     }}
-                    className={`min-w-0 h-7 px-0.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center ${
+                    className={`min-w-0 h-7 px-0.5 rounded-md text-[10.5px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap truncate flex items-center justify-center border ${
                       isSelected
-                        ? 'bg-[#0D6E3E] text-white'
-                        : 'bg-[#F3F4F6] text-gray-700 hover:bg-[#F0FDF4] hover:text-[#0D6E3E]'
+                        ? 'bg-[#1E2420] text-[#F8F6F0] border-[#1E2420]'
+                        : 'bg-transparent text-[#5B635D] border-[#E4DFD3] hover:border-[#1E2420] hover:text-[#1E2420]'
                     }`}
                   >
                     {preset.label}
@@ -240,15 +231,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {/* Row 2: Full-width Custom weight toggle button */}
             <button
               type="button"
+              data-no-press="true"
               onClick={() => {
                 setCustomOpen((v) => !v);
                 setCustomError('');
               }}
               aria-expanded={customOpen}
-              className={`w-full h-7 rounded-lg text-[11px] font-semibold transition-colors ${
+              className={`w-full h-7 rounded-md text-[11px] font-semibold transition-colors border ${
                 customOpen
-                  ? 'bg-[#F0FDF4] text-[#0D6E3E]'
-                  : 'bg-gray-50 text-gray-600 hover:bg-gray-100 hover:text-[#111827]'
+                  ? 'bg-[#F1EDE4] text-[#1E2420] border-[#1E2420]'
+                  : 'bg-transparent text-[#5B635D] border-[#E4DFD3] hover:bg-[#F1EDE4]/60 hover:text-[#1E2420]'
               }`}
             >
               Custom
@@ -273,30 +265,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                         applyCustomWeight();
                       }
                     }}
-                    className="flex-1 min-w-0 h-8 rounded-lg bg-gray-50 border border-gray-200 px-2 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D6E3E] focus:bg-white"
+                    className="flex-1 min-w-0 h-8 bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] px-1.5 text-xs text-[#1E2420] tabular-nums focus:outline-none"
                   />
                   {isKg && (
-                    <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 shrink-0">
+                    <div className="inline-flex rounded-md border border-[#E4DFD3] bg-[#F1EDE4]/60 p-0.5 shrink-0">
                       <button
                         type="button"
+                        data-no-press="true"
                         onClick={() => {
                           setCustomUnit('g');
                           setCustomError('');
                         }}
-                        className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
-                          customUnit === 'g' ? 'bg-[#0D6E3E] text-white' : 'text-gray-600'
+                        className={`px-1.5 h-6 rounded text-[10px] font-bold transition ${
+                          customUnit === 'g' ? 'bg-[#1E2420] text-[#F8F6F0]' : 'text-[#5B635D]'
                         }`}
                       >
                         g
                       </button>
                       <button
                         type="button"
+                        data-no-press="true"
                         onClick={() => {
                           setCustomUnit('kg');
                           setCustomError('');
                         }}
-                        className={`px-1.5 h-7 rounded-md text-[10px] font-bold transition ${
-                          customUnit === 'kg' ? 'bg-[#0D6E3E] text-white' : 'text-gray-600'
+                        className={`px-1.5 h-6 rounded text-[10px] font-bold transition ${
+                          customUnit === 'kg' ? 'bg-[#1E2420] text-[#F8F6F0]' : 'text-[#5B635D]'
                         }`}
                       >
                         kg
@@ -305,36 +299,38 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   )}
                   <button
                     type="button"
+                    data-no-press="true"
                     aria-label="Apply custom weight"
                     onClick={applyCustomWeight}
-                    className="w-8 h-8 rounded-lg bg-[#0D6E3E] text-white flex items-center justify-center shrink-0 hover:bg-[#0A5A32]"
+                    className="w-8 h-8 rounded-md bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] flex items-center justify-center shrink-0"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                {customError && <p className="text-[10px] text-red-600 font-medium">{customError}</p>}
+                {customError && <p className="text-[10px] text-[#A63A3A] font-medium">{customError}</p>}
               </div>
             )}
 
-            {/* Row 3: Brief mint "Added ✓" flash (300ms bounce) -> Emerald Stepper OR Add to cart CTA */}
+            {/* Row 3: Brief #2E7D32 "Added ✓" confirmation (260ms) -> Flat Stepper OR #1E2420 Add button */}
             {addedFlash ? (
               <div
                 data-testid={`added-flash-${product.id}`}
-                className="w-full min-h-[38px] rounded-xl bg-[#DCFCE7] border border-[#0D6E3E]/30 text-[#0D6E3E] text-xs sm:text-[13px] font-bold flex items-center justify-center gap-1 px-2 tokra-added-bounce"
+                className="w-full min-h-[38px] rounded-lg bg-[#2E7D32] text-[#F8F6F0] text-xs sm:text-[13px] font-semibold flex items-center justify-center gap-1 px-2 tokra-added-bounce"
               >
-                <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                <span>Added ✓</span>
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                <span>Added</span>
               </div>
             ) : cartQty > 0 ? (
               <div
-                className={`flex items-center justify-between gap-1 rounded-xl px-1 py-1 min-w-0 transition-colors duration-200 ${
+                className={`flex items-center justify-between gap-1 rounded-lg px-1 py-1 min-w-0 transition-colors duration-200 border ${
                   justUpdated
-                    ? 'bg-[#DCFCE7] ring-1 ring-[#0D6E3E]/40'
-                    : 'bg-[#F0FDF4]'
+                    ? 'bg-[#EBF2EC] border-[#2E7D32]/35'
+                    : 'bg-[#F1EDE4] border-[#E4DFD3]'
                 }`}
               >
                 <button
                   type="button"
+                  data-no-press="true"
                   aria-label={`Decrease ${displayName}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
@@ -342,7 +338,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     setPricePopKey((k) => k + 1);
                     triggerCartUpdate(next > 0 ? next : 0, false);
                   }}
-                  className="w-8 h-8 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[#0D6E3E] hover:bg-emerald-50 shrink-0"
+                  className="w-8 h-8 rounded-md bg-[#F8F6F0] border border-[#E4DFD3] flex items-center justify-center text-[#1E2420] hover:border-[#1E2420] shrink-0"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
@@ -350,27 +346,28 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <div className="text-center min-w-0 px-0.5">
                   <div
                     key={cartQty}
-                    className="tokra-qty-pop text-[11px] font-bold text-[#0D6E3E] tabular-nums truncate leading-tight inline-flex items-center justify-center gap-0.5"
+                    className="tokra-qty-pop text-[11px] font-bold text-[#2E7D32] tabular-nums truncate leading-tight inline-flex items-center justify-center gap-0.5"
                   >
                     {justUpdated && (
                       <Check className="w-3 h-3 shrink-0 tokra-check-pop" aria-hidden="true" />
                     )}
                     <span>{formatQtyLabel(cartQty, product.unit)}</span>
                   </div>
-                  <div className="text-[10px] font-semibold text-emerald-950 tabular-nums truncate leading-tight">
+                  <div className="text-[10px] font-semibold text-[#1E2420] tabular-nums whitespace-nowrap truncate leading-tight">
                     {formatRs(Math.round(cartQty * product.pricePerUnit))}
                   </div>
                 </div>
 
                 <button
                   type="button"
+                  data-no-press="true"
                   aria-label={`Increase ${displayName}`}
                   onClick={() => {
                     const step = isKg ? 0.25 : 1;
                     setPricePopKey((k) => k + 1);
                     triggerCartUpdate(Number((cartQty + step).toFixed(3)), false);
                   }}
-                  className="w-8 h-8 rounded-lg bg-[#0D6E3E] flex items-center justify-center text-white hover:bg-[#0A5A32] shrink-0"
+                  className="w-8 h-8 rounded-md bg-[#2E7D32] hover:bg-[#256628] flex items-center justify-center text-[#F8F6F0] shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -378,10 +375,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             ) : (
               <button
                 type="button"
+                data-no-press="true"
                 onClick={() => triggerCartUpdate(activeQty, true)}
-                className="w-full min-h-[38px] rounded-xl bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-[13px] font-semibold flex items-center justify-center px-2"
+                className="w-full min-h-[38px] rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs sm:text-[13px] font-semibold flex items-center justify-center px-2 transition-colors"
               >
-                <span className="truncate">Add to cart</span>
+                <span className="truncate">Add</span>
               </button>
             )}
           </>

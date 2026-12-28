@@ -315,19 +315,19 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
   };
 
   return (
-    <div className="bg-white">
+    <div className="bg-[#F8F6F0]">
       {/* Page 7: Top 2-Column Flat Summary Strip (YOU WILL GET | YOU WILL GIVE) */}
-      <div className="grid grid-cols-2 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="grid grid-cols-2 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <button
           type="button"
           onClick={() => {
             setPartyTab('customers');
             setOnlyOverdue(false);
           }}
-          className="pr-3 sm:pr-6 py-4 text-left transition hover:bg-[#E8F5EE]/25 min-w-0"
+          className="pr-3 sm:pr-6 py-4 text-left transition hover:bg-[#EBF2EC]/25 min-w-0"
         >
           <p className="kpi-label">You Will Get</p>
-          <p className="mt-1 kpi-value text-[#0D6E3E]">{formatRs(totalToReceive)}</p>
+          <p className="mt-1 kpi-value text-[#2E7D32]">{formatRs(totalToReceive)}</p>
         </button>
 
         <button
@@ -336,22 +336,22 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
             setPartyTab('suppliers');
             setOnlyOverdue(false);
           }}
-          className="pl-3 sm:pl-6 py-4 text-left transition hover:bg-red-50/25 min-w-0"
+          className="pl-3 sm:pl-6 py-4 text-left transition hover:bg-[#F9EFEF] min-w-0"
         >
           <p className="kpi-label">You Will Give</p>
-          <p className="mt-1 kpi-value text-[#C62828]">{formatRs(totalToPay)}</p>
+          <p className="mt-1 kpi-value text-[#A63A3A]">{formatRs(totalToPay)}</p>
         </button>
       </div>
 
       {/* Page 7: Suppliers & Customers Header + Add Party CTA */}
       <div className="flex items-center justify-between gap-3 pt-5 pb-3">
-        <h3 className="text-base sm:text-lg font-extrabold text-[#111827] tracking-tight truncate">
+        <h3 className="text-base sm:text-lg font-extrabold text-[#1E2420] tracking-tight truncate">
           Suppliers &amp; Customers
         </h3>
         <button
           type="button"
           onClick={openAddPartySheet}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shrink-0 whitespace-nowrap"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3 sm:px-3.5 py-1.5 text-xs font-bold text-[#F8F6F0] shrink-0 whitespace-nowrap"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add Party</span>
@@ -359,17 +359,17 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
       </div>
 
       {/* Page 7: Hairline Search + Scrollable All | Suppliers | Customers Tabs */}
-      <div className="pb-2 border-b border-[#E5E7EB]">
+      <div className="pb-2 border-b border-[#E4DFD3]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center flex-1 min-w-0 py-1">
-            <Search className="h-4 w-4 text-gray-400 shrink-0 me-2" />
+            <Search className="h-4 w-4 text-[#5B635D] shrink-0 me-2" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search mandi, supplier, or customer..."
               aria-label="Search mandi, supplier, or customer"
-              className="w-full py-1 bg-transparent text-sm text-[#111827] placeholder:text-gray-400 focus:outline-none"
+              className="w-full py-1 bg-transparent text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
             />
           </div>
 
@@ -390,8 +390,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 }}
                 className={`shrink-0 pb-2 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap ${
                   partyTab === t.id && !onlyOverdue
-                    ? 'border-[#0D6E3E] text-[#111827] font-bold'
-                    : 'border-transparent text-gray-500 hover:text-gray-900'
+                    ? 'border-[#2E7D32] text-[#1E2420] font-bold'
+                    : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
                 }`}
               >
                 {t.label}
@@ -403,8 +403,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                 onClick={() => setOnlyOverdue((v) => !v)}
                 className={`shrink-0 pb-2 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
                   onlyOverdue
-                    ? 'border-[#C62828] text-[#C62828] font-bold'
-                    : 'border-transparent text-[#C62828]/80 hover:text-[#C62828]'
+                    ? 'border-[#A63A3A] text-[#A63A3A] font-bold'
+                    : 'border-transparent text-[#A63A3A]/80 hover:text-[#A63A3A]'
                 }`}
               >
                 15d+ ({overdueCount})
@@ -417,7 +417,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
       {/* Page 7: Flat Hairline Unified Party Rows (2-col on desktop) */}
       <div>
         {unifiedRows.length === 0 ? (
-          <div className="py-12 text-center text-sm text-gray-500">
+          <div className="py-12 text-center text-sm text-[#5B635D]">
             No matching suppliers or customers found.
           </div>
         ) : (
@@ -436,13 +436,13 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
 
               const amountColor = isSupplier
                 ? row.balance > 0
-                  ? 'text-[#C62828]'
+                  ? 'text-[#A63A3A]'
                   : row.balance < 0
-                  ? 'text-[#0D6E3E]'
-                  : 'text-gray-500'
+                  ? 'text-[#2E7D32]'
+                  : 'text-[#5B635D]'
                 : row.balance > 0
-                ? 'text-[#0D6E3E]'
-                : 'text-gray-500';
+                ? 'text-[#2E7D32]'
+                : 'text-[#5B635D]';
 
               const balanceLabel = isSupplier
                 ? row.balance > 0
@@ -457,7 +457,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
               return (
                 <div
                   key={`${row.kind}_${row.id}`}
-                  className={`py-4 space-y-2.5 border-b border-[#E5E7EB] ${
+                  className={`py-4 space-y-2.5 border-b border-[#E4DFD3] ${
                     recentPartyName && row.name.trim().toLowerCase() === recentPartyName
                       ? 'tokra-row-highlight'
                       : ''
@@ -469,17 +469,17 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
-                          className="truncate text-sm sm:text-base font-bold text-[#111827] hover:text-[#0D6E3E] text-left"
+                          className="truncate text-sm sm:text-base font-bold text-[#1E2420] hover:text-[#2E7D32] text-left"
                         >
                           {row.name}
                         </button>
                         {row.isOverdue && (
-                          <span className="shrink-0 text-[10px] font-bold text-[#C62828] bg-red-50 px-1.5 py-0.5 rounded whitespace-nowrap">
+                          <span className="shrink-0 text-[10px] font-bold text-[#A63A3A] bg-[#F9EFEF] px-1.5 py-0.5 rounded whitespace-nowrap">
                             15d+
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums truncate">
+                      <p className="mt-0.5 text-xs text-[#5B635D] tabular-nums truncate">
                         {isSupplier ? 'Supplier' : 'Customer'} ·{' '}
                         {isWalkIn ? 'Walk-in' : row.phone || 'No phone'}
                       </p>
@@ -492,10 +492,10 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                       <p
                         className={`text-[11px] font-semibold ${
                           balanceLabel === 'To Pay'
-                            ? 'text-[#C62828]'
+                            ? 'text-[#A63A3A]'
                             : balanceLabel === 'To Receive'
-                            ? 'text-[#0D6E3E]'
-                            : 'text-gray-400'
+                            ? 'text-[#2E7D32]'
+                            : 'text-[#5B635D]'
                         }`}
                       >
                         {balanceLabel}
@@ -515,7 +515,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                             initialDrawerSide: 'gave',
                           })
                         }
-                        className="inline-flex items-center gap-1.5 text-amber-700 hover:text-amber-800 whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 text-[#1E2420] hover:text-[#1E2420] whitespace-nowrap"
                       >
                         <Banknote className="h-3.5 w-3.5" />
                         <span>Give Payment</span>
@@ -530,36 +530,36 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                             initialDrawerSide: 'got',
                           })
                         }
-                        className="inline-flex items-center gap-1.5 text-[#0D6E3E] hover:text-[#0A5A32] whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 text-[#2E7D32] hover:text-[#256628] whitespace-nowrap"
                       >
                         <Banknote className="h-3.5 w-3.5" />
                         <span>Receive Payment</span>
                       </button>
                     )}
 
-                    <span className="text-gray-300" aria-hidden="true">
+                    <span className="text-[#5B635D]" aria-hidden="true">
                       ·
                     </span>
 
                     <button
                       type="button"
                       onClick={() => setSelectedPartyRef({ kind: row.kind, id: row.id })}
-                      className="inline-flex items-center gap-1.5 text-gray-700 hover:text-[#111827] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
                     >
-                      <FileText className="h-3.5 w-3.5 text-gray-500" />
+                      <FileText className="h-3.5 w-3.5 text-[#5B635D]" />
                       <span>View Ledger</span>
                     </button>
 
                     {waUrl && (
                       <>
-                        <span className="text-gray-300" aria-hidden="true">
+                        <span className="text-[#5B635D]" aria-hidden="true">
                           ·
                         </span>
                         <a
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#0D6E3E] hover:underline whitespace-nowrap"
+                          className="inline-flex items-center gap-1 text-[#2E7D32] hover:underline whitespace-nowrap"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
                           <span>Remind</span>
@@ -574,7 +574,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
         )}
       </div>
 
-      <p className="py-5 text-center text-xs text-gray-400">
+      <p className="py-5 text-center text-xs text-[#5B635D]">
         Khata balances auto-sync from party payments &amp; daily ledger.
       </p>
 
@@ -590,7 +590,7 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
       >
         <div className="space-y-4">
           {addError && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {addError}
             </div>
           )}
@@ -615,8 +615,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                     }}
                     className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700 hover:border-gray-400'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D] hover:border-[#CFC8B8]'
                     }`}
                   >
                     {active && <Check className="h-3.5 w-3.5" />}
@@ -672,8 +672,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                   onClick={() => setNewBalanceType('receivable')}
                   className={`rounded-lg px-2 py-2 text-[11px] font-bold text-center leading-tight transition ${
                     newBalanceType === 'receivable'
-                      ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                      : 'border border-[#E5E7EB] text-gray-600'
+                      ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                      : 'border border-[#E4DFD3] text-[#5B635D]'
                   }`}
                 >
                   To Receive
@@ -684,8 +684,8 @@ export const KhataPartiesTab: React.FC<KhataPartiesTabProps> = ({
                   onClick={() => setNewBalanceType('payable')}
                   className={`rounded-lg px-2 py-2 text-[11px] font-bold text-center leading-tight transition ${
                     newBalanceType === 'payable'
-                      ? 'bg-red-50 text-[#C62828] border border-[#C62828]/40'
-                      : 'border border-[#E5E7EB] text-gray-600'
+                      ? 'bg-[#F9EFEF] text-[#A63A3A] border border-[#A63A3A]/40'
+                      : 'border border-[#E4DFD3] text-[#5B635D]'
                   }`}
                 >
                   To Pay

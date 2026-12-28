@@ -1,4 +1,4 @@
-// v6 - Tokra Flat Modern Storefront: full-bleed banner, circular categories, borderless flat ProductCard grid
+// v7 - Tokra Silent Luxury Flat Storefront: hoisted ProductGrid (zero ghost-flash), static oat-white hero, centered 50/50 categories
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, ShieldCheck, Sprout, X } from 'lucide-react';
 import { useCart } from '../contexts/CartContext';
@@ -21,12 +21,81 @@ interface CustomerStorefrontProps {
   onClearSearch: () => void;
 }
 
+interface ProductGridProps {
+  list: Product[];
+  productsLoading: boolean;
+  entranceReady: boolean;
+  getCartQty: (productId: string) => number;
+  onUpdateCart: (product: Product, qty: number) => void;
+  emptyTitle?: string;
+  emptySubtitle?: string;
+}
+
 function sortProducts(products: Product[]) {
   return [...products].sort((a, b) => {
     if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
     return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
   });
 }
+
+// Hoisted to module scope so cart updates NEVER unmount/remount ProductCards (eliminates ghost-flash)
+const ProductGrid: React.FC<ProductGridProps> = ({
+  list,
+  productsLoading,
+  entranceReady,
+  getCartQty,
+  onUpdateCart,
+  emptyTitle,
+  emptySubtitle,
+}) => {
+  if (productsLoading) {
+    return (
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-6 sm:gap-x-6 sm:gap-y-8">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div key={idx} className="space-y-2.5 pb-4 border-b border-[#E4DFD3]">
+            <div className="aspect-[4/3] rounded-xl tokra-shimmer" />
+            <div className="h-4 tokra-shimmer rounded w-3/4" />
+            <div className="h-3 tokra-shimmer rounded w-1/2" />
+            <div className="h-9 tokra-shimmer rounded-xl" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (list.length === 0) {
+    return (
+      <div className="border-y border-[#E4DFD3] py-10 text-center space-y-1.5">
+        <Sprout className="w-7 h-7 text-[#5B635D] mx-auto" aria-hidden="true" />
+        <p className="text-sm sm:text-base font-semibold text-[#1E2420]">
+          {emptyTitle || 'No items available right now'}
+        </p>
+        <p className="text-xs sm:text-sm text-[#5B635D]">
+          {emptySubtitle || 'Fresh produce will appear here as soon as items are added.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-6 sm:gap-x-6 sm:gap-y-8">
+      {list.map((product) => (
+        <ScrollReveal
+          key={product.id}
+          once={false}
+          ready={entranceReady}
+          className="flex flex-col min-w-0"
+        >
+          <ProductCard
+            product={product}
+            cartQty={getCartQty(product.id)}
+            onUpdateCart={onUpdateCart}
+          />
+        </ScrollReveal>
+      ))}
+    </div>
+  );
+};
 
 export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   products,
@@ -98,7 +167,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     );
   }, [sortedProducts, fruits, vegetables, q, viewMode]);
 
-  // Once-per-session lightweight telemetry beacon (Navigation Timing page load + viewed/interacted items)
   useEffect(() => {
     if (productsLoading || sortedProducts.length === 0) return;
 
@@ -125,8 +193,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     };
   }, [productsLoading, sortedProducts.length, viewMode, homeVegetables, homeFruits, filteredProducts]);
 
-  const getCartQty = (productId: string) =>
-    items.find((i) => i.product.id === productId)?.qty ?? 0;
+  const cartQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      map.set(item.product.id, item.qty);
+    }
+    return map;
+  }, [items]);
+
+  const getCartQty = useCallback(
+    (productId: string) => cartQtyMap.get(productId) ?? 0,
+    [cartQtyMap]
+  );
 
   const businessTitle = settings.businessNameEn || 'Tokra';
 
@@ -137,80 +215,27 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const showFullListing = viewMode !== 'home' || q.length > 0;
 
-  const ProductGrid: React.FC<{ list: Product[]; emptyTitle?: string; emptySubtitle?: string }> = ({
-    list,
-    emptyTitle,
-    emptySubtitle,
-  }) => {
-    if (productsLoading) {
-      return (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-6 sm:gap-y-8">
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <div key={idx} className="space-y-2.5">
-              <div className="aspect-[4/3] rounded-2xl tokra-shimmer" />
-              <div className="h-4 tokra-shimmer rounded w-3/4" />
-              <div className="h-3 tokra-shimmer rounded w-1/2" />
-              <div className="h-9 tokra-shimmer rounded-xl" />
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    if (list.length === 0) {
-      return (
-        <div className="border-y border-[#E5E7EB] py-10 text-center space-y-1.5">
-          <Sprout className="w-7 h-7 text-gray-400 mx-auto" aria-hidden="true" />
-          <p className="text-sm sm:text-base font-semibold text-[#111827]">
-            {emptyTitle || 'No items available right now'}
-          </p>
-          <p className="text-xs sm:text-sm text-gray-500">
-            {emptySubtitle || 'Fresh produce will appear here as soon as items are added.'}
-          </p>
-        </div>
-      );
-    }
-
-    return (
-      <div
-        key={`${viewMode}:${q}`}
-        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5"
-      >
-        {list.map((product, idx) => (
-          <ProductCard
-            key={product.id}
-            product={product}
-            cartQty={getCartQty(product.id)}
-            onUpdateCart={handleTrackAndUpdateCart}
-            staggerIndex={idx}
-            entranceReady={entranceReady}
-          />
-        ))}
-      </div>
-    );
-  };
-
   return (
-    <div className="pb-6">
+    <div className="pb-2">
       {showFullListing ? (
-        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-5">
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-5 pb-4">
           <section className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4DFD3] pb-4">
               <div className="space-y-1">
                 {viewMode !== 'home' && (
                   <button
                     type="button"
                     onClick={() => openFullCategory('home')}
-                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#1B7F4B] hover:text-[#15663C] mb-1"
+                    className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#2E7D32] hover:text-[#256628] mb-1"
                   >
                     <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                     <span>Back to Home</span>
                   </button>
                 )}
-                <h1 className="text-2xl sm:text-3xl font-bold text-[#111827] tracking-tight">
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#1E2420] tracking-tight">
                   {q ? 'Search Results' : viewMode === 'fruits' ? 'Fruits' : 'Vegetables'}
                 </h1>
-                <p className="text-xs sm:text-sm text-gray-500 tabular-nums">
+                <p className="text-xs sm:text-sm text-[#5B635D] tabular-nums">
                   {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
                 </p>
               </div>
@@ -219,7 +244,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <button
                   type="button"
                   onClick={onClearSearch}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gray-100 text-xs font-semibold text-gray-700 hover:bg-gray-200/70"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F1EDE4] text-xs font-semibold text-[#1E2420] hover:bg-[#E4DFD3]/70"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Clear search</span>
@@ -229,6 +254,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
             <ProductGrid
               list={filteredProducts}
+              productsLoading={productsLoading}
+              entranceReady={entranceReady}
+              getCartQty={getCartQty}
+              onUpdateCart={handleTrackAndUpdateCart}
               emptyTitle="No matching items found"
               emptySubtitle={
                 q ? 'Try searching with a different vegetable or fruit name.' : undefined
@@ -238,18 +267,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       ) : (
         <>
-          {/* Full-Width Official High-Res Hero Banner (Zero cropping on any viewport, slide-in after splash + gentle float) */}
+          {/* Static Edge-to-Edge Oat-White Hero Banner (Zero cropping, blends seamlessly into #F8F6F0) */}
           <section
             data-testid="storefront-hero-banner"
-            className="w-full overflow-hidden bg-gradient-to-r from-[#FCFEFD] via-[#F9FDFA] to-[#EDF7F1] border-b border-[#E5E7EB]"
+            className="w-full overflow-hidden bg-[#F8F6F0] border-b border-[#E4DFD3]"
           >
             {!heroImgError ? (
               <div
-                className={`w-full max-w-[1160px] mx-auto pt-2 ${
+                className={`relative w-full max-w-[1160px] mx-auto flex justify-center ${
                   entranceReady ? 'tokra-hero-in' : 'opacity-0'
                 }`}
               >
-                <div className={entranceReady && heroLoaded ? 'tokra-float-y' : ''}>
+                <div className="relative inline-block max-w-full">
                   <img
                     ref={heroImgRef}
                     src={HERO_IMAGE_URL}
@@ -262,14 +291,22 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     decoding="async"
                     onLoad={() => setHeroLoaded(true)}
                     onError={() => setHeroImgError(true)}
-                    className={`block w-full h-auto max-h-[560px] object-contain object-center mx-auto select-none transition-opacity duration-300 ease-out ${
+                    className={`block w-full h-auto max-h-[540px] object-contain object-center mx-auto select-none transition-opacity duration-300 ease-out ${
                       heroLoaded ? 'opacity-100' : 'opacity-0'
                     }`}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none hidden sm:block absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-[#F8F6F0] to-transparent"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none hidden sm:block absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-[#F8F6F0] to-transparent"
                   />
                 </div>
               </div>
             ) : (
-              <div className="w-full min-h-[200px] sm:min-h-[300px] flex flex-col items-center justify-center bg-[#F8FAF9] text-[#0D6E3E] p-6 text-center gap-2">
+              <div className="w-full min-h-[200px] sm:min-h-[300px] flex flex-col items-center justify-center bg-[#F8F6F0] text-[#1E2420] p-6 text-center gap-2">
                 <img
                   src="/tokra-icon.png"
                   alt={businessTitle}
@@ -283,19 +320,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </section>
 
           <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-7 sm:pt-9 space-y-9">
-            {/* Shop By Category: Compact Circular Realistic Basket Icons */}
-            <ScrollReveal as="section" ready={entranceReady} className="space-y-4 sm:space-y-5">
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
+            {/* Shop By Category: Centered 50/50 Balanced Circular Categories */}
+            <ScrollReveal as="section" once={false} ready={entranceReady} className="space-y-5">
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E2420] text-center sm:text-start">
                 Shop By Category
               </h2>
 
-              <div className="flex flex-wrap items-start gap-7 sm:gap-10">
+              <div className="grid grid-cols-2 max-w-md sm:max-w-lg mx-auto gap-6 sm:gap-10 justify-items-center">
                 <button
                   type="button"
                   onClick={() => openFullCategory('fruits')}
-                  className="group flex flex-col items-center w-24 sm:w-28 focus-visible:outline-none"
+                  className="group flex flex-col items-center w-full max-w-[140px] focus-visible:outline-none"
                 >
-                  <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-100/90 group-hover:ring-2 group-hover:ring-[#1B7F4B]/40 group-focus-visible:ring-2 group-focus-visible:ring-[#1B7F4B] transition-all flex items-center justify-center overflow-hidden">
+                  <span className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#F1EDE4] border border-[#E4DFD3] group-hover:border-[#2E7D32] group-focus-visible:ring-2 group-focus-visible:ring-[#2E7D32] transition-colors flex items-center justify-center overflow-hidden">
                     {!fruitsCatError ? (
                       <img
                         src="/category-fruits.webp"
@@ -307,10 +344,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       />
                     ) : (
-                      <Sprout className="w-8 h-8 text-[#1B7F4B]" />
+                      <Sprout className="w-8 h-8 text-[#2E7D32]" />
                     )}
                   </span>
-                  <span className="mt-2.5 text-xs sm:text-sm font-medium text-[#111827] group-hover:text-[#1B7F4B] transition-colors text-center leading-snug">
+                  <span className="mt-2.5 text-xs sm:text-sm font-semibold text-[#1E2420] group-hover:text-[#2E7D32] transition-colors text-center leading-snug">
                     Fresh Fruits
                   </span>
                 </button>
@@ -318,9 +355,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <button
                   type="button"
                   onClick={() => openFullCategory('vegetables')}
-                  className="group flex flex-col items-center w-24 sm:w-28 focus-visible:outline-none"
+                  className="group flex flex-col items-center w-full max-w-[140px] focus-visible:outline-none"
                 >
-                  <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-100/90 group-hover:ring-2 group-hover:ring-[#1B7F4B]/40 group-focus-visible:ring-2 group-focus-visible:ring-[#1B7F4B] transition-all flex items-center justify-center overflow-hidden">
+                  <span className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#F1EDE4] border border-[#E4DFD3] group-hover:border-[#2E7D32] group-focus-visible:ring-2 group-focus-visible:ring-[#2E7D32] transition-colors flex items-center justify-center overflow-hidden">
                     {!vegCatError ? (
                       <img
                         src="/category-vegetables.webp"
@@ -332,10 +369,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       />
                     ) : (
-                      <Sprout className="w-8 h-8 text-[#1B7F4B]" />
+                      <Sprout className="w-8 h-8 text-[#2E7D32]" />
                     )}
                   </span>
-                  <span className="mt-2.5 text-xs sm:text-sm font-medium text-[#111827] group-hover:text-[#1B7F4B] transition-colors text-center leading-snug">
+                  <span className="mt-2.5 text-xs sm:text-sm font-semibold text-[#1E2420] group-hover:text-[#2E7D32] transition-colors text-center leading-snug">
                     Fresh Vegetables
                   </span>
                 </button>
@@ -343,73 +380,82 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </ScrollReveal>
 
             {/* Vegetables Section */}
-            <ScrollReveal
-              as="section"
-              ready={entranceReady}
+            <section
               id="vegetables-section"
-              className="space-y-5 scroll-mt-24 pt-2 border-t border-[#E5E7EB]"
+              className="space-y-5 scroll-mt-24 pt-6 border-t border-[#E4DFD3]"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E2420]">
                   Vegetables
                 </h2>
                 <button
                   type="button"
                   onClick={() => openFullCategory('vegetables')}
-                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#1B7F4B] hover:text-[#15663C] transition-colors"
+                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#2E7D32] hover:text-[#256628] transition-colors"
                 >
                   <span>View all</span>
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <ProductGrid list={homeVegetables} />
-            </ScrollReveal>
+              <ProductGrid
+                list={homeVegetables}
+                productsLoading={productsLoading}
+                entranceReady={entranceReady}
+                getCartQty={getCartQty}
+                onUpdateCart={handleTrackAndUpdateCart}
+              />
+            </section>
 
             {/* Fruits Section */}
-            <ScrollReveal
-              as="section"
-              ready={entranceReady}
+            <section
               id="fruits-section"
-              className="space-y-5 scroll-mt-24 pt-2 border-t border-[#E5E7EB]"
+              className="space-y-5 scroll-mt-24 pt-6 border-t border-[#E4DFD3]"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#111827]">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E2420]">
                   Fruits
                 </h2>
                 <button
                   type="button"
                   onClick={() => openFullCategory('fruits')}
-                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#1B7F4B] hover:text-[#15663C] transition-colors"
+                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#2E7D32] hover:text-[#256628] transition-colors"
                 >
                   <span>View all</span>
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <ProductGrid list={homeFruits} />
-            </ScrollReveal>
+              <ProductGrid
+                list={homeFruits}
+                productsLoading={productsLoading}
+                entranceReady={entranceReady}
+                getCartQty={getCartQty}
+                onUpdateCart={handleTrackAndUpdateCart}
+              />
+            </section>
 
-            {/* Page 1: 100% Freshness & Quality Guarantee Flat Banner */}
+            {/* 100% Freshness & Quality Guarantee — Flat Hairline Strip (Zero-Dabba, #F8F6F0 base) */}
             <ScrollReveal
               as="section"
+              once={false}
               ready={entranceReady}
               aria-label="Freshness and Quality Guarantee"
-              className="rounded-2xl border border-[#CBE6D6] bg-[#F0FDF4] px-4 sm:px-6 py-5 sm:py-6"
+              className="border-t border-[#E4DFD3] pt-7 pb-4"
             >
               <div className="flex items-start gap-3.5">
-                <span className="mt-0.5 text-[#0D6E3E] shrink-0" aria-hidden="true">
+                <span className="mt-0.5 text-[#2E7D32] shrink-0" aria-hidden="true">
                   <ShieldCheck className="w-6 h-6" />
                 </span>
                 <div className="space-y-2 min-w-0">
-                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B4F2C] tracking-tight leading-snug">
+                  <h2 className="text-base sm:text-lg font-bold text-[#1E2420] tracking-tight leading-snug">
                     100% Freshness &amp; Quality Guarantee
                   </h2>
-                  <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[#5B635D] leading-relaxed">
                     Not fresh or damaged on arrival? Return or replace it immediately — no hassle.
                   </p>
                   <div className="pt-0.5">
-                    <span className="inline-flex items-center rounded-full border border-[#A6D8BC] bg-[#E8F5EE] px-3 py-1 text-xs font-semibold text-[#0D6E3E]">
+                    <span className="inline-flex items-center rounded-full bg-[#EBF2EC] px-3 py-1 text-xs font-semibold text-[#2E7D32]">
                       Instant Return &amp; Replacement
                     </span>
                   </div>
@@ -423,7 +469,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       {settings.maintenanceMode && (
         <div
           role="status"
-          className="fixed bottom-4 left-4 right-4 z-40 max-w-xl mx-auto bg-amber-50 border border-amber-200 px-4 py-3 flex items-center gap-3 text-xs font-semibold text-amber-900"
+          className="fixed bottom-4 left-4 right-4 z-40 max-w-xl mx-auto bg-[#F1EDE4] border border-[#E4DFD3] px-4 py-3 flex items-center gap-3 text-xs font-semibold text-[#1E2420]"
         >
           <img
             src="/tokra-icon.png"
@@ -432,7 +478,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             height={26}
             className="w-6 h-6 object-contain shrink-0 select-none"
           />
-          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+          <AlertTriangle className="w-4 h-4 shrink-0 text-[#A63A3A]" />
           <span>
             {settings.maintenanceMessage ||
               'Tokra is temporarily paused for maintenance. New orders will resume shortly.'}

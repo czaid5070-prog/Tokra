@@ -853,24 +853,24 @@ async function dispatchEmergencyAlert(
   const textContent = textLines.join('\n');
 
   const htmlContent = `
-    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#111827;background:#FFFFFF;">
-      <div style="padding:14px 4px 12px;display:flex;align-items:center;gap:10px;">
+    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;color:#1E2420;background:#F8F6F0;padding:18px;border:1px solid #E4DFD3;border-radius:12px;">
+      <div style="padding:4px 4px 14px;border-bottom:1px solid #E4DFD3;display:flex;align-items:center;gap:10px;">
         <img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="36" height="36" style="width:36px;height:36px;object-fit:contain;vertical-align:middle;" />
-        <span style="font-size:16px;font-weight:800;color:#0D6E3E;vertical-align:middle;">Tokra &middot; Fresh &amp; Clean</span>
+        <span style="font-size:16px;font-weight:800;color:#1E2420;vertical-align:middle;">Tokra &middot; <span style="color:#2E7D32;">Fresh &amp; Clean</span></span>
       </div>
-      <div style="background:#DC2626;color:#FFFFFF;padding:16px 20px;border-radius:10px 10px 0 0;">
+      <div style="margin-top:14px;background:#A63A3A;color:#F8F6F0;padding:16px 20px;border-radius:10px 10px 0 0;">
         <h2 style="margin:0;font-size:17px;">${escapeHtml(subject)}</h2>
         <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(nowPkt)}</p>
       </div>
-      <div style="border:1px solid #FCA5A5;border-top:none;padding:16px 20px;border-radius:0 0 10px 10px;background:#FEF2F2;">
-        <p style="margin:6px 0;font-size:13px;"><strong>Event:</strong> ${
+      <div style="border:1px solid #E4DFD3;border-top:none;padding:16px 20px;border-radius:0 0 10px 10px;background:#F9EFEF;">
+        <p style="margin:6px 0;font-size:13px;color:#1E2420;"><strong>Event:</strong> ${
           isLockout ? 'Admin Brute-Force Lockout Triggered' : `${context.recentCount ?? 5} Server 500 Errors within 10 Minutes`
         }</p>
-        ${isLockout ? `<p style="margin:6px 0;font-size:13px;"><strong>Username:</strong> ${escapeHtml(safeUser)}</p>` : ''}
-        <p style="margin:6px 0;font-size:13px;"><strong>IP Address:</strong> ${escapeHtml(safeIp)}</p>
-        <p style="margin:6px 0;font-size:13px;"><strong>Geo Location:</strong> ${escapeHtml(safeGeo)}</p>
-        <p style="margin:6px 0;font-size:13px;"><strong>Details:</strong> ${escapeHtml(safeDetails)}</p>
-        <p style="margin:12px 0 0;font-size:11px;color:#7F1D1D;">Throttled to max 1 alert per 30 minutes per event type.</p>
+        ${isLockout ? `<p style="margin:6px 0;font-size:13px;color:#1E2420;"><strong>Username:</strong> ${escapeHtml(safeUser)}</p>` : ''}
+        <p style="margin:6px 0;font-size:13px;color:#1E2420;"><strong>IP Address:</strong> ${escapeHtml(safeIp)}</p>
+        <p style="margin:6px 0;font-size:13px;color:#1E2420;"><strong>Geo Location:</strong> ${escapeHtml(safeGeo)}</p>
+        <p style="margin:6px 0;font-size:13px;color:#1E2420;"><strong>Details:</strong> ${escapeHtml(safeDetails)}</p>
+        <p style="margin:12px 0 0;font-size:11px;color:#A63A3A;">Throttled to max 1 alert per 30 minutes per event type.</p>
       </div>
     </div>
   `;
@@ -1910,16 +1910,16 @@ export function formatWatchdogEmailReport(
 
   const bannerBg =
     verdict.level === 'action_needed'
-      ? '#DC2626'
+      ? '#A63A3A'
       : verdict.level === 'warning'
-      ? '#D97706'
-      : '#1B7F4B';
+      ? '#1E2420'
+      : '#2E7D32';
   const bannerPillBg =
     verdict.level === 'action_needed'
-      ? '#991B1B'
+      ? '#8B2F2F'
       : verdict.level === 'warning'
-      ? '#92400E'
-      : '#14532D';
+      ? '#343D37'
+      : '#256628';
 
   const loadStr =
     perf.avgPageLoadSec !== null
@@ -2031,33 +2031,33 @@ export function formatWatchdogEmailReport(
 
   // ---- Modern, Crisp, Mobile-Friendly HTML Email ----
   const h2Style =
-    'margin:24px 0 10px;padding-bottom:6px;border-bottom:1px solid #E5E7EB;font-size:13px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#374151;';
+    'margin:24px 0 10px;padding-bottom:6px;border-bottom:1px solid #E4DFD3;font-size:13px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#1E2420;';
   const thStyle =
-    'padding:7px 8px;text-align:left;font-size:11px;font-weight:700;color:#6B7280;text-transform:uppercase;border-bottom:1px solid #E5E7EB;';
-  const tdStyle = 'padding:8px;font-size:12px;color:#1F2937;border-bottom:1px solid #F3F4F6;vertical-align:top;';
+    'padding:7px 8px;text-align:left;font-size:11px;font-weight:700;color:#5B635D;text-transform:uppercase;border-bottom:1px solid #E4DFD3;';
+  const tdStyle = 'padding:8px;font-size:12px;color:#1E2420;border-bottom:1px solid #E4DFD3;vertical-align:top;';
   const tdRightStyle = `${tdStyle}text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;`;
 
   const monitorBadge = (label: UptimeRobotMonitorSummary['statusLabel']) => {
     const style =
       label === 'UP'
-        ? 'background:#ECFDF5;color:#047857;'
+        ? 'background:#EBF2EC;color:#2E7D32;'
         : label === 'DOWN'
-        ? 'background:#FEF2F2;color:#B91C1C;'
-        : 'background:#FEF3C7;color:#92400E;';
+        ? 'background:#F9EFEF;color:#A63A3A;'
+        : 'background:#F1EDE4;color:#1E2420;';
     return `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:0.04em;${style}">${escapeHtml(
       label
     )}</span>`;
   };
 
   const htmlContent = `
-  <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:640px;margin:0 auto;background:#FFFFFF;color:#111827;padding:16px;">
+  <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:640px;margin:0 auto;background:#F8F6F0;color:#1E2420;padding:18px;border:1px solid #E4DFD3;">
     <!-- Official Tokra Brand Header -->
-    <div style="text-align:center;padding:4px 0 14px;">
+    <div style="text-align:center;padding:4px 0 14px;border-bottom:1px solid #E4DFD3;margin-bottom:14px;">
       <img src="https://tokra.arifwala.workers.dev/tokra-icon.png" alt="Tokra" width="44" height="44" style="display:block;margin:0 auto;width:44px;height:44px;object-fit:contain;" />
-      <div style="margin-top:4px;font-size:15px;font-weight:800;color:#0D6E3E;">Tokra &middot; FRESH &amp; CLEAN</div>
+      <div style="margin-top:6px;font-size:15px;font-weight:800;color:#1E2420;">Tokra &middot; <span style="color:#2E7D32;">FRESH &amp; CLEAN</span></div>
     </div>
     <!-- Overall Status Header -->
-    <div style="background:${bannerBg};color:#FFFFFF;padding:20px 22px;border-radius:12px;">
+    <div style="background:${bannerBg};color:#F8F6F0;padding:20px 22px;border-radius:12px;">
       <div style="display:inline-block;background:${bannerPillBg};padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">
         Tokra Site Health &amp; Security
       </div>
@@ -2065,7 +2065,7 @@ export function formatWatchdogEmailReport(
       <div style="font-size:12px;opacity:0.92;">${escapeHtml(report.generatedAtPkt)} · Read-Only Automated Watchdog</div>
       ${
         verdict.level !== 'operational' && verdict.reasons.length > 0
-          ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.25);font-size:12px;line-height:1.45;">
+          ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(248,246,240,0.25);font-size:12px;line-height:1.45;">
                ${verdict.reasons.map((r) => `• ${escapeHtml(r)}`).join('<br />')}
              </div>`
           : ''
@@ -2073,27 +2073,27 @@ export function formatWatchdogEmailReport(
     </div>
 
     <!-- Compact Top KPI Strip -->
-    <table style="width:100%;border-collapse:collapse;margin-top:14px;border-top:1px solid #E5E7EB;border-bottom:1px solid #E5E7EB;">
+    <table style="width:100%;border-collapse:collapse;margin-top:14px;border-top:1px solid #E4DFD3;border-bottom:1px solid #E4DFD3;">
       <tr>
         <td style="padding:10px 6px;text-align:center;width:20%;">
-          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Uptime</div>
-          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${ur.monitorsDown > 0 ? '#DC2626' : '#111827'};">${escapeHtml(summary.uptimeLabel)}</div>
+          <div style="font-size:10px;font-weight:700;color:#5B635D;text-transform:uppercase;">Uptime</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${ur.monitorsDown > 0 ? '#A63A3A' : '#1E2420'};">${escapeHtml(summary.uptimeLabel)}</div>
         </td>
-        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
-          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Avg Load</div>
-          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#111827;">${escapeHtml(summary.avgLoadLabel)}</div>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #E4DFD3;">
+          <div style="font-size:10px;font-weight:700;color:#5B635D;text-transform:uppercase;">Avg Load</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#1E2420;">${escapeHtml(summary.avgLoadLabel)}</div>
         </td>
-        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
-          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Storefront API</div>
-          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#111827;">${escapeHtml(summary.storefrontApiLabel)}</div>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #E4DFD3;">
+          <div style="font-size:10px;font-weight:700;color:#5B635D;text-transform:uppercase;">Storefront API</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:#1E2420;">${escapeHtml(summary.storefrontApiLabel)}</div>
         </td>
-        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
-          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">500 Errors</div>
-          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.server500Count > 0 ? '#DC2626' : '#1B7F4B'};">${summary.server500Count}</div>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #E4DFD3;">
+          <div style="font-size:10px;font-weight:700;color:#5B635D;text-transform:uppercase;">500 Errors</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.server500Count > 0 ? '#A63A3A' : '#2E7D32'};">${summary.server500Count}</div>
         </td>
-        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #F3F4F6;">
-          <div style="font-size:10px;font-weight:700;color:#6B7280;text-transform:uppercase;">Failed Logins</div>
-          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.failedAdminLoginsCount > 0 ? '#D97706' : '#1B7F4B'};">${summary.failedAdminLoginsCount}</div>
+        <td style="padding:10px 6px;text-align:center;width:20%;border-left:1px solid #E4DFD3;">
+          <div style="font-size:10px;font-weight:700;color:#5B635D;text-transform:uppercase;">Failed Logins</div>
+          <div style="margin-top:3px;font-size:13px;font-weight:800;color:${summary.failedAdminLoginsCount > 0 ? '#A63A3A' : '#2E7D32'};">${summary.failedAdminLoginsCount}</div>
         </td>
       </tr>
     </table>
@@ -2102,14 +2102,14 @@ export function formatWatchdogEmailReport(
     <h2 style="${h2Style}">UptimeRobot Monitors &amp; Incidents</h2>
     ${
       !ur.configured
-        ? `<p style="margin:0;font-size:12px;color:#6B7280;">UptimeRobot monitoring is not configured (optional <code>UPTIMEROBOT_API_KEY</code>).</p>`
+        ? `<p style="margin:0;font-size:12px;color:#5B635D;">UptimeRobot monitoring is not configured (optional <code>UPTIMEROBOT_API_KEY</code>).</p>`
         : !ur.available
-        ? `<p style="margin:0;font-size:12px;color:#B45309;">UptimeRobot feed temporarily unavailable (${escapeHtml(
+        ? `<p style="margin:0;font-size:12px;color:#1E2420;">UptimeRobot feed temporarily unavailable (${escapeHtml(
             ur.error || 'request timed out'
           )}).</p>`
         : `
           <div style="margin-bottom:8px;font-size:13px;font-weight:800;color:${
-            ur.monitorsDown > 0 ? '#DC2626' : ur.monitorsPaused > 0 ? '#B45309' : '#1B7F4B'
+            ur.monitorsDown > 0 ? '#A63A3A' : ur.monitorsPaused > 0 ? '#5B635D' : '#2E7D32'
           };">${escapeHtml(ur.statusHeadline)}</div>
           <table style="width:100%;border-collapse:collapse;">
             <thead>
@@ -2126,8 +2126,8 @@ export function formatWatchdogEmailReport(
                   (m) => `
                   <tr>
                     <td style="${tdStyle}">
-                      <div style="font-weight:700;color:#111827;">${escapeHtml(m.friendlyName)}</div>
-                      <div style="font-size:11px;color:#6B7280;">${escapeHtml(m.displayUrl || m.url)}</div>
+                      <div style="font-weight:700;color:#1E2420;">${escapeHtml(m.friendlyName)}</div>
+                      <div style="font-size:11px;color:#5B635D;">${escapeHtml(m.displayUrl || m.url)}</div>
                     </td>
                     <td style="${tdStyle}">${monitorBadge(m.statusLabel)}</td>
                     <td style="${tdRightStyle}">${m.uptime24hPercent ?? '—'}% / ${m.uptime7dPercent ?? '—'}%</td>

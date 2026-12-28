@@ -428,14 +428,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
     : 0;
 
   return (
-    <div className="bg-white pb-12">
+    <div className="bg-[#F8F6F0] pb-12">
       {/* Flat Header + Add New Rider CTA */}
-      <div className="flex items-end justify-between gap-2 pt-3 pb-3 border-b border-[#E5E7EB]">
+      <div className="flex items-end justify-between gap-2 pt-3 pb-3 border-b border-[#E4DFD3]">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D6E3E]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#2E7D32]">
             Tokra Admin
           </p>
-          <h2 className="text-[20px] sm:text-2xl font-extrabold text-gray-900 mt-0.5 truncate">
+          <h2 className="text-[20px] sm:text-2xl font-extrabold text-[#1E2420] mt-0.5 truncate">
             Riders &amp; Deliveries
           </h2>
         </div>
@@ -446,7 +446,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             setErrorMsg(null);
             setShowAddSheet(true);
           }}
-          className="min-h-[36px] px-3.5 sm:px-4 rounded-full bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+          className="min-h-[36px] px-3.5 sm:px-4 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>Add Rider</span>
@@ -454,25 +454,25 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       </div>
 
       {/* 3-Column Flat Hairline KPI Strip (Page 24) */}
-      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E5E7EB] border-b border-[#E5E7EB]">
+      <div className="tokra-kpi-in grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <div className="pr-2 sm:pr-5 py-3.5 min-w-0">
           <p className="kpi-label">Active Riders</p>
-          <p className="mt-1 kpi-value text-gray-900">{activeRidersCount} Online</p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#1E2420]">{activeRidersCount} Online</p>
+          <p className="mt-0.5 text-[10px] text-[#5B635D] tabular-nums truncate">
             {riders.length} registered
           </p>
         </div>
         <div className="px-2.5 sm:px-5 py-3.5 min-w-0">
           <p className="kpi-label">In Transit</p>
-          <p className="mt-1 kpi-value text-gray-900">{totalOrdersInTransit} Orders</p>
-          <p className="mt-0.5 text-[10px] text-gray-400 tabular-nums truncate">
+          <p className="mt-1 kpi-value text-[#1E2420]">{totalOrdersInTransit} Orders</p>
+          <p className="mt-0.5 text-[10px] text-[#5B635D] tabular-nums truncate">
             {deliveredTodayTotal} delivered today
           </p>
         </div>
         <div className="pl-2.5 sm:pl-5 py-3.5 min-w-0">
           <p className="kpi-label">COD w/ Riders</p>
-          <p className="mt-1 kpi-value text-[#0D6E3E]">{formatRs(totalCodWithRiders)}</p>
-          <p className="mt-0.5 text-[10px] text-[#0D6E3E] font-medium truncate">
+          <p className="mt-1 kpi-value text-[#2E7D32]">{formatRs(totalCodWithRiders)}</p>
+          <p className="mt-0.5 text-[10px] text-[#2E7D32] font-medium truncate">
             {totalCodWithRiders > 0 ? 'Pending handover' : 'All settled'}
           </p>
         </div>
@@ -482,7 +482,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="tokra-toast-in mt-3 border-l-2 border-[#C62828] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#C62828]"
+          className="tokra-toast-in mt-3 border-l-2 border-[#A63A3A] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#A63A3A]"
         >
           <span>{errorMsg}</span>
           <button type="button" onClick={() => setErrorMsg(null)} aria-label="Dismiss error">
@@ -493,7 +493,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       {successMsg && (
         <div
           role="status"
-          className="tokra-toast-in mt-3 border-l-2 border-[#0D6E3E] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0D6E3E]"
+          className="tokra-toast-in mt-3 border-l-2 border-[#2E7D32] pl-3 py-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#2E7D32]"
         >
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -506,15 +506,15 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       )}
 
       {/* Search & Underline Filter Tabs */}
-      <div className="pt-3 space-y-3 border-b border-[#E5E7EB]">
-        <div className="flex items-center border-b border-[#E5E7EB] pb-1">
-          <Search className="w-4 h-4 text-gray-400 shrink-0 me-2" />
+      <div className="pt-3 space-y-3 border-b border-[#E4DFD3]">
+        <div className="flex items-center border-b border-[#E4DFD3] pb-1">
+          <Search className="w-4 h-4 text-[#5B635D] shrink-0 me-2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search rider name, phone, username, or zone..."
-            className="w-full py-1.5 bg-transparent text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+            className="w-full py-1.5 bg-transparent text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
           />
         </div>
 
@@ -532,8 +532,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               onClick={() => setFilterTab(t.id)}
               className={`shrink-0 pb-2.5 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 transition ${
                 filterTab === t.id
-                  ? 'border-[#0D6E3E] text-[#0D6E3E]'
-                  : 'border-transparent text-gray-500 hover:text-gray-900'
+                  ? 'border-[#2E7D32] text-[#2E7D32]'
+                  : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
               }`}
             >
               {t.label}
@@ -544,13 +544,13 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
 
       {/* Borderless Hairline Rider Fleet Rows */}
       {filteredRiders.length === 0 ? (
-        <div className="py-10 text-center text-sm text-gray-400">
+        <div className="py-10 text-center text-sm text-[#5B635D]">
           No riders match this filter.
         </div>
       ) : (
         <div
           key={filterTab}
-          className="tokra-tab-panel divide-y divide-[#E5E7EB] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
+          className="tokra-tab-panel divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0"
         >
           {filteredRiders.map((r) => {
             const isBusy = busyUid === r.uid;
@@ -558,35 +558,35 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             const codBal = unsettled?.unsettledCashTotal || 0;
             const transit = transitCountByRider[r.uid] || 0;
             return (
-              <article key={r.uid} className="py-4 space-y-3 bg-white lg:border-b lg:border-[#E5E7EB]">
+              <article key={r.uid} className="py-4 space-y-3 bg-[#F8F6F0] lg:border-b lg:border-[#E4DFD3]">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-sm sm:text-base font-bold text-gray-900 truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#1E2420] truncate">
                         {r.name}
                       </h3>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           r.active
-                            ? 'bg-[#E8F5EE] text-[#0D6E3E]'
-                            : 'bg-gray-100 text-gray-500'
+                            ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                            : 'bg-[#F1EDE4] text-[#5B635D]'
                         }`}
                       >
                         {r.active ? 'Active' : 'Disabled'}
                       </span>
                       {transit > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[10px] font-bold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F1EDE4] text-[#1E2420] text-[10px] font-bold">
                           <Truck className="w-3 h-3" />
                           {transit} in transit
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5 tabular-nums truncate">
+                    <p className="text-xs text-[#5B635D] mt-0.5 tabular-nums truncate">
                       @{r.username} · {r.phone}
                       {r.zone ? ` · ${r.zone}` : ''}
                     </p>
                     {(r.vehicleType || r.vehiclePlate) && (
-                      <p className="text-[11px] text-gray-400 mt-0.5 truncate">
+                      <p className="text-[11px] text-[#5B635D] mt-0.5 truncate">
                         {[r.vehicleType, r.vehiclePlate].filter(Boolean).join(' · ')}
                       </p>
                     )}
@@ -595,12 +595,12 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   <div className="text-right shrink-0">
                     <p
                       className={`text-sm sm:text-base font-extrabold tabular-nums whitespace-nowrap ${
-                        codBal > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                        codBal > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                       }`}
                     >
                       {formatRs(codBal)}
                     </p>
-                    <p className="text-[10px] font-semibold text-gray-400 whitespace-nowrap">
+                    <p className="text-[10px] font-semibold text-[#5B635D] whitespace-nowrap">
                       {codBal > 0
                         ? `COD (${unsettled?.orderCount || 0})`
                         : 'Settled'}
@@ -616,8 +616,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => openCollectSheet(r)}
                     className={`min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 transition ${
                       codBal > 0
-                        ? 'bg-[#0D6E3E] hover:bg-[#0A5A32] text-white'
-                        : 'border border-[#E5E7EB] text-gray-400 cursor-not-allowed'
+                        ? 'bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0]'
+                        : 'border border-[#E4DFD3] text-[#5B635D] cursor-not-allowed'
                     }`}
                   >
                     <Wallet className="w-3 h-3 shrink-0" />
@@ -628,9 +628,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     <button
                       type="button"
                       onClick={onOpenOrders}
-                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-[#0D6E3E] text-gray-700 hover:text-[#0D6E3E] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
+                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#2E7D32] text-[#5B635D] hover:text-[#2E7D32] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
                     >
-                      <Package className="w-3 h-3 text-[#0D6E3E] shrink-0" />
+                      <Package className="w-3 h-3 text-[#2E7D32] shrink-0" />
                       <span>{transit > 0 ? `Assign (${transit})` : 'Assign Orders'}</span>
                     </button>
                   )}
@@ -640,8 +640,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setTrackRider(r)}
                     className={`min-h-[30px] px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 transition ${
                       r.active
-                        ? 'border-[#E5E7EB] hover:border-blue-500 text-blue-700'
-                        : 'border-[#E5E7EB] text-gray-400'
+                        ? 'border-[#E4DFD3] hover:border-[#1E2420] text-[#1E2420]'
+                        : 'border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     <Navigation className="w-3 h-3 shrink-0" />
@@ -651,9 +651,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   {r.phone && (
                     <a
                       href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}
-                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
+                      className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-[#5B635D] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
                     >
-                      <Phone className="w-3 h-3 text-[#0D6E3E] shrink-0" />
+                      <Phone className="w-3 h-3 text-[#2E7D32] shrink-0" />
                       <span>Call</span>
                     </a>
                   )}
@@ -662,9 +662,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => startEdit(r)}
-                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
+                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-[#5B635D] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
                   >
-                    <Pencil className="w-3 h-3 text-gray-500 shrink-0" />
+                    <Pencil className="w-3 h-3 text-[#5B635D] shrink-0" />
                     <span>Edit</span>
                   </button>
 
@@ -672,16 +672,16 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleToggleActive(r)}
-                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] hover:border-gray-400 text-gray-700 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
+                    className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] hover:border-[#CFC8B8] text-[#5B635D] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1"
                   >
                     {r.active ? (
                       <>
-                        <UserX className="w-3 h-3 text-amber-600 shrink-0" />
+                        <UserX className="w-3 h-3 text-[#1E2420] shrink-0" />
                         <span>Disable</span>
                       </>
                     ) : (
                       <>
-                        <UserCheck className="w-3 h-3 text-[#0D6E3E] shrink-0" />
+                        <UserCheck className="w-3 h-3 text-[#2E7D32] shrink-0" />
                         <span>Enable</span>
                       </>
                     )}
@@ -693,14 +693,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleConfirmDelete(r)}
-                        className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#C62828] text-white text-xs font-bold whitespace-nowrap"
+                        className="min-h-[30px] px-2.5 py-1 rounded-full bg-[#A63A3A] text-[#F8F6F0] text-xs font-bold whitespace-nowrap"
                       >
                         Confirm
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteUid(null)}
-                        className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E5E7EB] text-xs font-semibold text-gray-600"
+                        className="min-h-[30px] px-2.5 py-1 rounded-full border border-[#E4DFD3] text-xs font-semibold text-[#5B635D]"
                       >
                         No
                       </button>
@@ -711,7 +711,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                       disabled={isBusy}
                       onClick={() => setConfirmDeleteUid(r.uid)}
                       aria-label={`Delete rider ${r.name}`}
-                      className="min-h-[30px] px-2 py-1 rounded-full text-[#C62828] hover:bg-red-50 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 ms-auto"
+                      className="min-h-[30px] px-2 py-1 rounded-full text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 ms-auto"
                     >
                       <Trash2 className="w-3 h-3 shrink-0" />
                       <span>Delete</span>
@@ -726,31 +726,31 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
 
       {/* Recent Cash Settlements History */}
       {settlementHistory.length > 0 && (
-        <section className="mt-4 border-t border-[#E5E7EB] pt-5 space-y-2">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+        <section className="mt-4 border-t border-[#E4DFD3] pt-5 space-y-2">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#5B635D]">
               Recent Cash Settlements
             </h3>
-            <span className="text-xs font-semibold text-gray-400 tabular-nums">
+            <span className="text-xs font-semibold text-[#5B635D] tabular-nums">
               {settlementHistory.length} recorded
             </span>
           </div>
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E4DFD3]">
             {settlementHistory.slice(0, 15).map((s) => (
               <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
-                  <p className="font-bold text-gray-900 truncate">
+                  <p className="font-bold text-[#1E2420] truncate">
                     {s.riderName || 'Rider'}
-                    <span className="font-normal text-gray-500 ms-1.5">
+                    <span className="font-normal text-[#5B635D] ms-1.5">
                       · {s.orderIds.length} {s.orderIds.length === 1 ? 'order' : 'orders'}
                     </span>
                   </p>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-[#5B635D]">
                     {formatShortDate(s.dateKey)}
                     {s.note ? ` · ${s.note}` : ''}
                   </p>
                 </div>
-                <span className="font-extrabold text-[#0D6E3E] tabular-nums shrink-0">
+                <span className="font-extrabold text-[#2E7D32] tabular-nums shrink-0">
                   {formatRs(s.amount)}
                 </span>
               </div>
@@ -774,7 +774,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             <div>
               <label
                 htmlFor="rider-name"
-                className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
               >
                 Full Name *
               </label>
@@ -793,7 +793,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               <div>
                 <label
                   htmlFor="rider-phone"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   Mobile Phone *
                 </label>
@@ -810,7 +810,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               <div>
                 <label
                   htmlFor="rider-cnic"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   CNIC Number
                 </label>
@@ -827,9 +827,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
           </div>
 
           {/* RIDER APP LOGIN CREDENTIALS (Page 25) */}
-          <div className="border-t border-b border-[#E5E7EB] py-4 space-y-4">
+          <div className="border-t border-b border-[#E4DFD3] py-4 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0D6E3E]">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2E7D32]">
                 Rider App Login Credentials
               </p>
               <button
@@ -840,7 +840,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   setPassword(gen.password);
                   setShowCreatePwd(true);
                 }}
-                className="inline-flex items-center gap-1 rounded-full bg-[#E8F5EE] hover:bg-[#d6ede0] px-3 py-1 text-[11px] font-bold text-[#0D6E3E]"
+                className="inline-flex items-center gap-1 rounded-full bg-[#EBF2EC] hover:bg-[#EBF2EC] px-3 py-1 text-[11px] font-bold text-[#2E7D32]"
               >
                 <Sparkles className="w-3 h-3" />
                 <span>Auto-generate</span>
@@ -851,7 +851,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               <div>
                 <label
                   htmlFor="rider-username"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   Login Username *
                 </label>
@@ -869,7 +869,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               <div>
                 <label
                   htmlFor="rider-password"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
                 >
                   Login Password *
                 </label>
@@ -889,7 +889,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     type="button"
                     aria-label={showCreatePwd ? 'Hide rider password' : 'Show rider password'}
                     onClick={() => setShowCreatePwd((v) => !v)}
-                    className="absolute inset-y-0 end-0 px-2 flex items-center text-gray-500 hover:text-gray-900"
+                    className="absolute inset-y-0 end-0 px-2 flex items-center text-[#5B635D] hover:text-[#1E2420]"
                   >
                     {showCreatePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -901,7 +901,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
           {/* Vehicle & Zone */}
           <div className="space-y-4">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
                 Vehicle Type
               </label>
               <div className="flex flex-wrap gap-2">
@@ -912,8 +912,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setVehicleType(vt)}
                     className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                       vehicleType === vt
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {vt}
@@ -924,7 +924,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Vehicle Registration / Plate No
                 </label>
                 <input
@@ -936,7 +936,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Emergency Contact
                 </label>
                 <input
@@ -950,7 +950,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
                 Assigned Delivery Area / Zone
               </label>
               <div className="flex flex-wrap gap-2">
@@ -961,8 +961,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setZone(z)}
                     className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition ${
                       zone === z
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {z}
@@ -972,7 +972,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-2 pt-1">
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40">
                 <Camera className="w-3.5 h-3.5" />
                 <span>{cnicPhoto ? 'CNIC Photo Added ✓' : 'CNIC Photo (Optional)'}</span>
                 <input
@@ -982,7 +982,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   className="hidden"
                 />
               </label>
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#0D6E3E] cursor-pointer hover:bg-[#E8F5EE]/40">
+              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40">
                 <Camera className="w-3.5 h-3.5" />
                 <span>{licensePhoto ? 'License Photo Added ✓' : 'License Photo (Optional)'}</span>
                 <input
@@ -1009,7 +1009,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Full Name *
               </label>
               <input
@@ -1021,7 +1021,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Mobile Phone *
               </label>
               <input
@@ -1033,7 +1033,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Login Username *
               </label>
               <input
@@ -1045,7 +1045,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 New Password (Optional)
               </label>
               <div className="relative">
@@ -1061,14 +1061,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   type="button"
                   aria-label={showEditPwd ? 'Hide new password' : 'Show new password'}
                   onClick={() => setShowEditPwd((v) => !v)}
-                  className="absolute inset-y-0 end-0 px-2 flex items-center text-gray-500"
+                  className="absolute inset-y-0 end-0 px-2 flex items-center text-[#5B635D]"
                 >
                   {showEditPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 CNIC Number
               </label>
               <input
@@ -1079,7 +1079,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Vehicle Plate No
               </label>
               <input
@@ -1090,7 +1090,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Assigned Zone
               </label>
               <select
@@ -1106,7 +1106,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                 Emergency Contact
               </label>
               <input
@@ -1136,17 +1136,17 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       >
         {trackRider && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB] text-xs">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E4DFD3] text-xs">
               <div>
-                <p className="font-bold text-gray-900">
+                <p className="font-bold text-[#1E2420]">
                   {trackRider.vehicleType || 'Delivery Rider'}
                 </p>
-                <p className="text-gray-500 tabular-nums">{trackRider.phone}</p>
+                <p className="text-[#5B635D] tabular-nums">{trackRider.phone}</p>
               </div>
               {trackRider.phone && (
                 <a
                   href={`tel:${trackRider.phone.replace(/[^\d+]/g, '')}`}
-                  className="min-h-[34px] px-3.5 rounded-full bg-[#E8F5EE] text-[#0D6E3E] font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[34px] px-3.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] font-bold inline-flex items-center gap-1.5"
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span>Call Rider</span>
@@ -1156,14 +1156,14 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
 
             {(transitOrdersByRider[trackRider.uid] || []).length === 0 ? (
               <div className="py-8 text-center space-y-1.5">
-                <MapPin className="w-7 h-7 text-gray-300 mx-auto" />
-                <p className="text-sm font-bold text-gray-900">No active deliveries in transit</p>
-                <p className="text-xs text-gray-500">
+                <MapPin className="w-7 h-7 text-[#5B635D] mx-auto" />
+                <p className="text-sm font-bold text-[#1E2420]">No active deliveries in transit</p>
+                <p className="text-xs text-[#5B635D]">
                   GPS drop-off pins appear here when orders are assigned to {trackRider.name}.
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-[#E5E7EB]">
+              <div className="divide-y divide-[#E4DFD3]">
                 {(transitOrdersByRider[trackRider.uid] || []).map((ord) => {
                   const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
                   const mapUrl =
@@ -1175,17 +1175,17 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   return (
                     <div key={ord.id} className="py-3 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-extrabold text-gray-900">
+                        <span className="font-mono font-extrabold text-[#1E2420]">
                           #{ord.orderNumber}
                         </span>
-                        <span className="font-extrabold text-[#0D6E3E] tabular-nums">
+                        <span className="font-extrabold text-[#2E7D32] tabular-nums">
                           {formatRs(ord.total)}
                         </span>
                       </div>
-                      <p className="font-semibold text-gray-800">
+                      <p className="font-semibold text-[#1E2420]">
                         {ord.customerName} · <span className="tabular-nums">{ord.customerPhone}</span>
                       </p>
-                      <p className="text-gray-500">
+                      <p className="text-[#5B635D]">
                         {houseAddress || 'GPS Pin Location'}
                         {landmark ? ` (${landmark})` : ''}
                       </p>
@@ -1194,7 +1194,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                           href={mapUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[32px] px-3 rounded-full bg-[#0D6E3E] text-white font-bold inline-flex items-center gap-1.5"
+                          className="min-h-[32px] px-3 rounded-full bg-[#2E7D32] text-[#F8F6F0] font-bold inline-flex items-center gap-1.5"
                         >
                           <MapPin className="w-3.5 h-3.5" />
                           <span>Open GPS Pin</span>
@@ -1203,9 +1203,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                         {ord.customerPhone && (
                           <a
                             href={`tel:${ord.customerPhone.replace(/[^\d+]/g, '')}`}
-                            className="min-h-[32px] px-3 rounded-full border border-[#E5E7EB] text-gray-700 font-semibold inline-flex items-center gap-1"
+                            className="min-h-[32px] px-3 rounded-full border border-[#E4DFD3] text-[#5B635D] font-semibold inline-flex items-center gap-1"
                           >
-                            <Phone className="w-3 h-3 text-[#0D6E3E]" />
+                            <Phone className="w-3 h-3 text-[#2E7D32]" />
                             <span>Call Buyer</span>
                           </a>
                         )}
@@ -1251,30 +1251,30 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
             <div className="space-y-4">
               {/* Rider Details Hairline Summary (Page 26) */}
               {collectRider && (
-                <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB]">
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E4DFD3]">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5B635D]">
                       Rider Details
                     </p>
-                    <p className="text-sm font-extrabold text-gray-900 mt-0.5 truncate">
+                    <p className="text-sm font-extrabold text-[#1E2420] mt-0.5 truncate">
                       {collectRider.name}
                     </p>
-                    <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-[#5B635D] mt-0.5 tabular-nums">
                       {collectRider.active ? 'Active' : 'Offline'} · {collectRider.phone} ·{' '}
                       {deliveredCountForCollect} Orders Delivered today
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-extrabold text-[#0D6E3E] tabular-nums">
+                    <p className="text-sm font-extrabold text-[#2E7D32] tabular-nums">
                       {formatRs(collectPendingTotal)} Pending COD
                     </p>
-                    <p className="text-[10px] text-gray-400">Total cash with rider</p>
+                    <p className="text-[10px] text-[#5B635D]">Total cash with rider</p>
                   </div>
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
                   Collection Type *
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -1286,8 +1286,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     }}
                     className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
                       collectMode === 'full'
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {collectMode === 'full' ? '✓ ' : ''}Collect Full Amount ({formatRs(collectPendingTotal)})
@@ -1297,8 +1297,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setCollectMode('partial')}
                     className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
                       collectMode === 'partial'
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {collectMode === 'partial' ? '✓ ' : ''}Collect Partial Amount
@@ -1307,7 +1307,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Amount Collected (Rs) *
                 </label>
                 <input
@@ -1318,15 +1318,15 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                   disabled={collectMode === 'full'}
                   value={collectMode === 'full' ? String(collectPendingTotal) : collectAmount}
                   onChange={(e) => setCollectAmount(e.target.value)}
-                  className="flat-input text-2xl font-extrabold tabular-nums disabled:text-[#0D6E3E]"
+                  className="flat-input text-2xl font-extrabold tabular-nums disabled:text-[#2E7D32]"
                 />
-                <p className="text-[11px] font-semibold text-[#0D6E3E] mt-1 tabular-nums">
+                <p className="text-[11px] font-semibold text-[#2E7D32] mt-1 tabular-nums">
                   Rider pending COD balance will reset to {formatRs(remainingAfterCollect)}
                 </p>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
                   Received In *
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -1335,8 +1335,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setCollectReceivedIn('cash')}
                     className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
                       collectReceivedIn === 'cash'
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {collectReceivedIn === 'cash' ? '✓ ' : ''}Cash Galla (Physical Cash)
@@ -1346,8 +1346,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     onClick={() => setCollectReceivedIn('bank')}
                     className={`min-h-[38px] px-2 rounded-full text-xs font-bold transition ${
                       collectReceivedIn === 'bank'
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                        : 'border border-[#E5E7EB] text-gray-600'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {collectReceivedIn === 'bank' ? '✓ ' : ''}Business Bank Account
@@ -1356,7 +1356,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-2">
                   Received By *
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -1367,8 +1367,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                       onClick={() => setCollectReceivedBy(opt)}
                       className={`min-h-[36px] px-3.5 rounded-full text-xs font-bold transition ${
                         collectReceivedBy === opt
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]'
-                          : 'border border-[#E5E7EB] text-gray-600'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {collectReceivedBy === opt ? '✓ ' : ''}
@@ -1379,17 +1379,17 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Collection Date &amp; Time *
                 </label>
-                <div className="flat-input flex items-center gap-2 text-xs font-semibold text-gray-800 tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                <div className="flat-input flex items-center gap-2 text-xs font-semibold text-[#1E2420] tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-[#5B635D] shrink-0" />
                   <span>Today · {nowLabel}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
                   Remarks / Notes (Optional)
                 </label>
                 <input
@@ -1401,7 +1401,7 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                 />
               </div>
 
-              <p className="text-[11px] text-gray-500 pt-1">
+              <p className="text-[11px] text-[#5B635D] pt-1">
                 Collected cash will be added directly to Daily{' '}
                 {collectReceivedIn === 'bank' ? 'Business Bank Account' : 'Cash In Hand (Galla)'}{' '}
                 and reflected in Khata Book.

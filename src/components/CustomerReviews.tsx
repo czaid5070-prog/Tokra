@@ -1,4 +1,4 @@
-// v1 - Tokra Flat, Borderless Public Customer Reviews Page
+// v2 - Tokra Silent Luxury Flat Customer Reviews (#E4DFD3 hairlines, #1E2420 rating stars, #EBF2EC verified pill, 2px #2E7D32 reply bar)
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -54,8 +54,8 @@ const StarRow: React.FC<{ rating: number; size?: 'sm' | 'md' }> = ({ rating, siz
           key={star}
           className={`${iconCls} ${
             star <= filledCount
-              ? 'fill-amber-400 text-amber-400'
-              : 'fill-gray-200 text-gray-200'
+              ? 'fill-[#1E2420] text-[#1E2420]'
+              : 'fill-[#E4DFD3] text-[#E4DFD3]'
           }`}
           aria-hidden="true"
         />
@@ -81,7 +81,6 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string>('');
 
-  // Write a Review form state
   const [selectedRating, setSelectedRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [comment, setComment] = useState<string>('');
@@ -161,46 +160,46 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
   return (
     <div
       data-testid="customer-reviews-page"
-      className={`max-w-2xl mx-auto space-y-6 ${hasFloatingCart ? 'pb-[92px]' : 'pb-10'}`}
+      className={`max-w-2xl mx-auto space-y-6 ${hasFloatingCart ? 'pb-[92px]' : 'pb-8'}`}
     >
       {/* Header & Back link */}
-      <div className="border-b border-gray-100 pb-4 space-y-1.5">
+      <div className="border-b border-[#E4DFD3] pb-4 space-y-1.5">
         <button
           type="button"
           onClick={onBackToShop}
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#1B7F4B] hover:text-[#15663C] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#2E7D32] hover:text-[#256628] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>Back to Shop</span>
         </button>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#111827] tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#1E2420] tracking-tight">
           Customer Reviews
         </h1>
-        <p className="text-xs sm:text-sm text-gray-500">
+        <p className="text-xs sm:text-sm text-[#5B635D]">
           Honest feedback from verified Tokra customers in Arifwala.
         </p>
       </div>
 
-      {/* Top Rating Summary Strip (Visible to all visitors) */}
+      {/* Top Rating Summary Strip (Flat hairline separated) */}
       <section
         data-testid="reviews-summary-strip"
-        className="rounded-2xl bg-gray-50/70 px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+        className="border-b border-[#E4DFD3] pb-5 flex flex-wrap items-center justify-between gap-4"
       >
         <div className="flex items-center gap-4">
-          <div className="flex items-baseline gap-1">
-            <span className="text-3xl sm:text-4xl font-extrabold text-[#111827] tabular-nums leading-none">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-3xl sm:text-4xl font-extrabold text-[#1E2420] tabular-nums leading-none">
               {totalReviews > 0 ? averageRating.toFixed(1) : '—'}
             </span>
             <Star
-              className="w-6 h-6 fill-amber-400 text-amber-400 shrink-0 translate-y-[-2px]"
+              className="w-6 h-6 fill-[#1E2420] text-[#1E2420] shrink-0 translate-y-[-2px]"
               aria-hidden="true"
             />
           </div>
 
           <div className="space-y-0.5">
             <StarRow rating={totalReviews > 0 ? averageRating : 0} size="md" />
-            <p className="text-xs sm:text-sm font-medium text-gray-600 tabular-nums">
+            <p className="text-xs sm:text-sm font-medium text-[#5B635D] tabular-nums">
               {totalReviews === 0
                 ? 'No reviews yet'
                 : `Based on ${totalReviews} verified ${totalReviews === 1 ? 'review' : 'reviews'}`}
@@ -208,32 +207,32 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-[#1B7F4B] text-xs font-semibold">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-xs font-semibold">
           <BadgeCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>100% Verified Orders</span>
         </div>
       </section>
 
       {/* Write a Review Section */}
-      <section className="border-b border-gray-100 pb-6 space-y-3">
+      <section className="border-b border-[#E4DFD3] pb-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base sm:text-lg font-bold text-[#111827]">
+          <h2 className="text-base sm:text-lg font-bold text-[#1E2420]">
             Write a Review
           </h2>
           {isCustomer && (
-            <span className="text-xs font-medium text-gray-500">
-              Posting as <strong className="text-[#111827]">{customerDisplayName}</strong>
+            <span className="text-xs font-medium text-[#5B635D]">
+              Posting as <strong className="text-[#1E2420]">{customerDisplayName}</strong>
             </span>
           )}
         </div>
 
         {!user ? (
-          <div className="rounded-2xl bg-gray-50/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 py-1">
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#111827]">
+              <p className="text-sm font-semibold text-[#1E2420]">
                 Ordered from Tokra recently?
               </p>
-              <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#5B635D] leading-relaxed">
                 Customers who have placed at least one order can sign in to share their review.
               </p>
             </div>
@@ -241,40 +240,40 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
               type="button"
               data-testid="reviews-login-cta"
               onClick={onGoToLogin}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-sm font-semibold transition-colors active:scale-[0.98] shrink-0"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-sm font-semibold transition-colors shrink-0"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
               <span>Login to Write a Review</span>
             </button>
           </div>
         ) : isAdmin ? (
-          <div className="rounded-2xl bg-emerald-50/60 p-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-gray-700">
-              You are signed in as <strong className="text-[#111827]">Admin</strong>. Reply to or moderate customer reviews from the Admin panel.
+          <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+            <p className="text-xs sm:text-sm text-[#5B635D]">
+              You are signed in as <strong className="text-[#1E2420]">Admin</strong>. Reply to or moderate customer reviews from the Admin panel.
             </p>
             {onGoToAdminReviews && (
               <button
                 type="button"
                 onClick={onGoToAdminReviews}
-                className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] text-white text-xs sm:text-sm font-semibold transition-colors"
+                className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs sm:text-sm font-semibold transition-colors"
               >
                 Manage Reviews
               </button>
             )}
           </div>
         ) : !isCustomer ? (
-          <div className="rounded-2xl bg-gray-50/70 p-4 text-xs sm:text-sm text-gray-600">
+          <div className="py-1 text-xs sm:text-sm text-[#5B635D]">
             Customer reviews can be submitted using a customer account that has placed an order.
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="rounded-2xl bg-gray-50/70 p-4 sm:p-5 space-y-4">
-            {/* Interactive 1–5 Star Selector */}
+          <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+            {/* Interactive 1–5 Star Selector (#1E2420 filled stars) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#5B635D]">
                   Your Rating
                 </span>
-                <span className="text-xs font-semibold text-[#1B7F4B]">
+                <span className="text-xs font-semibold text-[#2E7D32]">
                   {RATING_LABELS[activeStarPreview] || 'Excellent'} ({activeStarPreview}/5)
                 </span>
               </div>
@@ -293,13 +292,13 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
                       onMouseEnter={() => setHoverRating(star)}
                       onMouseLeave={() => setHoverRating(0)}
                       onClick={() => setSelectedRating(star)}
-                      className="w-10 h-10 rounded-xl bg-white hover:bg-amber-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B7F4B]"
+                      className="w-10 h-10 rounded-lg border border-[#E4DFD3] bg-[#F8F6F0] hover:bg-[#F1EDE4] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
                     >
                       <Star
-                        className={`w-6 h-6 transition-colors ${
+                        className={`w-5 h-5 transition-colors ${
                           active
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'fill-gray-200 text-gray-300'
+                            ? 'fill-[#1E2420] text-[#1E2420]'
+                            : 'fill-[#E4DFD3] text-[#CFC8B8]'
                         }`}
                         aria-hidden="true"
                       />
@@ -313,7 +312,7 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="customer-review-comment"
-                className="block text-xs font-semibold uppercase tracking-wide text-gray-500"
+                className="block text-xs font-semibold uppercase tracking-wide text-[#5B635D]"
               >
                 Your Experience
               </label>
@@ -325,7 +324,7 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="Share how fresh the vegetables & fruits were, delivery speed, or packaging..."
-                className="w-full rounded-xl bg-white border border-gray-200 px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B7F4B] focus:border-transparent resize-none"
+                className="w-full bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] py-2 text-sm text-[#1E2420] placeholder:text-[#5B635D]/70 focus:outline-none resize-none"
               />
             </div>
 
@@ -333,7 +332,7 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
               <div
                 role="alert"
                 data-testid="review-submit-error"
-                className="flex items-start gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm text-red-700"
+                className="flex items-start gap-2 rounded-lg bg-[#F9EFEF] px-3.5 py-2.5 text-xs sm:text-sm text-[#A63A3A]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{submitError}</span>
@@ -344,7 +343,7 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
               <div
                 role="status"
                 data-testid="review-submit-success"
-                className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-[#1B7F4B] font-medium"
+                className="flex items-start gap-2 rounded-lg bg-[#EBF2EC] px-3.5 py-2.5 text-xs sm:text-sm text-[#2E7D32] font-medium"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{submitSuccess}</span>
@@ -358,14 +357,14 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
             />
 
             <div className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-gray-400 tabular-nums">
+              <span className="text-[11px] text-[#5B635D] tabular-nums">
                 {comment.trim().length}/1000
               </span>
               <button
                 type="submit"
                 disabled={submitting}
                 data-testid="review-submit-btn"
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B7F4B] hover:bg-[#15663C] disabled:opacity-60 text-white text-sm font-semibold transition-colors active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] disabled:opacity-50 text-[#F8F6F0] text-sm font-semibold transition-colors"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
                 <span>{submitting ? 'Submitting...' : 'Submit Review'}</span>
@@ -378,99 +377,99 @@ export const CustomerReviews: React.FC<CustomerReviewsProps> = ({
       {/* Public Reviews Feed */}
       <section className="space-y-2">
         <div className="flex items-center justify-between pb-1">
-          <h2 className="text-base sm:text-lg font-bold text-[#111827]">
+          <h2 className="text-base sm:text-lg font-bold text-[#1E2420]">
             All Reviews
           </h2>
           {totalReviews > 0 && (
-            <span className="text-xs font-medium text-gray-500 tabular-nums">
+            <span className="text-xs font-medium text-[#5B635D] tabular-nums">
               {totalReviews} {totalReviews === 1 ? 'review' : 'reviews'}
             </span>
           )}
         </div>
 
         {loading ? (
-          <div className="divide-y divide-gray-100 animate-pulse">
+          <div className="divide-y divide-[#E4DFD3]">
             {[1, 2, 3].map((i) => (
               <div key={i} className="py-5 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="h-4 bg-gray-100 rounded w-32" />
-                  <div className="h-3 bg-gray-100 rounded w-20" />
+                  <div className="h-4 tokra-shimmer rounded w-32" />
+                  <div className="h-3 tokra-shimmer rounded w-20" />
                 </div>
-                <div className="h-3 bg-gray-100 rounded w-24" />
-                <div className="h-4 bg-gray-100 rounded w-full" />
+                <div className="h-3 tokra-shimmer rounded w-24" />
+                <div className="h-4 tokra-shimmer rounded w-full" />
               </div>
             ))}
           </div>
         ) : loadError ? (
-          <div className="rounded-2xl bg-gray-50/70 p-6 text-center space-y-2">
-            <p className="text-sm font-semibold text-[#111827]">{loadError}</p>
+          <div className="py-8 text-center space-y-2 border-y border-[#E4DFD3]">
+            <p className="text-sm font-semibold text-[#1E2420]">{loadError}</p>
             <button
               type="button"
               onClick={() => void loadReviews()}
-              className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-xl bg-[#1B7F4B] text-white text-xs font-semibold hover:bg-[#15663C]"
+              className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg bg-[#1E2420] text-[#F8F6F0] text-xs font-semibold hover:bg-[#1E2420]/90"
             >
               Try Again
             </button>
           </div>
         ) : reviews.length === 0 ? (
-          <div className="rounded-2xl bg-gray-50/70 p-8 text-center space-y-2">
-            <MessageSquareHeart className="w-8 h-8 text-gray-400 mx-auto" aria-hidden="true" />
-            <p className="text-sm sm:text-base font-semibold text-[#111827]">
+          <div className="py-10 text-center space-y-2 border-y border-[#E4DFD3]">
+            <MessageSquareHeart className="w-8 h-8 text-[#5B635D] mx-auto" aria-hidden="true" />
+            <p className="text-sm sm:text-base font-semibold text-[#1E2420]">
               No customer reviews yet
             </p>
-            <p className="text-xs sm:text-sm text-gray-500 max-w-sm mx-auto">
+            <p className="text-xs sm:text-sm text-[#5B635D] max-w-sm mx-auto">
               Be the first verified Tokra customer to share your feedback on our fresh vegetables and fruits.
             </p>
           </div>
         ) : (
-          <div data-testid="reviews-feed" className="divide-y divide-gray-100">
+          <div data-testid="reviews-feed" className="divide-y divide-[#E4DFD3]">
             {reviews.map((rev) => (
               <article key={rev.id} className="py-5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="text-sm sm:text-base font-bold text-[#111827] truncate">
+                    <span className="text-sm sm:text-base font-bold text-[#1E2420] truncate">
                       {rev.customerName}
                     </span>
                     {rev.verifiedBuyer && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-[#1B7F4B] text-[11px] font-semibold">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-[11px] font-semibold">
                         <BadgeCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
                         <span>Verified</span>
                       </span>
                     )}
                   </div>
-                  <time className="text-xs text-gray-400 tabular-nums shrink-0">
+                  <time className="text-xs text-[#5B635D] tabular-nums shrink-0">
                     {formatReviewDate(rev.createdAt)}
                   </time>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <StarRow rating={rev.rating} />
-                  <span className="text-xs font-semibold text-gray-600 tabular-nums">
+                  <span className="text-xs font-semibold text-[#5B635D] tabular-nums">
                     {rev.rating}.0
                   </span>
                 </div>
 
-                <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                <p className="text-sm text-[#1E2420] leading-relaxed whitespace-pre-line">
                   {rev.comment}
                 </p>
 
                 {rev.adminReply && (
                   <div
                     data-testid={`tokra-reply-${rev.id}`}
-                    className="ms-3 sm:ms-5 mt-2 rounded-xl bg-emerald-50/60 border-s-2 border-[#1B7F4B] px-3.5 py-3 space-y-1"
+                    className="ms-3 sm:ms-5 mt-2 border-s-2 border-[#2E7D32] ps-3.5 py-1 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1B7F4B]">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E7D32]">
                         <CornerDownRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>Tokra Reply</span>
                       </span>
                       {rev.repliedAt && (
-                        <time className="text-[11px] text-emerald-700/70 tabular-nums">
+                        <time className="text-[11px] text-[#5B635D] tabular-nums">
                           {formatReviewDate(rev.repliedAt)}
                         </time>
                       )}
                     </div>
-                    <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+                    <p className="text-xs sm:text-sm text-[#1E2420] leading-relaxed whitespace-pre-line">
                       {rev.adminReply}
                     </p>
                   </div>

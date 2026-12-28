@@ -166,12 +166,12 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
     <div className={className}>
       <div ref={containerRef} />
       {loadFailed && (
-        <div className="mt-1.5 text-center text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+        <div className="mt-1.5 text-center text-[11px] text-[#1E2420] bg-[#F1EDE4] border border-[#E4DFD3] rounded-lg px-2.5 py-1.5">
           Security check could not load.{' '}
           <button
             type="button"
             onClick={() => setLocalRetry((r) => r + 1)}
-            className="font-bold underline hover:text-amber-900"
+            className="font-bold underline hover:text-[#2E7D32]"
           >
             Retry
           </button>

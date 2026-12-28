@@ -104,7 +104,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
 
   if (!workspace) {
     return (
-      <div className="px-4 py-12 text-center text-sm text-gray-400">
+      <div className="px-4 py-12 text-center text-sm text-[#5B635D]">
         Loading partner accounts &amp; loans...
       </div>
     );
@@ -245,14 +245,14 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
   };
 
   return (
-    <div className="bg-white">
+    <div className="bg-[#F8F6F0]">
       {partnerToastError && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-[#C62828]">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-semibold text-[#A63A3A]">
           <span>{partnerToastError}</span>
           <button
             type="button"
             onClick={() => setPartnerToastError('')}
-            className="text-[#C62828]"
+            className="text-[#A63A3A]"
             aria-label="Dismiss error"
           >
             <X className="h-4 w-4" />
@@ -261,12 +261,12 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       )}
 
       {/* SECTION 1: PARTNERS & MY ACCOUNT */}
-      <div className="py-4 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+      <div className="py-4 border-b border-[#E4DFD3] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm sm:text-base font-extrabold text-[#111827]">
+          <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
             Partners &amp; Carry-Forward Balances
           </h3>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-[#5B635D]">
             80% profit pool (Owner + Partners) · Auto-synced from Friday Settlement
           </p>
         </div>
@@ -277,24 +277,24 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
             setShowAddPartner(true);
             setPartnerErr('');
           }}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white shrink-0 whitespace-nowrap"
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3.5 py-1.5 text-xs font-bold text-[#F8F6F0] shrink-0 whitespace-nowrap"
         >
           <UserPlus className="h-3.5 w-3.5" />
           Add Partner
         </button>
       </div>
 
-      <div className="lg:grid lg:grid-cols-2 lg:gap-x-8 border-b border-[#E5E7EB]">
+      <div className="lg:grid lg:grid-cols-2 lg:gap-x-8 border-b border-[#E4DFD3]">
         {partnerAccounts.map((acc) => {
           const isOwner = acc.role === 'owner';
           return (
-            <div key={acc.personId} className="py-4 space-y-3 border-b border-[#E5E7EB] last:border-b-0">
+            <div key={acc.personId} className="py-4 space-y-3 border-b border-[#E4DFD3] last:border-b-0">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-extrabold text-[#111827] truncate">
+                  <p className="text-sm font-extrabold text-[#1E2420] truncate">
                     {acc.personName}
                   </p>
-                  <p className="text-xs text-gray-500 mt-0.5">
+                  <p className="text-xs text-[#5B635D] mt-0.5">
                     {isOwner ? 'Managing Partner' : 'Partner'} · {acc.sharePercent}% Share
                     {!acc.active ? ' · Inactive' : ''}
                   </p>
@@ -303,46 +303,46 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                   <p
                     className={`text-base font-extrabold tabular-nums ${
                       acc.currentRunningBalance < 0
-                        ? 'text-[#C62828]'
+                        ? 'text-[#A63A3A]'
                         : acc.currentRunningBalance > 0
-                        ? 'text-[#0D6E3E]'
-                        : 'text-[#111827]'
+                        ? 'text-[#2E7D32]'
+                        : 'text-[#1E2420]'
                     }`}
                   >
                     {formatRs(acc.currentRunningBalance)}
                   </p>
-                  <p className="text-[11px] text-gray-400">Running Balance</p>
+                  <p className="text-[11px] text-[#5B635D]">Running Balance</p>
                 </div>
               </div>
 
               {/* Zero-Dabba Hairline 3-Col Metric Strip */}
-              <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-y border-[#E5E7EB] py-2.5 text-center">
+              <div className="grid grid-cols-3 divide-x divide-[#E4DFD3] border-y border-[#E4DFD3] py-2.5 text-center">
                 <div className="px-2 min-w-0">
-                  <p className="text-[11px] text-gray-500 truncate">Prev C/F</p>
+                  <p className="text-[11px] text-[#5B635D] truncate">Prev C/F</p>
                   <p
                     className={`text-xs sm:text-sm font-extrabold tabular-nums mt-0.5 truncate ${
-                      acc.previousCarryForward < 0 ? 'text-[#C62828]' : 'text-[#111827]'
+                      acc.previousCarryForward < 0 ? 'text-[#A63A3A]' : 'text-[#1E2420]'
                     }`}
                   >
                     {formatRs(acc.previousCarryForward)}
                   </p>
                 </div>
                 <div className="px-2 min-w-0">
-                  <p className="text-[11px] text-gray-500 truncate">Week Share</p>
-                  <p className="text-xs sm:text-sm font-extrabold text-[#0D6E3E] tabular-nums mt-0.5 truncate">
+                  <p className="text-[11px] text-[#5B635D] truncate">Week Share</p>
+                  <p className="text-xs sm:text-sm font-extrabold text-[#2E7D32] tabular-nums mt-0.5 truncate">
                     +{formatRs(acc.weeklyProfitShare)}
                   </p>
                 </div>
                 <div className="px-2 min-w-0">
-                  <p className="text-[11px] text-gray-500 truncate">Advance</p>
-                  <p className="text-xs sm:text-sm font-extrabold text-[#C62828] tabular-nums mt-0.5 truncate">
+                  <p className="text-[11px] text-[#5B635D] truncate">Advance</p>
+                  <p className="text-xs sm:text-sm font-extrabold text-[#A63A3A] tabular-nums mt-0.5 truncate">
                     -{formatRs(acc.withdrawalsThisWeek)}
                   </p>
                 </div>
               </div>
 
               {acc.nextCarryForwardIfUnpaid < 0 && (
-                <p className="text-xs font-semibold text-[#C62828] tabular-nums">
+                <p className="text-xs font-semibold text-[#A63A3A] tabular-nums">
                   Overdrawn this week · Net Payable Rs 0 · Carries forward{' '}
                   {formatRs(acc.nextCarryForwardIfUnpaid)}
                 </p>
@@ -359,18 +359,18 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     setWdNote('');
                     setWdErr('');
                   }}
-                  className="inline-flex items-center gap-1.5 text-amber-700 hover:text-amber-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 text-[#1E2420] hover:text-[#1E2420] whitespace-nowrap"
                 >
                   <ArrowDownLeft className="h-3.5 w-3.5" />
                   <span>Give Advance / Withdrawal</span>
                 </button>
-                <span className="text-gray-300" aria-hidden="true">·</span>
+                <span className="text-[#5B635D]" aria-hidden="true">·</span>
                 <button
                   type="button"
                   onClick={() => setHistoryTargetId(acc.personId)}
-                  className="inline-flex items-center gap-1.5 text-gray-700 hover:text-[#111827] whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
                 >
-                  <History className="h-3.5 w-3.5 text-gray-500" />
+                  <History className="h-3.5 w-3.5 text-[#5B635D]" />
                   <span>View Ledger</span>
                 </button>
               </div>
@@ -380,23 +380,23 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       </div>
 
       {/* SECTION 2: MY LOANS / QARZ (OWNER-ONLY) */}
-      <div className="py-4 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
+      <div className="py-4 border-b border-[#E4DFD3] flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <HandCoins className="h-4 w-4 text-[#C62828] shrink-0" />
-            <h3 className="text-sm sm:text-base font-extrabold text-[#111827]">
+            <HandCoins className="h-4 w-4 text-[#A63A3A] shrink-0" />
+            <h3 className="text-sm sm:text-base font-extrabold text-[#1E2420]">
               Owner Loans / Qarz
             </h3>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-[#5B635D] mt-0.5">
             Repaid strictly from Owner profit share — never affects partner shares.
           </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
           <div className="text-right">
-            <p className="text-[11px] font-semibold text-gray-400">Remaining Qarz</p>
-            <p className="text-base font-extrabold text-[#C62828] tabular-nums">
+            <p className="text-[11px] font-semibold text-[#5B635D]">Remaining Qarz</p>
+            <p className="text-base font-extrabold text-[#A63A3A] tabular-nums">
               {formatRs(totalOwnerLoansRemaining)}
             </p>
           </div>
@@ -412,7 +412,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
               setLoanNote('');
               setLoanErr('');
             }}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] px-3.5 py-1.5 text-xs font-bold text-white whitespace-nowrap"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3.5 py-1.5 text-xs font-bold text-[#F8F6F0] whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Qarz
@@ -421,37 +421,37 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       </div>
 
       {ownerLoans.length === 0 ? (
-        <div className="py-8 text-center text-xs text-gray-400">
+        <div className="py-8 text-center text-xs text-[#5B635D]">
           No Owner Qarz / Loans recorded.
         </div>
       ) : (
-        <div className="divide-y divide-[#E5E7EB]">
+        <div className="divide-y divide-[#E4DFD3]">
           {ownerLoans.map((loan) => {
             const loanReps = ownerLoanRepayments.filter((r) => r.loanId === loan.id);
             return (
               <div key={loan.id} className="py-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-extrabold text-[#111827] truncate">
+                    <p className="text-sm font-extrabold text-[#1E2420] truncate">
                       {loan.lenderName}
                     </p>
-                    <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
+                    <p className="text-xs text-[#5B635D] mt-0.5 tabular-nums">
                       {formatShortDate(loan.dateKey)} · Total {formatRs(loan.totalAmount)} · Paid{' '}
                       {formatRs(loan.repaidAmount)}
                       {loan.phone ? ` · ${loan.phone}` : ''}
                     </p>
-                    {loan.note && <p className="text-xs text-gray-400 mt-0.5">{loan.note}</p>}
+                    {loan.note && <p className="text-xs text-[#5B635D] mt-0.5">{loan.note}</p>}
                   </div>
 
                   <div className="text-right shrink-0 whitespace-nowrap">
                     <p
                       className={`text-sm sm:text-base font-extrabold tabular-nums ${
-                        loan.remainingBalance > 0 ? 'text-[#C62828]' : 'text-[#0D6E3E]'
+                        loan.remainingBalance > 0 ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                       }`}
                     >
                       {loan.remainingBalance > 0 ? formatRs(loan.remainingBalance) : 'Paid Off'}
                     </p>
-                    <p className="text-[11px] text-gray-400">
+                    <p className="text-[11px] text-[#5B635D]">
                       {loan.depositMode === 'bank'
                         ? 'Deposited to Bank'
                         : loan.depositMode === 'cash'
@@ -474,7 +474,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                         setRepayNote('');
                         setRepayErr('');
                       }}
-                      className="text-[#0D6E3E] hover:underline font-bold"
+                      className="text-[#2E7D32] hover:underline font-bold"
                     >
                       Pay Loan
                     </button>
@@ -499,14 +499,14 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                             setDeletingActionId(null);
                           }
                         }}
-                        className="rounded bg-[#C62828] px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-60"
+                        className="rounded bg-[#A63A3A] px-2.5 py-1 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
                       >
                         {deletingActionId === loan.id ? 'Deleting...' : 'Confirm Delete'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteLoanId(null)}
-                        className="rounded border border-[#E5E7EB] px-2.5 py-1 text-[11px] font-semibold text-gray-600"
+                        className="rounded border border-[#E4DFD3] px-2.5 py-1 text-[11px] font-semibold text-[#5B635D]"
                       >
                         Cancel
                       </button>
@@ -515,7 +515,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteLoanId(loan.id)}
-                      className="inline-flex items-center gap-1 text-[#C62828] hover:underline"
+                      className="inline-flex items-center gap-1 text-[#A63A3A] hover:underline"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Delete</span>
@@ -524,11 +524,11 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                 </div>
 
                 {loanReps.length > 0 && (
-                  <div className="pt-2 border-t border-[#E5E7EB] space-y-1">
+                  <div className="pt-2 border-t border-[#E4DFD3] space-y-1">
                     {loanReps.map((rep) => (
                       <div
                         key={rep.id}
-                        className="flex items-center justify-between gap-2 text-xs text-gray-500"
+                        className="flex items-center justify-between gap-2 text-xs text-[#5B635D]"
                       >
                         <span className="truncate">
                           {formatShortDate(rep.dateKey)} ·{' '}
@@ -539,7 +539,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                             : 'Cash'}
                           {rep.note ? ` · ${rep.note}` : ''}
                         </span>
-                        <span className="font-bold text-[#0D6E3E] tabular-nums shrink-0">
+                        <span className="font-bold text-[#2E7D32] tabular-nums shrink-0">
                           -{formatRs(rep.amount)}
                         </span>
                       </div>
@@ -563,7 +563,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       >
         <div className="space-y-4">
           {partnerErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {partnerErr}
             </div>
           )}
@@ -618,7 +618,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       >
         <div className="space-y-4">
           {wdErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {wdErr}
             </div>
           )}
@@ -647,8 +647,8 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     onClick={() => setWdMode(m.value)}
                     className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {active && <Check className="h-3.5 w-3.5" />}
@@ -691,9 +691,9 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
         hideFooter
       >
         {historyTarget && (
-          <div className="divide-y divide-[#E5E7EB]">
+          <div className="divide-y divide-[#E4DFD3]">
             {historyTarget.ledger.length === 0 ? (
-              <div className="py-8 text-center text-xs text-gray-400">
+              <div className="py-8 text-center text-xs text-[#5B635D]">
                 No ledger entries yet for {historyTarget.personName}.
               </div>
             ) : (
@@ -705,8 +705,8 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     className="flex items-center justify-between gap-3 py-3 text-xs"
                   >
                     <div className="min-w-0">
-                      <p className="font-bold text-[#111827]">{ledgerTypeLabel(row.entryType)}</p>
-                      <p className="text-[11px] text-gray-500 truncate">
+                      <p className="font-bold text-[#1E2420]">{ledgerTypeLabel(row.entryType)}</p>
+                      <p className="text-[11px] text-[#5B635D] truncate">
                         {formatShortDate(row.dateKey)} · {getPaymentMethodLabel(row.paymentMethod)}
                         {row.note ? ` · ${row.note}` : ''}
                       </p>
@@ -715,12 +715,12 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                       <div className="text-right">
                         <p
                           className={`font-extrabold tabular-nums ${
-                            row.delta >= 0 ? 'text-[#0D6E3E]' : 'text-[#C62828]'
+                            row.delta >= 0 ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
                           }`}
                         >
                           {row.delta >= 0 ? `+${formatRs(row.amount)}` : `-${formatRs(row.amount)}`}
                         </p>
-                        <p className="text-[11px] text-gray-400 tabular-nums">
+                        <p className="text-[11px] text-[#5B635D] tabular-nums">
                           Bal: {formatRs(row.runningBalance)}
                         </p>
                       </div>
@@ -747,14 +747,14 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                                   setDeletingActionId(null);
                                 }
                               }}
-                              className="rounded bg-[#C62828] px-2 py-0.5 text-[11px] font-bold text-white disabled:opacity-60"
+                              className="rounded bg-[#A63A3A] px-2 py-0.5 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
                             >
                               {deletingActionId === row.id ? '...' : 'Confirm'}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteWithdrawalId(null)}
-                              className="rounded border border-[#E5E7EB] px-2 py-0.5 text-[11px] font-semibold text-gray-600"
+                              className="rounded border border-[#E4DFD3] px-2 py-0.5 text-[11px] font-semibold text-[#5B635D]"
                             >
                               Cancel
                             </button>
@@ -763,7 +763,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteWithdrawalId(row.id)}
-                            className="p-1 text-gray-400 hover:text-[#C62828]"
+                            className="p-1 text-[#5B635D] hover:text-[#A63A3A]"
                             aria-label="Delete withdrawal"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -790,7 +790,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       >
         <div className="space-y-4">
           {loanErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {loanErr}
             </div>
           )}
@@ -847,8 +847,8 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     onClick={() => setLoanDepositMode(opt.value)}
                     className={`inline-flex items-center gap-1 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {active && <Check className="h-3.5 w-3.5" />}
@@ -894,7 +894,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
       >
         <div className="space-y-4">
           {repayErr && (
-            <div className="border-l-2 border-[#C62828] pl-3 py-1 text-xs font-semibold text-[#C62828]">
+            <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {repayErr}
             </div>
           )}
@@ -928,8 +928,8 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                     onClick={() => setRepaySource(s.value)}
                     className={`inline-flex items-center gap-1 min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                        : 'border border-[#E5E7EB] text-gray-700'
+                        ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                        : 'border border-[#E4DFD3] text-[#5B635D]'
                     }`}
                   >
                     {active && <Check className="h-3.5 w-3.5" />}
@@ -952,8 +952,8 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                       onClick={() => setRepayMode(m.value)}
                       className={`inline-flex items-center gap-1 min-h-[36px] rounded-full px-4 py-1.5 text-xs font-bold transition ${
                         active
-                          ? 'bg-[#E8F5EE] text-[#0D6E3E] border border-[#0D6E3E]/40'
-                          : 'border border-[#E5E7EB] text-gray-700'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
                       }`}
                     >
                       {active && <Check className="h-3.5 w-3.5" />}

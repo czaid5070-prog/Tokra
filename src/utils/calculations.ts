@@ -38,6 +38,43 @@ export function getYesterdayDateKey(date: Date = new Date()): string {
   return getTodayDateKey(new Date(date.getTime() - 24 * 60 * 60 * 1000));
 }
 
+/**
+ * Canonical PKT (UTC+5) YYYY-MM-DD order placement date derived from `createdAt`
+ * (handles SQLite UTC `YYYY-MM-DD HH:MM:SS` and ISO-8601 strings) with safe fallback to `dateKey`.
+ */
+export function getOrderDateKeyPkt(createdAt?: unknown, fallbackDateKey?: string | null): string {
+  if (createdAt instanceof Date && Number.isFinite(createdAt.getTime())) {
+    return getTodayDateKey(createdAt);
+  }
+  if (typeof createdAt === 'number' && Number.isFinite(createdAt)) {
+    return getTodayDateKey(new Date(createdAt));
+  }
+  if (
+    createdAt &&
+    typeof createdAt === 'object' &&
+    'toDate' in createdAt &&
+    typeof (createdAt as { toDate?: unknown }).toDate === 'function'
+  ) {
+    const d = (createdAt as { toDate: () => Date }).toDate();
+    if (d instanceof Date && Number.isFinite(d.getTime())) {
+      return getTodayDateKey(d);
+    }
+  }
+  const raw = typeof createdAt === 'string' ? createdAt.trim() : '';
+  if (raw) {
+    const normalizedIso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+    const ms = Date.parse(normalizedIso);
+    if (Number.isFinite(ms)) {
+      return getTodayDateKey(new Date(ms));
+    }
+  }
+  const fb = String(fallbackDateKey ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fb)) return fb;
+  return getTodayDateKey();
+}
+
 export function generateUnguessableOrderId(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let randomPart = '';

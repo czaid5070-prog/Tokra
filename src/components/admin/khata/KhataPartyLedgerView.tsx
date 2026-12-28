@@ -306,21 +306,21 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const isReceivable = party.kind === 'customer' ? closingBalance > 0 : closingBalance < 0;
 
   return (
-    <div className="flex flex-col min-h-[72vh] bg-white">
+    <div className="flex flex-col min-h-[72vh] bg-[#F8F6F0]">
       {/* Sticky Ledger Header (clears top Tokra navbar on mobile & desktop) */}
-      <div className="sticky top-[80px] sm:top-[86px] z-20 flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white py-3">
+      <div className="sticky top-[80px] sm:top-[86px] z-20 flex items-center justify-between gap-2 border-b border-[#E4DFD3] bg-[#F8F6F0] py-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#5B635D] hover:bg-[#F1EDE4]"
             aria-label="Back to parties"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            <h3 className="truncate text-sm sm:text-base font-bold text-gray-900">{partyName}</h3>
-            <p className="text-xs text-gray-500 tabular-nums truncate">
+            <h3 className="truncate text-sm sm:text-base font-bold text-[#1E2420]">{partyName}</h3>
+            <p className="text-xs text-[#5B635D] tabular-nums truncate">
               {isWalkInCustomerPhone(partyPhone)
                 ? 'Walk-in (no phone)'
                 : partyPhone || (party.kind === 'supplier' ? 'Mandi Supplier' : 'Customer')}
@@ -333,15 +333,15 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             <p
               className={`text-sm sm:text-base font-extrabold tabular-nums ${
                 closingBalance === 0
-                  ? 'text-gray-600'
+                  ? 'text-[#5B635D]'
                   : isReceivable
-                  ? 'text-[#0D6E3E]'
-                  : 'text-[#C62828]'
+                  ? 'text-[#2E7D32]'
+                  : 'text-[#A63A3A]'
               }`}
             >
               {formatRs(Math.abs(closingBalance))}
             </p>
-            <p className="text-[10px] font-semibold text-gray-500">
+            <p className="text-[10px] font-semibold text-[#5B635D]">
               {closingBalance === 0 ? 'Settled' : isReceivable ? 'To Receive' : 'To Pay'}
             </p>
           </div>
@@ -351,7 +351,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               href={whatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F5EE] text-[#0D6E3E]"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF2EC] text-[#2E7D32]"
               title="Send WhatsApp Reminder"
               aria-label="Send WhatsApp Reminder"
             >
@@ -362,7 +362,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           <button
             type="button"
             onClick={() => setShowStatement(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E7EB] text-gray-700 hover:border-[#0D6E3E]"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E4DFD3] text-[#5B635D] hover:border-[#2E7D32]"
             title="PDF / Print Statement"
             aria-label="PDF / Print Statement"
           >
@@ -375,8 +375,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
       <div className="flex-1 overflow-y-auto py-4 space-y-3">
         {ledgerEntries.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm font-medium text-slate-500">No transactions yet</p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="text-sm font-medium text-[#5B635D]">No transactions yet</p>
+            <p className="mt-1 text-xs text-[#5B635D]">
               {party.kind === 'customer'
                 ? 'Use Give Credit or Receive Payment below to record the first entry.'
                 : 'Use Pay Supplier or Add Stock Bill below to record the first entry.'}
@@ -401,23 +401,23 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                 className={`flex flex-col ${isGave ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[84%] sm:max-w-[70%] rounded-2xl px-4 py-3 shadow-xs border ${
+                  className={`max-w-[84%] sm:max-w-[70%] rounded-2xl px-4 py-3 border ${
                     isGreen
-                      ? 'bg-white border-emerald-200/80'
-                      : 'bg-white border-red-200/80'
+                      ? 'bg-[#F8F6F0] border-[#2E7D32]/80'
+                      : 'bg-[#F8F6F0] border-[#A63A3A]/80'
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-4">
                     <span
-                      className={`text-base sm:text-lg font-extrabold tabular-nums ${
-                        isGreen ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                      className={`text-base sm:text-lg font-extrabold tabular-nums whitespace-nowrap ${
+                        isGreen ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
                       }`}
                     >
                       {formatRs(entry.amount)}
                     </span>
                     <span
                       className={`text-[10px] font-bold uppercase tracking-wide ${
-                        isGreen ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                        isGreen ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
                       }`}
                     >
                       {label}
@@ -425,7 +425,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   </div>
 
                   {entry.note && (
-                    <p className="mt-1 text-xs text-slate-700 leading-relaxed break-words">
+                    <p className="mt-1 text-xs text-[#5B635D] leading-relaxed break-words">
                       {entry.note}
                     </p>
                   )}
@@ -434,7 +434,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setZoomImage(entry.receiptImage || null)}
-                      className="mt-2 group relative block overflow-hidden rounded-lg border border-slate-200"
+                      className="mt-2 group relative block overflow-hidden rounded-lg border border-[#E4DFD3]"
                     >
                       <img
                         src={entry.receiptImage}
@@ -444,7 +444,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     </button>
                   )}
 
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B635D]">
                     <span>
                       {formatShortDate(entry.dateKey)}
                       {formatEntryTime(entry.createdAt) ? ` · ${formatEntryTime(entry.createdAt)}` : ''}
@@ -457,7 +457,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   </div>
                 </div>
 
-                <p className="mt-1 px-1 text-[11px] font-medium text-slate-400 tabular-nums">
+                <p className="mt-1 px-1 text-[11px] font-medium text-[#5B635D] tabular-nums">
                   Bal: {formatRs(Math.abs(entry.runningBalance))}
                 </p>
               </div>
@@ -467,14 +467,14 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
       </div>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="sticky bottom-0 z-20 grid grid-cols-2 gap-3 border-t border-slate-200 bg-white p-3">
+      <div className="sticky bottom-0 z-20 grid grid-cols-2 gap-3 border-t border-[#E4DFD3] bg-[#F8F6F0] p-3">
         <button
           type="button"
           onClick={() => openDrawer('gave')}
-          className="min-h-[48px] rounded-xl bg-[#DC2626] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-white shadow-xs hover:bg-red-700 active:scale-[0.99] transition"
+          className="min-h-[48px] rounded-xl bg-[#A63A3A] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-[#F8F6F0] hover:bg-[#8E2F2F] active:scale-[0.99] transition"
         >
           {party.kind === 'customer' ? 'Give Credit' : 'Pay Supplier'}
-          <span className="block text-[10px] font-medium text-red-100 mt-0.5">
+          <span className="block text-[10px] font-medium text-[#F8F6F0]/80 mt-0.5">
             {party.kind === 'customer' ? 'Add to Customer Udhaar' : 'Cash or Bank Payment'}
           </span>
         </button>
@@ -482,10 +482,10 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
         <button
           type="button"
           onClick={() => openDrawer('got')}
-          className="min-h-[48px] rounded-xl bg-[#16A34A] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-white shadow-xs hover:bg-green-700 active:scale-[0.99] transition"
+          className="min-h-[48px] rounded-xl bg-[#2E7D32] px-4 py-3 text-xs sm:text-sm font-extrabold tracking-wide text-[#F8F6F0] hover:bg-[#256628] active:scale-[0.99] transition"
         >
           {party.kind === 'customer' ? 'Receive Payment' : 'Add Stock Bill'}
-          <span className="block text-[10px] font-medium text-emerald-100 mt-0.5">
+          <span className="block text-[10px] font-medium text-[#F8F6F0]/80 mt-0.5">
             {party.kind === 'customer' ? 'Recovery (Cash or Bank)' : 'Mandi Credit Purchase'}
           </span>
         </button>
@@ -495,7 +495,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
       {drawerSide && (
         <ModalPortal>
           <div
-            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 tokra-backdrop-in no-print"
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-[#1E2420]/45 p-0 sm:p-4 tokra-backdrop-in no-print"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -504,13 +504,13 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
           >
             <form
               onSubmit={handleSave}
-              className="relative z-[10000] w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-4 max-h-[90vh] overflow-y-auto tokra-sheet-in"
+              className="relative z-[10000] w-full max-w-md rounded-t-2xl sm:rounded-2xl bg-[#F8F6F0] border border-[#E4DFD3] p-5 space-y-4 max-h-[90vh] overflow-y-auto tokra-sheet-in"
             >
             <div className="flex items-center justify-between">
               <div>
                 <h4
                   className={`text-base font-extrabold ${
-                    drawerSide === 'gave' ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                    drawerSide === 'gave' ? 'text-[#A63A3A]' : 'text-[#2E7D32]'
                   }`}
                 >
                   {party.kind === 'customer'
@@ -522,7 +522,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                     : 'Add Stock Bill'}{' '}
                   · {partyName}
                 </h4>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#5B635D]">
                   {party.kind === 'customer'
                     ? drawerSide === 'gave'
                       ? 'Add udhaar balance to customer account'
@@ -535,7 +535,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setDrawerSide(null)}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-2 text-[#5B635D] hover:bg-[#F1EDE4] hover:text-[#1E2420]"
                 aria-label="Close"
               >
                 <X className="h-5 w-5" />
@@ -543,19 +543,19 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+              <div className="rounded-xl bg-[#F9EFEF] px-3.5 py-2.5 text-xs font-medium text-[#A63A3A]">
                 {errorMsg}
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-xs font-semibold text-[#5B635D] mb-1">
                 {party.kind === 'supplier' && drawerSide === 'got'
                   ? 'Total Bill Amount (Rs)'
                   : 'Amount (Rs)'}
               </label>
               <div className="relative">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400">
+                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-[#5B635D]">
                   Rs
                 </span>
                 <input
@@ -567,7 +567,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-3.5 pl-11 pr-4 text-2xl font-extrabold text-slate-900 tabular-nums focus:border-[#16A34A] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#CFC8B8] bg-[#F1EDE4] py-3.5 pl-11 pr-4 text-2xl font-extrabold text-[#1E2420] tabular-nums focus:border-[#2E7D32] focus:bg-[#F8F6F0] focus:outline-none"
                 />
               </div>
             </div>
@@ -576,7 +576,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
               <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold text-[#5B635D] mb-1">
                       Stock / Item Details
                     </label>
                     <input
@@ -584,11 +584,11 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                       value={itemName}
                       onChange={(e) => setItemName(e.target.value)}
                       placeholder="e.g. Potato, Onion, Tomato"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
+                      className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm focus:border-[#2E7D32] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold text-[#5B635D] mb-1">
                       Paid Now (Rs, optional)
                     </label>
                     <input
@@ -598,13 +598,13 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                       value={paidNow}
                       onChange={(e) => setPaidNow(e.target.value)}
                       placeholder="0 (Full Credit)"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                      className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#2E7D32] focus:outline-none"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold text-[#5B635D] mb-1">
                       Quantity (kg)
                     </label>
                     <input
@@ -623,11 +623,11 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                         }
                       }}
                       placeholder="e.g. 50"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                      className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#2E7D32] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold text-[#5B635D] mb-1">
                       Rate / kg (Rs)
                     </label>
                     <input
@@ -645,7 +645,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                         }
                       }}
                       placeholder="e.g. 120"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm tabular-nums focus:border-[#16A34A] focus:outline-none"
+                      className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#2E7D32] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -656,7 +656,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             {(party.kind === 'customer' && drawerSide === 'got') ||
             party.kind === 'supplier' ? (
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                <label className="block text-xs font-semibold text-[#5B635D] mb-1.5">
                   Account / Mode
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -667,8 +667,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                       onClick={() => setPaymentMode(m.value)}
                       className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition ${
                         paymentMode === m.value
-                          ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#16A34A]'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          ? 'border-[#2E7D32] bg-[#2E7D32]/10 text-[#2E7D32]'
+                          : 'border-[#E4DFD3] bg-[#F8F6F0] text-[#5B635D] hover:bg-[#F1EDE4]'
                       }`}
                     >
                       {m.label}
@@ -680,44 +680,44 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Date</label>
+                <label className="block text-xs font-semibold text-[#5B635D] mb-1">Date</label>
                 <input
                   type="date"
                   value={dateKey}
                   onChange={(e) => setDateKey(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm focus:border-[#2E7D32] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Note</label>
+                <label className="block text-xs font-semibold text-[#5B635D] mb-1">Note</label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Optional details..."
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#16A34A] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E4DFD3] px-3.5 py-2.5 text-sm focus:border-[#2E7D32] focus:outline-none"
                 />
               </div>
             </div>
 
             {((party.kind === 'customer' && drawerSide === 'got') ||
               (party.kind === 'supplier' && drawerSide === 'gave')) && (
-              <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center gap-2.5 rounded-xl bg-[#F1EDE4] px-3.5 py-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={logToCashbook}
                   onChange={(e) => setLogToCashbook(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[#16A34A]"
+                  className="h-4 w-4 rounded accent-[#2E7D32]"
                 />
-                <span className="text-xs font-semibold text-slate-700">
+                <span className="text-xs font-semibold text-[#5B635D]">
                   Sync automatically to Daily Activity &amp; {paymentMode === 'bank' ? 'Bank' : 'Cash'} Balance
                 </span>
               </label>
             )}
 
             <div>
-              <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
-                <Camera className="h-4 w-4 text-slate-500" />
+              <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#CFC8B8] px-3.5 py-2.5 text-xs font-semibold text-[#5B635D] hover:bg-[#F1EDE4] cursor-pointer">
+                <Camera className="h-4 w-4 text-[#5B635D]" />
                 {receiptImage ? 'Change Bill Photo' : 'Attach Bill / Receipt Photo'}
                 <input
                   type="file"
@@ -732,12 +732,12 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   <img
                     src={receiptImage}
                     alt="Receipt preview"
-                    className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                    className="h-14 w-14 rounded-lg border border-[#E4DFD3] object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => setReceiptImage('')}
-                    className="text-xs font-semibold text-[#DC2626] hover:underline"
+                    className="text-xs font-semibold text-[#A63A3A] hover:underline"
                   >
                     Remove Photo
                   </button>
@@ -748,10 +748,10 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className={`w-full min-h-[48px] rounded-xl py-3 text-sm font-extrabold text-white transition disabled:opacity-60 ${
+              className={`w-full min-h-[48px] rounded-xl py-3 text-sm font-extrabold text-[#F8F6F0] transition disabled:opacity-60 ${
                 drawerSide === 'gave'
-                  ? 'bg-[#DC2626] hover:bg-red-700'
-                  : 'bg-[#16A34A] hover:bg-green-700'
+                  ? 'bg-[#A63A3A] hover:bg-[#8E2F2F]'
+                  : 'bg-[#2E7D32] hover:bg-[#256628]'
               }`}
             >
               {saving ? 'Saving...' : 'Save Entry'}
@@ -765,13 +765,13 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
       {zoomImage && (
         <ModalPortal>
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 tokra-backdrop-in no-print"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#1E2420]/80 p-4 tokra-backdrop-in no-print"
             onClick={() => setZoomImage(null)}
           >
             <button
               type="button"
               onClick={() => setZoomImage(null)}
-              className="absolute z-[10000] right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              className="absolute z-[10000] right-4 top-4 rounded-full bg-[#F8F6F0]/15 p-2 text-[#F8F6F0] hover:bg-[#F8F6F0]/25"
               aria-label="Close image"
             >
               <X className="h-6 w-6" />

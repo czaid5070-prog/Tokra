@@ -1987,3 +1987,45 @@ export async function toggleAdminReviewFeatured(
     body: JSON.stringify({ featured }),
   });
 }
+
+// ---------- STAFF WEB PUSH NOTIFICATIONS (ADMIN & RIDER ONLY) ----------
+
+export async function fetchPushVapidPublicKey(): Promise<{
+  configured: boolean;
+  publicKey: string;
+}> {
+  return apiRequest('/api/push/vapid-public-key');
+}
+
+export async function subscribeStaffPush(data: {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  deviceLabel?: string;
+}): Promise<{ ok: boolean }> {
+  return apiRequest('/api/push/subscribe', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function unsubscribeStaffPush(endpoint: string): Promise<{ ok: boolean }> {
+  return apiRequest('/api/push/unsubscribe', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint }),
+  });
+}
+
+export async function sendPushTestAlert(): Promise<{
+  ok: boolean;
+  configured: boolean;
+  attempted: number;
+  sent: number;
+  pruned: number;
+}> {
+  return apiRequest('/api/push/test', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+

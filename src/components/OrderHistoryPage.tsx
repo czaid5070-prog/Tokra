@@ -1,4 +1,4 @@
-// Pages 3 & 4 - 100% Flat "Your Orders" (My Orders | Track Order) with 5-Step Live Timeline & Order Cancellation Request
+// Silent Luxury 60-30-10 Flat "Your Orders" (My Orders | Track Order) with consistent PKT order dates & 5-Step Live Timeline
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -35,6 +35,7 @@ import {
   formatQtyLabel,
   formatRs,
   getDeliverySlotDisplayLabel,
+  getOrderDateKeyPkt,
   getPaymentMethodDisplayLabel,
   getTodayDateKey,
   getYesterdayDateKey,
@@ -53,11 +54,11 @@ interface OrderHistoryPageProps {
 }
 
 const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
-  pending: 'bg-amber-50 text-amber-800',
-  confirmed: 'bg-[#E8F5EE] text-[#0D6E3E]',
-  delivered: 'bg-[#E8F5EE] text-[#0D6E3E]',
-  failed: 'bg-red-50 text-[#C62828]',
-  cancelled: 'bg-red-50 text-[#C62828]',
+  pending: 'bg-[#F1EDE4] text-[#1E2420]',
+  confirmed: 'bg-[#EBF2EC] text-[#2E7D32]',
+  delivered: 'bg-[#EBF2EC] text-[#2E7D32]',
+  failed: 'bg-[#F9EFEF] text-[#A63A3A]',
+  cancelled: 'bg-[#F9EFEF] text-[#A63A3A]',
 };
 
 function formatDisplayOrderNumber(num: string): string {
@@ -67,6 +68,7 @@ function formatDisplayOrderNumber(num: string): string {
 }
 
 function orderToLocalRecord(o: Order): LocalOrderRecord {
+  const pktDate = getOrderDateKeyPkt(o.createdAt, o.dateKey);
   return {
     id: o.id,
     orderNumber: o.orderNumber,
@@ -74,7 +76,7 @@ function orderToLocalRecord(o: Order): LocalOrderRecord {
     customerPhone: o.customerPhone,
     houseNo: o.houseNo,
     deliverySlot: o.deliverySlot,
-    deliveryDate: o.deliveryDate || o.dateKey,
+    deliveryDate: o.deliveryDate || pktDate,
     note: o.note,
     lat: o.lat,
     lng: o.lng,
@@ -91,8 +93,8 @@ function orderToLocalRecord(o: Order): LocalOrderRecord {
     status: o.status,
     cancelRequested: Boolean(o.cancelRequested),
     cancelReason: o.cancelReason || '',
-    dateKey: o.dateKey,
-    createdAtIso: typeof o.createdAt === 'string' ? o.createdAt : `${o.dateKey}T00:00:00.000Z`,
+    dateKey: pktDate,
+    createdAtIso: typeof o.createdAt === 'string' ? o.createdAt : `${pktDate}T00:00:00.000Z`,
   };
 }
 
@@ -102,6 +104,7 @@ function buildTimelineSteps(order: LocalOrderRecord & { riderId?: string; riderN
   const isDelivered = st === 'delivered';
   const isConfirmed = st === 'confirmed' || isDelivered;
   const slotLabel = getDeliverySlotDisplayLabel(order.deliverySlot);
+  const orderDatePkt = getOrderDateKeyPkt(order.createdAtIso, order.dateKey);
 
   type StepState = 'done' | 'active' | 'pending';
   const s1: StepState = 'done';
@@ -113,7 +116,7 @@ function buildTimelineSteps(order: LocalOrderRecord & { riderId?: string; riderN
   return [
     {
       label: 'Order Placed',
-      sub: `${order.dateKey} · Received`,
+      sub: `${orderDatePkt} · Received`,
       state: s1,
     },
     {
@@ -153,7 +156,6 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
-  // Track Order & Cancel Request state (Page 4)
   const [trackOrderNum, setTrackOrderNum] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
   const [trackBusy, setTrackBusy] = useState(false);
@@ -242,11 +244,19 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   }, [orderHistory, serverOrders, activeTrackedOrder]);
 
   const recentOrders = useMemo(
-    () => combinedOrders.filter((o) => o.dateKey >= yesterdayKey || o.deliveryDate >= yesterdayKey),
+    () =>
+      combinedOrders.filter((o) => {
+        const orderDate = getOrderDateKeyPkt(o.createdAtIso, o.dateKey);
+        return orderDate >= yesterdayKey || (o.deliveryDate || orderDate) >= yesterdayKey;
+      }),
     [combinedOrders, yesterdayKey]
   );
   const olderArchivedOrders = useMemo(
-    () => combinedOrders.filter((o) => o.dateKey < yesterdayKey && o.deliveryDate < yesterdayKey),
+    () =>
+      combinedOrders.filter((o) => {
+        const orderDate = getOrderDateKeyPkt(o.createdAtIso, o.dateKey);
+        return orderDate < yesterdayKey && (o.deliveryDate || orderDate) < yesterdayKey;
+      }),
     [combinedOrders, yesterdayKey]
   );
   const displayedOrders = showArchived || recentOrders.length === 0 ? combinedOrders : recentOrders;
@@ -365,10 +375,14 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
     }
   };
 
+  const trackedOrderDatePkt = activeTrackedOrder
+    ? getOrderDateKeyPkt(activeTrackedOrder.createdAtIso, activeTrackedOrder.dateKey)
+    : '';
+
   return (
     <div
       data-testid="your-orders-page"
-      className="max-w-xl mx-auto bg-white rounded-2xl border border-[#E5E7EB] pt-5 pb-10 px-4 sm:px-6 space-y-5"
+      className="max-w-xl mx-auto pt-2 pb-6 space-y-5"
     >
       {/* Page Header */}
       <div className="space-y-2">
@@ -376,7 +390,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           <button
             type="button"
             onClick={onBackToShop}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D6E3E] hover:text-[#0A5A32]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E7D32] hover:text-[#256628]"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Shop</span>
@@ -391,10 +405,10 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
             className="w-9 h-9 object-contain shrink-0 select-none"
           />
           <div>
-            <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight leading-tight">
+            <h1 className="text-2xl font-extrabold text-[#1E2420] tracking-tight leading-tight">
               {activeTab === 'my_orders' ? 'Your Orders' : 'Track Order'}
             </h1>
-            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-[#5B635D] mt-0.5">
               {activeTab === 'my_orders'
                 ? 'Recent & archived order history'
                 : 'Track your live order status or view progress'}
@@ -404,14 +418,14 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
       </div>
 
       {/* Underline Tab Bar: My Orders | Track Order */}
-      <div className="grid grid-cols-2 border-b border-[#E5E7EB]">
+      <div className="grid grid-cols-2 border-b border-[#E4DFD3]">
         <button
           type="button"
           onClick={() => setActiveTab('my_orders')}
           className={`pb-3 text-sm font-bold text-center transition-colors border-b-2 -mb-px ${
             activeTab === 'my_orders'
-              ? 'border-[#0D6E3E] text-[#0D6E3E]'
-              : 'border-transparent text-gray-500 hover:text-gray-800'
+              ? 'border-[#2E7D32] text-[#2E7D32]'
+              : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
           }`}
         >
           My Orders
@@ -421,8 +435,8 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           onClick={() => setActiveTab('track_order')}
           className={`pb-3 text-sm font-bold text-center transition-colors border-b-2 -mb-px ${
             activeTab === 'track_order'
-              ? 'border-[#0D6E3E] text-[#0D6E3E]'
-              : 'border-transparent text-gray-500 hover:text-gray-800'
+              ? 'border-[#2E7D32] text-[#2E7D32]'
+              : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
           }`}
         >
           Track Order
@@ -432,25 +446,25 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
       {activeTab === 'my_orders' ? (
         <div key="tab-my-orders" className="space-y-4 tokra-tab-panel">
           {ordersLoadError && (
-            <div role="alert" className="py-2.5 px-3 rounded-lg bg-red-50 text-xs font-semibold text-[#C62828]">
+            <div role="alert" className="py-2.5 px-3 rounded-lg bg-[#F9EFEF] text-xs font-semibold text-[#A63A3A]">
               {ordersLoadError}
             </div>
           )}
 
           {displayedOrders.length === 0 ? (
-            <div className="py-16 text-center space-y-3">
-              <div className="w-14 h-14 rounded-full bg-[#E8F5EE] text-[#0D6E3E] flex items-center justify-center mx-auto">
+            <div className="py-14 text-center space-y-3">
+              <div className="w-14 h-14 rounded-full bg-[#F1EDE4] text-[#2E7D32] flex items-center justify-center mx-auto">
                 <ShoppingBag className="w-7 h-7" />
               </div>
-              <h2 className="text-base font-bold text-gray-900">No orders found yet</h2>
-              <p className="text-sm text-gray-500 max-w-xs mx-auto">
+              <h2 className="text-base font-bold text-[#1E2420]">No orders found yet</h2>
+              <p className="text-sm text-[#5B635D] max-w-xs mx-auto">
                 Orders you place will appear here, or switch to Track Order to look up a guest order.
               </p>
               {onBackToShop && (
                 <button
                   type="button"
                   onClick={onBackToShop}
-                  className="mt-2 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#0D6E3E] text-white text-sm font-bold hover:bg-[#0A5A32] transition-colors"
+                  className="mt-2 inline-flex items-center gap-2 min-h-[44px] px-5 rounded-lg bg-[#1E2420] text-[#F8F6F0] text-sm font-bold hover:bg-[#1E2420]/90 transition-colors"
                 >
                   <Sprout className="w-4 h-4" />
                   <span>Browse Fresh Produce</span>
@@ -458,16 +472,18 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[#E5E7EB]">
+            <div className="divide-y divide-[#E4DFD3]">
               {displayedOrders.map((ord) => {
                 const isOnline = isOnlinePaymentMethod(ord.paymentMethod);
                 const isPaymentExpanded = Boolean(expandedPaymentIds[ord.id]);
                 const methodLabel = getPaymentMethodDisplayLabel(ord.paymentMethod);
                 const { houseAddress, landmark } = splitHouseAndLandmark(ord.houseNo);
+                const orderDatePkt = getOrderDateKeyPkt(ord.createdAtIso, ord.dateKey);
+                const deliveryDateClean = ord.deliveryDate || orderDatePkt;
                 const dayBadge =
-                  ord.dateKey === todayKey
+                  orderDatePkt === todayKey
                     ? 'Today'
-                    : ord.dateKey === yesterdayKey
+                    : orderDatePkt === yesterdayKey
                     ? 'Yesterday'
                     : '';
                 const canRequestCancel =
@@ -479,39 +495,45 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-extrabold text-gray-950 font-mono">
+                          <span className="text-base font-extrabold text-[#1E2420] font-mono">
                             {formatDisplayOrderNumber(ord.orderNumber)}
                           </span>
                           {dayBadge && (
-                            <span className="text-xs font-medium text-gray-400">{dayBadge}</span>
+                            <span className="text-xs font-medium text-[#5B635D]">{dayBadge}</span>
                           )}
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                               ord.cancelRequested
-                                ? 'bg-red-50 text-[#C62828]'
-                                : STATUS_BADGE_STYLES[ord.status] ?? 'bg-gray-100 text-gray-700'
+                                ? 'bg-[#F9EFEF] text-[#A63A3A]'
+                                : STATUS_BADGE_STYLES[ord.status] ?? 'bg-[#F1EDE4] text-[#1E2420]'
                             }`}
                           >
                             {ord.cancelRequested ? 'Cancel Requested' : getOrderStatusLabel(ord.status)}
                           </span>
                           {ord.isUrgent && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF7ED] border border-[#F97316]/30 px-2 py-0.5 text-[11px] font-bold text-[#EA580C]">
-                              <Zap className="w-3 h-3 text-[#F97316]" />
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#EBF2EC] px-2 py-0.5 text-[11px] font-bold text-[#2E7D32]">
+                              <Zap className="w-3 h-3 text-[#2E7D32]" />
                               Urgent Express
                             </span>
                           )}
                         </div>
 
-                        <div className="text-xs text-gray-500 flex flex-wrap items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 shrink-0 text-gray-400" />
-                          <span>{ord.deliveryDate || ord.dateKey}</span>
+                        <div className="text-xs text-[#5B635D] flex flex-wrap items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 shrink-0 text-[#5B635D]" />
+                          <span>Ordered {orderDatePkt}</span>
+                          {deliveryDateClean !== orderDatePkt && (
+                            <>
+                              <span>·</span>
+                              <span>Delivery {deliveryDateClean}</span>
+                            </>
+                          )}
                           <span>·</span>
                           <span>{getDeliverySlotDisplayLabel(ord.deliverySlot)}</span>
                         </div>
 
                         {(houseAddress || (ord.lat != null && ord.lng != null)) && (
-                          <div className="text-xs text-gray-500 flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                          <div className="text-xs text-[#5B635D] flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 shrink-0 text-[#5B635D]" />
                             <span className="truncate max-w-[280px] sm:max-w-[400px]">
                               {houseAddress || 'GPS Pin Location'}
                               {landmark ? ` (${landmark})` : ''}
@@ -520,38 +542,41 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                         )}
                       </div>
 
-                      <span className="text-base font-extrabold text-gray-950 tabular-nums shrink-0">
+                      <span className="text-base font-extrabold text-[#1E2420] tabular-nums whitespace-nowrap shrink-0">
                         {formatRs(ord.total)}
                       </span>
                     </div>
 
                     {/* Zero-Dabba Itemized Rows */}
-                    <div className="border-t border-[#E5E7EB] pt-2.5 space-y-1.5">
+                    <div className="border-t border-[#E4DFD3] pt-2.5 space-y-1.5">
                       {ord.items.map((item, idx) => (
                         <div
                           key={`${item.productId}-${idx}`}
                           className="flex items-center justify-between gap-2 text-xs sm:text-sm"
                         >
-                          <span className="text-gray-800 font-medium min-w-0 truncate">
+                          <span className="text-[#1E2420] font-medium min-w-0 truncate">
                             {formatProductName(item.nameEn)}{' '}
-                            <span className="text-gray-400 font-normal">
+                            <span className="text-[#5B635D] font-normal">
                               ({formatQtyLabel(item.qty, item.unit)})
                             </span>
                           </span>
-                          <span className="font-semibold text-gray-950 tabular-nums shrink-0">
+                          <span className="font-semibold text-[#1E2420] tabular-nums whitespace-nowrap shrink-0">
                             {formatRs(item.lineTotal)}
                           </span>
                         </div>
                       ))}
                     </div>
 
-                    <p className="text-xs text-gray-500 pt-1 border-t border-[#E5E7EB]">
-                      Subtotal {formatRs(ord.subtotal)} · Delivery{' '}
-                      {ord.deliveryFee === 0 ? 'Free' : formatRs(ord.deliveryFee)} · {methodLabel}
+                    <p className="text-xs text-[#5B635D] pt-1 border-t border-[#E4DFD3]">
+                      Subtotal <span className="whitespace-nowrap">{formatRs(ord.subtotal)}</span> · Delivery{' '}
+                      <span className="whitespace-nowrap">
+                        {ord.deliveryFee === 0 ? 'Free' : formatRs(ord.deliveryFee)}
+                      </span>{' '}
+                      · {methodLabel}
                     </p>
 
                     {ord.cancelRequested && ord.cancelReason && (
-                      <p className="border-l-2 border-[#C62828] pl-2.5 text-xs text-[#C62828]">
+                      <p className="border-s-2 border-[#A63A3A] ps-2.5 text-xs text-[#A63A3A]">
                         Cancel requested: {ord.cancelReason}
                       </p>
                     )}
@@ -564,7 +589,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           loadRepeatOrder(ord, products);
                           onRepeatToCart();
                         }}
-                        className="min-h-[38px] px-4 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+                        className="min-h-[38px] px-4 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Repeat Order</span>
@@ -575,9 +600,9 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           <button
                             type="button"
                             onClick={() => togglePaymentDetails(ord.id)}
-                            className="min-h-[38px] px-3 rounded-lg border border-[#E5E7EB] text-xs font-semibold text-gray-700 inline-flex items-center gap-1"
+                            className="min-h-[38px] px-3 rounded-lg border border-[#E4DFD3] text-xs font-semibold text-[#1E2420] hover:bg-[#F1EDE4] inline-flex items-center gap-1"
                           >
-                            <CreditCard className="w-3.5 h-3.5 text-[#0D6E3E]" />
+                            <CreditCard className="w-3.5 h-3.5 text-[#2E7D32]" />
                             <span>Payment</span>
                             {isPaymentExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                           </button>
@@ -586,7 +611,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           <button
                             type="button"
                             onClick={() => openOrderInTracker(ord)}
-                            className="min-h-[38px] px-3.5 rounded-lg border border-[#C62828]/50 text-[#C62828] hover:bg-red-50 text-xs font-semibold transition-colors"
+                            className="min-h-[38px] px-3.5 rounded-lg border border-[#A63A3A]/50 text-[#A63A3A] hover:bg-[#F9EFEF] text-xs font-semibold transition-colors"
                           >
                             Request Cancel
                           </button>
@@ -594,7 +619,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           <button
                             type="button"
                             onClick={() => openOrderInTracker(ord)}
-                            className="min-h-[38px] px-3 rounded-lg border border-[#E5E7EB] text-xs font-semibold text-gray-600 hover:text-gray-900"
+                            className="min-h-[38px] px-3 rounded-lg border border-[#E4DFD3] text-xs font-semibold text-[#5B635D] hover:text-[#1E2420] hover:bg-[#F1EDE4]"
                           >
                             Track
                           </button>
@@ -605,7 +630,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                     {isOnline && isPaymentExpanded && (
                       <div className="space-y-2 pt-1">
                         <OnlinePaymentDetailsCard settings={settings} />
-                        <p className="text-xs text-amber-800">
+                        <p className="text-xs text-[#5B635D]">
                           You can transfer online when the rider arrives at your doorstep.
                         </p>
                       </div>
@@ -617,11 +642,11 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           )}
 
           {olderArchivedOrders.length > 0 && (
-            <div className="pt-2 text-center border-t border-[#E5E7EB]">
+            <div className="pt-2 text-center border-t border-[#E4DFD3]">
               <button
                 type="button"
                 onClick={() => setShowArchived((v) => !v)}
-                className="py-3 text-xs sm:text-sm font-semibold text-[#0D6E3E] hover:text-[#0A5A32]"
+                className="py-3 text-xs sm:text-sm font-semibold text-[#2E7D32] hover:text-[#256628]"
               >
                 {showArchived
                   ? 'Hide Archived Orders'
@@ -631,40 +656,40 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
           )}
         </div>
       ) : (
-        /* Page 4: Track Order & Cancellation Request Tab */
+        /* Track Order & Cancellation Request Tab */
         <div key="tab-track-order" className="space-y-6 tokra-tab-panel">
           <form
             onSubmit={handleTrackOrder}
-            className="space-y-4 pb-5 border-b border-[#E5E7EB]"
+            className="space-y-4 pb-5 border-b border-[#E4DFD3]"
             data-testid="guest-order-tracker"
           >
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#5B635D]">
               Track Guest or Existing Order
             </p>
 
             <div>
-              <label htmlFor="track-order-num" className="block text-xs font-semibold text-gray-600 mb-1">
+              <label htmlFor="track-order-num" className="block text-xs font-semibold text-[#5B635D] mb-1">
                 Order Number
               </label>
-              <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E] pb-1.5">
-                <Hash className="w-4 h-4 text-gray-400 shrink-0" />
+              <div className="flex items-center gap-2 border-b border-[#CFC8B8] focus-within:border-[#2E7D32] pb-1.5">
+                <Hash className="w-4 h-4 text-[#5B635D] shrink-0" />
                 <input
                   id="track-order-num"
                   type="text"
                   placeholder="e.g. TK-1225-0001"
                   value={trackOrderNum}
                   onChange={(e) => setTrackOrderNum(e.target.value)}
-                  className="w-full bg-transparent text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                  className="w-full bg-transparent text-sm font-mono text-[#1E2420] placeholder:text-[#5B635D]/70 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="track-order-phone" className="block text-xs font-semibold text-gray-600 mb-1">
+              <label htmlFor="track-order-phone" className="block text-xs font-semibold text-[#5B635D] mb-1">
                 Phone Number
               </label>
-              <div className="flex items-center gap-2 border-b border-[#E5E7EB] focus-within:border-[#0D6E3E] pb-1.5">
-                <Phone className="w-4 h-4 text-gray-400 shrink-0" />
+              <div className="flex items-center gap-2 border-b border-[#CFC8B8] focus-within:border-[#2E7D32] pb-1.5">
+                <Phone className="w-4 h-4 text-[#5B635D] shrink-0" />
                 <input
                   id="track-order-phone"
                   type="tel"
@@ -675,13 +700,13 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                     const norm = normalizePakistaniPhone(trackPhone);
                     if (/^03\d{9}$/.test(norm)) setTrackPhone(norm);
                   }}
-                  className="w-full bg-transparent text-sm tabular-nums text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                  className="w-full bg-transparent text-sm tabular-nums text-[#1E2420] placeholder:text-[#5B635D]/70 focus:outline-none"
                 />
               </div>
             </div>
 
             {trackError && (
-              <p role="alert" className="text-xs font-medium text-[#C62828]">
+              <p role="alert" className="text-xs font-medium text-[#A63A3A]">
                 {trackError}
               </p>
             )}
@@ -689,7 +714,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
             <button
               type="submit"
               disabled={trackBusy}
-              className="min-h-[42px] px-5 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition disabled:opacity-60"
+              className="min-h-[42px] px-5 rounded-lg bg-[#1E2420] hover:bg-[#1E2420]/90 text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
             >
               <Target className="w-4 h-4" />
               <span>{trackBusy ? 'Tracking...' : 'Track Order'}</span>
@@ -701,18 +726,16 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
               {/* Order Header */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-extrabold text-gray-950 font-mono">
+                  <span className="text-base font-extrabold text-[#1E2420] font-mono">
                     {formatDisplayOrderNumber(activeTrackedOrder.orderNumber)}
                   </span>
-                  {activeTrackedOrder.dateKey === todayKey && (
-                    <span className="text-xs text-gray-400">· Today</span>
+                  {trackedOrderDatePkt === todayKey && (
+                    <span className="text-xs text-[#5B635D]">· Today</span>
                   )}
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                       activeTrackedOrder.cancelRequested
-                        ? 'bg-red-50 text-[#C62828]'
-                        : activeTrackedOrder.status === 'pending'
-                        ? 'bg-amber-50 text-amber-800'
+                        ? 'bg-[#F9EFEF] text-[#A63A3A]'
                         : STATUS_BADGE_STYLES[activeTrackedOrder.status]
                     }`}
                   >
@@ -723,14 +746,14 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       : getOrderStatusLabel(activeTrackedOrder.status)}
                   </span>
                 </div>
-                <span className="text-base font-extrabold text-gray-950 tabular-nums">
+                <span className="text-base font-extrabold text-[#1E2420] tabular-nums whitespace-nowrap">
                   {formatRs(activeTrackedOrder.total)}
                 </span>
               </div>
 
-              {/* 5-Step Vertical Live Timeline (Page 4) */}
+              {/* 5-Step Vertical Live Timeline (#2E7D32 active line & radar pulse, #CFC8B8 pending) */}
               {activeTrackedOrder.status === 'cancelled' || activeTrackedOrder.status === 'failed' ? (
-                <div className="border-l-2 border-[#C62828] pl-3.5 py-1 text-xs text-[#C62828] font-medium">
+                <div className="border-s-2 border-[#A63A3A] ps-3.5 py-1 text-xs text-[#A63A3A] font-medium">
                   Order status: {getOrderStatusLabel(activeTrackedOrder.status)}
                 </div>
               ) : (
@@ -739,11 +762,11 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                     <li key={step.label} className="relative flex items-start gap-3">
                       {idx < arr.length - 1 && (
                         <span
-                          className="absolute left-[9px] top-5 w-0.5 h-6 bg-gray-200 overflow-hidden"
+                          className="absolute left-[9px] top-5 w-0.5 h-6 bg-[#CFC8B8] overflow-hidden"
                           aria-hidden="true"
                         >
                           <span
-                            className={`block w-full bg-[#0D6E3E] transition-all duration-500 ease-out ${
+                            className={`block w-full bg-[#2E7D32] transition-all duration-500 ease-out ${
                               step.state === 'done' ? 'h-full' : 'h-0'
                             }`}
                           />
@@ -752,29 +775,29 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       <span
                         className={`relative z-10 mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300 ${
                           step.state === 'done'
-                            ? 'bg-[#0D6E3E] text-white tokra-step-done-pop'
+                            ? 'bg-[#2E7D32] text-[#F8F6F0] tokra-step-done-pop'
                             : step.state === 'active'
-                            ? 'bg-[#E8F5EE] border-2 border-[#0D6E3E]'
-                            : 'bg-white border-2 border-gray-200'
+                            ? 'bg-[#EBF2EC] border-2 border-[#2E7D32]'
+                            : 'bg-[#F8F6F0] border-2 border-[#CFC8B8]'
                         }`}
                       >
                         {step.state === 'done' && <Check className="w-3 h-3 stroke-[3]" />}
                         {step.state === 'active' && (
                           <>
                             <span className="tokra-radar-ring" aria-hidden="true" />
-                            <span className="relative z-10 w-2 h-2 rounded-full bg-[#0D6E3E] tokra-step-breathe" />
+                            <span className="relative z-10 w-2 h-2 rounded-full bg-[#2E7D32] tokra-step-breathe" />
                           </>
                         )}
                       </span>
                       <div className="min-w-0">
                         <p
                           className={`text-sm font-bold leading-snug ${
-                            step.state === 'pending' ? 'text-gray-400' : 'text-gray-950'
+                            step.state === 'pending' ? 'text-[#5B635D]/70' : 'text-[#1E2420]'
                           }`}
                         >
                           {step.label}
                         </p>
-                        <p className="text-xs text-gray-400">{step.sub}</p>
+                        <p className="text-xs text-[#5B635D]">{step.sub}</p>
                       </div>
                     </li>
                   ))}
@@ -782,18 +805,31 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
               )}
 
               {/* Meta Details */}
-              <div className="space-y-1.5 text-xs text-gray-600 pt-2 border-t border-[#E5E7EB]">
+              <div className="space-y-1.5 text-xs text-[#5B635D] pt-2 border-t border-[#E4DFD3]">
                 <p className="flex items-center gap-2">
-                  <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <Clock className="w-3.5 h-3.5 text-[#5B635D] shrink-0" />
                   <span>
-                    GPS Pin Location:{' '}
-                    <span className="text-gray-900 font-medium">
+                    Order Date: <span className="text-[#1E2420] font-medium">{trackedOrderDatePkt}</span>
+                    {activeTrackedOrder.deliveryDate && activeTrackedOrder.deliveryDate !== trackedOrderDatePkt && (
+                      <span>
+                        {' '}· Delivery:{' '}
+                        <span className="text-[#1E2420] font-medium">{activeTrackedOrder.deliveryDate}</span>
+                      </span>
+                    )}
+                    {' '}· {getDeliverySlotDisplayLabel(activeTrackedOrder.deliverySlot)}
+                  </span>
+                </p>
+                <p className="flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 text-[#5B635D] shrink-0" />
+                  <span>
+                    Location:{' '}
+                    <span className="text-[#1E2420] font-medium">
                       {splitHouseAndLandmark(activeTrackedOrder.houseNo).houseAddress || 'Arifwala GPS Pin'}
                     </span>
                   </span>
                 </p>
                 <p className="flex items-start gap-2">
-                  <ShoppingBag className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#5B635D] shrink-0 mt-0.5" />
                   <span>
                     {activeTrackedOrder.items.length} Items:{' '}
                     {activeTrackedOrder.items
@@ -802,7 +838,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                   </span>
                 </p>
                 <p className="flex items-center gap-2">
-                  <Banknote className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <Banknote className="w-3.5 h-3.5 text-[#5B635D] shrink-0" />
                   <span>
                     {getPaymentMethodDisplayLabel(activeTrackedOrder.paymentMethod)}
                     {!isOnlinePaymentMethod(activeTrackedOrder.paymentMethod) ? ' · Pay rider on arrival' : ''}
@@ -810,26 +846,26 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                 </p>
               </div>
 
-              {/* Request Order Cancellation Form (Page 4) */}
+              {/* Request Order Cancellation Form */}
               {(activeTrackedOrder.status === 'pending' || activeTrackedOrder.status === 'confirmed') && (
-                <div className="pt-4 border-t border-[#E5E7EB] space-y-3">
+                <div className="pt-4 border-t border-[#E4DFD3] space-y-3">
                   <div className="space-y-0.5">
-                    <p className="text-sm font-bold text-gray-950 flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4 text-gray-700" />
+                    <p className="text-sm font-bold text-[#1E2420] flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-[#A63A3A]" />
                       <span>Request Order Cancellation</span>
                     </p>
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-[#5B635D]">
                       If you need to cancel, provide a valid reason. Subject to Admin approval.
                     </p>
                   </div>
 
                   {activeTrackedOrder.cancelRequested ? (
-                    <div className="border-l-2 border-[#C62828] pl-3 py-1 space-y-1">
-                      <p className="text-xs font-bold text-[#C62828]">
+                    <div className="border-s-2 border-[#A63A3A] ps-3 py-1 space-y-1">
+                      <p className="text-xs font-bold text-[#A63A3A]">
                         Cancellation Requested — Pending Admin Review
                       </p>
                       {activeTrackedOrder.cancelReason && (
-                        <p className="text-xs text-gray-700">Reason: {activeTrackedOrder.cancelReason}</p>
+                        <p className="text-xs text-[#1E2420]">Reason: {activeTrackedOrder.cancelReason}</p>
                       )}
                     </div>
                   ) : (
@@ -842,18 +878,18 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                           value={cancelReason}
                           onChange={(e) => setCancelReason(e.target.value)}
                           placeholder="Reason for cancellation (e.g., ordered wrong items, mistake, emergency...)"
-                          className="w-full min-h-[42px] px-3 rounded-lg border border-[#E5E7EB] focus:border-[#C62828] text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                          className="flat-input text-xs sm:text-sm"
                         />
-                        <p className="text-[11px] text-gray-400 mt-1">Required</p>
+                        <p className="text-[11px] text-[#5B635D] mt-1">Required</p>
                       </div>
 
                       {cancelError && (
-                        <p role="alert" className="text-xs font-medium text-[#C62828]">
+                        <p role="alert" className="text-xs font-medium text-[#A63A3A]">
                           {cancelError}
                         </p>
                       )}
                       {cancelSuccess && (
-                        <p role="status" className="text-xs font-medium text-[#0D6E3E]">
+                        <p role="status" className="text-xs font-medium text-[#2E7D32]">
                           {cancelSuccess}
                         </p>
                       )}
@@ -861,13 +897,13 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                       <button
                         type="submit"
                         disabled={cancelBusy}
-                        className="min-h-[40px] px-4 rounded-lg border border-[#C62828] text-[#C62828] hover:bg-red-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                        className="min-h-[40px] px-4 rounded-lg border border-[#A63A3A] text-[#A63A3A] hover:bg-[#F9EFEF] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         <AlertCircle className="w-4 h-4" />
                         <span>{cancelBusy ? 'Submitting...' : 'Submit Cancellation Request'}</span>
                       </button>
 
-                      <p className="text-[11px] text-gray-400">
+                      <p className="text-[11px] text-[#5B635D]">
                         Your order will remain pending until Admin reviews and approves.
                       </p>
                     </form>
@@ -881,14 +917,14 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
 
       {/* Authenticated Customer Change Password (Clean Flat Collapsible) */}
       {role === 'customer' && user && (
-        <section className="pt-5 border-t border-[#E5E7EB] space-y-3">
+        <section className="pt-5 border-t border-[#E4DFD3] space-y-3">
           <button
             type="button"
             onClick={() => setShowChangePassword((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-bold text-gray-700 hover:text-gray-950"
+            className="w-full flex items-center justify-between text-xs font-bold text-[#1E2420] hover:text-[#2E7D32]"
           >
             <span className="inline-flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[#0D6E3E]" />
+              <Lock className="w-3.5 h-3.5 text-[#2E7D32]" />
               <span>Account Security · Change Password</span>
             </span>
             {showChangePassword ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -922,12 +958,12 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
                 className="flat-input text-sm"
               />
-              {pwError && <p className="text-xs font-medium text-[#C62828]">{pwError}</p>}
-              {pwSuccess && <p className="text-xs font-medium text-[#0D6E3E]">{pwSuccess}</p>}
+              {pwError && <p className="text-xs font-medium text-[#A63A3A]">{pwError}</p>}
+              {pwSuccess && <p className="text-xs font-medium text-[#2E7D32]">{pwSuccess}</p>}
               <button
                 type="submit"
                 disabled={pwBusy}
-                className="min-h-[40px] px-4 rounded-lg bg-[#0D6E3E] hover:bg-[#0A5A32] text-white text-xs font-bold disabled:opacity-50"
+                className="min-h-[40px] px-4 rounded-lg bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold disabled:opacity-50"
               >
                 {pwBusy ? 'Updating...' : 'Update Password'}
               </button>
