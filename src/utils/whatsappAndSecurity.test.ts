@@ -1,96 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildWhatsAppCartOrderMessage,
-  buildWhatsAppCartOrderUrl,
+  DEFAULT_WHATSAPP_HELP_GREETING,
+  buildWhatsAppContactUrl,
 } from './calculations';
 import {
   BASE_SECURITY_HEADERS,
+  isRetryableTurnstileErrorCodes,
   validateAdminPassword,
   validateUserPassword,
 } from '../api/security';
+import {
+  CUSTOMER_IDLE_TIMEOUT_MS,
+  RIDER_IDLE_TIMEOUT_MS,
+  STAFF_IDLE_TIMEOUT_MS,
+  getIdleTimeoutMsForRole,
+} from '../lib/apiService';
 
-test('buildWhatsAppCartOrderMessage formats itemized cart with delivery fee and GPS link', () => {
-  const msg = buildWhatsAppCartOrderMessage({
-    items: [
-      {
-        product: {
-          id: 'p1',
-          nameEn: 'Potato',
-          pricePerUnit: 120,
-          unit: 'kg',
-        },
-        qty: 1.5,
-      },
-      {
-        product: {
-          id: 'p2',
-          nameEn: 'Fresh Spinach',
-          pricePerUnit: 60,
-          unit: 'bunch',
-        },
-        qty: 2,
-      },
-    ],
-    settings: {
-      businessNameEn: 'Tokra',
-      whatsappNumber: '03001234567',
-      standardDeliveryFee: 50,
-      deliveryFee: 50,
-      freeDeliveryAbove: 700,
-      urgentDeliveryFee: 100,
-    },
-    deliverySlot: 'morning',
-    customerName: 'Ayesha',
-    customerPhone: '03009998877',
-    houseNo: 'House 12',
-    landmark: 'Near Main Chowk',
-    lat: 30.2906,
-    lng: 73.0658,
-    note: 'Fresh green leaves please',
-  });
+test('buildWhatsAppContactUrl produces support-only greeting URL without cart order dump', () => {
+  const url = buildWhatsAppContactUrl('03001234567');
+  assert.ok(url);
+  assert.ok(url.startsWith('https://wa.me/923001234567?text='));
+  const decoded = decodeURIComponent(url.split('?text=')[1]);
+  assert.equal(decoded, DEFAULT_WHATSAPP_HELP_GREETING);
 
-  assert.match(msg, /\*Tokra — Order\*/);
-  assert.match(msg, /Potato: 1\.5 kg = Rs 180/);
-  assert.match(msg, /Fresh Spinach: 2 bunch = Rs 120/);
-  assert.match(msg, /Subtotal: Rs 300/);
-  assert.match(msg, /Delivery \(Standard\): Rs 50/);
-  assert.match(msg, /\*Grand Total: Rs 350\*/);
-  assert.match(msg, /Name: Ayesha/);
-  assert.match(msg, /Phone: 03009998877/);
-  assert.match(msg, /Address: House 12 \| Landmark: Near Main Chowk/);
-  assert.match(msg, /Google Maps Pin: https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=30\.2906%2C73\.0658/);
-  assert.match(msg, /Order Notes: Fresh green leaves please/);
+  const customUrl = buildWhatsAppContactUrl('+92 300 1234567', 'Need delivery help');
+  assert.ok(customUrl);
+  assert.equal(decodeURIComponent(customUrl.split('?text=')[1]), 'Need delivery help');
+
+  assert.equal(buildWhatsAppContactUrl(''), null);
 });
 
-test('buildWhatsAppCartOrderUrl falls back to direct chat when cart is empty and encodes message when non-empty', () => {
-  const settings = {
-    businessNameEn: 'Tokra',
-    whatsappNumber: '03001234567',
-    standardDeliveryFee: 50,
-    deliveryFee: 50,
-    freeDeliveryAbove: 700,
-    urgentDeliveryFee: 100,
-  };
+test('isRetryableTurnstileErrorCodes marks timeout-or-duplicate and transient errors retryable, config errors non-retryable', () => {
+  assert.equal(isRetryableTurnstileErrorCodes(['timeout-or-duplicate']), true);
+  assert.equal(isRetryableTurnstileErrorCodes(['invalid-input-response']), true);
+  assert.equal(isRetryableTurnstileErrorCodes(['missing-input-response']), true);
+  assert.equal(isRetryableTurnstileErrorCodes(['internal-error']), true);
+  assert.equal(isRetryableTurnstileErrorCodes([]), true);
+  assert.equal(isRetryableTurnstileErrorCodes(['invalid-input-secret']), false);
+  assert.equal(isRetryableTurnstileErrorCodes(['missing-input-secret']), false);
+  assert.equal(isRetryableTurnstileErrorCodes(['bad-request']), false);
+});
 
-  const emptyUrl = buildWhatsAppCartOrderUrl({ items: [], settings });
-  assert.ok(emptyUrl);
-  assert.ok(emptyUrl.startsWith('https://wa.me/923001234567'));
-
-  const cartUrl = buildWhatsAppCartOrderUrl({
-    items: [
-      {
-        product: { id: 'p1', nameEn: 'Mango', pricePerUnit: 400, unit: 'kg' },
-        qty: 2,
-      },
-    ],
-    settings,
-  });
-  assert.ok(cartUrl);
-  assert.ok(cartUrl.startsWith('https://wa.me/923001234567?text='));
-  const decoded = decodeURIComponent(cartUrl.split('?text=')[1]);
-  assert.match(decoded, /Delivery \(Standard\): Free/);
-  assert.match(decoded, /\*Grand Total: Rs 800\*/);
+test('Role idle timeouts keep Admin at 1h, Rider at 12h, and Customer at 24h', () => {
+  assert.equal(getIdleTimeoutMsForRole('admin'), STAFF_IDLE_TIMEOUT_MS);
+  assert.equal(getIdleTimeoutMsForRole('rider'), RIDER_IDLE_TIMEOUT_MS);
+  assert.equal(getIdleTimeoutMsForRole('customer'), CUSTOMER_IDLE_TIMEOUT_MS);
+  assert.equal(CUSTOMER_IDLE_TIMEOUT_MS, 24 * 60 * 60 * 1000);
 });
 
 test('Password policy enforces >=8 chars for users, >=12 for admin, and blocks common weak/username passwords', () => {

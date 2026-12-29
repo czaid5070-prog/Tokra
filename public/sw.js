@@ -1,5 +1,5 @@
 /* Tokra Service Worker — Safe Static Shell Cache + Background Web Push (Admin & Rider) */
-const CACHE_NAME = 'tokra-shell-v5';
+const CACHE_NAME = 'tokra-shell-v6';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json?v=5',
@@ -8,6 +8,11 @@ const SHELL_ASSETS = [
   '/pwa-512x512.png?v=5',
   '/pwa-maskable-512x512.png?v=5',
   '/apple-touch-icon.png?v=5',
+  '/fonts/poppins-400.woff2',
+  '/fonts/poppins-400-italic.woff2',
+  '/fonts/poppins-500.woff2',
+  '/fonts/poppins-600.woff2',
+  '/fonts/poppins-700.woff2',
 ];
 
 self.addEventListener('install', (event) => {

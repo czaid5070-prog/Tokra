@@ -341,12 +341,25 @@ function buildDeleteCashbookStmt(db: D1DatabaseLike, refId: string): D1PreparedS
   return db.prepare('DELETE FROM cashbook_entries WHERE ref_id = ?').bind(refId.slice(0, 100));
 }
 
-const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m idle timeout + sliding refresh
+const SESSION_TOKEN_TTL_MS = 75 * 60 * 1000; // 75m ceiling for 60m Admin idle timeout + sliding refresh
 const RIDER_SESSION_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12h shift duration for active riders
+const CUSTOMER_SESSION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h persistent customer shopping session
 const PUBLIC_JSON_MAX_BYTES = 64 * 1024;
 const AUTH_JSON_MAX_BYTES = 16 * 1024;
-const ADMIN_JSON_MAX_BYTES = 1024 * 1024;
-const MAX_IMAGE_DATA_LEN = 400_000;
+const ADMIN_JSON_MAX_BYTES = 1536 * 1024; // 1.5 MB ceiling to accommodate compressed document receipts
+const MAX_IMAGE_DATA_LEN = 450_000; // ~320 KB binary (product / logo / QR)
+const MAX_DOCUMENT_IMAGE_DATA_LEN = 880_000; // ~640 KB binary (Khata bills, receipts, rider CNIC/license)
+
+function turnstileErrorResponse(check: { error?: string; retryable?: boolean; errorCode?: string }): Response {
+  return jsonResponse(
+    {
+      error: check.error || 'Security verification failed.',
+      ...(check.retryable ? { code: 'TURNSTILE_RETRY', retryable: true } : { code: 'TURNSTILE_FAILED', retryable: false }),
+      ...(check.errorCode ? { turnstileErrorCode: check.errorCode } : {}),
+    },
+    400
+  );
+}
 
 interface PublicCacheEntry {
   etag: string;
@@ -4776,7 +4789,7 @@ export async function handleApiRequest(
       if (loginTurnstileEnabled) {
         const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
         if (!turnstileCheck.ok) {
-          return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+          return turnstileErrorResponse(turnstileCheck);
         }
       }
       const username = normalizeUsername(body?.username ?? body?.email);
@@ -5059,7 +5072,7 @@ export async function handleApiRequest(
             username: custUsername,
             email: custEmail,
             role: 'customer',
-            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            exp: Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS,
             tv: Number(customerRow.token_version ?? 1),
             jti: crypto.randomUUID(),
           },
@@ -5113,7 +5126,7 @@ export async function handleApiRequest(
 
       const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
       if (!turnstileCheck.ok) {
-        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+        return turnstileErrorResponse(turnstileCheck);
       }
 
       const name = sanitizePlainText(body?.name, 100);
@@ -5206,7 +5219,7 @@ export async function handleApiRequest(
           username,
           email: email || username,
           role: 'customer',
-          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          exp: Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS,
           tv: Number(createdRow?.token_version ?? 1),
           jti: crypto.randomUUID(),
         },
@@ -5926,7 +5939,7 @@ export async function handleApiRequest(
             username: custUsername,
             email: custEmail,
             role: 'customer',
-            exp: Date.now() + SESSION_TOKEN_TTL_MS,
+            exp: Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS,
             tv: Number(customerRow.token_version ?? 1),
             jti: crypto.randomUUID(),
           },
@@ -5973,7 +5986,12 @@ export async function handleApiRequest(
         if (rawToken) {
           const verified = await verifyAuthToken(rawToken, await getSigningSecret(request, env));
           if (verified) {
-            const maxTtl = verified.role === 'rider' ? RIDER_SESSION_TOKEN_TTL_MS : SESSION_TOKEN_TTL_MS;
+            const maxTtl =
+              verified.role === 'rider'
+                ? RIDER_SESSION_TOKEN_TTL_MS
+                : verified.role === 'customer'
+                ? CUSTOMER_SESSION_TOKEN_TTL_MS
+                : SESSION_TOKEN_TTL_MS;
             const boundedExp = Math.min(verified.exp, Date.now() + maxTtl);
             await revokeAuthToken(env.DB, rawToken, boundedExp);
           }
@@ -6591,7 +6609,7 @@ export async function handleApiRequest(
       );
       const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
       if (!turnstileCheck.ok) {
-        return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+        return turnstileErrorResponse(turnstileCheck);
       }
 
       const ratingNum = Number(body?.rating);
@@ -6749,7 +6767,7 @@ export async function handleApiRequest(
       if (secCtrl?.turnstile_enabled == null || Boolean(secCtrl.turnstile_enabled)) {
         const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
         if (!turnstileCheck.ok) {
-          return errorResponse(turnstileCheck.error || 'Security verification failed.', 400);
+          return turnstileErrorResponse(turnstileCheck);
         }
       }
       if (!body || typeof body.id !== 'string' || !ORDER_ID_REGEX.test(body.id)) {
@@ -9314,11 +9332,11 @@ export async function handleApiRequest(
         if (riderPwErr) {
           return errorResponse(riderPwErr, 400);
         }
-        if (cnicPhoto && (!isSafeImageUrl(cnicPhoto) || cnicPhoto.length > 350_000)) {
-          return errorResponse('CNIC photo must be a safe JPG/PNG image under 350 KB.', 400);
+        if (cnicPhoto && (!isSafeImageUrl(cnicPhoto) || cnicPhoto.length > MAX_DOCUMENT_IMAGE_DATA_LEN)) {
+          return errorResponse('CNIC photo must be a safe WebP/JPG/PNG image under 600 KB.', 400);
         }
-        if (licensePhoto && (!isSafeImageUrl(licensePhoto) || licensePhoto.length > 350_000)) {
-          return errorResponse('License photo must be a safe JPG/PNG image under 350 KB.', 400);
+        if (licensePhoto && (!isSafeImageUrl(licensePhoto) || licensePhoto.length > MAX_DOCUMENT_IMAGE_DATA_LEN)) {
+          return errorResponse('License photo must be a safe WebP/JPG/PNG image under 600 KB.', 400);
         }
 
         if (await isUsernameTakenAnywhere(env, usernameClean)) {
@@ -9884,7 +9902,7 @@ export async function handleApiRequest(
 
         const payMethod = normalizePaymentChannel(p.paymentMethod);
         const receiptImg = String(p.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         const purchaseStmts: D1PreparedStatementLike[] = [
@@ -9973,7 +9991,7 @@ export async function handleApiRequest(
 
         const payMethod = normalizePaymentChannel(pay.paymentMethod);
         const receiptImg = String(pay.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         const syncWallet = body?.logToCashbook !== false ? 1 : 0;
@@ -10055,7 +10073,7 @@ export async function handleApiRequest(
         const category = VALID_EXPENSE_CATEGORIES.has(ex.category) ? ex.category : 'other';
         const payMethod = normalizePaymentChannel(ex.paymentMethod);
         const receiptImg = String(ex.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.batch([
@@ -10110,7 +10128,7 @@ export async function handleApiRequest(
           ex.note !== undefined ? String(ex.note).trim().slice(0, 300) : String(existing.note || '').trim().slice(0, 300);
         const nextReceipt =
           ex.receiptImage !== undefined ? String(ex.receiptImage || '').trim() : String(existing.receipt_image || '');
-        if (nextReceipt.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (nextReceipt.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(nextReceipt)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.batch([
@@ -10189,7 +10207,7 @@ export async function handleApiRequest(
         }
         const note = String(body?.note || '').trim().slice(0, 300);
         const receiptImg = String(body?.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.batch([
@@ -10265,7 +10283,7 @@ export async function handleApiRequest(
         const targetCreditId = String(body?.creditId || '').trim();
         const note = String(body?.note || '').trim().slice(0, 300);
         const receiptImg = String(body?.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         if (!Number.isFinite(amount) || amount <= 0 || amount > 50_000_000) {
@@ -10459,7 +10477,7 @@ export async function handleApiRequest(
           body.channel && VALID_UDHAAR_CHANNELS.has(body.channel) ? body.channel : 'offline_dukaan';
         const orderId = String(body.orderId || '').trim().slice(0, 100);
         const receiptImg = String(body.receiptImage || '').trim();
-        if (receiptImg.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImg.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImg)) return errorResponse('Invalid receipt image URL');
 
         await env.DB.prepare(
@@ -11346,7 +11364,7 @@ export async function handleApiRequest(
         const partyName = String(body?.partyName || '').trim().slice(0, 120);
         const note = String(body?.note || '').trim().slice(0, 300);
         const receiptImage = String(body?.receiptImage || '').trim();
-        if (receiptImage.length > MAX_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
+        if (receiptImage.length > MAX_DOCUMENT_IMAGE_DATA_LEN) return errorResponse('Receipt image is too large');
         if (!isSafeImageUrl(receiptImage)) return errorResponse('Invalid receipt image URL');
 
         if (!direction || !Number.isFinite(amount) || amount <= 0 || amount > 50_000_000 || !isValidDateKey(dateKey)) {

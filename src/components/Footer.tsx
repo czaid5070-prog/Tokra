@@ -1,9 +1,10 @@
-// v4 - Tokra Silent Luxury Deep Forest Ink Footer (#1E2420 bg, #F8F6F0 text, #2E7D32 WhatsApp & tagline, open social links)
+// v5 - Tokra Silent Luxury Deep Forest Ink Footer (#1E2420 bg, #F8F6F0 text, official WhatsApp SVG logo, compact balanced bottom padding, dynamic 2027+ year)
 import React from 'react';
-import { Facebook, MessageCircle, Music2 } from 'lucide-react';
+import { Facebook, Music2 } from 'lucide-react';
 import type { BusinessSettings } from '../types';
 import { buildWhatsAppContactUrl } from '../utils/calculations';
 import { ScrollReveal } from './ui/ScrollReveal';
+import { WhatsAppLogoIcon } from './ui/WhatsAppLogoIcon';
 
 interface FooterProps {
   settings: BusinessSettings;
@@ -24,6 +25,7 @@ export const Footer: React.FC<FooterProps> = ({
 }) => {
   const social = settings as SocialSettings;
   const brand = settings.businessNameEn || 'Tokra';
+  const copyrightYear = Math.max(2027, new Date().getFullYear());
 
   const whatsappUrl = buildWhatsAppContactUrl(settings.whatsappNumber);
   const rawFacebookUrl = social.facebookUrl?.trim() || '';
@@ -36,21 +38,27 @@ export const Footer: React.FC<FooterProps> = ({
     social.aboutTextEn?.trim() ||
     'Fresh, handpicked vegetables and fruits delivered daily to your doorstep in Arifwala.';
 
+  // Tight, proportional bottom clearance: desktop needs only modest bottom room since floating dock sits off to right edge;
+  // mobile clears the compact bottom-right floating dock without leaving an oversized blank dark band below copyright.
+  const bottomPaddingClass = hasFloatingCart
+    ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-2'
+    : hasFloatingDock
+    ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-2'
+    : 'pb-[env(safe-area-inset-bottom)] md:pb-2';
+
   return (
     <footer
       data-testid="tokra-footer"
-      className={`mt-4 w-full bg-[#1E2420] text-[#F8F6F0] no-print ${
-        hasFloatingCart ? 'pb-[136px]' : hasFloatingDock ? 'pb-[84px]' : ''
-      }`}
+      className={`mt-4 w-full bg-[#1E2420] text-[#F8F6F0] no-print ${bottomPaddingClass}`}
     >
-      <ScrollReveal once={false} className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-10 pb-8 text-center space-y-5">
+      <ScrollReveal once={false} className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-9 pb-7 text-center space-y-4">
         <div className="flex flex-col items-center">
           <img
             src="/tokra-icon.png"
             alt={brand}
-            width={72}
-            height={72}
-            className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain mb-3 select-none"
+            width={68}
+            height={68}
+            className="w-15 h-15 sm:w-[68px] sm:h-[68px] object-contain mb-2.5 select-none"
           />
           <p className="text-3xl sm:text-4xl font-bold tracking-tight text-[#F8F6F0] leading-none">
             {brand}
@@ -69,9 +77,10 @@ export const Footer: React.FC<FooterProps> = ({
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                data-testid="footer-whatsapp-help-link"
                 className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <WhatsAppLogoIcon className="w-[18px] h-[18px] shrink-0" />
                 <span>Help on WhatsApp</span>
               </a>
             )}
@@ -106,8 +115,10 @@ export const Footer: React.FC<FooterProps> = ({
       </ScrollReveal>
 
       <div className="border-t border-[#F8F6F0]/10">
-        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-5 text-center">
-          <p className="text-xs text-[#9BA39D]">© 2026 {brand}. All rights reserved.</p>
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-4 md:py-5 text-center">
+          <p className="text-xs text-[#9BA39D]">
+            © {copyrightYear} {brand}. All rights reserved.
+          </p>
         </div>
       </div>
     </footer>

@@ -71,19 +71,26 @@ const CACHE_KEYS = {
   SETTINGS: 'tokra_settings_cache_v3',
 };
 
-export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes)
+export const STAFF_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (60 minutes) for Admin security
 export const RIDER_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 hours for active rider shifts
+export const CUSTOMER_IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours so shoppers don't lose session mid-order
 export function getIdleTimeoutMsForRole(role?: string | null): number {
-  return role === 'rider' ? RIDER_IDLE_TIMEOUT_MS : STAFF_IDLE_TIMEOUT_MS;
+  if (role === 'rider') return RIDER_IDLE_TIMEOUT_MS;
+  if (role === 'customer') return CUSTOMER_IDLE_TIMEOUT_MS;
+  return STAFF_IDLE_TIMEOUT_MS;
 }
 const AUTH_SESSION_KEY = 'tokra_auth_session_v2';
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  retryable?: boolean;
+  constructor(message: string, status: number, options?: { code?: string; retryable?: boolean }) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = options?.code;
+    this.retryable = options?.retryable;
   }
 }
 
@@ -360,11 +367,15 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     ) {
       window.dispatchEvent(new CustomEvent('tokra:auth-401', { detail: { path: normalizedPath } }));
     }
+    const errObj =
+      payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
     const errMsg =
-      payload && typeof payload === 'object' && 'error' in payload
-        ? String((payload as { error: unknown }).error)
+      errObj && 'error' in errObj
+        ? String(errObj.error)
         : `Request failed (${res.status})`;
-    throw new ApiError(errMsg, res.status);
+    const errCode = typeof errObj?.code === 'string' ? errObj.code : undefined;
+    const retryable = typeof errObj?.retryable === 'boolean' ? errObj.retryable : undefined;
+    throw new ApiError(errMsg, res.status, { code: errCode, retryable });
   }
 
   if (payload === null && res.status !== 204) {

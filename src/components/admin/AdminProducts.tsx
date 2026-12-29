@@ -5,7 +5,7 @@ import { deleteProduct, saveProduct } from '../../lib/apiService';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
 import { getCategoryLabel } from '../../utils/labels';
 import { formatProductName } from '../../utils/calculations';
-import { compressImageFile } from '../../utils/imageCompress';
+import { compressImageUpload } from '../../utils/imageCompress';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
 interface AdminProductsProps {
@@ -23,6 +23,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   const [categoryTab, setCategoryTab] = useState<ProductFilterTab>('all');
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [optimizingPhoto, setOptimizingPhoto] = useState(false);
+  const [photoSizeChip, setPhotoSizeChip] = useState('');
   const [quickPrices, setQuickPrices] = useState<Record<string, string>>({});
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -53,6 +55,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const startNew = () => {
     setActionError('');
+    setPhotoSizeChip('');
     setEditing({
       id: `veg_${Date.now().toString(36)}`,
       nameEn: '',
@@ -70,13 +73,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !editing) return;
+    setOptimizingPhoto(true);
+    setActionError('');
     try {
-      const dataUrl = await compressImageFile(file, 480, 120_000);
-      setEditing({ ...editing, imageUrl: dataUrl });
-      setActionError('');
+      const result = await compressImageUpload(file, 'product');
+      if (result.isImage && result.dataUrl) {
+        setEditing((prev) => (prev ? { ...prev, imageUrl: result.dataUrl } : prev));
+        setPhotoSizeChip(result.summaryLabel);
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not process product image.');
+    } finally {
+      setOptimizingPhoto(false);
     }
   };
 
@@ -502,10 +512,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       <FlatBottomSheet
         open={Boolean(editing)}
         title={editing?.nameEn ? 'Edit Item' : 'Add New Item'}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditing(null);
+          setPhotoSizeChip('');
+        }}
         onSubmit={handleSave}
-        submitLabel={editing?.nameEn ? 'Save Changes' : 'Save Item'}
-        saving={saving}
+        submitLabel={optimizingPhoto ? 'Optimizing photo...' : editing?.nameEn ? 'Save Changes' : 'Save Item'}
+        saving={saving || optimizingPhoto}
       >
         {editing && (
           <div className="space-y-4" data-testid="admin-item-form">
@@ -619,13 +632,54 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
 
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1.5">
-                Photo Upload
+                Photo Upload <span className="font-normal normal-case">(auto-optimized)</span>
               </label>
-              <label className="min-h-[42px] px-3 rounded-lg border border-dashed border-[#E4DFD3] flex items-center gap-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/50">
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>{editing.imageUrl ? 'Replace Image' : 'Choose Image'}</span>
-                <input type="file" accept="image/*" onChange={handleImagePick} className="hidden" />
-              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className={`min-h-[42px] px-3 rounded-lg border border-dashed border-[#E4DFD3] flex items-center gap-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/50 ${optimizingPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {optimizingPhoto
+                      ? 'Optimizing photo...'
+                      : editing.imageUrl
+                      ? 'Replace Image'
+                      : 'Choose Image'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={optimizingPhoto}
+                    onChange={handleImagePick}
+                    className="hidden"
+                  />
+                </label>
+                {photoSizeChip && !optimizingPhoto && (
+                  <span
+                    data-testid="image-compress-chip"
+                    className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2.5 py-1 text-[11px] font-semibold text-[#2E7D32] tabular-nums"
+                  >
+                    {photoSizeChip}
+                  </span>
+                )}
+              </div>
+              {editing.imageUrl && (
+                <div className="mt-2 flex items-center gap-2.5">
+                  <img
+                    src={editing.imageUrl}
+                    alt="Product preview"
+                    className="w-12 h-12 rounded-lg border border-[#E4DFD3] object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing({ ...editing, imageUrl: '' });
+                      setPhotoSizeChip('');
+                    }}
+                    className="text-xs font-semibold text-[#A63A3A] hover:underline"
+                  >
+                    Remove Photo
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-[#E4DFD3]">

@@ -46,6 +46,7 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 
 const FALLBACK_ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin\n';
@@ -163,6 +164,8 @@ export default {
           headers.set('Service-Worker-Allowed', '/');
         } else if (url.pathname === '/manifest.json') {
           headers.set('Cache-Control', 'public, max-age=3600');
+        } else if (url.pathname.startsWith('/fonts/') && url.pathname.endsWith('.woff2')) {
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
         } else if (!headers.has('Cache-Control')) {
           headers.set('Cache-Control', 'public, max-age=86400');
         }

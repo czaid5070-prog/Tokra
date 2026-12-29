@@ -43,7 +43,7 @@ import {
 } from '../../lib/apiService';
 import type { AuditLogEntry, BusinessSettings, OnlinePaymentMode } from '../../types';
 import { downloadJson, getTodayDateKey } from '../../utils/calculations';
-import { compressImageFile } from '../../utils/imageCompress';
+import { compressImageUpload } from '../../utils/imageCompress';
 import { StaffPWAInstallControl } from '../PWAInstallBanner';
 import { StaffPushAlertsControl } from '../StaffPushAlertsControl';
 
@@ -109,6 +109,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     onlineTillId: settings.onlineTillId || '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [optimizingQr, setOptimizingQr] = useState(false);
+  const [qrSizeChip, setQrSizeChip] = useState('');
   const [clearingOnlinePayment, setClearingOnlinePayment] = useState(false);
   const [confirmClearOnlinePayment, setConfirmClearOnlinePayment] = useState(false);
   const [settingsSuccess, setSettingsSuccess] = useState('');
@@ -419,18 +421,25 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   // ---------- Store Settings Save & Clear Online Payment ----------
   const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setSettingsError('');
+    setOptimizingQr(true);
     try {
-      const dataUrl = await compressImageFile(file, 520);
-      setForm((prev) => ({
-        ...prev,
-        onlineQrCode: dataUrl,
-        onlinePaymentEnabled: true,
-        onlinePaymentMode: 'business',
-      }));
+      const result = await compressImageUpload(file, 'logo');
+      if (result.isImage && result.dataUrl) {
+        setForm((prev) => ({
+          ...prev,
+          onlineQrCode: result.dataUrl,
+          onlinePaymentEnabled: true,
+          onlinePaymentMode: 'business',
+        }));
+        setQrSizeChip(result.summaryLabel);
+      }
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'Failed to process QR code image.');
+    } finally {
+      setOptimizingQr(false);
     }
   };
 
@@ -713,11 +722,33 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#CFC8B8] px-3.5 py-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]">
-                <QrCode className="w-3.5 h-3.5 shrink-0" />
-                <span>{form.onlineQrCode ? 'Replace Payment QR' : 'Upload Payment QR'}</span>
-                <input type="file" accept="image/*" onChange={handleQrUpload} className="hidden" />
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={`inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#CFC8B8] px-3.5 py-2 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC] ${optimizingQr ? 'opacity-60 pointer-events-none' : ''}`}>
+                  <QrCode className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {optimizingQr
+                      ? 'Optimizing photo...'
+                      : form.onlineQrCode
+                      ? 'Replace Payment QR'
+                      : 'Upload Payment QR'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={optimizingQr}
+                    onChange={handleQrUpload}
+                    className="hidden"
+                  />
+                </label>
+                {qrSizeChip && !optimizingQr && (
+                  <span
+                    data-testid="image-compress-chip"
+                    className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2.5 py-1 text-[11px] font-semibold text-[#2E7D32] tabular-nums"
+                  >
+                    {qrSizeChip}
+                  </span>
+                )}
+              </div>
 
               {confirmClearOnlinePayment ? (
                 <div className="inline-flex items-center gap-1.5">
@@ -798,11 +829,17 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
 
           <button
             type="submit"
-            disabled={savingSettings}
+            disabled={savingSettings || optimizingQr}
             className="w-full min-h-[44px] rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
-            <span>{savingSettings ? 'Saving...' : 'Save Delivery, Payment & Social Settings'}</span>
+            <span>
+              {optimizingQr
+                ? 'Optimizing photo...'
+                : savingSettings
+                ? 'Saving...'
+                : 'Save Delivery, Payment & Social Settings'}
+            </span>
           </button>
         </section>
       </form>

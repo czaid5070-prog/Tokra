@@ -22,7 +22,7 @@ import {
   getPaymentMethodLabel,
   paymentModeTextClass,
 } from '../../../utils/labels';
-import { compressImageFile } from '../../../utils/imageCompress';
+import { compressImageUpload } from '../../../utils/imageCompress';
 import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 import {
   addPurchaseAndUpdateSupplier,
@@ -79,6 +79,8 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
   const [paymentMode, setPaymentMode] = useState<PaymentChannel>('cash');
   const [logToCashbook, setLogToCashbook] = useState(true);
   const [receiptImage, setReceiptImage] = useState('');
+  const [optimizingPhoto, setOptimizingPhoto] = useState(false);
+  const [photoSizeChip, setPhotoSizeChip] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [zoomImage, setZoomImage] = useState<string | null>(null);
@@ -198,18 +200,26 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
     setPaymentMode('cash');
     setLogToCashbook(true);
     setReceiptImage('');
+    setPhotoSizeChip('');
     setErrorMsg('');
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setOptimizingPhoto(true);
+    setErrorMsg('');
     try {
-      const compressed = await compressImageFile(file);
-      setReceiptImage(compressed);
-      setErrorMsg('');
-    } catch {
-      setErrorMsg('Could not process image. Try a smaller photo.');
+      const result = await compressImageUpload(file, 'document');
+      if (result.isImage && result.dataUrl) {
+        setReceiptImage(result.dataUrl);
+        setPhotoSizeChip(result.summaryLabel);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not process image. Try another photo.');
+    } finally {
+      setOptimizingPhoto(false);
     }
   };
 
@@ -716,17 +726,32 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
             )}
 
             <div>
-              <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#CFC8B8] px-3.5 py-2.5 text-xs font-semibold text-[#5B635D] hover:bg-[#F1EDE4] cursor-pointer">
-                <Camera className="h-4 w-4 text-[#5B635D]" />
-                {receiptImage ? 'Change Bill Photo' : 'Attach Bill / Receipt Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className={`inline-flex items-center gap-2 rounded-xl border border-dashed border-[#CFC8B8] px-3.5 py-2.5 text-xs font-semibold text-[#5B635D] hover:bg-[#F1EDE4] cursor-pointer ${optimizingPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
+                  <Camera className="h-4 w-4 text-[#5B635D]" />
+                  {optimizingPhoto
+                    ? 'Optimizing photo...'
+                    : receiptImage
+                    ? 'Change Bill Photo'
+                    : 'Attach Bill / Receipt Photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={optimizingPhoto}
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+                {photoSizeChip && !optimizingPhoto && (
+                  <span
+                    data-testid="image-compress-chip"
+                    className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2.5 py-1 text-[11px] font-semibold text-[#2E7D32] tabular-nums"
+                  >
+                    {photoSizeChip}
+                  </span>
+                )}
+              </div>
               {receiptImage && (
                 <div className="mt-2 flex items-center gap-3">
                   <img
@@ -736,7 +761,10 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => setReceiptImage('')}
+                    onClick={() => {
+                      setReceiptImage('');
+                      setPhotoSizeChip('');
+                    }}
                     className="text-xs font-semibold text-[#A63A3A] hover:underline"
                   >
                     Remove Photo
@@ -747,7 +775,7 @@ export const KhataPartyLedgerView: React.FC<KhataPartyLedgerViewProps> = ({
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || optimizingPhoto}
               className={`w-full min-h-[48px] rounded-xl py-3 text-sm font-extrabold text-[#F8F6F0] transition disabled:opacity-60 ${
                 drawerSide === 'gave'
                   ? 'bg-[#A63A3A] hover:bg-[#8E2F2F]'

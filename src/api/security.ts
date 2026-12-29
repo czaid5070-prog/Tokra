@@ -272,6 +272,28 @@ export interface TurnstileVerificationResult {
   ok: boolean;
   skipped?: boolean;
   error?: string;
+  retryable?: boolean;
+  errorCode?: string;
+}
+
+const RETRYABLE_TURNSTILE_ERROR_CODES = new Set([
+  'timeout-or-duplicate',
+  'invalid-input-response',
+  'missing-input-response',
+  'internal-error',
+]);
+
+/**
+ * Classifies Cloudflare Turnstile `error-codes` into retryable client-token errors
+ * (e.g. token expired after ~5m or transient network hiccup) vs non-retryable config errors.
+ */
+export function isRetryableTurnstileErrorCodes(errorCodes: unknown): boolean {
+  if (!Array.isArray(errorCodes) || errorCodes.length === 0) return true;
+  const normalized = errorCodes
+    .map((c) => (typeof c === 'string' ? c.trim().toLowerCase() : ''))
+    .filter(Boolean);
+  if (normalized.length === 0) return true;
+  return normalized.some((code) => RETRYABLE_TURNSTILE_ERROR_CODES.has(code));
 }
 
 /**
@@ -296,7 +318,12 @@ export async function verifyTurnstileIfConfigured(
     '';
 
   if (!candidate) {
-    return { ok: false, error: 'Security verification (Turnstile) is required. Please try again.' };
+    return {
+      ok: false,
+      retryable: true,
+      errorCode: 'missing-input-response',
+      error: 'Security verification is still completing. Please wait a moment and try again.',
+    };
   }
 
   try {
@@ -315,16 +342,38 @@ export async function verifyTurnstileIfConfigured(
     });
 
     if (!verifyRes.ok) {
-      return { ok: false, error: 'Security verification service unavailable. Please retry.' };
+      return {
+        ok: false,
+        retryable: true,
+        errorCode: 'siteverify-http-error',
+        error: 'Security verification timed out on a slow connection. Please try again.',
+      };
     }
 
-    const data = (await verifyRes.json()) as { success?: boolean };
+    const data = (await verifyRes.json()) as { success?: boolean; 'error-codes'?: unknown };
     if (!data?.success) {
-      return { ok: false, error: 'Security verification failed. Please refresh and try again.' };
+      const codes = Array.isArray(data?.['error-codes'])
+        ? data['error-codes'].map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+      const firstCode = codes[0] || 'verification-failed';
+      const retryable = isRetryableTurnstileErrorCodes(codes);
+      return {
+        ok: false,
+        retryable,
+        errorCode: firstCode,
+        error: retryable
+          ? 'Security verification expired. Please try again.'
+          : 'Security verification failed. Please refresh and try again.',
+      };
     }
 
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Could not verify security challenge. Please try again.' };
+    return {
+      ok: false,
+      retryable: true,
+      errorCode: 'network-error',
+      error: 'Could not verify security challenge on a slow connection. Please try again.',
+    };
   }
 }

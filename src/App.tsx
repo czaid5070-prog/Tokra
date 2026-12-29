@@ -797,7 +797,6 @@ function AppContent() {
         <FloatingCartButton
           itemCount={items.length}
           cartTotal={cartTotals.subtotal}
-          items={items}
           settings={settings}
           onOpenCart={() => setCartOpen(true)}
         />

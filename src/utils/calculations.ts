@@ -627,111 +627,16 @@ export function buildWhatsAppPaymentReceiptUrl(
   return digits ? `https://wa.me/${digits}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
 }
 
-export function buildWhatsAppContactUrl(businessWhatsappRaw: string): string | null {
+export const DEFAULT_WHATSAPP_HELP_GREETING = 'Assalam-o-Alaikum Tokra, mujhe help chahiye';
+
+export function buildWhatsAppContactUrl(
+  businessWhatsappRaw: string,
+  customMessage?: string
+): string | null {
   const digits = sanitizePhone(businessWhatsappRaw);
   if (!digits) return null;
-  const greeting = 'Hello! I would like to order fresh vegetables and fruits from Tokra.';
+  const greeting = (customMessage ?? DEFAULT_WHATSAPP_HELP_GREETING).trim() || DEFAULT_WHATSAPP_HELP_GREETING;
   return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
-}
-
-export interface WhatsAppCartOrderParams {
-  items: ReadonlyArray<{
-    product: Pick<Product, 'id' | 'nameEn' | 'unit' | 'pricePerUnit'>;
-    qty: number;
-  }>;
-  settings: Pick<
-    BusinessSettings,
-    'businessNameEn' | 'whatsappNumber' | 'standardDeliveryFee' | 'deliveryFee' | 'freeDeliveryAbove' | 'urgentDeliveryFee'
-  >;
-  deliverySlot?: DeliverySlot;
-  customerName?: string;
-  customerPhone?: string;
-  houseNo?: string;
-  landmark?: string;
-  lat?: number | null;
-  lng?: number | null;
-  note?: string;
-}
-
-export function buildWhatsAppCartOrderMessage(params: WhatsAppCartOrderParams): string {
-  const {
-    items,
-    settings,
-    deliverySlot = 'morning',
-    customerName = '',
-    customerPhone = '',
-    houseNo = '',
-    landmark = '',
-    lat = null,
-    lng = null,
-    note = '',
-  } = params;
-
-  const businessName = (settings.businessNameEn || 'Tokra').trim() || 'Tokra';
-  const isUrgent = deliverySlot === 'urgent';
-  const standardFee = Math.max(0, Number(settings.standardDeliveryFee ?? settings.deliveryFee ?? 0));
-  const freeAbove = Math.max(0, Number(settings.freeDeliveryAbove ?? 0));
-  const urgentFee = Math.max(0, Number(settings.urgentDeliveryFee ?? 100));
-
-  const totals = calculateCartTotals(
-    items.map((item) => ({
-      product: item.product as Product,
-      qty: item.qty,
-    })),
-    standardFee,
-    freeAbove,
-    isUrgent,
-    urgentFee
-  );
-
-  const totalDeliveryCharge = totals.deliveryFee + totals.urgentFee;
-  const cleanName = customerName.trim();
-  const cleanPhone = customerPhone.trim();
-  const combinedAddress = joinHouseAndLandmark(houseNo, landmark).trim();
-  const hasGps = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
-  const cleanNote = note.trim();
-
-  const lines: string[] = [
-    `*${businessName} — ${isUrgent ? 'URGENT ' : ''}Order*`,
-    '',
-    '*Items:*',
-    ...totals.items.map(
-      (i) => `- ${formatProductName(i.nameEn)}: ${formatQtyLabel(i.qty, i.unit)} = ${formatRs(i.lineTotal)}`
-    ),
-    '',
-    `Subtotal: ${formatRs(totals.subtotal)}`,
-    `Delivery (${isUrgent ? 'Urgent' : 'Standard'}): ${totalDeliveryCharge === 0 ? 'Free' : formatRs(totalDeliveryCharge)}`,
-    `*Grand Total: ${formatRs(totals.total)}*`,
-    `Delivery Slot: ${getDeliverySlotDisplayLabel(deliverySlot)}`,
-    '',
-    `Name: ${cleanName || '___________'}`,
-    `Phone: ${cleanPhone || '___________'}`,
-  ];
-
-  if (combinedAddress) {
-    lines.push(`Address: ${combinedAddress}`);
-  }
-  if (hasGps) {
-    lines.push(`Google Maps Pin: ${buildGoogleMapsUrl(lat as number, lng as number)}`);
-  }
-  if (!combinedAddress && !hasGps) {
-    lines.push('Address / Location: ___________ (or share your WhatsApp location pin)');
-  }
-  if (cleanNote) {
-    lines.push(`Order Notes: ${cleanNote}`);
-  }
-
-  return lines.join('\n');
-}
-
-export function buildWhatsAppCartOrderUrl(params: WhatsAppCartOrderParams): string | null {
-  const digits = sanitizePhone(params.settings.whatsappNumber);
-  if (!digits) return null;
-  if (!params.items || params.items.length === 0) {
-    return buildWhatsAppContactUrl(params.settings.whatsappNumber);
-  }
-  const message = buildWhatsAppCartOrderMessage(params);
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 export function escapeCsvCell(val: unknown): string {

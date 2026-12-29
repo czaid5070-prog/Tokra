@@ -27,7 +27,7 @@ import type {
 } from '../../../types';
 import { getTodayDateKey } from '../../../utils/calculations';
 import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
-import { compressImageFile } from '../../../utils/imageCompress';
+import { compressImageUpload } from '../../../utils/imageCompress';
 import {
   addBankTransfer,
   createCapitalTransaction,
@@ -86,6 +86,8 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
   const [capDate, setCapDate] = useState(today);
   const [capNote, setCapNote] = useState('');
   const [capReceipt, setCapReceipt] = useState('');
+  const [optimizingCapReceipt, setOptimizingCapReceipt] = useState(false);
+  const [capReceiptChip, setCapReceiptChip] = useState('');
   const [capSaving, setCapSaving] = useState(false);
   const [capErr, setCapErr] = useState('');
   const [zoomReceipt, setZoomReceipt] = useState<string | null>(null);
@@ -203,18 +205,26 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
     setCapDate(today);
     setCapNote('');
     setCapReceipt('');
+    setCapReceiptChip('');
     setCapErr('');
   };
 
   const handleCapitalReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setOptimizingCapReceipt(true);
+    setCapErr('');
     try {
-      const compressed = await compressImageFile(file);
-      setCapReceipt(compressed);
-      setCapErr('');
-    } catch {
-      setCapErr('Could not process receipt photo. Try a smaller image.');
+      const result = await compressImageUpload(file, 'document');
+      if (result.isImage && result.dataUrl) {
+        setCapReceipt(result.dataUrl);
+        setCapReceiptChip(result.summaryLabel);
+      }
+    } catch (err) {
+      setCapErr(err instanceof Error ? err.message : 'Could not process receipt photo. Try another image.');
+    } finally {
+      setOptimizingCapReceipt(false);
     }
   };
 
@@ -1425,7 +1435,7 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
             ? 'Deducted from Invested Capital (Bank-Only) · Separate from weekly profit.'
             : 'Deducted permanently from Invested Capital (Bank-Only).'
         }
-        saving={capSaving}
+        saving={capSaving || optimizingCapReceipt}
       >
         <div className="space-y-4">
           {capErr && (
@@ -1711,18 +1721,36 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
           {capitalModal === 'purchase' && (
             <div>
               <label className="flat-label">Bill / Receipt Photo (Optional)</label>
-              <label className="mt-1.5 inline-flex items-center gap-2 rounded-xl border border-[#E4DFD3] px-3.5 py-2 text-xs font-bold text-[#1E2420] hover:border-[#2E7D32] cursor-pointer">
-                <Upload className="h-4 w-4 text-[#5B635D]" />
-                <span>{capReceipt ? 'Change Bill / Receipt' : 'Upload Bill / Receipt'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleCapitalReceiptUpload}
-                  className="hidden"
-                />
-              </label>
-              <span className="ml-2 text-[11px] text-[#5B635D]">Max 2MB · JPG, PNG</span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                <label className={`inline-flex items-center gap-2 rounded-xl border border-[#E4DFD3] px-3.5 py-2 text-xs font-bold text-[#1E2420] hover:border-[#2E7D32] cursor-pointer ${optimizingCapReceipt ? 'opacity-60 pointer-events-none' : ''}`}>
+                  <Upload className="h-4 w-4 text-[#5B635D]" />
+                  <span>
+                    {optimizingCapReceipt
+                      ? 'Optimizing photo...'
+                      : capReceipt
+                      ? 'Change Bill / Receipt'
+                      : 'Upload Bill / Receipt'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={optimizingCapReceipt}
+                    onChange={handleCapitalReceiptUpload}
+                    className="hidden"
+                  />
+                </label>
+                {capReceiptChip && !optimizingCapReceipt ? (
+                  <span
+                    data-testid="image-compress-chip"
+                    className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2.5 py-1 text-[11px] font-semibold text-[#2E7D32] tabular-nums"
+                  >
+                    {capReceiptChip}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[#5B635D]">Auto-optimized · Crisp bill readability</span>
+                )}
+              </div>
               {capReceipt && (
                 <div className="mt-2 flex items-center gap-3">
                   <img
@@ -1732,7 +1760,10 @@ export const KhataTijoriFridayTab: React.FC<KhataTijoriFridayTabProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => setCapReceipt('')}
+                    onClick={() => {
+                      setCapReceipt('');
+                      setCapReceiptChip('');
+                    }}
                     className="text-xs font-semibold text-[#A63A3A] hover:underline"
                   >
                     Remove Photo

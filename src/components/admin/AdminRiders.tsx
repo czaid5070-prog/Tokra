@@ -32,7 +32,7 @@ import {
 } from '../../lib/apiService';
 import type { Order, Rider, RiderCashSettlement } from '../../types';
 import { buildGoogleMapsUrl, getTodayDateKey, splitHouseAndLandmark } from '../../utils/calculations';
-import { compressImageFile } from '../../utils/imageCompress';
+import { compressImageUpload } from '../../utils/imageCompress';
 import { formatRs, formatShortDate } from '../../utils/labels';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
@@ -96,6 +96,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
   const [zone, setZone] = useState('Arifwala Central');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [cnicPhoto, setCnicPhoto] = useState('');
+  const [cnicChip, setCnicChip] = useState('');
+  const [licenseChip, setLicenseChip] = useState('');
+  const [optimizingPhoto, setOptimizingPhoto] = useState<'cnic' | 'license' | null>(null);
   const [licensePhoto, setLicensePhoto] = useState('');
   const [creating, setCreating] = useState(false);
 
@@ -279,13 +282,25 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
     target: 'cnic' | 'license'
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setOptimizingPhoto(target);
+    setErrorMsg(null);
     try {
-      const compressed = await compressImageFile(file, 720, 220_000);
-      if (target === 'cnic') setCnicPhoto(compressed);
-      else setLicensePhoto(compressed);
-    } catch {
-      setErrorMsg('Could not process photo. Try a smaller image.');
+      const result = await compressImageUpload(file, 'document');
+      if (result.isImage && result.dataUrl) {
+        if (target === 'cnic') {
+          setCnicPhoto(result.dataUrl);
+          setCnicChip(result.summaryLabel);
+        } else {
+          setLicensePhoto(result.dataUrl);
+          setLicenseChip(result.summaryLabel);
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not process photo. Try another image.');
+    } finally {
+      setOptimizingPhoto(null);
     }
   };
 
@@ -766,8 +781,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
         subtitle="Creates rider profile & app login credentials immediately"
         onClose={() => setShowAddSheet(false)}
         onSubmit={handleCreateRider}
-        submitLabel="+ Add Rider to Fleet"
-        saving={creating}
+        submitLabel={optimizingPhoto ? 'Optimizing photo...' : '+ Add Rider to Fleet'}
+        saving={creating || Boolean(optimizingPhoto)}
       >
         <div className="space-y-5">
           <div className="space-y-4">
@@ -971,27 +986,57 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-1">
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <label className={`inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40 ${optimizingPhoto === 'cnic' ? 'opacity-60 pointer-events-none' : ''}`}>
                 <Camera className="w-3.5 h-3.5" />
-                <span>{cnicPhoto ? 'CNIC Photo Added ✓' : 'CNIC Photo (Optional)'}</span>
+                <span>
+                  {optimizingPhoto === 'cnic'
+                    ? 'Optimizing photo...'
+                    : cnicPhoto
+                    ? 'CNIC Photo Added ✓'
+                    : 'CNIC Photo (Optional)'}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={Boolean(optimizingPhoto)}
                   onChange={(e) => void handlePhotoPick(e, 'cnic')}
                   className="hidden"
                 />
               </label>
-              <label className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40">
+              {cnicChip && optimizingPhoto !== 'cnic' && (
+                <span
+                  data-testid="image-compress-chip"
+                  className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2 py-0.5 text-[10.5px] font-semibold text-[#2E7D32] tabular-nums"
+                >
+                  {cnicChip}
+                </span>
+              )}
+              <label className={`inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#E4DFD3] px-3 py-1.5 text-xs font-semibold text-[#2E7D32] cursor-pointer hover:bg-[#EBF2EC]/40 ${optimizingPhoto === 'license' ? 'opacity-60 pointer-events-none' : ''}`}>
                 <Camera className="w-3.5 h-3.5" />
-                <span>{licensePhoto ? 'License Photo Added ✓' : 'License Photo (Optional)'}</span>
+                <span>
+                  {optimizingPhoto === 'license'
+                    ? 'Optimizing photo...'
+                    : licensePhoto
+                    ? 'License Photo Added ✓'
+                    : 'License Photo (Optional)'}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={Boolean(optimizingPhoto)}
                   onChange={(e) => void handlePhotoPick(e, 'license')}
                   className="hidden"
                 />
               </label>
+              {licenseChip && optimizingPhoto !== 'license' && (
+                <span
+                  data-testid="image-compress-chip"
+                  className="inline-flex items-center rounded-full bg-[#EBF2EC] border border-[#2E7D32]/25 px-2 py-0.5 text-[10.5px] font-semibold text-[#2E7D32] tabular-nums"
+                >
+                  {licenseChip}
+                </span>
+              )}
             </div>
           </div>
         </div>
