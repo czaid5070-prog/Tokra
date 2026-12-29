@@ -67,8 +67,13 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
 
     const cleanUsername = username.trim().toLowerCase();
     const cleanCode = recoveryCode.trim();
+    const cleanSecret = recoverySecret.trim();
     if (!cleanUsername || !cleanCode) {
       setErrorMsg('Please enter username and a valid one-time recovery code.');
+      return;
+    }
+    if (!cleanSecret) {
+      setErrorMsg('Please enter the server recovery secret.');
       return;
     }
     if (newPassword.length < 12) {
@@ -89,7 +94,7 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
       const res = await ownerVaultRecoverAdmin({
         username: cleanUsername,
         recoveryCode: cleanCode,
-        recoverySecret: recoverySecret.trim() || undefined,
+        recoverySecret: cleanSecret,
         newPassword,
         ...(turnstileToken ? { turnstileToken } : {}),
       });
@@ -115,20 +120,23 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
   return (
     <div
       data-testid="owner-vault-recovery-page"
-      className="max-w-md mx-auto py-4 px-1 sm:px-2 pb-20 bg-[#F8F6F0]"
+      className="max-w-md mx-auto pt-6 sm:pt-8 px-1 sm:px-2 pb-20 bg-[#F8F6F0]"
     >
       <button
         type="button"
         onClick={onGoToLogin}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B635D] hover:text-[#1E2420] mb-5 min-h-[36px]"
+        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B635D] hover:text-[#1E2420] mb-6 min-h-[36px]"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Go to Sign In</span>
       </button>
 
       <div className="space-y-6">
-        <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
-          <div className="w-10 h-10 rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] text-[#1E2420] flex items-center justify-center mb-2">
+        <div className="space-y-1.5 pt-1 pb-4 border-b border-[#E4DFD3]">
+          <div
+            data-testid="owner-vault-shield-badge"
+            className="w-10 h-10 rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] text-[#1E2420] flex items-center justify-center mt-1 mb-2.5"
+          >
             <ShieldCheck className="w-5 h-5" />
           </div>
           <h1 className="text-xl font-extrabold text-[#1E2420]">Owner Vault Recovery</h1>
@@ -212,13 +220,14 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
 
           <div>
             <label htmlFor="vault-secret" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
-              Server Recovery Secret (optional unless configured)
+              Server Recovery Secret
             </label>
             <input
               id="vault-secret"
               type="password"
               autoComplete="off"
-              placeholder="Optional unless ADMIN_RECOVERY_SECRET is enabled"
+              required
+              placeholder="Enter server recovery secret"
               value={recoverySecret}
               onChange={(e) => setRecoverySecret(e.target.value)}
               className="flat-input text-sm"

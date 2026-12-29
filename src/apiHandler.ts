@@ -5668,6 +5668,12 @@ export async function handleApiRequest(
         return errorResponse('Too many recovery attempts. Please wait 15 minutes.', 429);
       }
 
+      // Fail closed whenever the server recovery secret is not configured (never leak env var name)
+      const configuredRecoverySecret = env.ADMIN_RECOVERY_SECRET?.trim() || '';
+      if (!configuredRecoverySecret) {
+        return errorResponse('Recovery service is currently unavailable.', 503);
+      }
+
       const body = await readJsonBody<{
         username?: string;
         recoveryCode?: string;
@@ -5733,6 +5739,15 @@ export async function handleApiRequest(
         );
       };
 
+      // Strictly require a non-empty submitted secret matching the server secret before checking or consuming any 1-time code
+      if (
+        !recoverySecretInput ||
+        !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))
+      ) {
+        await recordVaultFailure('Owner vault recovery failed (recovery secret mismatch)');
+        return errorResponse(GENERIC_VAULT_FAILURE, 401);
+      }
+
       const adminRow = await env.DB.prepare(
         "SELECT username, email, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
       ).first<{ username?: string; email?: string; recovery_codes_json?: string }>();
@@ -5743,17 +5758,6 @@ export async function handleApiRequest(
       if (username !== activeAdminUsername) {
         await recordVaultFailure('Owner vault recovery failed (username mismatch)');
         return errorResponse(GENERIC_VAULT_FAILURE, 401);
-      }
-
-      const configuredRecoverySecret = env.ADMIN_RECOVERY_SECRET?.trim() || '';
-      if (configuredRecoverySecret) {
-        if (
-          !recoverySecretInput ||
-          !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))
-        ) {
-          await recordVaultFailure('Owner vault recovery failed (recovery secret mismatch)');
-          return errorResponse(GENERIC_VAULT_FAILURE, 401);
-        }
       }
 
       const storedCodes = await loadAdminRecoveryCodes(env.DB);
@@ -13451,6 +13455,23 @@ export async function handleApiRequest(
       }
 
       return adminResponse;
+    }
+
+    const POST_ONLY_AUTH_PATHS = new Set([
+      '/api/auth/owner-vault-recovery',
+      '/api/auth/login',
+      '/api/auth/register',
+      '/api/auth/logout',
+      '/api/auth/forgot-password',
+      '/api/auth/reset-password',
+      '/api/auth/forgot-change-password',
+      '/api/auth/setup-admin',
+      '/api/auth/admin-reset-password',
+    ]);
+    if (POST_ONLY_AUTH_PATHS.has(path) && method !== 'POST') {
+      const methodRes = jsonResponse({ error: 'Method not allowed.' }, 405);
+      methodRes.headers.set('Allow', 'POST');
+      return methodRes;
     }
 
     return errorResponse('API route not found', 404);

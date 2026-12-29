@@ -17,7 +17,7 @@ export interface WelcomeIntroResolution {
   subline: string | null;
 }
 
-const NON_STOREFRONT_PREFIXES = ['/admin', '/rider', '/login'];
+const NON_STOREFRONT_PREFIXES = ['/admin', '/rider', '/login', '/owner-vault-recovery'];
 
 export function isBuyerStorefrontPath(pathname: string): boolean {
   const normalized = (pathname || '/').trim().toLowerCase();

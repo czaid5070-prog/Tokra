@@ -2022,7 +2022,7 @@ export async function sendPushTestAlert(): Promise<{
 export async function ownerVaultRecoverAdmin(payload: {
   username: string;
   recoveryCode: string;
-  recoverySecret?: string;
+  recoverySecret: string;
   newPassword: string;
   turnstileToken?: string;
 }): Promise<{ ok: boolean; username: string; recoveryCodes: string[] }> {

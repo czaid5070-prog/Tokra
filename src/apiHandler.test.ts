@@ -583,7 +583,52 @@ test('Unified /api/login auto-detects admin, rider, and customer; customer signu
   assert.equal(legacyReset.status, 410);
 });
 
-test('Admin password change generates 8 one-time recovery codes; legacy /api/auth/admin-reset-password returns 410 and /api/auth/owner-vault-recovery enforces unused code + ADMIN_RECOVERY_SECRET', async () => {
+test('Admin password change generates 8 one-time recovery codes; /api/auth/owner-vault-recovery fails closed (503) without env secret, rejects missing/wrong secret without consuming code, and succeeds with valid secret', async () => {
+  // 0. Fail-closed check: missing or blank env.ADMIN_RECOVERY_SECRET must return 503 with generic message (no env var name leaked)
+  const { env: unconfiguredEnv } = createTestContext({ ADMIN_RECOVERY_SECRET: '' });
+  const failClosedRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.58' },
+      body: JSON.stringify({
+        username: 'admintokra',
+        recoveryCode: 'TK-AAAA-BBBB',
+        recoverySecret: 'anything',
+        newPassword: 'RecoveredAdminPassword1!',
+      }),
+    }),
+    unconfiguredEnv
+  );
+  assert.equal(failClosedRes.status, 503);
+  const failClosedBody = (await failClosedRes.json()) as { error?: string };
+  assert.ok(failClosedBody.error);
+  assert.equal(failClosedBody.error.includes('ADMIN_RECOVERY_SECRET'), false);
+
+  // Wrong HTTP method on POST-only auth endpoint returns clean JSON 405 (never HTML fallback)
+  const wrongMethodRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
+      method: 'GET',
+      headers: { Accept: 'text/html', 'cf-connecting-ip': '198.51.100.59' },
+    }),
+    unconfiguredEnv
+  );
+  assert.equal(wrongMethodRes.status, 405);
+  assert.equal(wrongMethodRes.headers.get('Allow'), 'POST');
+  const wrongMethodJson = (await wrongMethodRes.json()) as { error?: string };
+  assert.ok(wrongMethodJson.error);
+
+  // Unknown /api/* route returns clean JSON 404
+  const unknownApiRes = await handleApiRequest(
+    new Request('https://tokra.test/api/nonexistent-endpoint', {
+      method: 'GET',
+      headers: { Accept: 'text/html' },
+    }),
+    unconfiguredEnv
+  );
+  assert.equal(unknownApiRes.status, 404);
+  const unknownApiJson = (await unknownApiRes.json()) as { error?: string };
+  assert.ok(unknownApiJson.error);
+
   const { env } = createTestContext({ ADMIN_RECOVERY_SECRET: 'TOP-SECRET-CLOUDFLARE-KEY' });
   const initialLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.60');
   assert.equal(initialLogin.status, 200);
@@ -628,7 +673,7 @@ test('Admin password change generates 8 one-time recovery codes; legacy /api/aut
   );
   assert.equal(legacyRetiredRes.status, 410);
 
-  // Missing ADMIN_RECOVERY_SECRET on hidden owner-vault-recovery is rejected (401)
+  // Missing submitted secret is rejected (401 generic error) WITHOUT consuming the 1-time recovery code
   const missingSecretRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'POST',
@@ -642,8 +687,28 @@ test('Admin password change generates 8 one-time recovery codes; legacy /api/aut
     env
   );
   assert.equal(missingSecretRes.status, 401);
+  const missingSecretBody = (await missingSecretRes.json()) as { error?: string };
+  assert.equal(missingSecretBody.error, 'Invalid recovery credentials.');
 
-  // Valid recovery code + valid ADMIN_RECOVERY_SECRET succeeds and rotates 8 new codes
+  // Wrong submitted secret is rejected (401 generic error) WITHOUT consuming the 1-time recovery code
+  const wrongSecretRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.65' },
+      body: JSON.stringify({
+        username: 'admintokra',
+        recoveryCode: firstCode,
+        recoverySecret: 'WRONG-SECRET-VALUE',
+        newPassword: 'RecoveredAdminPassword1!',
+      }),
+    }),
+    env
+  );
+  assert.equal(wrongSecretRes.status, 401);
+  const wrongSecretBody = (await wrongSecretRes.json()) as { error?: string };
+  assert.equal(wrongSecretBody.error, 'Invalid recovery credentials.');
+
+  // Valid recovery code (still unconsumed!) + valid ADMIN_RECOVERY_SECRET succeeds and rotates 8 new codes
   const resetOk = await handleApiRequest(
     new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'POST',

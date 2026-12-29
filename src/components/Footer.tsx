@@ -40,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({
     <footer
       data-testid="tokra-footer"
       className={`mt-4 w-full bg-[#1E2420] text-[#F8F6F0] no-print ${
-        hasFloatingCart ? 'pb-[136px]' : hasFloatingDock ? 'pb-[88px]' : ''
+        hasFloatingCart ? 'pb-[136px]' : hasFloatingDock ? 'pb-[84px]' : ''
       }`}
     >
       <ScrollReveal once={false} className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-10 pb-8 text-center space-y-5">

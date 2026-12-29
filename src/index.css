@@ -415,21 +415,39 @@
   animation: tokraSpinOnce 480ms var(--tokra-ease-out);
 }
 
-/* Storefront: Floating Cart Bar Calibrated Spring Bounce (300ms) */
-@keyframes tokraCartSpring {
+/* Storefront: Compact Floating Cart Pill Snappy Entrance (0 -> 1 item, 240ms spring) */
+@keyframes tokraCartEnter {
   0% {
-    transform: translateY(0) scale(1);
-  }
-  45% {
-    transform: translateY(-5px) scale(1.03);
+    opacity: 0;
+    transform: translateY(16px) scale(0.82);
   }
   100% {
+    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 
-.tokra-cart-spring {
-  animation: tokraCartSpring 300ms var(--tokra-spring) both;
+.tokra-cart-enter {
+  transform-origin: bottom right;
+  animation: tokraCartEnter 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Storefront: Compact Floating Cart Pill Tactile Bump on Subsequent Adds (180ms) */
+@keyframes tokraCartBump {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tokra-cart-bump {
+  transform-origin: bottom right;
+  animation: tokraCartBump 180ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 /* Storefront: Cart Counter Tactile Pop */
@@ -438,7 +456,7 @@
     transform: scale(1);
   }
   40% {
-    transform: scale(1.14);
+    transform: scale(1.16);
   }
   100% {
     transform: scale(1);
@@ -446,7 +464,7 @@
 }
 
 .tokra-cart-pop {
-  animation: tokraCartPop 260ms var(--tokra-spring);
+  animation: tokraCartPop 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* Weight Selector Price Pop (200ms crisp, no jitter) */

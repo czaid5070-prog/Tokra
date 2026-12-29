@@ -116,7 +116,7 @@ export default {
     const url = new URL(request.url);
     const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
 
-    if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       const apiRes = await handleApiRequest(request, env, ctx);
       return applySecurityHeaders(apiRes);
     }
