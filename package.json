@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint .",
-    "test": "tsx --test src/utils/calculations.test.ts src/apiHandler.test.ts"
+    "test": "tsx --test src/utils/calculations.test.ts src/utils/welcomeIntro.test.ts src/utils/whatsappAndSecurity.test.ts src/api/webPush.test.ts src/apiHandler.test.ts"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

@@ -301,8 +301,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       setErrorMsg('Login username must be 3–50 characters (letters, numbers, _, ., -).');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Login password must be at least 6 characters.');
+    if (password.length < 8) {
+      setErrorMsg('Login password must be at least 8 characters.');
       return;
     }
 
@@ -365,8 +365,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
       setErrorMsg('Please enter a valid username (3–50 letters, numbers, _, ., -).');
       return;
     }
-    if (editPassword && editPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (editPassword && editPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters.');
       return;
     }
 
@@ -878,9 +878,9 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
                     id="rider-password"
                     type={showCreatePwd ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
                     autoComplete="new-password"
-                    placeholder="Min 6 characters"
+                    placeholder="Min 8 characters"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="flat-input pe-9"
@@ -1051,8 +1051,8 @@ export const AdminRiders: React.FC<AdminRidersProps> = ({
               <div className="relative">
                 <input
                   type={showEditPwd ? 'text' : 'password'}
-                  minLength={6}
-                  placeholder="Leave blank to keep current"
+                  minLength={8}
+                  placeholder="Leave blank to keep current (min 8 chars)"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
                   className="flat-input pe-9"

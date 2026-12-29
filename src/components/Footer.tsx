@@ -8,6 +8,7 @@ import { ScrollReveal } from './ui/ScrollReveal';
 interface FooterProps {
   settings: BusinessSettings;
   hasFloatingCart?: boolean;
+  hasFloatingDock?: boolean;
 }
 
 type SocialSettings = BusinessSettings & {
@@ -16,7 +17,11 @@ type SocialSettings = BusinessSettings & {
   aboutTextEn?: string;
 };
 
-export const Footer: React.FC<FooterProps> = ({ settings, hasFloatingCart = false }) => {
+export const Footer: React.FC<FooterProps> = ({
+  settings,
+  hasFloatingCart = false,
+  hasFloatingDock = false,
+}) => {
   const social = settings as SocialSettings;
   const brand = settings.businessNameEn || 'Tokra';
 
@@ -35,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ settings, hasFloatingCart = fals
     <footer
       data-testid="tokra-footer"
       className={`mt-4 w-full bg-[#1E2420] text-[#F8F6F0] no-print ${
-        hasFloatingCart ? 'pb-[92px]' : ''
+        hasFloatingCart ? 'pb-[136px]' : hasFloatingDock ? 'pb-[88px]' : ''
       }`}
     >
       <ScrollReveal once={false} className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-10 pb-8 text-center space-y-5">

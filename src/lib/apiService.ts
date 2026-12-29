@@ -504,7 +504,7 @@ export async function forgotChangePassword(data: {
   oldPassword?: string;
   newPassword?: string;
   turnstileToken?: string;
-}): Promise<{ ok: boolean; routeToAdmin?: boolean; updated?: boolean; username?: string }> {
+}): Promise<{ ok: boolean; updated?: boolean; username?: string }> {
   return apiRequest('/api/auth/forgot-change-password', {
     method: 'POST',
     body: JSON.stringify(data),
@@ -553,18 +553,6 @@ export async function changeCustomerPassword(data: {
   newPassword: string;
 }): Promise<{ ok: boolean; token?: string }> {
   return apiRequest('/api/customer/change-password', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
-
-export async function resetAdminPassword(data: {
-  username: string;
-  recoveryCode: string;
-  recoverySecret?: string;
-  newPassword: string;
-}): Promise<{ ok: boolean; username: string; recoveryCodes: string[] }> {
-  return apiRequest('/api/auth/admin-reset-password', {
     method: 'POST',
     body: JSON.stringify(data),
   });
@@ -2029,3 +2017,17 @@ export async function sendPushTestAlert(): Promise<{
   });
 }
 
+// ---------- HIDDEN OWNER VAULT RECOVERY ----------
+
+export async function ownerVaultRecoverAdmin(payload: {
+  username: string;
+  recoveryCode: string;
+  recoverySecret?: string;
+  newPassword: string;
+  turnstileToken?: string;
+}): Promise<{ ok: boolean; username: string; recoveryCodes: string[] }> {
+  return apiRequest('/api/auth/owner-vault-recovery', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

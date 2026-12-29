@@ -583,7 +583,7 @@ test('Unified /api/login auto-detects admin, rider, and customer; customer signu
   assert.equal(legacyReset.status, 410);
 });
 
-test('Admin password change generates 8 one-time recovery codes; /api/auth/admin-reset-password enforces unused code + optional ADMIN_RECOVERY_SECRET', async () => {
+test('Admin password change generates 8 one-time recovery codes; legacy /api/auth/admin-reset-password returns 410 and /api/auth/owner-vault-recovery enforces unused code + ADMIN_RECOVERY_SECRET', async () => {
   const { env } = createTestContext({ ADMIN_RECOVERY_SECRET: 'TOP-SECRET-CLOUDFLARE-KEY' });
   const initialLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.60');
   assert.equal(initialLogin.status, 200);
@@ -612,9 +612,25 @@ test('Admin password change generates 8 one-time recovery codes; /api/auth/admin
   assert.equal(updatedBody.recoveryCodes?.length, 8);
   const firstCode = updatedBody.recoveryCodes![0];
 
-  // Missing ADMIN_RECOVERY_SECRET is rejected (401)
-  const missingSecretRes = await handleApiRequest(
+  // Legacy public endpoint is permanently retired (410)
+  const legacyRetiredRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/admin-reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.61' },
+      body: JSON.stringify({
+        username: 'admintokra',
+        recoveryCode: firstCode,
+        recoverySecret: 'TOP-SECRET-CLOUDFLARE-KEY',
+        newPassword: 'RecoveredAdminPassword1!',
+      }),
+    }),
+    env
+  );
+  assert.equal(legacyRetiredRes.status, 410);
+
+  // Missing ADMIN_RECOVERY_SECRET on hidden owner-vault-recovery is rejected (401)
+  const missingSecretRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.61' },
       body: JSON.stringify({
@@ -629,7 +645,7 @@ test('Admin password change generates 8 one-time recovery codes; /api/auth/admin
 
   // Valid recovery code + valid ADMIN_RECOVERY_SECRET succeeds and rotates 8 new codes
   const resetOk = await handleApiRequest(
-    new Request('https://tokra.test/api/auth/admin-reset-password', {
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.62' },
       body: JSON.stringify({
@@ -648,7 +664,7 @@ test('Admin password change generates 8 one-time recovery codes; /api/auth/admin
 
   // Reusing the old recovery code fails immediately
   const reuseFail = await handleApiRequest(
-    new Request('https://tokra.test/api/auth/admin-reset-password', {
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.63' },
       body: JSON.stringify({
@@ -3857,8 +3873,8 @@ test('Forgot Password Smart Routing: forgot-change-password, phone->Brevo OTP re
   assert.equal(regRes.status, 201);
   const regJson = (await regRes.json()) as { token: string };
 
-  // 2. Smart routing: omitting passwords must return 400 (no admin username enumeration oracle),
-  //    while submitting valid password fields routes admin smoothly without exposing hints for unknown users
+  // 2. Non-enumeration: submitting the admin username on public forgot-change-password
+  //    must NEVER disclose routeToAdmin or look up admin_credentials
   const emptyPwOracleRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/forgot-change-password', {
       method: 'POST',
@@ -3883,9 +3899,10 @@ test('Forgot Password Smart Routing: forgot-change-password, phone->Brevo OTP re
     }),
     env
   );
-  assert.equal(adminRouteRes.status, 200);
-  const adminRouteJson = (await adminRouteRes.json()) as { ok: boolean; routeToAdmin?: boolean };
-  assert.equal(adminRouteJson.routeToAdmin, true);
+  assert.equal(adminRouteRes.status, 401);
+  const adminRouteJson = (await adminRouteRes.json()) as { error?: string; routeToAdmin?: boolean };
+  assert.notEqual(adminRouteJson.routeToAdmin, true);
+  assert.equal(adminRouteJson.error, 'Invalid username or old password.');
 
   const unknownUserRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/forgot-change-password', {
@@ -4220,7 +4237,7 @@ test('3-Option Recovery Flow: custom admin routing, exact username+phone & email
   assert.equal(storedCust.phone, '03018887766');
   assert.equal(storedCust.email, 'fatima.khan@example.com');
 
-  // 2. Option 1: Custom admin username routes cleanly to Admin recovery
+  // 2. Option 1: Custom admin username does NOT enumerate or leak routeToAdmin
   sqliteDb
     .prepare(
       `INSERT OR REPLACE INTO admin_credentials (id, username, email, password_hash, recovery_codes_json, token_version, updated_at, created_at)
@@ -4239,9 +4256,10 @@ test('3-Option Recovery Flow: custom admin routing, exact username+phone & email
     }),
     env
   );
-  assert.equal(adminRouteRes.status, 200);
-  const adminRouteBody = (await adminRouteRes.json()) as { routeToAdmin?: boolean };
-  assert.equal(adminRouteBody.routeToAdmin, true);
+  assert.equal(adminRouteRes.status, 401);
+  const adminRouteBody = (await adminRouteRes.json()) as { error?: string; routeToAdmin?: boolean };
+  assert.notEqual(adminRouteBody.routeToAdmin, true);
+  assert.equal(adminRouteBody.error, 'Invalid username or old password.');
 
   // Intercept globalThis.fetch and console.error for Brevo verification
   const origFetch = globalThis.fetch;
@@ -6960,5 +6978,114 @@ test('Site Health watchdog report syncs active recovery code count with Settings
   assert.equal(watchdogAfter.storageAndRecovery.recoveryCodesRemaining, 7);
   assert.equal(watchdogAfter.storageAndRecovery.recoveryCodesTotal, 8);
 });
+
+test('Security hardening: legacy 6-char PBKDF2 customer login still works, new signups enforce 8+ chars and weak-password denylist, and /api/voice-order is removed', async () => {
+  const { env, sqliteDb } = createTestContext();
+
+  // 1. Seed a legacy customer with an existing 6-char PBKDF2-SHA256 password hash directly in D1
+  const salt = new Uint8Array(16).fill(7);
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode('ab12cd'),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, keyMaterial, 256)
+  );
+  const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const legacyHash = `pbkdf2_sha256$${toHex(salt)}$${toHex(derived)}`;
+  sqliteDb
+    .prepare(
+      `INSERT INTO customers (id, name, phone, email, username, password_hash, token_version, created_at, updated_at)
+       VALUES ('legacy-cust-1', 'Legacy User', '03007776655', 'legacy@example.com', 'legacy_user', ?, 1, datetime('now'), datetime('now'))`
+    )
+    .run(legacyHash);
+
+  // Existing legacy customer MUST still be able to log in seamlessly
+  const legacyLogin = await loginAs(env, 'legacy_user', 'ab12cd', '198.51.100.245');
+  assert.equal(legacyLogin.status, 200);
+  assert.equal(legacyLogin.data.user?.role, 'customer');
+
+  // 2. New customer signup rejects <8 char password
+  const shortSignup = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.246' },
+      body: JSON.stringify({
+        name: 'Short Pw',
+        username: 'short_pw_user',
+        email: 'short@example.com',
+        phone: '03007776601',
+        password: 'ab12cd',
+      }),
+    }),
+    env
+  );
+  assert.equal(shortSignup.status, 400);
+
+  // 3. New customer signup rejects common weak 8-char password ("12345678") and username match
+  const weakSignup = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.247' },
+      body: JSON.stringify({
+        name: 'Weak Pw',
+        username: 'weak_pw_user',
+        email: 'weak@example.com',
+        phone: '03007776602',
+        password: '12345678',
+      }),
+    }),
+    env
+  );
+  assert.equal(weakSignup.status, 400);
+
+  const sameAsUserSignup = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.248' },
+      body: JSON.stringify({
+        name: 'Same User',
+        username: 'same_user_pw',
+        email: 'same@example.com',
+        phone: '03007776603',
+        password: 'same_user_pw',
+      }),
+    }),
+    env
+  );
+  assert.equal(sameAsUserSignup.status, 400);
+
+  // 4. Strong 8+ char password succeeds
+  const strongSignup = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.249' },
+      body: JSON.stringify({
+        name: 'Strong User',
+        username: 'strong_user_ok',
+        email: 'strong@example.com',
+        phone: '03007776604',
+        password: 'FreshMandi#2026',
+      }),
+    }),
+    env
+  );
+  assert.equal(strongSignup.status, 201);
+
+  // 5. Removed /api/voice-order endpoint returns 404
+  const voiceRes = await handleApiRequest(
+    new Request('https://tokra.test/api/voice-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.250' },
+      body: JSON.stringify({ text: '2 kilo aloo' }),
+    }),
+    env
+  );
+  assert.equal(voiceRes.status, 404);
+});
+
 
 

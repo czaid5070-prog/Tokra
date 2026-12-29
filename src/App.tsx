@@ -1,6 +1,6 @@
 // v6 - Tokra Silent Luxury Shell: #F8F6F0 canvas, open #1E2420 icons, untouched official logo, staff-only PWA install
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
+import { LogOut, Menu, RefreshCw, Search, ShoppingBag, X } from 'lucide-react';
 import { AnnouncementMarquee } from './components/AnnouncementMarquee';
 import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -39,6 +39,7 @@ const LazyOrderConfirmationView = React.lazy(() => import('./components/OrderCon
 const LazyOrderHistoryPage = React.lazy(() => import('./components/OrderHistoryPage'));
 const LazyOrderStatusPage = React.lazy(() => import('./components/OrderStatusPage'));
 const LazyCustomerReviews = React.lazy(() => import('./components/CustomerReviews'));
+const LazyOwnerVaultRecoveryPage = React.lazy(() => import('./components/OwnerVaultRecoveryPage'));
 
 type RouteView =
   | { name: 'shop' }
@@ -47,6 +48,7 @@ type RouteView =
   | { name: 'order_status'; orderId: string }
   | { name: 'confirmation'; order: LocalOrderRecord }
   | { name: 'login' }
+  | { name: 'owner_vault_recovery' }
   | { name: 'admin' }
   | { name: 'rider' };
 
@@ -61,6 +63,7 @@ function parseLocationRoute(): RouteView {
   if (path === '/reviews') return { name: 'reviews' };
   if (path === '/history') return { name: 'history' };
   if (path === '/login') return { name: 'login' };
+  if (path === '/owner-vault-recovery') return { name: 'owner_vault_recovery' };
   if (path === '/admin') return { name: 'admin' };
   if (path === '/rider') return { name: 'rider' };
 
@@ -262,7 +265,11 @@ function AppContent() {
 
   const brandName = settings.businessNameEn || 'Tokra';
 
-  const isStaffView = route.name === 'admin' || route.name === 'rider' || route.name === 'login';
+  const isStaffView =
+    route.name === 'admin' ||
+    route.name === 'rider' ||
+    route.name === 'login' ||
+    route.name === 'owner_vault_recovery';
   const isRiderScreen = route.name === 'rider' && effectiveRole === 'rider';
 
   const marqueeText = useMemo(
@@ -270,8 +277,9 @@ function AppContent() {
     [settings]
   );
 
-  const showFloatingCart =
-    !isStaffView && !cartOpen && route.name !== 'confirmation' && items.length > 0;
+  const showFloatingDock =
+    !isStaffView && !cartOpen && route.name !== 'confirmation';
+  const showFloatingCart = showFloatingDock && items.length > 0;
 
   const triggerStaffRefresh = useCallback(() => {
     setStaffRefreshNonce((n) => n + 1);
@@ -310,7 +318,7 @@ function AppContent() {
       {!isStaffView && <AnnouncementMarquee text={marqueeText} />}
 
       <header className="sticky top-0 z-50 w-full bg-[#F8F6F0] border-b border-[#E4DFD3] no-print">
-        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[96px_1fr_96px] items-center gap-2">
+        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[88px_1fr_88px] sm:grid-cols-[96px_1fr_96px] items-center gap-2">
           {/* Left: Compact Log Out pill (Rider Panel) OR Open Minimalist #1E2420 Menu Icon (Storefront & Admin) */}
           <div className="flex items-center justify-start">
             {isRiderScreen ? (
@@ -372,8 +380,8 @@ function AppContent() {
             </span>
           </a>
 
-          {/* Right: Open Minimalist #1E2420 Refresh icon (Admin & Rider) OR Search icon (Storefront) */}
-          <div className="flex items-center justify-end">
+          {/* Right: Open Minimalist #1E2420 Refresh icon (Admin & Rider) OR Search + Cart icons (Storefront) */}
+          <div className="flex items-center justify-end gap-1">
             {isAdminScreen || isRiderScreen ? (
               <button
                 type="button"
@@ -388,20 +396,41 @@ function AppContent() {
                 />
               </button>
             ) : (
-              route.name !== 'login' && (
-                <button
-                  type="button"
-                  onClick={handleToggleSearch}
-                  aria-label="Toggle search"
-                  aria-expanded={searchOpen}
-                  className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] ${
-                    searchOpen
-                      ? 'bg-[#EBF2EC] text-[#2E7D32]'
-                      : 'text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70'
-                  }`}
-                >
-                  {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5 stroke-[1.9]" />}
-                </button>
+              route.name !== 'login' &&
+              route.name !== 'owner_vault_recovery' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleSearch}
+                    aria-label="Toggle search"
+                    aria-expanded={searchOpen}
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] ${
+                      searchOpen
+                        ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                        : 'text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70'
+                    }`}
+                  >
+                    {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5 stroke-[1.9]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setCartOpen(true)}
+                    aria-label={items.length > 0 ? `Open cart (${items.length} items)` : 'Open cart'}
+                    data-testid="header-cart-button"
+                    className="relative w-10 h-10 rounded-lg flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
+                  >
+                    <ShoppingBag className="w-5 h-5 stroke-[1.9]" aria-hidden="true" />
+                    {items.length > 0 && (
+                      <span
+                        data-testid="header-cart-badge"
+                        className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2E7D32] text-[#F8F6F0] text-[9.5px] font-bold leading-none flex items-center justify-center tabular-nums"
+                      >
+                        {items.length}
+                      </span>
+                    )}
+                  </button>
+                </>
               )
             )}
           </div>
@@ -715,6 +744,12 @@ function AppContent() {
           </Suspense>
         )}
 
+        {route.name === 'owner_vault_recovery' && (
+          <Suspense fallback={<PanelSkeleton />}>
+            <LazyOwnerVaultRecoveryPage onGoToLogin={() => navigateTo('/login', { name: 'login' })} />
+          </Suspense>
+        )}
+
         {route.name === 'admin' &&
           (authLoading ? (
             <PanelSkeleton />
@@ -750,12 +785,20 @@ function AppContent() {
           ))}
       </main>
 
-      {!isStaffView && <Footer settings={settings} hasFloatingCart={showFloatingCart} />}
+      {!isStaffView && (
+        <Footer
+          settings={settings}
+          hasFloatingCart={showFloatingCart}
+          hasFloatingDock={showFloatingDock}
+        />
+      )}
 
-      {showFloatingCart && (
+      {showFloatingDock && (
         <FloatingCartButton
           itemCount={items.length}
           cartTotal={cartTotals.subtotal}
+          items={items}
+          settings={settings}
           onOpenCart={() => setCartOpen(true)}
         />
       )}

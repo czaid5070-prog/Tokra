@@ -106,6 +106,7 @@ import {
   resolveClientIp,
   revokeAuthToken,
   validateAdminPassword,
+  validateUserPassword,
   verifyTurnstileIfConfigured,
 } from './api/security';
 import { listAuditLogs, recordAuditLog } from './api/audit';
@@ -407,17 +408,65 @@ async function sendBrevoOtpEmail(
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error(
-        `[Brevo OTP] Brevo API returned HTTP ${res.status}: ${errText.slice(0, 500)}`
-      );
+      let errCode = '';
+      try {
+        const parsed = (await res.json()) as { code?: unknown };
+        if (typeof parsed?.code === 'string' && parsed.code.trim()) {
+          errCode = ` (${parsed.code.trim().slice(0, 40)})`;
+        }
+      } catch {
+        // omit raw body to prevent accidental PII/token leakage in logs
+      }
+      console.error(`[Brevo OTP] Brevo API returned HTTP ${res.status}${errCode}`);
       return false;
     }
     return true;
   } catch (err) {
-    console.error(
-      `[Brevo OTP] Network error calling Brevo API: ${err instanceof Error ? err.message : String(err)}`
-    );
+    const safeName = err instanceof Error ? err.name : 'Error';
+    const safeMsg = (err instanceof Error ? err.message : String(err)).slice(0, 120);
+    console.error(`[Brevo OTP] Network error calling Brevo API: ${safeName}: ${safeMsg}`);
+    return false;
+  }
+}
+
+async function sendAdminRecoveryAlertEmail(
+  env: WorkerEnv,
+  username: string,
+  clientIp: string,
+  geoLabel: string
+): Promise<boolean> {
+  const brevoKey = (env.BREVO_API_KEY ?? '').trim();
+  const fromEmail = (env.BREVO_FROM_EMAIL ?? '').trim();
+  const fromName = (env.BREVO_FROM_NAME ?? '').trim() || 'Tokra Security';
+  const targetEmail = (env.ADMIN_ALERT_EMAIL ?? env.ADMIN_EMAIL ?? '').trim();
+
+  if (!brevoKey || !fromEmail || !targetEmail || !EMAIL_REGEX.test(targetEmail)) {
+    return false;
+  }
+
+  const timestampIso = new Date().toISOString();
+  const safeUser = username.replace(/[<>&"']/g, '');
+  const safeIp = clientIp.replace(/[<>&"']/g, '');
+  const safeGeo = geoLabel.replace(/[<>&"']/g, '');
+
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: fromEmail },
+        to: [{ email: targetEmail }],
+        subject: 'Security Alert: Tokra Admin Password Reset via Vault Recovery',
+        htmlContent: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;background:#F8F6F0;color:#1E2420;padding:24px;border:1px solid #E4DFD3;border-radius:12px;"><h2 style="margin:0 0 12px;font-size:18px;color:#1E2420;">Tokra Security Alert</h2><p style="margin:0 0 10px;font-size:14px;">The Main Admin password for <strong>${safeUser}</strong> was just reset using a one-time recovery code.</p><p style="margin:0 0 6px;font-size:12px;color:#5B635D;">Time (UTC): ${timestampIso}</p><p style="margin:0 0 6px;font-size:12px;color:#5B635D;">Source IP: ${safeIp}${safeGeo ? ` (${safeGeo})` : ''}</p><p style="margin:12px 0 0;font-size:12px;color:#A63A3A;">All previous admin sessions have been invalidated and recovery codes rotated. If you did not perform this reset, revoke sessions and rotate credentials immediately.</p></div>`,
+        textContent: `Security Alert: Tokra Admin password for ${safeUser} was reset via Vault Recovery at ${timestampIso} from IP ${safeIp}${safeGeo ? ` (${safeGeo})` : ''}. All previous sessions were invalidated.`,
+      }),
+      signal: getExternalTimeoutSignal(),
+    });
+    return res.ok;
+  } catch {
     return false;
   }
 }
@@ -1457,7 +1506,7 @@ export async function archiveOldOrders(
     const ph = chunk.map(() => '?').join(', ');
     const [archChunkRes, refChunkRes] = await Promise.all([
       db
-        .prepare(`SELECT date_key, compressed_payload FROM archived_orders WHERE date_key IN (${ph})`)
+        .prepare(`SELECT date_key, compressed_payload FROM archived_orders WHERE date_key IN (${ph}) LIMIT 50`)
         .bind(...chunk)
         .all<{ date_key: string; compressed_payload: string }>(),
       db
@@ -1467,7 +1516,8 @@ export async function archiveOldOrders(
                   COALESCE(SUM(CASE WHEN refund_mode = 'bank' THEN amount ELSE 0 END), 0) AS rb
            FROM refunds
            WHERE date_key IN (${ph})
-           GROUP BY date_key`
+           GROUP BY date_key
+           LIMIT 50`
         )
         .bind(...chunk)
         .all<{ date_key: string; rc: number; rb: number }>(),
@@ -2012,6 +2062,7 @@ const productsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const settingsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const telemetryBeaconIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 20);
 const watchdogManualSendLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 5);
+const ownerVaultIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
 const orderFingerprintCache = new Map<string, number>();
 
 export function getPktNowParts(referenceDate: Date = new Date()): {
@@ -3887,7 +3938,9 @@ async function computeFridayHisabSnapshot(
         .prepare(
           `SELECT compressed_payload, total_sales
            FROM archived_orders
-           WHERE date_key >= ? AND date_key <= ?`
+           WHERE date_key >= ? AND date_key <= ?
+           ORDER BY date_key ASC
+           LIMIT 3660`
         )
         .bind(periodStart, periodEnd)
         .all<{ compressed_payload: string; total_sales: number }>(),
@@ -3896,7 +3949,8 @@ async function computeFridayHisabSnapshot(
           `SELECT channel, COALESCE(SUM(amount), 0) AS total_amount
            FROM channel_sales
            WHERE date_key >= ? AND date_key <= ?
-           GROUP BY channel`
+           GROUP BY channel
+           LIMIT 50`
         )
         .bind(periodStart, periodEnd)
         .all<{ channel: string; total_amount: number }>(),
@@ -4047,7 +4101,8 @@ async function computeTijoriWorkspace(
       .prepare(
         `SELECT person_id, person_name, role, tx_type, COALESCE(SUM(amount), 0) AS total_amt
          FROM capital_transactions
-         GROUP BY person_id, person_name, role, tx_type`
+         GROUP BY person_id, person_name, role, tx_type
+         LIMIT 500`
       )
       .all<{ person_id: string; person_name: string; role: string; tx_type: string; total_amt: number }>(),
     db.prepare('SELECT * FROM partner_ledger_entries ORDER BY date_key DESC, created_at DESC LIMIT 500').all(),
@@ -4060,7 +4115,8 @@ async function computeTijoriWorkspace(
            COALESCE(SUM(amount), 0) AS total_amt,
            COALESCE(SUM(CASE WHEN date_key <= ? THEN amount ELSE 0 END), 0) AS up_to_end_amt
          FROM partner_ledger_entries
-         GROUP BY pid, entry_type, is_settled`
+         GROUP BY pid, entry_type, is_settled
+         LIMIT 500`
       )
       .bind(requestedEnd && isValidDateKey(requestedEnd) ? requestedEnd : getTodayDateKey())
       .all<{
@@ -4088,7 +4144,8 @@ async function computeTijoriWorkspace(
            AND payment_collected_method = 'cash'
            AND rider_settled_at IS NULL
            AND COALESCE(rider_id, '') != ''
-         GROUP BY rider_id, rider_name`
+         GROUP BY rider_id, rider_name
+         LIMIT 200`
       )
       .all<{ rider_id: string; rider_name: string; order_count: number; total_cod: number }>(),
   ]);
@@ -4635,7 +4692,7 @@ export async function handleApiRequest(
       if (!username || !USERNAME_REGEX.test(username)) {
         return errorResponse('Valid username (3-50 letters, numbers, or _ . -) is required.');
       }
-      const adminPwErr = validateAdminPassword(password);
+      const adminPwErr = validateAdminPassword(password, username);
       if (adminPwErr) {
         return errorResponse(adminPwErr, 400);
       }
@@ -5087,8 +5144,9 @@ export async function handleApiRequest(
       if (!PHONE_REGEX.test(phoneClean)) {
         return errorResponse('Valid 11-digit Pakistani mobile number starting with 03 is required.', 400);
       }
-      if (password.length < 6 || password.length > 128) {
-        return errorResponse('Password must be between 6 and 128 characters.', 400);
+      const pwErr = validateUserPassword(password, username);
+      if (pwErr) {
+        return errorResponse(pwErr, 400);
       }
 
       if (await isUsernameTakenAnywhere(env, username)) {
@@ -5173,7 +5231,7 @@ export async function handleApiRequest(
       );
     }
 
-    // Forgot Option 1: Smart Username Routing + Change Password with Old Password
+    // Forgot Option 1: Customer Change Password with Old Password (strictly customer-only; zero Admin lookup/enumeration)
     if (path === '/api/auth/forgot-change-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
@@ -5198,34 +5256,25 @@ export async function handleApiRequest(
         return errorResponse('Please enter your username.', 400);
       }
 
-      // Validate password inputs & enforce account lockout BEFORE checking admin usernames (prevents username enumeration oracle)
       const oldPassword = typeof body?.oldPassword === 'string' ? body.oldPassword : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
       if (!oldPassword || !newPassword) {
         return errorResponse('Old password and new password are required.', 400);
       }
-      if (newPassword.length < 6 || newPassword.length > 128) {
-        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      const pwErr = validateUserPassword(newPassword, username);
+      if (pwErr) {
+        return errorResponse(pwErr, 400);
       }
       if (oldPassword === newPassword) {
         return errorResponse('New password must be different from your old password.', 400);
       }
-
-      const adminRow = await env.DB.prepare(
-        "SELECT username, email FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username?: string; email?: string }>();
-      const activeAdminNames = new Set<string>();
-      if (adminRow?.username) activeAdminNames.add(normalizeUsername(adminRow.username));
-      if (adminRow?.email) activeAdminNames.add(normalizeUsername(adminRow.email));
-      if (activeAdminNames.size === 0) activeAdminNames.add(getEnvAdminUsername(env));
-      const isAdminTarget = activeAdminNames.has(username);
 
       const accountKey = `forgotchange::${username}`;
       if (!authAccountLimiter.isAllowed(accountKey)) {
         await recordSecurityAuditEvent(
           env,
           {
-            eventType: isAdminTarget ? 'admin_lockout' : 'customer_lockout',
+            eventType: 'customer_lockout',
             username,
             ip: clientIp,
             geo: reqGeo,
@@ -5234,12 +5283,6 @@ export async function handleApiRequest(
           ctx
         );
         return errorResponse('Too many failed attempts for this account. Please wait 15 minutes.', 429);
-      }
-
-      // Smart routing: if entered username matches the active Admin account (including custom usernames), route to Admin recovery
-      if (isAdminTarget) {
-        authAccountLimiter.record(accountKey);
-        return jsonResponse({ ok: true, routeToAdmin: true });
       }
 
       const custRow = await env.DB.prepare(
@@ -5474,8 +5517,9 @@ export async function handleApiRequest(
       if (newUsernameRaw && !USERNAME_REGEX.test(newUsername)) {
         return errorResponse('Valid username (3-50 lowercase letters, numbers, or _ . -) is required.', 400);
       }
-      if (newPassword.length < 6 || newPassword.length > 128) {
-        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      const pwErr = validateUserPassword(newPassword, newUsername || usernameInput);
+      if (pwErr) {
+        return errorResponse(pwErr, 400);
       }
 
       const sanitizedPhone92 = phoneClean ? sanitizePhone(phoneClean) || phoneClean : '';
@@ -5600,11 +5644,16 @@ export async function handleApiRequest(
       return jsonResponse({ ok: true, ...(resolvedUsername ? { username: resolvedUsername } : {}) });
     }
 
-    // Admin High-Security Password Reset (username + unused 1-time recovery code + optional ADMIN_RECOVERY_SECRET)
+    // Legacy public Admin password reset endpoint retired — Admin recovery is exclusively at POST /api/auth/owner-vault-recovery
     if (path === '/api/auth/admin-reset-password' && method === 'POST') {
+      return errorResponse('This endpoint has been retired.', 410);
+    }
+
+    // Hidden Owner Vault Admin Recovery endpoint (intended to be protected by Cloudflare Access on /owner-vault-recovery)
+    if (path === '/api/auth/owner-vault-recovery' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
-      if (!authIpLimiter.allow(`adminreset:${clientIp}`)) {
+      if (!ownerVaultIpLimiter.allow(`ownervault:${clientIp}`)) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -5612,7 +5661,7 @@ export async function handleApiRequest(
             username: 'admin',
             ip: clientIp,
             geo: reqGeo,
-            details: 'Admin recovery IP rate limit exceeded',
+            details: 'Owner vault recovery IP rate limit exceeded',
           },
           ctx
         );
@@ -5624,22 +5673,35 @@ export async function handleApiRequest(
         recoveryCode?: string;
         recoverySecret?: string;
         newPassword?: string;
+        turnstileToken?: string;
       }>(request, AUTH_JSON_MAX_BYTES);
 
+      const turnstileCheck = await verifyTurnstileIfConfigured(
+        request,
+        body?.turnstileToken,
+        clientIp,
+        env
+      );
+      if (!turnstileCheck.ok) {
+        return errorResponse(turnstileCheck.error || 'Security verification failed. Please retry.', 403);
+      }
+
       const username = normalizeUsername(body?.username);
-      const recoveryCodeInput = typeof body?.recoveryCode === 'string' ? normalizeRecoveryCode(body.recoveryCode) : '';
-      const recoverySecretInput = typeof body?.recoverySecret === 'string' ? body.recoverySecret.trim() : '';
+      const recoveryCodeInput =
+        typeof body?.recoveryCode === 'string' ? normalizeRecoveryCode(body.recoveryCode) : '';
+      const recoverySecretInput =
+        typeof body?.recoverySecret === 'string' ? body.recoverySecret.trim() : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
 
       if (!username || !recoveryCodeInput) {
-        return errorResponse('Admin username and a valid recovery code are required.', 400);
+        return errorResponse('Username and one-time recovery code are required.', 400);
       }
-      const adminPwErr = validateAdminPassword(newPassword);
+      const adminPwErr = validateAdminPassword(newPassword, username);
       if (adminPwErr) {
         return errorResponse(adminPwErr, 400);
       }
 
-      const accountKey = `adminreset::${username}`;
+      const accountKey = `ownervault::${username}`;
       if (!authAccountLimiter.isAllowed(accountKey)) {
         await recordSecurityAuditEvent(
           env,
@@ -5648,21 +5710,15 @@ export async function handleApiRequest(
             username,
             ip: clientIp,
             geo: reqGeo,
-            details: 'Admin recovery account locked out',
+            details: 'Owner vault recovery account locked out',
           },
           ctx
         );
         return errorResponse('Too many failed recovery attempts. Please wait 15 minutes.', 429);
       }
 
-      const adminRow = await env.DB.prepare(
-        "SELECT username, email, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
-      ).first<{ username?: string; email?: string; recovery_codes_json?: string }>();
-      const activeAdminUsername = adminRow
-        ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
-        : getEnvAdminUsername(env);
-
-      const recordFailedAdminRecovery = async (reason: string) => {
+      const GENERIC_VAULT_FAILURE = 'Invalid recovery credentials.';
+      const recordVaultFailure = async (reason: string) => {
         authAccountLimiter.record(accountKey);
         await recordSecurityAuditEvent(
           env,
@@ -5675,39 +5731,35 @@ export async function handleApiRequest(
           },
           ctx
         );
-        if (!authAccountLimiter.isAllowed(accountKey)) {
-          await recordSecurityAuditEvent(
-            env,
-            {
-              eventType: 'admin_lockout',
-              username,
-              ip: clientIp,
-              geo: reqGeo,
-              details: 'Admin recovery locked after repeated failures',
-            },
-            ctx
-          );
-        }
       };
 
+      const adminRow = await env.DB.prepare(
+        "SELECT username, email, recovery_codes_json FROM admin_credentials WHERE id = 'primary' LIMIT 1"
+      ).first<{ username?: string; email?: string; recovery_codes_json?: string }>();
+      const activeAdminUsername = adminRow
+        ? normalizeUsername(adminRow.username || adminRow.email) || 'admintokra'
+        : getEnvAdminUsername(env);
+
       if (username !== activeAdminUsername) {
-        await recordFailedAdminRecovery('Failed admin recovery attempt (invalid username)');
-        return errorResponse('Invalid admin recovery credentials.', 401);
+        await recordVaultFailure('Owner vault recovery failed (username mismatch)');
+        return errorResponse(GENERIC_VAULT_FAILURE, 401);
       }
 
-      // Optional Cloudflare Worker secret check (enforced whenever ADMIN_RECOVERY_SECRET is configured)
       const configuredRecoverySecret = env.ADMIN_RECOVERY_SECRET?.trim() || '';
       if (configuredRecoverySecret) {
-        if (!recoverySecretInput || !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))) {
-          await recordFailedAdminRecovery('Failed admin recovery attempt (invalid recovery secret)');
-          return errorResponse('Invalid admin recovery credentials.', 401);
+        if (
+          !recoverySecretInput ||
+          !(await timingSafeCompareStrings(recoverySecretInput, configuredRecoverySecret))
+        ) {
+          await recordVaultFailure('Owner vault recovery failed (recovery secret mismatch)');
+          return errorResponse(GENERIC_VAULT_FAILURE, 401);
         }
       }
 
       const storedCodes = await loadAdminRecoveryCodes(env.DB);
       if (storedCodes.length === 0) {
-        await recordFailedAdminRecovery('Failed admin recovery attempt (no recovery codes configured)');
-        return errorResponse('No recovery codes are configured for this admin account.', 401);
+        await recordVaultFailure('Owner vault recovery failed (no codes configured)');
+        return errorResponse(GENERIC_VAULT_FAILURE, 401);
       }
 
       let matchedIndex = -1;
@@ -5722,18 +5774,17 @@ export async function handleApiRequest(
       }
 
       if (matchedIndex === -1) {
-        await recordFailedAdminRecovery('Failed admin recovery attempt (invalid recovery code)');
-        return errorResponse('Invalid or already-used recovery code.', 401);
+        await recordVaultFailure('Owner vault recovery failed (invalid or used code)');
+        return errorResponse(GENERIC_VAULT_FAILURE, 401);
       }
 
-      // Rotate to 8 fresh one-time recovery codes & update admin credentials atomically
       const nextPasswordHash = await hashPassword(newPassword);
-      const { plaintextCodes: freshCodes, hashedEntries: freshHashedEntries } = await generateAdminRecoveryCodes();
+      const { plaintextCodes: freshCodes, hashedEntries: freshHashedEntries } =
+        await generateAdminRecoveryCodes();
       const freshSerialized = JSON.stringify(freshHashedEntries);
 
       const expectedAdminCodesJson = adminRow?.recovery_codes_json ?? null;
       if (adminRow) {
-        // Optimistic CAS ensures concurrent use of the same recovery code cannot both succeed
         const casRes = await env.DB.prepare(
           `UPDATE admin_credentials
            SET username = ?,
@@ -5753,7 +5804,7 @@ export async function handleApiRequest(
           )
           .run();
         if (Number(casRes.meta?.changes ?? 1) === 0) {
-          return errorResponse('Invalid or already-used recovery code.', 409);
+          return errorResponse(GENERIC_VAULT_FAILURE, 409);
         }
         await env.DB.prepare(
           `INSERT INTO business_settings (id, admin_recovery_codes_json, updated_at)
@@ -5786,12 +5837,35 @@ export async function handleApiRequest(
       await recordAuditLog(env.DB, {
         actorId: activeAdminUsername,
         actorRole: 'admin',
-        action: 'admin_password_reset',
+        action: 'owner_vault_password_reset',
         entityType: 'admin_account',
         entityId: 'primary',
-        details: { username: activeAdminUsername },
+        details: { username: activeAdminUsername, ip: clientIp },
       });
+      await recordSecurityAuditEvent(
+        env,
+        {
+          eventType: 'password_reset_requested',
+          username: activeAdminUsername,
+          ip: clientIp,
+          geo: reqGeo,
+          details: 'Admin password reset completed via /owner-vault-recovery',
+        },
+        ctx
+      );
       authAccountLimiter.reset(accountKey);
+
+      const alertTask = sendAdminRecoveryAlertEmail(
+        env,
+        activeAdminUsername,
+        clientIp,
+        reqGeo || ''
+      ).catch(() => false);
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(alertTask);
+      } else {
+        await alertTask;
+      }
 
       return jsonResponse({
         ok: true,
@@ -6100,8 +6174,9 @@ export async function handleApiRequest(
       if (!currentPassword || !newPassword) {
         return errorResponse('Current password and new password are required.', 400);
       }
-      if (newPassword.length < 6 || newPassword.length > 128) {
-        return errorResponse('New password must be between 6 and 128 characters.', 400);
+      const pwErr = validateUserPassword(newPassword, authUser.username);
+      if (pwErr) {
+        return errorResponse(pwErr, 400);
       }
       if (currentPassword === newPassword) {
         return errorResponse('New password must be different from your current password.', 400);
@@ -6596,7 +6671,7 @@ export async function handleApiRequest(
         if (archivedDeliveredIds.length > 0) {
           hadAnyDeliveredOrder = true;
           const reviewedRes = await env.DB.prepare(
-            'SELECT order_id FROM reviews WHERE customer_id = ?'
+            'SELECT order_id FROM reviews WHERE customer_id = ? LIMIT 500'
           )
             .bind(custRow.id)
             .all<{ order_id: string }>();
@@ -8329,7 +8404,8 @@ export async function handleApiRequest(
           `SELECT id, rider_name, total
            FROM orders
            WHERE rider_id = ? AND rider_settled_at = ?
-           ORDER BY created_at ASC`
+           ORDER BY created_at ASC
+           LIMIT 1000`
         )
           .bind(riderId, claimToken)
           .all<{ id: string; rider_name: string; total: number }>();
@@ -8756,32 +8832,46 @@ export async function handleApiRequest(
         if (isUncancelling && parsedOrderItems.length > 0) {
           const deductStmts: D1PreparedStatementLike[] = [];
           const deductMeta: Array<{ productId: string; qty: number; nameEn: string }> = [];
-          for (const item of parsedOrderItems) {
-            const qty = Number(item?.qty ?? 0);
-            if (item?.productId && Number.isFinite(qty) && qty > 0) {
-              const prod = await env.DB.prepare('SELECT id, name_en, in_stock, stock_qty FROM products WHERE id = ?')
-                .bind(item.productId)
-                .first<{ id: string; name_en: string; in_stock: number; stock_qty?: number | null }>();
-              if (!prod) continue;
-              if (prod.stock_qty !== null && prod.stock_qty !== undefined) {
-                const avail = Number(prod.stock_qty);
-                if (!prod.in_stock || !Number.isFinite(avail) || avail < qty - 0.0001) {
-                  return errorResponse(
-                    `Insufficient stock to un-cancel order (${prod.name_en}: ${avail} available, ${qty} needed).`,
-                    409
-                  );
-                }
-                deductMeta.push({ productId: prod.id, qty, nameEn: prod.name_en });
-                deductStmts.push(
-                  env.DB.prepare(
-                    `UPDATE products
-                     SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
-                         in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
-                         updated_at = datetime('now')
-                     WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
-                  ).bind(qty, qty, prod.id, qty - 0.0001)
+          const validItems = parsedOrderItems.filter(
+            (item) =>
+              Boolean(item?.productId) && Number.isFinite(Number(item?.qty ?? 0)) && Number(item?.qty ?? 0) > 0
+          );
+          const uniqueProdIds = Array.from(new Set(validItems.map((it) => String(it.productId))));
+          const prodMap = new Map<string, { id: string; name_en: string; in_stock: number; stock_qty?: number | null }>();
+          for (let i = 0; i < uniqueProdIds.length; i += 50) {
+            const chunk = uniqueProdIds.slice(i, i + 50);
+            const ph = chunk.map(() => '?').join(', ');
+            const prodRes = await env.DB.prepare(
+              `SELECT id, name_en, in_stock, stock_qty FROM products WHERE id IN (${ph}) LIMIT 50`
+            )
+              .bind(...chunk)
+              .all<{ id: string; name_en: string; in_stock: number; stock_qty?: number | null }>();
+            for (const p of prodRes.results ?? []) {
+              prodMap.set(String(p.id), p);
+            }
+          }
+          for (const item of validItems) {
+            const qty = Number(item.qty);
+            const prod = prodMap.get(String(item.productId));
+            if (!prod) continue;
+            if (prod.stock_qty !== null && prod.stock_qty !== undefined) {
+              const avail = Number(prod.stock_qty);
+              if (!prod.in_stock || !Number.isFinite(avail) || avail < qty - 0.0001) {
+                return errorResponse(
+                  `Insufficient stock to un-cancel order (${prod.name_en}: ${avail} available, ${qty} needed).`,
+                  409
                 );
               }
+              deductMeta.push({ productId: prod.id, qty, nameEn: prod.name_en });
+              deductStmts.push(
+                env.DB.prepare(
+                  `UPDATE products
+                   SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
+                       in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
+                       updated_at = datetime('now')
+                   WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
+                ).bind(qty, qty, prod.id, qty - 0.0001)
+              );
             }
           }
           if (deductStmts.length > 0) {
@@ -9082,7 +9172,7 @@ export async function handleApiRequest(
         const requestedPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
         const wantsRegenerateCodes = Boolean(body?.regenerateRecoveryCodes);
         if (requestedPassword) {
-          const adminPwErr = validateAdminPassword(requestedPassword);
+          const adminPwErr = validateAdminPassword(requestedPassword, requestedUsername);
           if (adminPwErr) {
             return errorResponse(adminPwErr, 400);
           }
@@ -9211,17 +9301,14 @@ export async function handleApiRequest(
         const cnicPhoto = typeof body?.cnicPhoto === 'string' ? body.cnicPhoto.trim() : '';
         const licensePhoto = typeof body?.licensePhoto === 'string' ? body.licensePhoto.trim() : '';
 
-        if (
-          !name ||
-          name.length > 100 ||
-          !usernameClean ||
-          !USERNAME_REGEX.test(usernameClean) ||
-          password.length < 6 ||
-          password.length > 128
-        ) {
+        if (!name || name.length > 100 || !usernameClean || !USERNAME_REGEX.test(usernameClean)) {
           return errorResponse(
-            'Name, valid username (3-50 letters, numbers, or _ . -), and password (6-128 chars) are required.'
+            'Name and valid username (3-50 letters, numbers, or _ . -) are required.'
           );
+        }
+        const riderPwErr = validateUserPassword(password, usernameClean);
+        if (riderPwErr) {
+          return errorResponse(riderPwErr, 400);
         }
         if (cnicPhoto && (!isSafeImageUrl(cnicPhoto) || cnicPhoto.length > 350_000)) {
           return errorResponse('CNIC photo must be a safe JPG/PNG image under 350 KB.', 400);
@@ -9347,8 +9434,9 @@ export async function handleApiRequest(
 
         if (body.password !== undefined && body.password !== '') {
           const newPass = typeof body.password === 'string' ? body.password : '';
-          if (newPass.length < 6 || newPass.length > 128) {
-            return errorResponse('Password must be between 6 and 128 characters.', 400);
+          const riderPwErr = validateUserPassword(newPass, existingRider.username);
+          if (riderPwErr) {
+            return errorResponse(riderPwErr, 400);
           }
           const passwordHash = await hashPassword(newPass);
           sets.push('password_hash = ?', 'token_version = COALESCE(token_version, 1) + 1');
@@ -9390,7 +9478,7 @@ export async function handleApiRequest(
             .bind(fetchLimit)
             .all(),
           env.DB.prepare(
-            "SELECT customer_phone, COUNT(*) AS order_cnt, COALESCE(SUM(total), 0) AS total_spent, MAX(created_at) AS last_order_at FROM orders WHERE status NOT IN ('cancelled', 'failed') GROUP BY customer_phone"
+            "SELECT customer_phone, COUNT(*) AS order_cnt, COALESCE(SUM(total), 0) AS total_spent, MAX(created_at) AS last_order_at FROM orders WHERE status NOT IN ('cancelled', 'failed') GROUP BY customer_phone ORDER BY last_order_at DESC LIMIT 2000"
           ).all<{ customer_phone?: string; order_cnt?: number; total_spent?: number; last_order_at?: string }>(),
         ]);
 
@@ -9523,7 +9611,7 @@ export async function handleApiRequest(
         if (normPhone) {
           const tail10 = normPhone.slice(-10);
           const siblings = await env.DB.prepare(
-            "SELECT id, phone FROM customers WHERE phone LIKE '%' || ? OR id LIKE '%' || ?"
+            "SELECT id, phone FROM customers WHERE phone LIKE '%' || ? OR id LIKE '%' || ? LIMIT 50"
           )
             .bind(tail10, tail10)
             .all<{ id: string; phone: string }>();
@@ -9533,16 +9621,19 @@ export async function handleApiRequest(
           }
         }
 
-        for (const idToUpdate of idsToUpdate) {
+        const idList = Array.from(idsToUpdate);
+        if (idList.length > 0) {
+          const blockedFlag = body.blocked ? 1 : 0;
+          const ph = idList.map(() => '?').join(', ');
           await env.DB.prepare(
             `UPDATE customers
              SET blocked = ?,
                  blocked_reason = ?,
                  token_version = CASE WHEN ? = 1 THEN COALESCE(token_version, 1) + 1 ELSE token_version END,
                  updated_at = datetime('now')
-             WHERE id = ?`
+             WHERE id IN (${ph})`
           )
-            .bind(body.blocked ? 1 : 0, reason, body.blocked ? 1 : 0, idToUpdate)
+            .bind(blockedFlag, reason, blockedFlag, ...idList)
             .run();
         }
         return jsonResponse({ ok: true, blocked: body.blocked, blockedReason: reason });
@@ -9662,42 +9753,46 @@ export async function handleApiRequest(
           }
         }
 
+        const syncStmts: D1PreparedStatementLike[] = [];
         for (const [phoneId, c] of byPhone.entries()) {
           if (schemaCaps.customersHasLegacyColonyCol) {
-            await env.DB.prepare(
-              `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
-               VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, datetime('now'), datetime('now'))
-               ON CONFLICT(id) DO UPDATE SET
-                 name = excluded.name,
-                 phone = excluded.phone,
-                 last_house_no = excluded.last_house_no,
-                 last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-                 last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-                 total_orders = MAX(customers.total_orders, excluded.total_orders),
-                 total_spent = MAX(customers.total_spent, excluded.total_spent),
-                 last_order_at = excluded.last_order_at,
-                 updated_at = datetime('now')`
-            )
-              .bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
-              .run();
+            syncStmts.push(
+              env.DB.prepare(
+                `INSERT INTO customers (id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
+                 VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, datetime('now'), datetime('now'))
+                 ON CONFLICT(id) DO UPDATE SET
+                   name = excluded.name,
+                   phone = excluded.phone,
+                   last_house_no = excluded.last_house_no,
+                   last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                   last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                   total_orders = MAX(customers.total_orders, excluded.total_orders),
+                   total_spent = MAX(customers.total_spent, excluded.total_spent),
+                   last_order_at = excluded.last_order_at,
+                   updated_at = datetime('now')`
+              ).bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
+            );
           } else {
-            await env.DB.prepare(
-              `INSERT INTO customers (id, name, phone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-               ON CONFLICT(id) DO UPDATE SET
-                 name = excluded.name,
-                 phone = excluded.phone,
-                 last_house_no = excluded.last_house_no,
-                 last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-                 last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-                 total_orders = MAX(customers.total_orders, excluded.total_orders),
-                 total_spent = MAX(customers.total_spent, excluded.total_spent),
-                 last_order_at = excluded.last_order_at,
-                 updated_at = datetime('now')`
-            )
-              .bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
-              .run();
+            syncStmts.push(
+              env.DB.prepare(
+                `INSERT INTO customers (id, name, phone, last_house_no, last_lat, last_lng, total_orders, total_spent, last_order_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+                 ON CONFLICT(id) DO UPDATE SET
+                   name = excluded.name,
+                   phone = excluded.phone,
+                   last_house_no = excluded.last_house_no,
+                   last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                   last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                   total_orders = MAX(customers.total_orders, excluded.total_orders),
+                   total_spent = MAX(customers.total_spent, excluded.total_spent),
+                   last_order_at = excluded.last_order_at,
+                   updated_at = datetime('now')`
+              ).bind(phoneId, c.name, c.phone, c.houseNo, c.lat, c.lng, c.count, c.spent)
+            );
           }
+        }
+        for (let i = 0; i < syncStmts.length; i += 50) {
+          await env.DB.batch(syncStmts.slice(i, i + 50));
         }
         return jsonResponse({ ok: true, synced: byPhone.size });
       }
@@ -11882,7 +11977,7 @@ export async function handleApiRequest(
       if (path.startsWith('/api/admin/owner-loans/') && method === 'DELETE') {
         const loanId = safeDecodePathParam(path.slice('/api/admin/owner-loans/'.length));
         if (!loanId || loanId.length > 100) return errorResponse('Invalid loan ID', 400);
-        const repRows = await env.DB.prepare('SELECT id FROM owner_loan_repayments WHERE loan_id = ?')
+        const repRows = await env.DB.prepare('SELECT id FROM owner_loan_repayments WHERE loan_id = ? LIMIT 500')
           .bind(loanId)
           .all<{ id: string }>();
         const stmts: D1PreparedStatementLike[] = [
@@ -12524,9 +12619,11 @@ export async function handleApiRequest(
                COALESCE(SUM(CASE WHEN payment_status = 'paid' AND NOT (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_cash_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'paid' AND (payment_collected_method IN ('online_bank', 'jazzcash', 'easypaisa') OR (COALESCE(payment_collected_method, '') = '' AND payment_method = 'online_on_delivery')) THEN total ELSE 0 END), 0) AS paid_bank_sales,
                COALESCE(SUM(CASE WHEN payment_status = 'credit' THEN total ELSE 0 END), 0) AS credit_sales
-             FROM orders
+              FROM orders
              WHERE date_key >= ? AND date_key <= ? AND status = 'delivered'
-             GROUP BY date_key`
+             GROUP BY date_key
+             ORDER BY date_key ASC
+             LIMIT 3660`
           )
             .bind(startDate, endDate)
             .all<{
@@ -12540,7 +12637,9 @@ export async function handleApiRequest(
           env.DB.prepare(
             `SELECT date_key, order_count, total_sales, compressed_payload
              FROM archived_orders
-             WHERE date_key >= ? AND date_key <= ?`
+             WHERE date_key >= ? AND date_key <= ?
+             ORDER BY date_key ASC
+             LIMIT 3660`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; order_count: number; total_sales: number; compressed_payload: string }>(),
@@ -12548,7 +12647,9 @@ export async function handleApiRequest(
             `SELECT date_key, channel, COALESCE(SUM(amount), 0) AS total_amount
              FROM channel_sales
              WHERE date_key >= ? AND date_key <= ?
-             GROUP BY date_key, channel`
+             GROUP BY date_key, channel
+             ORDER BY date_key ASC
+             LIMIT 7320`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; channel: string; total_amount: number }>(),
@@ -12556,7 +12657,9 @@ export async function handleApiRequest(
             `SELECT date_key, channel, COALESCE(SUM(amount_due), 0) AS manual_udhaar
              FROM customer_credit
              WHERE date_key >= ? AND date_key <= ? AND COALESCE(order_id, '') = ''
-             GROUP BY date_key, channel`
+             GROUP BY date_key, channel
+             ORDER BY date_key ASC
+             LIMIT 7320`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; channel?: string; manual_udhaar: number }>(),
@@ -12576,7 +12679,9 @@ export async function handleApiRequest(
             `SELECT date_key, COALESCE(SUM(total_amount), 0) AS total_mandi_purchases, COALESCE(SUM(amount_paid_now), 0) AS purchases_paid
              FROM purchases
              WHERE date_key >= ? AND date_key <= ?
-             GROUP BY date_key`
+             GROUP BY date_key
+             ORDER BY date_key ASC
+             LIMIT 3660`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; total_mandi_purchases: number; purchases_paid: number }>(),
@@ -12584,7 +12689,9 @@ export async function handleApiRequest(
             `SELECT date_key, COALESCE(SUM(amount), 0) AS total_other_expenses
              FROM expenses
              WHERE date_key >= ? AND date_key <= ?
-             GROUP BY date_key`
+             GROUP BY date_key
+             ORDER BY date_key ASC
+             LIMIT 3660`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; total_other_expenses: number }>(),
@@ -12592,7 +12699,9 @@ export async function handleApiRequest(
             `SELECT date_key, COALESCE(SUM(amount), 0) AS extra_paid
              FROM supplier_payments
              WHERE date_key >= ? AND date_key <= ?
-             GROUP BY date_key`
+             GROUP BY date_key
+             ORDER BY date_key ASC
+             LIMIT 3660`
           )
             .bind(startDate, endDate)
             .all<{ date_key: string; extra_paid: number }>(),
@@ -12616,7 +12725,9 @@ export async function handleApiRequest(
           env.DB.prepare('SELECT * FROM staff_partners ORDER BY created_at ASC LIMIT 200').all(),
           env.DB.prepare(
             `SELECT * FROM equity_payouts
-             WHERE date_key >= ? AND date_key <= ?`
+             WHERE date_key >= ? AND date_key <= ?
+             ORDER BY date_key DESC, created_at DESC
+             LIMIT 2000`
           )
             .bind(startDate, endDate)
             .all(),
@@ -13350,10 +13461,15 @@ export async function handleApiRequest(
       if (err instanceof URIError) {
         return errorResponse('Invalid URL encoding.', 400);
       }
-      console.error('API Handler Error:', err);
+      const errName = err instanceof Error ? err.name : 'Error';
+      const errCode =
+        err && typeof err === 'object' && 'code' in err && (err as { code?: unknown }).code != null
+          ? ` [${String((err as { code?: unknown }).code).slice(0, 32)}]`
+          : '';
+      const errMsg = (err instanceof Error ? err.message : String(err)).slice(0, 160);
+      console.error(`API Handler Error: ${errName}${errCode}: ${errMsg}`);
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
-      const errMsg = err instanceof Error ? err.message : String(err);
       await recordSecurityAuditEvent(
         env,
         {

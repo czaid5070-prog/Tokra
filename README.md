@@ -35,10 +35,16 @@ Configure these secrets on your Cloudflare Worker before deploying to production
 | `SESSION_SECRET` | **Yes** | Strong random signing secret (32+ chars) for HMAC session tokens. Production rejects auth with `503` if unset. |
 | `ADMIN_PASSWORD` | Recommended | Enables env-based admin bootstrap or default credentials (12+ chars recommended). |
 | `SETUP_SECRET` | **Yes** (if first-run Admin Setup is used) | Protects `POST /api/auth/setup-admin` in production so only the owner can claim the initial Admin account. |
-| `ADMIN_RECOVERY_SECRET` | Recommended | Optional second factor required alongside one-time recovery codes on `POST /api/auth/admin-reset-password`. |
+| `ADMIN_RECOVERY_SECRET` | Recommended | Second factor required alongside one-time recovery codes on the hidden Owner Vault recovery route (`POST /api/auth/owner-vault-recovery`, UI at `/owner-vault-recovery`). Protect both paths behind Cloudflare Zero Trust / Access in production. |
 | `TURNSTILE_SECRET_KEY` | Optional | Enables Cloudflare Turnstile bot verification on `POST /api/orders` and `POST /api/reviews`. Skipped gracefully when unset. |
 | `VITE_TURNSTILE_SITE_KEY` | Optional | Public Turnstile site key for client-side widget rendering when Turnstile is enabled. |
 | `ENVIRONMENT` | Recommended (`production`) | Marks the Cloudflare Worker runtime as production (auto-detected on non-localhost requests as well). |
+
+## Dependency & Supply-Chain Policy
+
+- **Explicit Approval Required:** Do NOT run `npm install <package>` or add any new dependency to `package.json` without explicit approval from the repository owner first.
+- Prefer built-in Web Platform / Cloudflare Workers APIs (Web Crypto, Fetch, Web Animations API, native SQLite/D1) over third-party packages.
+- Always commit `package-lock.json` cleanly when an approved dependency change is made, and verify `npm audit --audit-level=high` passes in CI.
 
 ## Database Schema & Cloudflare D1 Migration
 

@@ -110,18 +110,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const { items, addOrUpdateItem } = useCart();
 
   const [heroImgError, setHeroImgError] = useState(false);
-  const [heroLoaded, setHeroLoaded] = useState(false);
   const [fruitsCatError, setFruitsCatError] = useState(false);
   const [vegCatError, setVegCatError] = useState(false);
-  const heroImgRef = useRef<HTMLImageElement | null>(null);
   const interactedProductIdsRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    const img = heroImgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
-      setHeroLoaded(true);
-    }
-  }, [viewMode]);
 
   const handleTrackAndUpdateCart = useCallback(
     (product: Product, qty: number) => {
@@ -273,14 +264,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             className="w-full overflow-hidden bg-[#F8F6F0] border-b border-[#E4DFD3]"
           >
             {!heroImgError ? (
-              <div
-                className={`relative w-full max-w-[1160px] mx-auto flex justify-center ${
-                  entranceReady ? 'tokra-hero-in' : 'opacity-0'
-                }`}
-              >
+              <div className="relative w-full max-w-[1160px] mx-auto flex justify-center">
                 <div className="relative inline-block max-w-full">
                   <img
-                    ref={heroImgRef}
                     src={HERO_IMAGE_URL}
                     alt="Arifwala Mein Fresh Sabziyan Aur Phal — Ab Aap Ke Darwaze Par — 100% Fresh & Clean Direct From Mandi"
                     width={1920}
@@ -289,11 +275,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     fetchPriority="high"
                     referrerPolicy="no-referrer"
                     decoding="async"
-                    onLoad={() => setHeroLoaded(true)}
                     onError={() => setHeroImgError(true)}
-                    className={`block w-full h-auto max-h-[540px] object-contain object-center mx-auto select-none transition-opacity duration-300 ease-out ${
-                      heroLoaded ? 'opacity-100' : 'opacity-0'
-                    }`}
+                    className="block w-full h-auto max-h-[540px] object-contain object-center mx-auto select-none opacity-100"
                   />
                   <div
                     aria-hidden="true"
@@ -320,8 +303,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </section>
 
           <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-7 sm:pt-9 space-y-9">
-            {/* Shop By Category: Centered 50/50 Balanced Circular Categories */}
-            <ScrollReveal as="section" once={false} ready={entranceReady} className="space-y-5">
+            {/* Shop By Category: Centered 50/50 Balanced Circular Categories (Immediately Visible) */}
+            <section data-testid="shop-by-category-section" className="space-y-5 opacity-100">
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1E2420] text-center sm:text-start">
                 Shop By Category
               </h2>
@@ -377,7 +360,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   </span>
                 </button>
               </div>
-            </ScrollReveal>
+            </section>
 
             {/* Vegetables Section */}
             <section

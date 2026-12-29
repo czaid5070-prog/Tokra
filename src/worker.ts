@@ -171,7 +171,12 @@ export default {
         if (!headers.get('Content-Type')?.includes('text/html')) {
           headers.set('Content-Type', 'text/html; charset=utf-8');
         }
-        headers.set('Cache-Control', isSocialCrawler ? 'public, max-age=300' : 'public, max-age=0, must-revalidate');
+        if (url.pathname === '/owner-vault-recovery') {
+          headers.set('X-Robots-Tag', 'noindex, nofollow');
+          headers.set('Cache-Control', 'no-store');
+        } else {
+          headers.set('Cache-Control', isSocialCrawler ? 'public, max-age=300' : 'public, max-age=0, must-revalidate');
+        }
       }
 
       const outRes = new Response(method === 'HEAD' ? null : assetRes.body, {

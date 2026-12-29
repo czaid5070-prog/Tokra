@@ -2,7 +2,73 @@
 import type { D1DatabaseLike, WorkerEnv } from '../apiHandler';
 
 export const MIN_ADMIN_PASSWORD_LENGTH = 12;
+export const MIN_USER_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
+
+const COMMON_WEAK_PASSWORDS = new Set([
+  '123456',
+  '1234567',
+  '12345678',
+  '123456789',
+  '1234567890',
+  '0123456789',
+  '987654321',
+  '87654321',
+  'password',
+  'password1',
+  'password123',
+  'passw0rd',
+  'qwerty',
+  'qwerty123',
+  'qwertyuiop',
+  '111111',
+  '11111111',
+  '000000',
+  '00000000',
+  '22222222',
+  '99999999',
+  'abc123',
+  'abc12345',
+  'abcd1234',
+  'admin',
+  'admin123',
+  'admin1234',
+  'admintokra',
+  'tokra123',
+  'tokra1234',
+  'pakistan',
+  'pakistan123',
+  'arifwala',
+  'arifwala123',
+  'letmein',
+  'letmein123',
+  'welcome',
+  'welcome1',
+  'welcome123',
+  'iloveyou',
+  'monkey',
+  'dragon',
+  'football',
+  'cricket',
+  '12341234',
+  '11223344',
+  'a1b2c3d4',
+]);
+
+function isCommonWeakPassword(password: string, username?: string): string | null {
+  const lower = password.trim().toLowerCase();
+  if (COMMON_WEAK_PASSWORDS.has(lower)) {
+    return 'This password is too common. Please choose a stronger password.';
+  }
+  if (/^(.)\1+$/.test(lower)) {
+    return 'Password cannot consist of a single repeated character.';
+  }
+  const cleanUser = (username || '').trim().toLowerCase();
+  if (cleanUser.length >= 3 && (lower === cleanUser || lower === `${cleanUser}123` || lower === `${cleanUser}1234`)) {
+    return 'Password cannot match your username.';
+  }
+  return null;
+}
 
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -105,11 +171,18 @@ export function isSafeImageUrl(url: string): boolean {
   return false;
 }
 
-export function validateAdminPassword(password: string): string | null {
+export function validateAdminPassword(password: string, username?: string): string | null {
   if (password.length < MIN_ADMIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
     return `Admin password must be between ${MIN_ADMIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`;
   }
-  return null;
+  return isCommonWeakPassword(password, username);
+}
+
+export function validateUserPassword(password: string, username?: string): string | null {
+  if (password.length < MIN_USER_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+    return `Password must be between ${MIN_USER_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`;
+  }
+  return isCommonWeakPassword(password, username);
 }
 
 export async function sha256HexString(input: string): Promise<string> {

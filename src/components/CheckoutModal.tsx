@@ -40,7 +40,7 @@ import type {
   PaymentStatus,
 } from '../types';
 import {
-  buildWhatsAppContactUrl,
+  buildWhatsAppCartOrderUrl,
   calculateCartTotals,
   formatProductName,
   formatQtyLabel,
@@ -245,10 +245,40 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const standardFee = Math.max(0, liveSettings.standardDeliveryFee ?? liveSettings.deliveryFee ?? 0);
   const urgentFeeAmount = Math.max(0, liveSettings.urgentDeliveryFee ?? 100);
   const onlineConfig = useMemo(() => getActiveOnlinePaymentConfig(liveSettings), [liveSettings]);
-  const whatsappHelpUrl = useMemo(
-    () => buildWhatsAppContactUrl(liveSettings.whatsappNumber),
-    [liveSettings.whatsappNumber]
-  );
+  const whatsappOrderUrl = useMemo(() => {
+    const effectiveHouse = shipDifferent
+      ? `Ship To: ${shipName.trim() ? `${shipName.trim()} — ` : ''}${shipAddress.trim()}${
+          shipPhone.trim() ? ` (${shipPhone.trim()})` : ''
+        }`
+      : houseNo;
+    return buildWhatsAppCartOrderUrl({
+      items,
+      settings: liveSettings,
+      deliverySlot,
+      customerName: fullName,
+      customerPhone,
+      houseNo: effectiveHouse,
+      landmark: shipDifferent ? '' : landmark,
+      lat: shipDifferent ? null : lat,
+      lng: shipDifferent ? null : lng,
+      note,
+    });
+  }, [
+    items,
+    liveSettings,
+    deliverySlot,
+    fullName,
+    customerPhone,
+    houseNo,
+    landmark,
+    lat,
+    lng,
+    note,
+    shipDifferent,
+    shipName,
+    shipAddress,
+    shipPhone,
+  ]);
 
   const summary = useMemo(
     () =>
@@ -444,8 +474,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         setErrorMsg('Please enter a valid username (3–50 letters, numbers, or _ . -) to create an account.');
         return;
       }
-      if (newPassword.length < 6) {
-        setErrorMsg('Account password must be at least 6 characters.');
+      if (newPassword.length < 8) {
+        setErrorMsg('Account password must be at least 8 characters.');
         return;
       }
       if (getTurnstileSiteKey() && !signupTurnstileToken) {
@@ -1186,7 +1216,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                     id="checkout-new-password"
                                     type={showNewPassword ? 'text' : 'password'}
                                     autoComplete="new-password"
-                                    placeholder="Min 6 characters"
+                                    minLength={8}
+                                    placeholder="Min 8 characters"
                                     value={newPassword}
                                     onChange={(e) => setNewPassword(e.target.value)}
                                     className="flat-input pe-9 text-sm"
@@ -1537,16 +1568,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         : `Place Order · ${formatRs(summary.total)}`}
                     </button>
 
-                    {whatsappHelpUrl && (
-                      <a
-                        href={whatsappHelpUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="lg:hidden w-full min-h-[42px] rounded-lg bg-[#EBF2EC] hover:bg-[#E4DFD3]/70 text-[#2E7D32] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <MessageCircle className="w-4 h-4 text-[#2E7D32]" />
-                        <span>Need help? Chat on WhatsApp</span>
-                      </a>
+                    {whatsappOrderUrl && (
+                      <div className="space-y-3 pt-1">
+                        <div className="flex items-center gap-3" aria-hidden="true">
+                          <span className="h-px flex-1 bg-[#E4DFD3]" />
+                          <span className="text-[11px] font-semibold tracking-widest text-[#5B635D]">
+                            OR
+                          </span>
+                          <span className="h-px flex-1 bg-[#E4DFD3]" />
+                        </div>
+
+                        <a
+                          href={whatsappOrderUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="checkout-whatsapp-order-button"
+                          className="w-full min-h-[50px] px-4 rounded-lg bg-transparent hover:bg-[#F1EDE4] border border-[#CFC8B8] text-[#1E2420] text-sm sm:text-base font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        >
+                          <MessageCircle className="w-4 h-4 text-[#2E7D32] shrink-0" aria-hidden="true" />
+                          <span>Order on WhatsApp Instead</span>
+                        </a>
+                      </div>
                     )}
                   </section>
                 </div>
@@ -1557,19 +1599,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
         <Footer settings={liveSettings} />
       </div>
-
-      {whatsappHelpUrl && (
-        <a
-          href={whatsappHelpUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Help on WhatsApp"
-          title="Help on WhatsApp"
-          className="hidden lg:flex fixed bottom-6 right-6 z-[10000] w-13 h-13 rounded-full bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] items-center justify-center transition-colors"
-        >
-          <MessageCircle className="w-6 h-6" />
-        </a>
-      )}
     </div>
     </ModalPortal>
   );

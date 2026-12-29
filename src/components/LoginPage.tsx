@@ -10,7 +10,6 @@ import {
   KeyRound,
   Lock,
   Mail,
-  ShieldCheck,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -18,7 +17,6 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   forgotChangePassword,
   forgotPassword,
-  resetAdminPassword,
   resetPasswordWithOtp,
 } from '../lib/apiService';
 import { normalizePakistaniPhone } from '../utils/calculations';
@@ -37,8 +35,7 @@ type AuthMode =
   | 'forgot_user_phone'
   | 'forgot_user_otp'
   | 'forgot_email_phone'
-  | 'forgot_email_otp'
-  | 'admin_reset';
+  | 'forgot_email_otp';
 
 const USERNAME_PATTERN = /^[a-z0-9_.-]{3,50}$/;
 
@@ -99,7 +96,6 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
 export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const {
     adminConfigured,
-    defaultAdminUsername,
     sessionExpiredNotice,
     dismissSessionExpiredNotice,
     signIn,
@@ -126,7 +122,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  // Option 1: Change Password with Old Password (+ smart Admin username routing)
+  // Option 1: Change Password with Old Password
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotOldPassword, setForgotOldPassword] = useState('');
   const [forgotNewPassword, setForgotNewPassword] = useState('');
@@ -147,11 +143,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
   const [opt3NewPassword, setOpt3NewPassword] = useState('');
   const [opt3ConfirmPassword, setOpt3ConfirmPassword] = useState('');
 
-  // Admin high-security recovery (routed seamlessly from Option 1 when username matches Admin)
-  const [adminResetUsername, setAdminResetUsername] = useState(defaultAdminUsername || 'admintokra');
-  const [recoveryCode, setRecoveryCode] = useState('');
-  const [recoverySecret, setRecoverySecret] = useState('');
-  const [adminNewPassword, setAdminNewPassword] = useState('');
+  // First-time setup recovery codes display
   const [rotatedCodes, setRotatedCodes] = useState<string[] | null>(null);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
@@ -234,8 +226,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter a valid 11-digit Pakistani mobile number (e.g. 03001234567 or +923001234567).');
       return;
     }
-    if (regPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (regPassword.length < 8) {
+      setErrorMsg('Password must be at least 8 characters.');
       return;
     }
     if (getTurnstileSiteKey() && !turnstileToken) {
@@ -261,7 +253,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
     }
   };
 
-  // Option 1: Change Password with Old Password (smart routing for Admin account)
+  // Option 1: Change Password with Old Password
   const handleForgotChangeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -275,8 +267,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter your old password.');
       return;
     }
-    if (!forgotNewPassword || forgotNewPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (!forgotNewPassword || forgotNewPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters.');
       return;
     }
     if (forgotNewPassword !== forgotConfirmPassword) {
@@ -295,14 +287,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
         newPassword: forgotNewPassword,
         ...(turnstileToken ? { turnstileToken } : {}),
       });
-      if (res.routeToAdmin) {
-        setAdminResetUsername(uname);
-        setRecoveryCode('');
-        setRecoverySecret('');
-        setAdminNewPassword('');
-        switchMode('admin_reset');
-        return;
-      }
       setForgotOldPassword('');
       setForgotNewPassword('');
       setForgotConfirmPassword('');
@@ -377,8 +361,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('Please enter the 6-digit verification code.');
       return;
     }
-    if (opt2NewPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (opt2NewPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters.');
       return;
     }
     if (opt2NewPassword !== opt2ConfirmPassword) {
@@ -472,8 +456,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setErrorMsg('New username must be 3-50 characters (lowercase letters, numbers, _ . -).');
       return;
     }
-    if (opt3NewPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (opt3NewPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters.');
       return;
     }
     if (opt3NewPassword !== opt3ConfirmPassword) {
@@ -500,34 +484,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
       setSuccessMsg('Username and password updated! You can now sign in.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired verification code.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAdminReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    if (adminNewPassword.length < 12) {
-      setErrorMsg('Admin password must be at least 12 characters.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await resetAdminPassword({
-        username: adminResetUsername.trim().toLowerCase(),
-        recoveryCode: recoveryCode.trim(),
-        recoverySecret: recoverySecret.trim() || undefined,
-        newPassword: adminNewPassword,
-      });
-      setRotatedCodes(res.recoveryCodes);
-      setRecoveryCode('');
-      setRecoverySecret('');
-      setAdminNewPassword('');
-      setSuccessMsg('Admin password reset! Save your 8 new one-time recovery codes below before signing in.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Admin password reset failed.');
     } finally {
       setBusy(false);
     }
@@ -895,13 +851,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="reg-password"
-                    label="Password (min 6 characters) *"
+                    label="Password (min 8 characters) *"
                     value={regPassword}
                     onChange={setRegPassword}
                     autoComplete="new-password"
                     required
-                    minLength={6}
-                    placeholder="At least 6 characters"
+                    minLength={8}
+                    placeholder="At least 8 characters"
                   />
 
                   <TurnstileWidget
@@ -1021,7 +977,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               </>
             )}
 
-            {/* Option 1: Change Password with Old Password (+ Smart Admin Username Routing) */}
+            {/* Option 1: Change Password with Old Password */}
             {mode === 'forgot_change' && (
               <>
                 <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
@@ -1063,12 +1019,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="fc-new-pass"
-                    label="New Password"
+                    label="New Password (min 8 characters)"
                     value={forgotNewPassword}
                     onChange={setForgotNewPassword}
                     autoComplete="new-password"
-                    minLength={6}
-                    placeholder="At least 6 characters"
+                    minLength={8}
+                    placeholder="At least 8 characters"
                   />
 
                   <PasswordField
@@ -1077,7 +1033,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     value={forgotConfirmPassword}
                     onChange={setForgotConfirmPassword}
                     autoComplete="new-password"
-                    minLength={6}
+                    minLength={8}
                     placeholder="Re-enter new password"
                   />
 
@@ -1251,13 +1207,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="opt2-new-pass"
-                    label="New Password (min 6 characters) *"
+                    label="New Password (min 8 characters) *"
                     value={opt2NewPassword}
                     onChange={setOpt2NewPassword}
                     autoComplete="new-password"
                     required
-                    minLength={6}
-                    placeholder="At least 6 characters"
+                    minLength={8}
+                    placeholder="At least 8 characters"
                   />
 
                   <PasswordField
@@ -1267,7 +1223,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     onChange={setOpt2ConfirmPassword}
                     autoComplete="new-password"
                     required
-                    minLength={6}
+                    minLength={8}
                     placeholder="Re-enter new password"
                   />
 
@@ -1451,13 +1407,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
 
                   <PasswordField
                     id="opt3-new-pass"
-                    label="New Password (min 6 characters) *"
+                    label="New Password (min 8 characters) *"
                     value={opt3NewPassword}
                     onChange={setOpt3NewPassword}
                     autoComplete="new-password"
                     required
-                    minLength={6}
-                    placeholder="At least 6 characters"
+                    minLength={8}
+                    placeholder="At least 8 characters"
                   />
 
                   <PasswordField
@@ -1467,7 +1423,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
                     onChange={setOpt3ConfirmPassword}
                     autoComplete="new-password"
                     required
-                    minLength={6}
+                    minLength={8}
                     placeholder="Re-enter new password"
                   />
 
@@ -1505,136 +1461,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToShop }) => {
               </>
             )}
 
-            {/* Admin High-Security Recovery (hidden from customer links; reachable via smart username routing) */}
-            {mode === 'admin_reset' && (
-              <>
-                <div className="space-y-1.5 pb-4 border-b border-[#E4DFD3]">
-                  <div className="w-10 h-10 rounded-xl bg-[#F1EDE4] text-[#1E2420] flex items-center justify-center mb-2">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <h1 className="text-xl font-extrabold text-[#1E2420]">Main Admin Recovery</h1>
-                  <p className="text-xs text-[#5B635D]">
-                    Enter one of your unused 1-time recovery codes (and Cloudflare Recovery Secret if enabled).
-                  </p>
-                </div>
-
-                {successMsg && (
-                  <div className="border-l-2 border-[#2E7D32] bg-[#EBF2EC] px-3 py-2 text-xs text-[#2E7D32] font-semibold">
-                    {successMsg}
-                  </div>
-                )}
-
-                {rotatedCodes && rotatedCodes.length > 0 && (
-                  <div className="rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#1E2420]">
-                        8 New One-Time Recovery Codes (save offline now)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCodes(rotatedCodes)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#1E2420] px-2.5 py-1 text-[11px] font-bold text-[#F8F6F0] hover:bg-[#1E2420]/90"
-                      >
-                        {copiedCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedCodes ? 'Copied' : 'Copy All'}</span>
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-[#1E2420]">
-                      {rotatedCodes.map((code) => (
-                        <div key={code} className="rounded-lg bg-[#F8F6F0] border border-[#E4DFD3] px-2.5 py-1.5 text-center">
-                          {code}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <form onSubmit={handleAdminReset} className="space-y-3.5">
-                  <div>
-                    <label htmlFor="ar-username" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
-                      Admin Username
-                    </label>
-                    <input
-                      id="ar-username"
-                      type="text"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      required
-                      value={adminResetUsername}
-                      onChange={(e) => setAdminResetUsername(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="ar-code" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
-                      One-Time Recovery Code
-                    </label>
-                    <input
-                      id="ar-code"
-                      type="text"
-                      autoCapitalize="characters"
-                      autoCorrect="off"
-                      required
-                      placeholder="TK-XXXX-XXXX"
-                      value={recoveryCode}
-                      onChange={(e) => setRecoveryCode(e.target.value)}
-                      className={`${inputClass} font-mono`}
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="ar-secret" className="block text-xs font-semibold text-[#5B635D] mb-1.5">
-                      Server Recovery Secret (optional unless enabled in Cloudflare)
-                    </label>
-                    <input
-                      id="ar-secret"
-                      type="password"
-                      autoComplete="off"
-                      placeholder="ADMIN_RECOVERY_SECRET"
-                      value={recoverySecret}
-                      onChange={(e) => setRecoverySecret(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-
-                  <PasswordField
-                    id="ar-newpass"
-                    label="New Admin Password (min 12 characters)"
-                    value={adminNewPassword}
-                    onChange={setAdminNewPassword}
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    placeholder="At least 12 characters"
-                  />
-
-                  {errorMsg && (
-                    <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] px-3 py-2 text-xs text-[#A63A3A] font-semibold">
-                      {errorMsg}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[48px] rounded-full bg-[#1E2420] text-[#F8F6F0] text-sm font-bold hover:bg-[#1E2420]/90 transition disabled:opacity-60"
-                  >
-                    {busy ? 'Verifying Code...' : 'Reset Main Admin Password'}
-                  </button>
-
-                  <div className="pt-3 border-t border-[#E4DFD3] text-center text-xs">
-                    <button
-                      type="button"
-                      onClick={() => switchMode('login')}
-                      className="font-semibold text-[#2E7D32] hover:underline"
-                    >
-                      Back to Sign In
-                    </button>
-                  </div>
-                </form>
-              </>
-            )}
           </>
         )}
       </div>

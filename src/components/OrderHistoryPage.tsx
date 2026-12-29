@@ -11,7 +11,6 @@ import {
   Clock,
   CreditCard,
   Hash,
-  Lock,
   MapPin,
   Phone,
   RotateCcw,
@@ -23,7 +22,6 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
 import {
-  changeCustomerPassword,
   fetchCustomerOrders,
   fetchOrderById,
   requestOrderCancellation,
@@ -126,12 +124,20 @@ function buildTimelineSteps(order: LocalOrderRecord & { riderId?: string; riderN
     },
     {
       label: 'Preparing / Packing',
-      sub: isConfirmed ? `In Progress · ${slotLabel}` : `Expected ${slotLabel}`,
+      sub: isDelivered
+        ? 'Completed'
+        : isConfirmed
+        ? `In Progress · ${slotLabel}`
+        : `Expected ${slotLabel}`,
       state: s3,
     },
     {
       label: 'Out with Rider',
-      sub: hasRider ? `Assigned to ${order.riderName || 'Tokra Rider'}` : `Expected ${slotLabel}`,
+      sub: isDelivered
+        ? 'Completed'
+        : hasRider
+        ? `Assigned to ${order.riderName || 'Tokra Rider'}`
+        : `Expected ${slotLabel}`,
       state: s4,
     },
     {
@@ -148,7 +154,7 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   onRepeatToCart,
   onBackToShop,
 }) => {
-  const { role, user, updateSessionFromAuth } = useAuth();
+  const { role } = useAuth();
   const { orderHistory, loadRepeatOrder, updateLocalOrderStatus } = useCart();
 
   const [activeTab, setActiveTab] = useState<'my_orders' | 'track_order'>('my_orders');
@@ -170,13 +176,6 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
   const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
 
   const [expandedPaymentIds, setExpandedPaymentIds] = useState<Record<string, boolean>>({});
-  const [showChangePassword, setShowChangePassword] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [pwBusy, setPwBusy] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
 
   const todayKey = getTodayDateKey();
   const yesterdayKey = getYesterdayDateKey();
@@ -344,35 +343,6 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
       ...prev,
       [orderId]: !prev[orderId],
     }));
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwError(null);
-    setPwSuccess(null);
-    if (newPassword.length < 8) {
-      setPwError('New password must be at least 8 characters.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPwError('New passwords do not match.');
-      return;
-    }
-    setPwBusy(true);
-    try {
-      const res = await changeCustomerPassword({ currentPassword, newPassword });
-      if (res.token && user) {
-        updateSessionFromAuth({ token: res.token, user });
-      }
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmNewPassword('');
-      setPwSuccess('Password updated successfully.');
-    } catch (err) {
-      setPwError(err instanceof Error ? err.message : 'Failed to update password.');
-    } finally {
-      setPwBusy(false);
-    }
   };
 
   const trackedOrderDatePkt = activeTrackedOrder
@@ -913,63 +883,6 @@ export const OrderHistoryPage: React.FC<OrderHistoryPageProps> = ({
             </div>
           )}
         </div>
-      )}
-
-      {/* Authenticated Customer Change Password (Clean Flat Collapsible) */}
-      {role === 'customer' && user && (
-        <section className="pt-5 border-t border-[#E4DFD3] space-y-3">
-          <button
-            type="button"
-            onClick={() => setShowChangePassword((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-bold text-[#1E2420] hover:text-[#2E7D32]"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[#2E7D32]" />
-              <span>Account Security · Change Password</span>
-            </span>
-            {showChangePassword ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-
-          {showChangePassword && (
-            <form onSubmit={handleChangePassword} className="space-y-3 pt-1">
-              <input
-                type="password"
-                required
-                placeholder="Current password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="flat-input text-sm"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                placeholder="New password (min 8 characters)"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="flat-input text-sm"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                placeholder="Confirm new password"
-                value={confirmNewPassword}
-                onChange={(e) => setConfirmNewPassword(e.target.value)}
-                className="flat-input text-sm"
-              />
-              {pwError && <p className="text-xs font-medium text-[#A63A3A]">{pwError}</p>}
-              {pwSuccess && <p className="text-xs font-medium text-[#2E7D32]">{pwSuccess}</p>}
-              <button
-                type="submit"
-                disabled={pwBusy}
-                className="min-h-[40px] px-4 rounded-lg bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-xs font-bold disabled:opacity-50"
-              >
-                {pwBusy ? 'Updating...' : 'Update Password'}
-              </button>
-            </form>
-          )}
-        </section>
       )}
     </div>
   );
