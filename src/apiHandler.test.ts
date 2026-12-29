@@ -584,7 +584,26 @@ test('Unified /api/login auto-detects admin, rider, and customer; customer signu
 });
 
 test('Admin password change generates 8 one-time recovery codes; /api/auth/owner-vault-recovery fails closed (503) without env secret, rejects missing/wrong secret without consuming code, and succeeds with valid secret', async () => {
-  // 0. Fail-closed check: missing or blank env.ADMIN_RECOVERY_SECRET must return 503 with generic message (no env var name leaked)
+  // 0. Fail-closed check: missing (undefined) or blank env.ADMIN_RECOVERY_SECRET must return 503 with generic message (no env var name leaked)
+  const { env: missingEnv } = createTestContext({ ADMIN_RECOVERY_SECRET: undefined });
+  const missingEnvRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.57' },
+      body: JSON.stringify({
+        username: 'admintokra',
+        recoveryCode: 'TK-AAAA-BBBB',
+        recoverySecret: 'anything',
+        newPassword: 'RecoveredAdminPassword1!',
+      }),
+    }),
+    missingEnv
+  );
+  assert.equal(missingEnvRes.status, 503);
+  const missingEnvBody = (await missingEnvRes.json()) as { error?: string };
+  assert.ok(missingEnvBody.error);
+  assert.equal(missingEnvBody.error.includes('ADMIN_RECOVERY_SECRET'), false);
+
   const { env: unconfiguredEnv } = createTestContext({ ADMIN_RECOVERY_SECRET: '' });
   const failClosedRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/owner-vault-recovery', {
@@ -604,7 +623,7 @@ test('Admin password change generates 8 one-time recovery codes; /api/auth/owner
   assert.ok(failClosedBody.error);
   assert.equal(failClosedBody.error.includes('ADMIN_RECOVERY_SECRET'), false);
 
-  // Wrong HTTP method on POST-only auth endpoint returns clean JSON 405 (never HTML fallback)
+  // Wrong HTTP method on POST-only endpoints returns clean JSON 405 (never HTML fallback)
   const wrongMethodRes = await handleApiRequest(
     new Request('https://tokra.test/api/auth/owner-vault-recovery', {
       method: 'GET',
@@ -616,6 +635,16 @@ test('Admin password change generates 8 one-time recovery codes; /api/auth/owner
   assert.equal(wrongMethodRes.headers.get('Allow'), 'POST');
   const wrongMethodJson = (await wrongMethodRes.json()) as { error?: string };
   assert.ok(wrongMethodJson.error);
+
+  const wrongOrdersMethodRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'GET',
+      headers: { Accept: 'text/html' },
+    }),
+    unconfiguredEnv
+  );
+  assert.equal(wrongOrdersMethodRes.status, 405);
+  assert.equal(wrongOrdersMethodRes.headers.get('Allow'), 'POST');
 
   // Unknown /api/* route returns clean JSON 404
   const unknownApiRes = await handleApiRequest(

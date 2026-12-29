@@ -13475,18 +13475,30 @@ export async function handleApiRequest(
       return adminResponse;
     }
 
-    const POST_ONLY_AUTH_PATHS = new Set([
+    const POST_ONLY_PUBLIC_PATHS = new Set([
       '/api/auth/owner-vault-recovery',
       '/api/auth/login',
+      '/api/login',
       '/api/auth/register',
+      '/api/register',
       '/api/auth/logout',
+      '/api/auth/refresh',
       '/api/auth/forgot-password',
       '/api/auth/reset-password',
       '/api/auth/forgot-change-password',
+      '/api/auth/customer-reset-password',
       '/api/auth/setup-admin',
       '/api/auth/admin-reset-password',
+      '/api/customer/change-password',
+      '/api/orders',
+      '/api/orders/track',
+      '/api/orders/cancel-request',
+      '/api/telemetry/beacon',
+      '/api/push/subscribe',
+      '/api/push/unsubscribe',
+      '/api/push/test',
     ]);
-    if (POST_ONLY_AUTH_PATHS.has(path) && method !== 'POST') {
+    if (POST_ONLY_PUBLIC_PATHS.has(path) && method !== 'POST') {
       const methodRes = jsonResponse({ error: 'Method not allowed.' }, 405);
       methodRes.headers.set('Allow', 'POST');
       return methodRes;

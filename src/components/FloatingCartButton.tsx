@@ -12,6 +12,9 @@ interface FloatingCartButtonProps {
   cartTotal: number;
   settings: BusinessSettings;
   onOpenCart: () => void;
+  showCartPill?: boolean;
+  showWhatsApp?: boolean;
+  elevatedForCartDrawer?: boolean;
 }
 
 export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
@@ -19,6 +22,9 @@ export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
   cartTotal,
   settings,
   onOpenCart,
+  showCartPill = true,
+  showWhatsApp = true,
+  elevatedForCartDrawer = false,
 }) => {
   const [bumpKey, setBumpKey] = useState(0);
   const [animMode, setAnimMode] = useState<'enter' | 'bump'>('enter');
@@ -45,22 +51,28 @@ export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
     [settings.whatsappNumber]
   );
 
-  const hasItems = itemCount > 0;
+  const renderCartPill = showCartPill && itemCount > 0;
+  const renderWhatsApp = showWhatsApp && Boolean(whatsappHelpUrl);
 
-  if (!hasItems && !whatsappHelpUrl) {
+  if (!renderCartPill && !renderWhatsApp) {
     return null;
   }
 
   const cartAnimClass = animMode === 'enter' ? 'tokra-cart-enter' : 'tokra-cart-bump';
+  const dockPositionClass = elevatedForCartDrawer
+    ? itemCount > 0
+      ? 'z-[10000] bottom-[188px] sm:bottom-[196px]'
+      : 'z-[10000] bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6'
+    : 'z-40 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6';
 
   return (
     <div
       data-testid="floating-storefront-dock"
-      className="fixed right-4 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 z-40 no-print pointer-events-none"
+      className={`fixed right-4 sm:right-6 ${dockPositionClass} no-print pointer-events-none`}
     >
       <div className="relative flex items-end justify-end min-w-[46px] min-h-[46px]">
         {/* Circular WhatsApp Support Button (glides smoothly upward via transform when Cart pill rises in) */}
-        {whatsappHelpUrl && (
+        {renderWhatsApp && whatsappHelpUrl && (
           <a
             href={whatsappHelpUrl}
             target="_blank"
@@ -69,15 +81,15 @@ export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
             aria-label="Help on WhatsApp"
             title="Help on WhatsApp"
             className={`pointer-events-auto absolute right-0 bottom-0 w-11 h-11 sm:w-[46px] sm:h-[46px] rounded-full bg-[#F8F6F0] hover:bg-[#EBF2EC] active:scale-95 border border-[#2E7D32] text-[#2E7D32] shadow-[0_2px_10px_rgba(30,36,32,0.12)] flex items-center justify-center transition-[transform,background-color] duration-[240ms] ease-[cubic-bezier(0.34,1.56,0.64,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F8F6F0] ${
-              hasItems ? '-translate-y-[58px]' : 'translate-y-0'
+              renderCartPill ? '-translate-y-[58px]' : 'translate-y-0'
             }`}
           >
             <WhatsAppLogoIcon className="w-[22px] h-[22px] sm:w-[23px] sm:h-[23px]" />
           </a>
         )}
 
-        {/* Compact Right-Anchored Cart Pill (only when cart.length > 0) */}
-        {hasItems && (
+        {/* Compact Right-Anchored Cart Pill (only when cart.length > 0 and cart pill is enabled) */}
+        {renderCartPill && (
           <button
             key={animMode === 'enter' ? `cart-enter-${bumpKey}` : `cart-bump-${bumpKey}`}
             type="button"

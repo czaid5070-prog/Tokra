@@ -95,6 +95,7 @@ function AppContent() {
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [cartMounted, setCartMounted] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout'>('cart');
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -265,11 +266,11 @@ function AppContent() {
 
   const brandName = settings.businessNameEn || 'Tokra';
 
-  const isStaffView =
+  const isInternalRoute =
     route.name === 'admin' ||
     route.name === 'rider' ||
-    route.name === 'login' ||
     route.name === 'owner_vault_recovery';
+  const isStaffView = isInternalRoute || route.name === 'login';
   const isRiderScreen = route.name === 'rider' && effectiveRole === 'rider';
 
   const marqueeText = useMemo(
@@ -277,9 +278,18 @@ function AppContent() {
     [settings]
   );
 
-  const showFloatingDock =
-    !isStaffView && !cartOpen && route.name !== 'confirmation';
-  const showFloatingCart = showFloatingDock && items.length > 0;
+  const isCheckoutOpen = cartOpen && checkoutStep === 'checkout';
+  const isCartDrawerOpen = cartOpen && checkoutStep === 'cart';
+  // Floating circular WhatsApp support stays visible on all customer-facing routes & Cart Drawer; hidden ONLY on Checkout + internal routes
+  const showFloatingWhatsApp = !isInternalRoute && !isCheckoutOpen;
+  // Compact Cart Pill stays on customer storefront/secondary routes when cart is non-empty and drawer/checkout is closed
+  const showFloatingCart =
+    !isInternalRoute &&
+    !cartOpen &&
+    route.name !== 'confirmation' &&
+    route.name !== 'login' &&
+    items.length > 0;
+  const showFloatingDock = showFloatingWhatsApp || showFloatingCart;
 
   const triggerStaffRefresh = useCallback(() => {
     setStaffRefreshNonce((n) => n + 1);
@@ -799,6 +809,9 @@ function AppContent() {
           cartTotal={cartTotals.subtotal}
           settings={settings}
           onOpenCart={() => setCartOpen(true)}
+          showCartPill={showFloatingCart}
+          showWhatsApp={showFloatingWhatsApp}
+          elevatedForCartDrawer={isCartDrawerOpen}
         />
       )}
 
@@ -806,10 +819,15 @@ function AppContent() {
         <Suspense fallback={null}>
           <LazyCheckoutModal
             open={cartOpen}
-            onClose={() => setCartOpen(false)}
+            onClose={() => {
+              setCartOpen(false);
+              setCheckoutStep('cart');
+            }}
+            onStepChange={setCheckoutStep}
             settings={settings}
             onOrderSuccess={(ord) => {
               setCartOpen(false);
+              setCheckoutStep('cart');
               setRoute({ name: 'confirmation', order: ord });
               window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
             }}

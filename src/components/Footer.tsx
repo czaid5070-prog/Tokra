@@ -10,6 +10,7 @@ interface FooterProps {
   settings: BusinessSettings;
   hasFloatingCart?: boolean;
   hasFloatingDock?: boolean;
+  className?: string;
 }
 
 type SocialSettings = BusinessSettings & {
@@ -22,6 +23,7 @@ export const Footer: React.FC<FooterProps> = ({
   settings,
   hasFloatingCart = false,
   hasFloatingDock = false,
+  className = 'mt-4',
 }) => {
   const social = settings as SocialSettings;
   const brand = settings.businessNameEn || 'Tokra';
@@ -39,17 +41,20 @@ export const Footer: React.FC<FooterProps> = ({
     'Fresh, handpicked vegetables and fruits delivered daily to your doorstep in Arifwala.';
 
   // Tight, proportional bottom clearance: desktop needs only modest bottom room since floating dock sits off to right edge;
-  // mobile clears the compact bottom-right floating dock without leaving an oversized blank dark band below copyright.
+  // mobile gives © 2027 comfortable clearance above the compact floating VIEW CART pill without leaving an oversized dark band.
   const bottomPaddingClass = hasFloatingCart
-    ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-2'
+    ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-2'
     : hasFloatingDock
-    ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-2'
+    ? 'pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-2'
     : 'pb-[env(safe-area-inset-bottom)] md:pb-2';
+
+  const footerActionBtnClass =
+    'inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-lg bg-white/5 border border-white/20 text-[#F0EDE6] text-sm font-medium hover:bg-white/10 hover:border-white/40 active:bg-white/15 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F0EDE6]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#1E2420]';
 
   return (
     <footer
       data-testid="tokra-footer"
-      className={`mt-4 w-full bg-[#1E2420] text-[#F8F6F0] no-print ${bottomPaddingClass}`}
+      className={`${className} w-full bg-[#1E2420] text-[#F8F6F0] no-print ${bottomPaddingClass}`}
     >
       <ScrollReveal once={false} className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-9 pb-7 text-center space-y-4">
         <div className="flex flex-col items-center">
@@ -71,16 +76,16 @@ export const Footer: React.FC<FooterProps> = ({
         <p className="text-sm text-[#F8F6F0]/75 leading-relaxed max-w-md mx-auto">{about}</p>
 
         {hasSocialOrWhatsApp && (
-          <div className="pt-1 flex flex-wrap items-center justify-center gap-5">
+          <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
             {whatsappUrl && (
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="footer-whatsapp-help-link"
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-sm font-semibold transition-colors whitespace-nowrap"
+                className={footerActionBtnClass}
               >
-                <WhatsAppLogoIcon className="w-[18px] h-[18px] shrink-0" />
+                <WhatsAppLogoIcon className="w-[18px] h-[18px] shrink-0 text-[#F0EDE6]" />
                 <span>Help on WhatsApp</span>
               </a>
             )}
@@ -91,9 +96,10 @@ export const Footer: React.FC<FooterProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Facebook"
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-1 text-[#F8F6F0]/85 hover:text-[#F8F6F0] text-sm font-medium transition-colors whitespace-nowrap underline-offset-4 hover:underline"
+                data-testid="footer-facebook-link"
+                className={footerActionBtnClass}
               >
-                <Facebook className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <Facebook className="w-4 h-4 shrink-0 text-[#F0EDE6]" aria-hidden="true" />
                 <span>Facebook</span>
               </a>
             )}
@@ -104,9 +110,10 @@ export const Footer: React.FC<FooterProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="TikTok"
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-1 text-[#F8F6F0]/85 hover:text-[#F8F6F0] text-sm font-medium transition-colors whitespace-nowrap underline-offset-4 hover:underline"
+                data-testid="footer-tiktok-link"
+                className={footerActionBtnClass}
               >
-                <Music2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <Music2 className="w-4 h-4 shrink-0 text-[#F0EDE6]" aria-hidden="true" />
                 <span>TikTok</span>
               </a>
             )}

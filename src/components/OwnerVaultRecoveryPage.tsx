@@ -120,7 +120,7 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
   return (
     <div
       data-testid="owner-vault-recovery-page"
-      className="max-w-md mx-auto pt-6 sm:pt-8 px-1 sm:px-2 pb-20 bg-[#F8F6F0]"
+      className="max-w-md mx-auto pt-8 sm:pt-10 px-1 sm:px-2 pb-20 bg-[#F8F6F0]"
     >
       <button
         type="button"
@@ -132,10 +132,10 @@ export const OwnerVaultRecoveryPage: React.FC<OwnerVaultRecoveryPageProps> = ({
       </button>
 
       <div className="space-y-6">
-        <div className="space-y-1.5 pt-1 pb-4 border-b border-[#E4DFD3]">
+        <div className="space-y-1.5 pt-2 pb-4 border-b border-[#E4DFD3]">
           <div
             data-testid="owner-vault-shield-badge"
-            className="w-10 h-10 rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] text-[#1E2420] flex items-center justify-center mt-1 mb-2.5"
+            className="w-11 h-11 rounded-xl bg-[#F1EDE4] border border-[#E4DFD3] text-[#1E2420] flex items-center justify-center mt-1.5 mb-3"
           >
             <ShieldCheck className="w-5 h-5" />
           </div>

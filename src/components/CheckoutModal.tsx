@@ -54,6 +54,7 @@ import {
   splitHouseAndLandmark,
 } from '../utils/calculations';
 import CartDrawerPanel from './CartDrawerPanel';
+import { Footer } from './Footer';
 import OnlinePaymentDetailsCard from './OnlinePaymentDetailsCard';
 import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
 
@@ -68,6 +69,7 @@ interface CheckoutModalProps {
   onClose: () => void;
   settings: BusinessSettings;
   onOrderSuccess: (order: LocalOrderRecord) => void;
+  onStepChange?: (step: 'cart' | 'checkout') => void;
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -75,6 +77,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   settings,
   onOrderSuccess,
+  onStepChange,
 }) => {
   const { user, role, customerProfile, signIn, signUpCustomer, refreshAuthRole } = useAuth();
   const {
@@ -114,6 +117,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Two-step flow: 'cart' (Slide-over Cart Drawer) -> 'checkout' (Full Checkout View)
   const [step, setStep] = useState<'cart' | 'checkout'>('cart');
+
+  useEffect(() => {
+    onStepChange?.(open ? step : 'cart');
+  }, [open, step, onStepChange]);
 
   // Inline returning customer login state
   const [showInlineLogin, setShowInlineLogin] = useState(false);
@@ -768,7 +775,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       </header>
 
       <div ref={checkoutScrollRef} className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 pb-8 sm:pt-5 sm:pb-10 flex-1">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-3.5 pb-6 sm:pt-5 sm:pb-8 flex-1">
           {items.length === 0 ? (
             <div className="border-y border-[#E4DFD3] py-10 text-center space-y-3 max-w-md mx-auto mt-6">
               <ShoppingBasket className="w-10 h-10 text-[#5B635D] mx-auto" />
@@ -1671,6 +1678,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
           )}
         </div>
+        <Footer settings={liveSettings} className="mt-0" />
       </div>
     </div>
     </ModalPortal>
