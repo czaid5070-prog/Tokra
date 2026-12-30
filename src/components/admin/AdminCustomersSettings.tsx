@@ -38,10 +38,16 @@ import {
   saveBackupWebhookConfig,
   saveBusinessSettings,
   sendBackupNow,
-  setApiAuthSession,
   updateMainAdminAccount,
-} from '../../lib/apiService';
-import type { AuditLogEntry, BusinessSettings, OnlinePaymentMode } from '../../types';
+} from '../../lib/adminApi';
+import { normalizeCategoryAvailability, STOREFRONT_CATEGORIES } from '../../data/seedData';
+import type {
+  AuditLogEntry,
+  BusinessSettings,
+  CategoryAvailabilityStatus,
+  OnlinePaymentMode,
+  StorefrontCategoryKey,
+} from '../../types';
 import { downloadJson, getTodayDateKey } from '../../utils/calculations';
 import { compressImageUpload } from '../../utils/imageCompress';
 import { StaffPWAInstallControl } from '../PWAInstallBanner';
@@ -85,7 +91,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
   onSettingsSaved,
   onDataReset,
 }) => {
-  const { refreshAuthRole } = useAuth();
+  const { refreshAuthRole, updateSessionFromAuth } = useAuth();
   const todayKey = useMemo(() => getTodayDateKey(), []);
 
   // ---------- Store Settings State (Page 31) ----------
@@ -107,6 +113,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     onlineBusinessName: settings.onlineBusinessName || '',
     onlineQrCode: settings.onlineQrCode || '',
     onlineTillId: settings.onlineTillId || '',
+    categoryAvailability: normalizeCategoryAvailability(settings.categoryAvailability),
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [optimizingQr, setOptimizingQr] = useState(false);
@@ -135,8 +142,22 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
       onlineBusinessName: settings.onlineBusinessName || '',
       onlineQrCode: settings.onlineQrCode || '',
       onlineTillId: settings.onlineTillId || '',
+      categoryAvailability: normalizeCategoryAvailability(settings.categoryAvailability),
     });
   }, [settings]);
+
+  const handleCategoryAvailabilityChange = (
+    key: StorefrontCategoryKey,
+    status: CategoryAvailabilityStatus
+  ) => {
+    setForm((prev) => ({
+      ...prev,
+      categoryAvailability: {
+        ...normalizeCategoryAvailability(prev.categoryAvailability),
+        [key]: status,
+      },
+    }));
+  };
 
   // ---------- Admin Security State ----------
   const [adminUsername, setAdminUsername] = useState<string>('admintokra');
@@ -191,8 +212,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
     setUpdatingSecurity(true);
     try {
       const res = await updateMainAdminAccount({ currentPassword, newPassword });
-      if (res.token && res.user) {
-        setApiAuthSession({ token: res.token, user: res.user });
+      if (res.user) {
+        updateSessionFromAuth({ user: res.user });
       }
       setCurrentPassword('');
       setNewPassword('');
@@ -224,8 +245,8 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
         currentPassword,
         regenerateRecoveryCodes: true,
       });
-      if (res.token && res.user) {
-        setApiAuthSession({ token: res.token, user: res.user });
+      if (res.user) {
+        updateSessionFromAuth({ user: res.user });
       }
       if (res.recoveryCodes && res.recoveryCodes.length > 0) {
         setFreshRecoveryCodes(res.recoveryCodes);
@@ -781,7 +802,71 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
           </section>
         </div>
 
-        {/* 3. Social & WhatsApp Links */}
+        {/* 3. Storefront Category Availability (Available / Upcoming) */}
+        <section className="py-5 space-y-3.5" data-testid="admin-category-availability-section">
+          <div>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D]">
+              Storefront Categories (Available / Upcoming)
+            </h3>
+            <p className="text-xs text-[#5B635D] mt-0.5">
+              Mark categories as Available to show their items on the storefront, or Upcoming to display a Coming Soon page.
+            </p>
+          </div>
+
+          <div className="divide-y divide-[#E4DFD3] border-y border-[#E4DFD3]">
+            {STOREFRONT_CATEGORIES.map((cat) => {
+              const currentStatus =
+                normalizeCategoryAvailability(form.categoryAvailability)[cat.key];
+              const isAvailable = currentStatus === 'available';
+              return (
+                <div
+                  key={cat.key}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#1E2420]">{cat.label}</p>
+                    <p className="text-xs text-[#5B635D]">
+                      {isAvailable
+                        ? 'Live on storefront & daily essentials'
+                        : 'Shows Upcoming badge & Coming Soon page'}
+                    </p>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label={`${cat.label} availability`}
+                    className="inline-flex items-center p-0.5 rounded-xl border border-[#E4DFD3] bg-[#F1EDE4] shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleCategoryAvailabilityChange(cat.key, 'available')}
+                      className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isAvailable
+                          ? 'bg-[#2E7D32] text-[#F8F6F0]'
+                          : 'text-[#5B635D] hover:text-[#1E2420]'
+                      }`}
+                    >
+                      Available
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCategoryAvailabilityChange(cat.key, 'upcoming')}
+                      className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        !isAvailable
+                          ? 'bg-[#1E2420] text-[#F8F6F0]'
+                          : 'text-[#5B635D] hover:text-[#1E2420]'
+                      }`}
+                    >
+                      Upcoming
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. Social & WhatsApp Links */}
         <section className="py-5 space-y-4">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D] inline-flex items-center gap-1.5">
             <Share2 className="w-4 h-4 text-[#2E7D32] shrink-0" />
@@ -838,7 +923,7 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
                 ? 'Optimizing photo...'
                 : savingSettings
                 ? 'Saving...'
-                : 'Save Delivery, Payment & Social Settings'}
+                : 'Save Store, Category & Delivery Settings'}
             </span>
           </button>
         </section>

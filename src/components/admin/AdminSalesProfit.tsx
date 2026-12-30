@@ -21,7 +21,7 @@ import type {
   DailySummary,
   SalesProfitOverview,
 } from '../../types';
-import { fetchAnalyticsRange } from '../../lib/apiService';
+import { fetchAnalyticsRange } from '../../lib/adminApi';
 import {
   getTodayDateKey,
   resolveFridayWeekRange,

@@ -35,7 +35,7 @@ import {
   deleteCapitalTransaction,
   recordSadqahGiven,
   settleFridayHisab,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { KhataFridayReportModal } from './KhataFridayReportModal';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';

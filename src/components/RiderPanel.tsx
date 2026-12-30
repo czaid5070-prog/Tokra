@@ -21,7 +21,7 @@ import {
   riderCompleteDelivery,
   riderMarkFailedDelivery,
   riderMarkPaymentReceived,
-} from '../lib/apiService';
+} from '../lib/riderApi';
 import type { Order, PaymentCollectedMethod } from '../types';
 import {
   buildGoogleMapsUrl,

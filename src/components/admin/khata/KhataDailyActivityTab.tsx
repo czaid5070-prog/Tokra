@@ -36,7 +36,7 @@ import {
   fetchCashbook,
   fetchRefunds,
   updateExpense,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 import { FlatListSkeleton } from '../../ui/FlatSkeleton';
 import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';

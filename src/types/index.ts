@@ -1,6 +1,17 @@
 // v4 - Tokra English-only, 2-Channel (Cash & Bank) Types
-export type ProductCategory = 'leafy' | 'root' | 'everyday' | 'herbs' | 'seasonal' | 'fruits';
-export type ProductUnit = 'kg' | 'dozen' | 'bunch';
+export type ProductCategory =
+  | 'leafy'
+  | 'root'
+  | 'everyday'
+  | 'herbs'
+  | 'seasonal'
+  | 'fruits'
+  | 'meat'
+  | 'dairy_eggs';
+export type StorefrontCategoryKey = 'vegetables' | 'fruits' | 'meat' | 'dairy_eggs';
+export type CategoryAvailabilityStatus = 'available' | 'upcoming';
+export type CategoryAvailabilityMap = Record<StorefrontCategoryKey, CategoryAvailabilityStatus>;
+export type ProductUnit = 'kg' | 'dozen' | 'bunch' | 'litre' | 'piece';
 export type DeliverySlot = 'morning' | 'evening' | 'urgent';
 export type OrderStatus = 'pending' | 'confirmed' | 'delivered' | 'failed' | 'cancelled';
 export type PaymentMethod = 'cod' | 'online_on_delivery' | 'Credit / Udhaar';
@@ -62,9 +73,12 @@ export interface OrderItem {
   nameEn: string;
   nameUr: string;
   unit: ProductUnit;
-  qty: number; // e.g., 0.25, 0.5, 1, 2 for kg, or 1, 2 for dozen/bunch
+  qty: number; // total base units (e.g., packMultiplier * packCount)
   pricePerUnit: number;
   lineTotal: number;
+  packMultiplier?: number;
+  packCount?: number;
+  packLabel?: string;
   costPrice?: number;
 }
 
@@ -617,6 +631,7 @@ export interface BusinessSettings {
   rateLimitEnabled?: boolean;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
+  categoryAvailability?: CategoryAvailabilityMap;
   updatedAt?: unknown;
 }
 
@@ -628,8 +643,12 @@ export interface SiteSecurityControls {
 }
 
 export interface CartItem {
+  lineKey?: string;
   product: Product;
   qty: number;
+  packMultiplier?: number;
+  packCount?: number;
+  packLabel?: string;
 }
 
 export interface SavedCustomerProfile {

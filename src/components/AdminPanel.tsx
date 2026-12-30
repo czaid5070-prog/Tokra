@@ -2,11 +2,8 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Copy, Lock, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import {
-  ApiError,
-  fetchOrdersPage,
-  fetchRiders,
-} from '../lib/apiService';
+import { ApiError } from '../lib/apiService';
+import { fetchOrdersPage, fetchRiders } from '../lib/adminApi';
 import type { BusinessSettings, Order, Product, Rider } from '../types';
 import { getTodayDateKey, getYesterdayDateKey } from '../utils/calculations';
 import {

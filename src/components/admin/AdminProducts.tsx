@@ -1,11 +1,13 @@
 // Flat zero-dabba Admin Items & Daily Rates (Page 6) with category tabs, inline rate edit, and FlatBottomSheet form
 import React, { useMemo, useState } from 'react';
 import { Check, Home, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
-import { deleteProduct, saveProduct } from '../../lib/apiService';
+import { deleteProduct, saveProduct } from '../../lib/adminApi';
 import type { Product, ProductCategory, ProductUnit } from '../../types';
+import { resolveStorefrontCategory } from '../../data/defaultSettings';
 import { getCategoryLabel } from '../../utils/labels';
 import { formatProductName } from '../../utils/calculations';
 import { compressImageUpload } from '../../utils/imageCompress';
+import { ALL_PRODUCT_UNITS, getAdminUnitOptionLabel } from '../../utils/packSizes';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';
 
 interface AdminProductsProps {
@@ -13,10 +15,19 @@ interface AdminProductsProps {
   onRefresh: () => Promise<void>;
 }
 
-const CATEGORIES: ProductCategory[] = ['everyday', 'leafy', 'root', 'herbs', 'seasonal', 'fruits'];
-const UNITS: ProductUnit[] = ['kg', 'dozen', 'bunch'];
+const CATEGORIES: ProductCategory[] = [
+  'everyday',
+  'leafy',
+  'root',
+  'herbs',
+  'seasonal',
+  'fruits',
+  'meat',
+  'dairy_eggs',
+];
+const UNITS: readonly ProductUnit[] = ALL_PRODUCT_UNITS;
 
-type ProductFilterTab = 'all' | 'everyday' | 'fruits' | 'out_of_stock';
+type ProductFilterTab = 'all' | 'vegetables' | 'fruits' | 'meat' | 'dairy_eggs' | 'out_of_stock';
 
 export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefresh }) => {
   const [search, setSearch] = useState('');
@@ -39,8 +50,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (categoryTab === 'everyday' && p.category !== 'everyday') return false;
-      if (categoryTab === 'fruits' && p.category !== 'fruits') return false;
+      const group = resolveStorefrontCategory(p.category);
+      if (categoryTab === 'vegetables' && group !== 'vegetables') return false;
+      if (categoryTab === 'fruits' && group !== 'fruits') return false;
+      if (categoryTab === 'meat' && group !== 'meat') return false;
+      if (categoryTab === 'dairy_eggs' && group !== 'dairy_eggs') return false;
       if (categoryTab === 'out_of_stock' && p.inStock && (p.stockQty == null || p.stockQty > 0)) {
         return false;
       }
@@ -274,8 +288,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
         {(
           [
             { id: 'all', label: `All (${products.length})` },
-            { id: 'everyday', label: 'Everyday Vegetables' },
-            { id: 'fruits', label: 'Fresh Fruits' },
+            { id: 'vegetables', label: 'Vegetables' },
+            { id: 'fruits', label: 'Fruits' },
+            { id: 'meat', label: 'Meat' },
+            { id: 'dairy_eggs', label: 'Dairy & Eggs' },
             {
               id: 'out_of_stock',
               label: outOfStockCount > 0 ? `Out of Stock (${outOfStockCount})` : 'Out of Stock',
@@ -580,7 +596,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                 >
                   {UNITS.map((u) => (
                     <option key={u} value={u}>
-                      {u}
+                      {getAdminUnitOptionLabel(u)}
                     </option>
                   ))}
                 </select>

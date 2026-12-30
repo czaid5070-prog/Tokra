@@ -119,6 +119,9 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     if (orderColNames.has('updated_at')) {
       safeAlter('CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(updated_at DESC);');
     }
+    if (orderColNames.has('customer_phone')) {
+      safeAlter('CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON orders(customer_phone);');
+    }
   }
 
   const hasCustomersTable = Boolean(
@@ -190,6 +193,11 @@ function ensureSqliteMigrations(sqliteDb: DatabaseSync): void {
     }
     if (!settingColNames.has('backup_webhook_url')) {
       safeAlter("ALTER TABLE business_settings ADD COLUMN backup_webhook_url TEXT NOT NULL DEFAULT '';");
+    }
+    if (!settingColNames.has('category_availability_json')) {
+      safeAlter(
+        `ALTER TABLE business_settings ADD COLUMN category_availability_json TEXT NOT NULL DEFAULT '{"vegetables":"available","fruits":"available","meat":"upcoming","dairy_eggs":"upcoming"}';`
+      );
     }
   }
 
@@ -301,7 +309,13 @@ async function startServer() {
       };
       const webRes = await handleApiRequest(webReq, workerEnv, localCtx);
       res.status(webRes.status);
+      const getSetCookieFn = (webRes.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+      const setCookies = typeof getSetCookieFn === 'function' ? getSetCookieFn.call(webRes.headers) : [];
+      if (setCookies.length > 0) {
+        res.setHeader('set-cookie', setCookies);
+      }
       webRes.headers.forEach((value, key) => {
+        if (key.toLowerCase() === 'set-cookie' && setCookies.length > 0) return;
         res.setHeader(key, value);
       });
       const arrayBuf = await webRes.arrayBuffer();

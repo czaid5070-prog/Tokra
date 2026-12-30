@@ -22,14 +22,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { ApiError } from '../../lib/apiService';
 import {
-  ApiError,
   createRiderAccount,
   deleteRiderProfile,
   fetchAdminRiderSettlements,
   settleRiderCash,
   updateRiderAccount,
-} from '../../lib/apiService';
+} from '../../lib/adminApi';
 import type { Order, Rider, RiderCashSettlement } from '../../types';
 import { buildGoogleMapsUrl, getTodayDateKey, splitHouseAndLandmark } from '../../utils/calculations';
 import { compressImageUpload } from '../../utils/imageCompress';

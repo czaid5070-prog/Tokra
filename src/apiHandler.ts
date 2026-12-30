@@ -1,9 +1,15 @@
-import { DEFAULT_SETTINGS } from './data/defaultSettings';
+import { DEFAULT_SETTINGS, normalizeCategoryAvailability } from './data/defaultSettings';
 import {
   dispatchPushToTargets,
   hasVapidConfig,
   isSafePushEndpoint,
 } from './api/webPush';
+import {
+  calculatePackLineTotal,
+  formatPackShortLabel,
+  isValidPackMultiplier,
+  normalizeProductUnit,
+} from './utils/packSizes';
 import type {
   AdminReview,
   AllahFundEntry,
@@ -122,6 +128,7 @@ import {
   recordRateLimitBlockEvent,
   recordSecurityAuditEvent,
   recordTelemetryBeacon,
+  sanitizeSecurityText,
 } from './api/watchdog';
 
 export interface D1ResultLike<T = Record<string, unknown>> {
@@ -235,8 +242,10 @@ const VALID_PRODUCT_CATEGORIES = new Set<ProductCategory>([
   'herbs',
   'seasonal',
   'fruits',
+  'meat',
+  'dairy_eggs',
 ]);
-const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch']);
+const VALID_PRODUCT_UNITS = new Set<ProductUnit>(['kg', 'dozen', 'bunch', 'litre', 'piece']);
 const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
   'phadi_kiraya',
   'mazdoori',
@@ -587,7 +596,7 @@ async function safeRun(db: D1DatabaseLike, sql: string): Promise<void> {
   }
 }
 
-const CURRENT_SCHEMA_VERSION = 8;
+const CURRENT_SCHEMA_VERSION = 9;
 
 async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabilities> {
   const cached = migratedDbs.get(db);
@@ -1162,6 +1171,7 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_purchases_date_created ON purchases(date_key DESC, created_at DESC)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id, created_at DESC)');
+  await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON orders(customer_phone)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_customer_credit_date ON customer_credit(date_key)');
   await safeRun(db, 'CREATE INDEX IF NOT EXISTS idx_partner_ledger_date ON partner_ledger_entries(date_key)');
@@ -1299,6 +1309,10 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     db,
     "ALTER TABLE business_settings ADD COLUMN maintenance_message TEXT NOT NULL DEFAULT 'Tokra is temporarily paused for maintenance. Please try again shortly.'"
   );
+  await safeRun(
+    db,
+    `ALTER TABLE business_settings ADD COLUMN category_availability_json TEXT NOT NULL DEFAULT '{"vegetables":"available","fruits":"available","meat":"upcoming","dairy_eggs":"upcoming"}'`
+  );
 
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
   let ordersHasLegacyColonyCols = false;
@@ -1336,6 +1350,38 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
   await safeRun(
     db,
     'CREATE INDEX IF NOT EXISTS idx_push_subscriptions_role_user ON push_subscriptions(role, user_id)'
+  );
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS rate_limit_counters (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      reset_at INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_reset ON rate_limit_counters(reset_at, locked_until)'
+  );
+
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS order_idempotency (
+      idempotency_key TEXT PRIMARY KEY,
+      payload_hash TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'completed')),
+      order_id TEXT NOT NULL DEFAULT '',
+      response_json TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at INTEGER NOT NULL
+    )`
+  );
+  await safeRun(
+    db,
+    'CREATE INDEX IF NOT EXISTS idx_order_idempotency_expires ON order_idempotency(expires_at)'
   );
 
   await safeRun(
@@ -1905,6 +1951,15 @@ export async function runScheduledMaintenance(env: WorkerEnv): Promise<void> {
   } catch (err) {
     console.error('Scheduled revoked_tokens cleanup error:', err);
   }
+  try {
+    const nowMs = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM rate_limit_counters WHERE reset_at < ? AND locked_until < ?').bind(nowMs, nowMs),
+      env.DB.prepare('DELETE FROM order_idempotency WHERE expires_at < ?').bind(nowMs),
+    ]);
+  } catch (err) {
+    console.error('Scheduled rate_limit/idempotency cleanup error:', err);
+  }
   await pruneWatchdogTables(env.DB);
 }
 
@@ -2060,23 +2115,175 @@ class SlidingWindowLimiter {
   }
 }
 
-const orderIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 10);
-const orderPhoneLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 4);
-const authIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 15);
-const authLoginIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 30);
-const authAccountLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 5);
-const changePasswordLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
 const orderLookupIpLimiter = new SlidingWindowLimiter(60 * 1000, 45);
 const orderTrackIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 12);
 const reviewSubmitLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 6);
-const forgotIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
-const forgotEmailLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 3);
 const productsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const settingsFreshLimiter = new SlidingWindowLimiter(60 * 1000, 6);
 const telemetryBeaconIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 20);
 const watchdogManualSendLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 5);
-const ownerVaultIpLimiter = new SlidingWindowLimiter(15 * 60 * 1000, 8);
 const orderFingerprintCache = new Map<string, number>();
+
+const RATE_LIMIT_WINDOW_15M_MS = 15 * 60 * 1000;
+const ORDER_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+const lastRateLimitPurgeByDb = new WeakMap<D1DatabaseLike, number>();
+const lastIdempotencyPurgeByDb = new WeakMap<D1DatabaseLike, number>();
+
+async function maybePurgeExpiredRateLimits(db: D1DatabaseLike, nowMs: number): Promise<void> {
+  const last = lastRateLimitPurgeByDb.get(db) ?? 0;
+  if (nowMs - last < 5 * 60 * 1000) return;
+  lastRateLimitPurgeByDb.set(db, nowMs);
+  try {
+    await db
+      .prepare('DELETE FROM rate_limit_counters WHERE reset_at < ? AND locked_until < ?')
+      .bind(nowMs, nowMs)
+      .run();
+  } catch {
+    // Non-fatal lazy purge
+  }
+}
+
+async function maybePurgeExpiredIdempotency(db: D1DatabaseLike, nowMs: number): Promise<void> {
+  const last = lastIdempotencyPurgeByDb.get(db) ?? 0;
+  if (nowMs - last < 5 * 60 * 1000) return;
+  lastIdempotencyPurgeByDb.set(db, nowMs);
+  try {
+    await db.prepare('DELETE FROM order_idempotency WHERE expires_at < ?').bind(nowMs).run();
+  } catch {
+    // Non-fatal lazy purge
+  }
+}
+
+async function d1RateLimitAllow(
+  db: D1DatabaseLike,
+  bucketKey: string,
+  windowMs: number,
+  maxHits: number
+): Promise<boolean> {
+  const nowMs = Date.now();
+  const nextResetAt = nowMs + windowMs;
+  await maybePurgeExpiredRateLimits(db, nowMs);
+  const row = await db
+    .prepare(
+      `INSERT INTO rate_limit_counters (bucket_key, count, reset_at, locked_until, updated_at)
+       VALUES (?, 1, ?, 0, datetime('now'))
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE
+           WHEN rate_limit_counters.locked_until > ? THEN rate_limit_counters.count + 1
+           WHEN rate_limit_counters.reset_at <= ? THEN 1
+           ELSE rate_limit_counters.count + 1
+         END,
+         reset_at = CASE
+           WHEN rate_limit_counters.locked_until > ? THEN rate_limit_counters.reset_at
+           WHEN rate_limit_counters.reset_at <= ? THEN ?
+           ELSE rate_limit_counters.reset_at
+         END,
+         locked_until = CASE
+           WHEN rate_limit_counters.locked_until > ? THEN rate_limit_counters.locked_until
+           WHEN rate_limit_counters.reset_at <= ? THEN 0
+           WHEN rate_limit_counters.count + 1 > ? THEN rate_limit_counters.reset_at
+           ELSE rate_limit_counters.locked_until
+         END,
+         updated_at = datetime('now')
+       RETURNING count, reset_at, locked_until`
+    )
+    .bind(
+      bucketKey,
+      nextResetAt,
+      nowMs,
+      nowMs,
+      nowMs,
+      nowMs,
+      nextResetAt,
+      nowMs,
+      nowMs,
+      maxHits
+    )
+    .first<{ count?: number; reset_at?: number; locked_until?: number }>();
+
+  const lockedUntil = Number(row?.locked_until ?? 0);
+  const count = Number(row?.count ?? 1);
+  if (lockedUntil > nowMs) return false;
+  return count <= maxHits;
+}
+
+async function d1RateLimitIsAllowed(
+  db: D1DatabaseLike,
+  bucketKey: string,
+  maxHits: number
+): Promise<boolean> {
+  const nowMs = Date.now();
+  const row = await db
+    .prepare('SELECT count, reset_at, locked_until FROM rate_limit_counters WHERE bucket_key = ? LIMIT 1')
+    .bind(bucketKey)
+    .first<{ count?: number; reset_at?: number; locked_until?: number }>();
+  if (!row) return true;
+  if (Number(row.locked_until ?? 0) > nowMs) return false;
+  if (Number(row.reset_at ?? 0) <= nowMs) return true;
+  return Number(row.count ?? 0) < maxHits;
+}
+
+async function d1RateLimitRecord(
+  db: D1DatabaseLike,
+  bucketKey: string,
+  windowMs: number,
+  maxHits: number
+): Promise<{ count: number; locked: boolean }> {
+  const nowMs = Date.now();
+  const nextResetAt = nowMs + windowMs;
+  await maybePurgeExpiredRateLimits(db, nowMs);
+  const row = await db
+    .prepare(
+      `INSERT INTO rate_limit_counters (bucket_key, count, reset_at, locked_until, updated_at)
+       VALUES (?, 1, ?, CASE WHEN 1 >= ? THEN ? ELSE 0 END, datetime('now'))
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE
+           WHEN rate_limit_counters.reset_at <= ? AND rate_limit_counters.locked_until <= ? THEN 1
+           ELSE rate_limit_counters.count + 1
+         END,
+         reset_at = CASE
+           WHEN rate_limit_counters.reset_at <= ? AND rate_limit_counters.locked_until <= ? THEN ?
+           ELSE rate_limit_counters.reset_at
+         END,
+         locked_until = CASE
+           WHEN rate_limit_counters.reset_at <= ? AND rate_limit_counters.locked_until <= ?
+             THEN CASE WHEN 1 >= ? THEN ? ELSE 0 END
+           WHEN rate_limit_counters.count + 1 >= ?
+             THEN MAX(rate_limit_counters.locked_until, rate_limit_counters.reset_at)
+           ELSE rate_limit_counters.locked_until
+         END,
+         updated_at = datetime('now')
+       RETURNING count, locked_until`
+    )
+    .bind(
+      bucketKey,
+      nextResetAt,
+      maxHits,
+      nextResetAt,
+      nowMs,
+      nowMs,
+      nowMs,
+      nowMs,
+      nextResetAt,
+      nowMs,
+      nowMs,
+      maxHits,
+      nextResetAt,
+      maxHits
+    )
+    .first<{ count?: number; locked_until?: number }>();
+  const count = Number(row?.count ?? 1);
+  const locked = Number(row?.locked_until ?? 0) > nowMs || count >= maxHits;
+  return { count, locked };
+}
+
+async function d1RateLimitReset(db: D1DatabaseLike, bucketKey: string): Promise<void> {
+  try {
+    await db.prepare('DELETE FROM rate_limit_counters WHERE bucket_key = ?').bind(bucketKey).run();
+  } catch {
+    // Non-fatal reset
+  }
+}
 
 export function getPktNowParts(referenceDate: Date = new Date()): {
   year: string;
@@ -2221,6 +2428,154 @@ const SECURITY_RESPONSE_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
+
+const SESSION_COOKIE_NAME = 'tokra_session';
+
+function parseCookieValue(request: Request, cookieName: string): string | null {
+  const raw = request.headers.get('Cookie');
+  if (!raw) return null;
+  const parts = raw.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = part.slice(0, eqIdx).trim();
+    if (name === cookieName) {
+      const val = part.slice(eqIdx + 1).trim();
+      if (!val) return null;
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
+  }
+  return null;
+}
+
+function isLocalPlainHttpRequest(request: Request): boolean {
+  try {
+    const reqUrl = new URL(request.url);
+    const forwardedProto = (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+    const effectiveProto = forwardedProto ? `${forwardedProto}:` : reqUrl.protocol.toLowerCase();
+    if (effectiveProto === 'https:') return false;
+    const host = reqUrl.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+function buildSessionCookieHeader(token: string, ttlMs: number, request: Request): string {
+  const maxAge = Math.max(60, Math.floor(ttlMs / 1000));
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    `Max-Age=${maxAge}`,
+  ];
+  if (!isLocalPlainHttpRequest(request)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function buildClearSessionCookieHeader(request: Request): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ];
+  if (!isLocalPlainHttpRequest(request)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function withSessionCookie(response: Response, token: string, ttlMs: number, request: Request): Response {
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', buildSessionCookieHeader(token, ttlMs, request));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function withClearedSessionCookie(response: Response, request: Request): Response {
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', buildClearSessionCookieHeader(request));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function getExpectedRequestOrigin(request: Request): string {
+  const reqUrl = new URL(request.url);
+  const forwardedProto = (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  const forwardedHost = (request.headers.get('x-forwarded-host') || '').split(',')[0].trim();
+  const proto = forwardedProto === 'https' || forwardedProto === 'http' ? `${forwardedProto}:` : reqUrl.protocol;
+  const host = forwardedHost || request.headers.get('host')?.trim() || reqUrl.host;
+  try {
+    return new URL(`${proto}//${host}`).origin.toLowerCase();
+  } catch {
+    return reqUrl.origin.toLowerCase();
+  }
+}
+
+function extractAuthToken(request: Request): { token: string; source: 'cookie' | 'bearer' } | null {
+  const cookieToken = parseCookieValue(request, SESSION_COOKIE_NAME);
+  if (cookieToken) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  const authHeader = request.headers.get('Authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (bearerToken) {
+      return { token: bearerToken, source: 'bearer' };
+    }
+  }
+  return null;
+}
+
+function checkCookieCsrfOrigin(request: Request): boolean {
+  const method = request.method.toUpperCase();
+  if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') {
+    return true;
+  }
+  // Enforce CSRF origin checks whenever cookie authentication is present (and not pure Bearer header)
+  const hasSessionCookie = Boolean(parseCookieValue(request, SESSION_COOKIE_NAME));
+  const hasBearer = (request.headers.get('Authorization') || '').startsWith('Bearer ');
+  if (!hasSessionCookie || hasBearer) {
+    return true;
+  }
+
+  const expectedOrigin = getExpectedRequestOrigin(request);
+  const originHeader = request.headers.get('Origin');
+  if (originHeader !== null) {
+    const trimmed = originHeader.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'null') return false;
+    try {
+      return new URL(trimmed).origin.toLowerCase() === expectedOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  // Fallback to Referer ONLY when Origin header is absent
+  const refererHeader = request.headers.get('Referer');
+  if (!refererHeader) return false;
+  try {
+    return new URL(refererHeader.trim()).origin.toLowerCase() === expectedOrigin;
+  } catch {
+    return false;
+  }
+}
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -2474,10 +2829,9 @@ async function verifyAuthToken(token: string, secret: string): Promise<AuthToken
 }
 
 async function authenticateRequest(request: Request, env: WorkerEnv): Promise<AuthTokenPayload | null> {
-  const authHeader = request.headers.get('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
-  if (!token) return null;
+  const extracted = extractAuthToken(request);
+  if (!extracted) return null;
+  const token = extracted.token;
   const secret = await getSigningSecret(request, env);
   const payload = await verifyAuthToken(token, secret);
   if (!payload) return null;
@@ -2614,7 +2968,7 @@ function mapProductRow(row: Record<string, unknown>): Product {
     nameUr: String(row.name_ur),
     category: String(row.category) as ProductCategory,
     pricePerUnit: Number(row.price_per_unit),
-    unit: String(row.unit) as ProductUnit,
+    unit: normalizeProductUnit(row.unit),
     inStock: Boolean(row.in_stock),
     stockQty,
     showOnHome: row.show_on_home == null ? true : Boolean(row.show_on_home),
@@ -2622,6 +2976,76 @@ function mapProductRow(row: Record<string, unknown>): Product {
     sortOrder: Number(row.sort_order ?? 10),
     updatedAt: row.updated_at,
   };
+}
+
+interface PurchaseCostCacheEntry {
+  byPid: Map<string, number>;
+  byName: Map<string, number>;
+  loadedAtMs: number;
+}
+
+const PURCHASE_COST_CACHE_TTL_MS = 5 * 60 * 1000;
+const latestPurchaseCostCacheByDb = new WeakMap<D1DatabaseLike, PurchaseCostCacheEntry>();
+
+function invalidateLatestPurchaseCostCache(db: D1DatabaseLike): void {
+  latestPurchaseCostCacheByDb.delete(db);
+}
+
+async function getLatestPurchaseCostMaps(
+  db: D1DatabaseLike
+): Promise<{ byPid: Map<string, number>; byName: Map<string, number> }> {
+  const existing = latestPurchaseCostCacheByDb.get(db);
+  const nowMs = Date.now();
+  if (existing && nowMs - existing.loadedAtMs < PURCHASE_COST_CACHE_TTL_MS) {
+    return { byPid: existing.byPid, byName: existing.byName };
+  }
+  const byPid = new Map<string, number>();
+  const byName = new Map<string, number>();
+  try {
+    const purCostRes = await db
+      .prepare(
+        `SELECT product_id, vegetable_name, rate_per_kg, kg_bought, total_amount
+         FROM purchases
+         ORDER BY date_key DESC, created_at DESC
+         LIMIT 200`
+      )
+      .all<{
+        product_id?: string;
+        vegetable_name?: string;
+        rate_per_kg?: number;
+        kg_bought?: number;
+        total_amount?: number;
+      }>();
+    for (const pr of purCostRes.results ?? []) {
+      const kg = Number(pr.kg_bought ?? 0);
+      const rate =
+        Number(pr.rate_per_kg ?? 0) > 0
+          ? Number(pr.rate_per_kg)
+          : kg > 0 && Number(pr.total_amount ?? 0) > 0
+          ? Math.round(Number(pr.total_amount) / kg)
+          : 0;
+      if (rate <= 0) continue;
+      const pidKey = String(pr.product_id ?? '').trim();
+      const nameKey = String(pr.vegetable_name ?? '').trim().toLowerCase();
+      if (pidKey && !byPid.has(pidKey)) byPid.set(pidKey, rate);
+      if (nameKey && !byName.has(nameKey)) byName.set(nameKey, rate);
+    }
+    latestPurchaseCostCacheByDb.set(db, { byPid, byName, loadedAtMs: nowMs });
+  } catch {
+    // non-fatal if purchases table has no matching rates
+  }
+  return { byPid, byName };
+}
+
+function canViewFullOrderAddress(
+  viewer: { uid: string; role: string } | null,
+  order: { customerId?: string; riderId?: string }
+): boolean {
+  if (!viewer) return false;
+  if (viewer.role === 'admin') return true;
+  if (viewer.role === 'rider' && Boolean(order.riderId) && order.riderId === viewer.uid) return true;
+  if (viewer.role === 'customer' && Boolean(order.customerId) && order.customerId === viewer.uid) return true;
+  return false;
 }
 
 function maskPhoneForPublic(raw: unknown): string {
@@ -4484,11 +4908,11 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
     onlineQrCode: String(row.online_qr_code ?? ''),
     onlineTillId: String(row.online_till_id ?? ''),
     turnstileEnabled: row.turnstile_enabled == null ? true : Boolean(row.turnstile_enabled),
-    rateLimitEnabled: row.rate_limit_enabled == null ? true : Boolean(row.rate_limit_enabled),
     maintenanceMode: Boolean(row.maintenance_mode),
     maintenanceMessage:
       String(row.maintenance_message ?? '').trim() ||
       'Tokra is temporarily paused for maintenance. Please try again shortly.',
+    categoryAvailability: normalizeCategoryAvailability(row.category_availability_json),
     updatedAt: row.updated_at,
   };
 }
@@ -4532,6 +4956,11 @@ export async function handleApiRequest(
 
     // Run safe idempotent migrations once per D1 instance
     const schemaCaps = await ensureSchemaMigrations(env.DB);
+
+    // Enforce strict Origin/Referer CSRF verification on state-changing cookie-authenticated requests
+    if (!checkCookieCsrfOrigin(request)) {
+      return errorResponse('Cross-origin request rejected.', 403);
+    }
 
     // ---------- LIGHTWEIGHT TELEMETRY BEACON (ONCE PER BROWSER SESSION) ----------
     if (path === '/api/telemetry/beacon' && method === 'POST') {
@@ -4656,7 +5085,7 @@ export async function handleApiRequest(
     if (path === '/api/auth/setup-admin' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
-      if (!authIpLimiter.allow(`setup:${clientIp}`)) {
+      if (!(await d1RateLimitAllow(env.DB, `setup_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 15))) {
         return errorResponse('Too many attempts. Please wait 15 minutes and try again.', 429);
       }
       if (env.ADMIN_PASSWORD) {
@@ -4760,11 +5189,16 @@ export async function handleApiRequest(
         },
         await getSigningSecret(request, env)
       );
-      return jsonResponse({
+      return withSessionCookie(
+        jsonResponse({
+          token,
+          user: { uid: 'admin', username, email: username, role: 'admin' },
+          recoveryCodes: plaintextCodes,
+        }),
         token,
-        user: { uid: 'admin', username, email: username, role: 'admin' },
-        recoveryCodes: plaintextCodes,
-      });
+        SESSION_TOKEN_TTL_MS,
+        request
+      );
     }
 
     // Unified Auto-Role Login (/api/login and /api/auth/login alias)
@@ -4783,7 +5217,12 @@ export async function handleApiRequest(
         .bind('business')
         .first<{ turnstile_enabled?: number; rate_limit_enabled?: number }>()
         .catch(() => null);
-      const loginTurnstileEnabled = loginSecCtrl?.turnstile_enabled == null ? true : Boolean(loginSecCtrl.turnstile_enabled);
+      const prodRuntimeLogin = isProductionRuntime(request, env);
+      const loginTurnstileEnabled = prodRuntimeLogin
+        ? true
+        : loginSecCtrl?.turnstile_enabled == null
+        ? true
+        : Boolean(loginSecCtrl.turnstile_enabled);
       const loginRateLimitEnabled = loginSecCtrl?.rate_limit_enabled == null ? true : Boolean(loginSecCtrl.rate_limit_enabled);
 
       if (loginTurnstileEnabled) {
@@ -4810,8 +5249,12 @@ export async function handleApiRequest(
       const isTargetingAdmin = Boolean(resolvedAdminUsername && username === resolvedAdminUsername);
 
       const ipFailKey = `login_ip:${clientIp}`;
-      const accountKey = `login::${username}`;
-      if (loginRateLimitEnabled && (!authLoginIpLimiter.isAllowed(ipFailKey) || !authAccountLimiter.isAllowed(accountKey))) {
+      const accountKey = `login_acct:${username}`;
+      if (
+        loginRateLimitEnabled &&
+        (!(await d1RateLimitIsAllowed(env.DB, ipFailKey, 30)) ||
+          !(await d1RateLimitIsAllowed(env.DB, accountKey, 5)))
+      ) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -4834,9 +5277,15 @@ export async function handleApiRequest(
         if (adminUsername && username === adminUsername) {
           const valid = await verifyPassword(password, adminRow.password_hash);
           if (!valid) {
+            let acctLocked = false;
+            let ipLocked = false;
             if (loginRateLimitEnabled) {
-              authAccountLimiter.record(accountKey);
-              authLoginIpLimiter.record(ipFailKey);
+              const [acctRes, ipRes] = await Promise.all([
+                d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5),
+                d1RateLimitRecord(env.DB, ipFailKey, RATE_LIMIT_WINDOW_15M_MS, 30),
+              ]);
+              acctLocked = acctRes.locked;
+              ipLocked = ipRes.locked;
             }
             await recordSecurityAuditEvent(
               env,
@@ -4849,7 +5298,7 @@ export async function handleApiRequest(
               },
               ctx
             );
-            if (loginRateLimitEnabled && (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey))) {
+            if (loginRateLimitEnabled && (acctLocked || ipLocked)) {
               await recordSecurityAuditEvent(
                 env,
                 {
@@ -4864,7 +5313,7 @@ export async function handleApiRequest(
             }
             return errorResponse('Invalid username or password.', 401);
           }
-          authAccountLimiter.reset(accountKey);
+          await d1RateLimitReset(env.DB, accountKey);
           await recordSecurityAuditEvent(
             env,
             {
@@ -4888,19 +5337,30 @@ export async function handleApiRequest(
             },
             await getSigningSecret(request, env)
           );
-          return jsonResponse({
+          return withSessionCookie(
+            jsonResponse({
+              token,
+              user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
+            }),
             token,
-            user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
-          });
+            SESSION_TOKEN_TTL_MS,
+            request
+          );
         }
       } else if (env.ADMIN_PASSWORD) {
         const envAdminUsername = getEnvAdminUsername(env);
         if (username === envAdminUsername) {
           const valid = await timingSafeCompareStrings(password, env.ADMIN_PASSWORD);
           if (!valid) {
+            let acctLocked = false;
+            let ipLocked = false;
             if (loginRateLimitEnabled) {
-              authAccountLimiter.record(accountKey);
-              authLoginIpLimiter.record(ipFailKey);
+              const [acctRes, ipRes] = await Promise.all([
+                d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5),
+                d1RateLimitRecord(env.DB, ipFailKey, RATE_LIMIT_WINDOW_15M_MS, 30),
+              ]);
+              acctLocked = acctRes.locked;
+              ipLocked = ipRes.locked;
             }
             await recordSecurityAuditEvent(
               env,
@@ -4913,7 +5373,7 @@ export async function handleApiRequest(
               },
               ctx
             );
-            if (loginRateLimitEnabled && (!authAccountLimiter.isAllowed(accountKey) || !authLoginIpLimiter.isAllowed(ipFailKey))) {
+            if (loginRateLimitEnabled && (acctLocked || ipLocked)) {
               await recordSecurityAuditEvent(
                 env,
                 {
@@ -4928,7 +5388,7 @@ export async function handleApiRequest(
             }
             return errorResponse('Invalid username or password.', 401);
           }
-          authAccountLimiter.reset(accountKey);
+          await d1RateLimitReset(env.DB, accountKey);
           await recordSecurityAuditEvent(
             env,
             {
@@ -4952,10 +5412,15 @@ export async function handleApiRequest(
             },
             await getSigningSecret(request, env)
           );
-          return jsonResponse({
+          return withSessionCookie(
+            jsonResponse({
+              token,
+              user: { uid: 'admin', username: envAdminUsername, email: envAdminUsername, role: 'admin' },
+            }),
             token,
-            user: { uid: 'admin', username: envAdminUsername, email: envAdminUsername, role: 'admin' },
-          });
+            SESSION_TOKEN_TTL_MS,
+            request
+          );
         }
       }
 
@@ -4987,11 +5452,15 @@ export async function handleApiRequest(
       if (riderRow) {
         const valid = await verifyPassword(password, riderRow.password_hash);
         if (!valid) {
+          let acctLocked = false;
           if (loginRateLimitEnabled) {
-            authAccountLimiter.record(accountKey);
-            authLoginIpLimiter.record(ipFailKey);
+            const [acctRes] = await Promise.all([
+              d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5),
+              d1RateLimitRecord(env.DB, ipFailKey, RATE_LIMIT_WINDOW_15M_MS, 30),
+            ]);
+            acctLocked = acctRes.locked;
           }
-          if (loginRateLimitEnabled && !authAccountLimiter.isAllowed(accountKey)) {
+          if (loginRateLimitEnabled && acctLocked) {
             await recordSecurityAuditEvent(
               env,
               {
@@ -5009,7 +5478,7 @@ export async function handleApiRequest(
         if (!riderRow.active) {
           return errorResponse('Your rider account has been disabled by admin.', 403);
         }
-        authAccountLimiter.reset(accountKey);
+        await d1RateLimitReset(env.DB, accountKey);
         const riderUsername = normalizeUsername(riderRow.username || riderRow.email);
         const token = await signAuthToken(
           {
@@ -5023,11 +5492,16 @@ export async function handleApiRequest(
           },
           await getSigningSecret(request, env)
         );
-        return jsonResponse({
+        return withSessionCookie(
+          jsonResponse({
+            token,
+            user: { uid: riderRow.uid, username: riderUsername, email: riderUsername, role: 'rider' },
+            riderProfile: mapRiderRow(riderRow as unknown as Record<string, unknown>),
+          }),
           token,
-          user: { uid: riderRow.uid, username: riderUsername, email: riderUsername, role: 'rider' },
-          riderProfile: mapRiderRow(riderRow as unknown as Record<string, unknown>),
-        });
+          RIDER_SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
       // 3. Check Customers table (uses idx_customers_username since usernames are stored lowercase)
@@ -5040,11 +5514,15 @@ export async function handleApiRequest(
       if (customerRow) {
         const valid = await verifyPassword(password, String(customerRow.password_hash ?? ''));
         if (!valid) {
+          let acctLocked = false;
           if (loginRateLimitEnabled) {
-            authAccountLimiter.record(accountKey);
-            authLoginIpLimiter.record(ipFailKey);
+            const [acctRes] = await Promise.all([
+              d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5),
+              d1RateLimitRecord(env.DB, ipFailKey, RATE_LIMIT_WINDOW_15M_MS, 30),
+            ]);
+            acctLocked = acctRes.locked;
           }
-          if (loginRateLimitEnabled && !authAccountLimiter.isAllowed(accountKey)) {
+          if (loginRateLimitEnabled && acctLocked) {
             await recordSecurityAuditEvent(
               env,
               {
@@ -5062,7 +5540,7 @@ export async function handleApiRequest(
         if (Number(customerRow.blocked ?? 0) === 1) {
           return errorResponse('Your account has been restricted by store admin. Please contact Tokra support.', 403);
         }
-        authAccountLimiter.reset(accountKey);
+        await d1RateLimitReset(env.DB, accountKey);
         const custUsername = normalizeUsername(customerRow.username);
         const custEmail = String(customerRow.email ?? custUsername);
         const custId = String(customerRow.id);
@@ -5078,18 +5556,27 @@ export async function handleApiRequest(
           },
           await getSigningSecret(request, env)
         );
-        return jsonResponse({
+        return withSessionCookie(
+          jsonResponse({
+            token,
+            user: { uid: custId, username: custUsername, email: custEmail, role: 'customer' },
+            customerProfile: mapCustomerRow(customerRow),
+          }),
           token,
-          user: { uid: custId, username: custUsername, email: custEmail, role: 'customer' },
-          customerProfile: mapCustomerRow(customerRow),
-        });
+          CUSTOMER_SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
+      let unknownLocked = false;
       if (loginRateLimitEnabled) {
-        authAccountLimiter.record(accountKey);
-        authLoginIpLimiter.record(ipFailKey);
+        const [acctRes] = await Promise.all([
+          d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5),
+          d1RateLimitRecord(env.DB, ipFailKey, RATE_LIMIT_WINDOW_15M_MS, 30),
+        ]);
+        unknownLocked = acctRes.locked;
       }
-      if (!authAccountLimiter.isAllowed(accountKey)) {
+      if (loginRateLimitEnabled && unknownLocked) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -5108,7 +5595,7 @@ export async function handleApiRequest(
     // Customer Registration (prevents admintokra or any rider username)
     if ((path === '/api/auth/register' || path === '/api/register') && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
-      if (!authIpLimiter.allow(`register:${clientIp}`)) {
+      if (!(await d1RateLimitAllow(env.DB, `register_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 15))) {
         return errorResponse('Too many registration attempts. Please wait 15 minutes.', 429);
       }
 
@@ -5226,13 +5713,18 @@ export async function handleApiRequest(
         await getSigningSecret(request, env)
       );
 
-      return jsonResponse(
-        {
-          token,
-          user: { uid: customerId, username, email, role: 'customer' },
-          customerProfile: createdRow ? mapCustomerRow(createdRow) : null,
-        },
-        201
+      return withSessionCookie(
+        jsonResponse(
+          {
+            token,
+            user: { uid: customerId, username, email, role: 'customer' },
+            customerProfile: createdRow ? mapCustomerRow(createdRow) : null,
+          },
+          201
+        ),
+        token,
+        CUSTOMER_SESSION_TOKEN_TTL_MS,
+        request
       );
     }
 
@@ -5248,7 +5740,7 @@ export async function handleApiRequest(
     if (path === '/api/auth/forgot-change-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
-      if (!authIpLimiter.allow(`forgotchange:${clientIp}`)) {
+      if (!(await d1RateLimitAllow(env.DB, `forgotchange_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 15))) {
         return errorResponse('Too many attempts. Please wait 15 minutes.', 429);
       }
 
@@ -5282,8 +5774,8 @@ export async function handleApiRequest(
         return errorResponse('New password must be different from your old password.', 400);
       }
 
-      const accountKey = `forgotchange::${username}`;
-      if (!authAccountLimiter.isAllowed(accountKey)) {
+      const accountKey = `forgotchange_acct:${username}`;
+      if (!(await d1RateLimitIsAllowed(env.DB, accountKey, 5))) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -5305,8 +5797,8 @@ export async function handleApiRequest(
         .first<{ id: string; username: string; password_hash: string }>();
 
       if (!custRow || !(await verifyPassword(oldPassword, custRow.password_hash))) {
-        authAccountLimiter.record(accountKey);
-        if (!authAccountLimiter.isAllowed(accountKey)) {
+        const failRes = await d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5);
+        if (failRes.locked) {
           await recordSecurityAuditEvent(
             env,
             {
@@ -5322,7 +5814,7 @@ export async function handleApiRequest(
         return errorResponse('Invalid username or old password.', 401);
       }
 
-      authAccountLimiter.reset(accountKey);
+      await d1RateLimitReset(env.DB, accountKey);
       const nextHash = await hashPassword(newPassword);
       await env.DB.prepare(
         "UPDATE customers SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now') WHERE id = ?"
@@ -5330,7 +5822,15 @@ export async function handleApiRequest(
         .bind(nextHash, custRow.id)
         .run();
 
-      return jsonResponse({ ok: true, updated: true, username: custRow.username });
+      const activeAuth = extractAuthToken(request);
+      if (activeAuth?.token) {
+        await revokeAuthToken(env.DB, activeAuth.token, Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS);
+      }
+
+      return withClearedSessionCookie(
+        jsonResponse({ ok: true, updated: true, username: custRow.username }),
+        request
+      );
     }
 
     // Forgot Options 2 & 3: Strict 2-factor username+phone OR email+phone lookup -> send 6-digit Brevo OTP
@@ -5389,7 +5889,11 @@ export async function handleApiRequest(
         mode === 'username_phone'
           ? `u:${usernameInput}:${phoneClean}`
           : `e:${emailInput}:${phoneClean}`;
-      if (!forgotIpLimiter.allow(`forgot_ip:${clientIp}`) || !forgotEmailLimiter.allow(`forgot_subj:${rateSubject}`)) {
+      const [forgotIpOk, forgotSubjOk] = await Promise.all([
+        d1RateLimitAllow(env.DB, `forgot_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 3),
+        d1RateLimitAllow(env.DB, `forgot_subj:${rateSubject}`, RATE_LIMIT_WINDOW_15M_MS, 3),
+      ]);
+      if (!forgotIpOk || !forgotSubjOk) {
         return errorResponse('Too many reset requests. Please wait 15 minutes before trying again.', 429);
       }
 
@@ -5474,7 +5978,7 @@ export async function handleApiRequest(
     // Verify 6-digit OTP & reset password (Option 2) or BOTH username + password (Option 3)
     if (path === '/api/auth/reset-password' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
-      if (!authIpLimiter.allow(`resetotp:${clientIp}`)) {
+      if (!(await d1RateLimitAllow(env.DB, `resetotp_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 15))) {
         return errorResponse('Too many password reset attempts. Please wait 15 minutes.', 429);
       }
 
@@ -5654,7 +6158,15 @@ export async function handleApiRequest(
         ).bind(resetRow.user_id),
       ]);
 
-      return jsonResponse({ ok: true, ...(resolvedUsername ? { username: resolvedUsername } : {}) });
+      const activeAuth = extractAuthToken(request);
+      if (activeAuth?.token) {
+        await revokeAuthToken(env.DB, activeAuth.token, Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS);
+      }
+
+      return withClearedSessionCookie(
+        jsonResponse({ ok: true, ...(resolvedUsername ? { username: resolvedUsername } : {}) }),
+        request
+      );
     }
 
     // Legacy public Admin password reset endpoint retired — Admin recovery is exclusively at POST /api/auth/owner-vault-recovery
@@ -5666,7 +6178,7 @@ export async function handleApiRequest(
     if (path === '/api/auth/owner-vault-recovery' && method === 'POST') {
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);
-      if (!ownerVaultIpLimiter.allow(`ownervault:${clientIp}`)) {
+      if (!(await d1RateLimitAllow(env.DB, `ownervault_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 8))) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -5720,8 +6232,8 @@ export async function handleApiRequest(
         return errorResponse(adminPwErr, 400);
       }
 
-      const accountKey = `ownervault::${username}`;
-      if (!authAccountLimiter.isAllowed(accountKey)) {
+      const accountKey = `ownervault_acct:${username}`;
+      if (!(await d1RateLimitIsAllowed(env.DB, accountKey, 5))) {
         await recordSecurityAuditEvent(
           env,
           {
@@ -5738,7 +6250,7 @@ export async function handleApiRequest(
 
       const GENERIC_VAULT_FAILURE = 'Invalid recovery credentials.';
       const recordVaultFailure = async (reason: string) => {
-        authAccountLimiter.record(accountKey);
+        await d1RateLimitRecord(env.DB, accountKey, RATE_LIMIT_WINDOW_15M_MS, 5);
         await recordSecurityAuditEvent(
           env,
           {
@@ -5870,7 +6382,12 @@ export async function handleApiRequest(
         },
         ctx
       );
-      authAccountLimiter.reset(accountKey);
+      await d1RateLimitReset(env.DB, accountKey);
+
+      const activeAuth = extractAuthToken(request);
+      if (activeAuth?.token) {
+        await revokeAuthToken(env.DB, activeAuth.token, Date.now() + SESSION_TOKEN_TTL_MS);
+      }
 
       const alertTask = sendAdminRecoveryAlertEmail(
         env,
@@ -5884,16 +6401,23 @@ export async function handleApiRequest(
         await alertTask;
       }
 
-      return jsonResponse({
-        ok: true,
-        username: activeAdminUsername,
-        recoveryCodes: freshCodes,
-      });
+      return withClearedSessionCookie(
+        jsonResponse({
+          ok: true,
+          username: activeAdminUsername,
+          recoveryCodes: freshCodes,
+        }),
+        request
+      );
     }
 
     if ((path === '/api/auth/me' && method === 'GET') || (path === '/api/auth/refresh' && method === 'POST')) {
+      const hasCookie = Boolean(parseCookieValue(request, SESSION_COOKIE_NAME));
       const authUser = await authenticateRequest(request, env);
-      if (!authUser) return errorResponse('Unauthorized', 401);
+      if (!authUser) {
+        const res401 = errorResponse('Unauthorized', 401);
+        return hasCookie ? withClearedSessionCookie(res401, request) : res401;
+      }
 
       if (authUser.role === 'rider') {
         const riderRow = await env.DB.prepare(
@@ -5901,7 +6425,10 @@ export async function handleApiRequest(
         )
           .bind(authUser.uid)
           .first();
-        if (!riderRow) return errorResponse('Unauthorized', 401);
+        if (!riderRow) {
+          const res401 = errorResponse('Unauthorized', 401);
+          return hasCookie ? withClearedSessionCookie(res401, request) : res401;
+        }
         const mappedRider = mapRiderRow(riderRow);
         const refreshedToken = await signAuthToken(
           {
@@ -5915,12 +6442,17 @@ export async function handleApiRequest(
           },
           await getSigningSecret(request, env)
         );
-        return jsonResponse({
-          token: refreshedToken,
-          user: { uid: authUser.uid, username: mappedRider.username, email: mappedRider.username, role: authUser.role },
-          riderProfile: mappedRider,
-          customerProfile: null,
-        });
+        return withSessionCookie(
+          jsonResponse({
+            token: refreshedToken,
+            user: { uid: authUser.uid, username: mappedRider.username, email: mappedRider.username, role: authUser.role },
+            riderProfile: mappedRider,
+            customerProfile: null,
+          }),
+          refreshedToken,
+          RIDER_SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
       if (authUser.role === 'customer') {
@@ -5929,7 +6461,10 @@ export async function handleApiRequest(
         )
           .bind(authUser.uid)
           .first<Record<string, unknown>>();
-        if (!customerRow) return errorResponse('Unauthorized', 401);
+        if (!customerRow) {
+          const res401 = errorResponse('Unauthorized', 401);
+          return hasCookie ? withClearedSessionCookie(res401, request) : res401;
+        }
         const mappedCustomer = mapCustomerRow(customerRow);
         const custUsername = mappedCustomer.username || authUser.username;
         const custEmail = mappedCustomer.email || authUser.email;
@@ -5945,12 +6480,17 @@ export async function handleApiRequest(
           },
           await getSigningSecret(request, env)
         );
-        return jsonResponse({
-          token: refreshedToken,
-          user: { uid: mappedCustomer.id, username: custUsername, email: custEmail, role: 'customer' },
-          riderProfile: null,
-          customerProfile: mappedCustomer,
-        });
+        return withSessionCookie(
+          jsonResponse({
+            token: refreshedToken,
+            user: { uid: mappedCustomer.id, username: custUsername, email: custEmail, role: 'customer' },
+            riderProfile: null,
+            customerProfile: mappedCustomer,
+          }),
+          refreshedToken,
+          CUSTOMER_SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
       const adminRow = await env.DB.prepare(
@@ -5971,20 +6511,32 @@ export async function handleApiRequest(
         },
         await getSigningSecret(request, env)
       );
-      return jsonResponse({
-        token: refreshedToken,
-        user: { uid: authUser.uid, username: currentAdminUsername, email: currentAdminUsername, role: authUser.role },
-        riderProfile: null,
-        customerProfile: null,
-      });
+      return withSessionCookie(
+        jsonResponse({
+          token: refreshedToken,
+          user: { uid: authUser.uid, username: currentAdminUsername, email: currentAdminUsername, role: authUser.role },
+          riderProfile: null,
+          customerProfile: null,
+        }),
+        refreshedToken,
+        SESSION_TOKEN_TTL_MS,
+        request
+      );
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
+      const candidateTokens = new Set<string>();
+      const cookieToken = parseCookieValue(request, SESSION_COOKIE_NAME);
+      if (cookieToken) candidateTokens.add(cookieToken);
       const authHeader = request.headers.get('Authorization') || '';
       if (authHeader.startsWith('Bearer ')) {
-        const rawToken = authHeader.slice(7).trim();
-        if (rawToken) {
-          const verified = await verifyAuthToken(rawToken, await getSigningSecret(request, env));
+        const bearerToken = authHeader.slice(7).trim();
+        if (bearerToken) candidateTokens.add(bearerToken);
+      }
+      if (candidateTokens.size > 0) {
+        const secret = await getSigningSecret(request, env);
+        for (const rawToken of candidateTokens) {
+          const verified = await verifyAuthToken(rawToken, secret);
           if (verified) {
             const maxTtl =
               verified.role === 'rider'
@@ -5997,7 +6549,7 @@ export async function handleApiRequest(
           }
         }
       }
-      return jsonResponse({ ok: true });
+      return withClearedSessionCookie(jsonResponse({ ok: true }), request);
     }
 
     // ---------- CUSTOMER PROTECTED ROUTES ----------
@@ -6179,10 +6731,11 @@ export async function handleApiRequest(
       }
 
       const clientIp = resolveClientIp(request, env);
-      if (
-        !changePasswordLimiter.allow(`changepw:${authUser.uid}`) ||
-        !authIpLimiter.allow(`changepw_ip:${clientIp}`)
-      ) {
+      const [uidOk, ipOk] = await Promise.all([
+        d1RateLimitAllow(env.DB, `changepw_uid:${authUser.uid}`, RATE_LIMIT_WINDOW_15M_MS, 6),
+        d1RateLimitAllow(env.DB, `changepw_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 15),
+      ]);
+      if (!uidOk || !ipOk) {
         return errorResponse('Too many password change attempts. Please wait 15 minutes.', 429);
       }
 
@@ -6232,20 +6785,30 @@ export async function handleApiRequest(
         .bind(nextHash, nextTv, custRow.id)
         .run();
 
+      const oldAuth = extractAuthToken(request);
+      if (oldAuth?.token) {
+        await revokeAuthToken(env.DB, oldAuth.token, authUser.exp);
+      }
+
       const freshToken = await signAuthToken(
         {
           uid: custRow.id,
           username: custRow.username,
           email: custRow.email || custRow.username,
           role: 'customer',
-          exp: Date.now() + SESSION_TOKEN_TTL_MS,
+          exp: Date.now() + CUSTOMER_SESSION_TOKEN_TTL_MS,
           tv: nextTv,
           jti: crypto.randomUUID(),
         },
         await getSigningSecret(request, env)
       );
 
-      return jsonResponse({ ok: true, token: freshToken });
+      return withSessionCookie(
+        jsonResponse({ ok: true, token: freshToken }),
+        freshToken,
+        CUSTOMER_SESSION_TOKEN_TTL_MS,
+        request
+      );
     }
 
     // ---------- PUBLIC CATALOG & ORDERING ----------
@@ -6764,7 +7327,10 @@ export async function handleApiRequest(
       const body = await readJsonBody<
         { id?: string; turnstileToken?: unknown } & Omit<Order, 'id' | 'createdAt' | 'updatedAt'>
       >(request, PUBLIC_JSON_MAX_BYTES);
-      if (secCtrl?.turnstile_enabled == null || Boolean(secCtrl.turnstile_enabled)) {
+      const orderTurnstileEnabled = isProductionRuntime(request, env)
+        ? true
+        : secCtrl?.turnstile_enabled == null || Boolean(secCtrl.turnstile_enabled);
+      if (orderTurnstileEnabled) {
         const turnstileCheck = await verifyTurnstileIfConfigured(request, body?.turnstileToken, clientIp, env);
         if (!turnstileCheck.ok) {
           return turnstileErrorResponse(turnstileCheck);
@@ -6867,188 +7433,17 @@ export async function handleApiRequest(
         return errorResponse('Address is required when no delivery map pin is selected.');
       }
 
-      if (!orderIpLimiter.isAllowed(`ip:${clientIp}`) || !orderPhoneLimiter.isAllowed(`phone:${phoneClean}`)) {
-        return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
+      const rawIdempotencyKey = (request.headers.get('Idempotency-Key') || '').trim();
+      const idempotencyKey = rawIdempotencyKey || null;
+      if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+        return errorResponse('Invalid Idempotency-Key header format.', 400);
       }
 
-      const requestedQtyByProduct = new Map<string, number>();
-      for (const rawItem of body.items) {
-        if (!rawItem || typeof rawItem.productId !== 'string') {
-          return errorResponse('Invalid item in basket.');
-        }
-        const pid = rawItem.productId.trim();
-        const qtyNum = Number(rawItem.qty);
-        if (!pid || pid.length > 80 || !Number.isFinite(qtyNum) || qtyNum < 0.05 || qtyNum > 200) {
-          return errorResponse('Order contains an invalid product or quantity.');
-        }
-        const prevQty = requestedQtyByProduct.get(pid) ?? 0;
-        const combinedQty = Number((prevQty + qtyNum).toFixed(3));
-        if (combinedQty > 200) {
-          return errorResponse('Item quantity exceeds maximum allowed per order.');
-        }
-        requestedQtyByProduct.set(pid, combinedQty);
+      if (body.paymentMethod !== undefined && !VALID_PAYMENT_METHODS.has(body.paymentMethod)) {
+        return errorResponse('Invalid payment method. Choose Cash on Delivery or Online Payment on Delivery.', 400);
       }
-
-      const productIds = Array.from(requestedQtyByProduct.keys());
-      if (productIds.length === 0) {
-        return errorResponse('Order must contain at least one valid item.');
-      }
-
-      const placeholders = productIds.map(() => '?').join(', ');
-      const [productsRes, settingsRow] = await Promise.all([
-        env.DB.prepare(
-          `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock, stock_qty FROM products WHERE id IN (${placeholders})`
-        )
-          .bind(...productIds)
-          .all<{
-            id: string;
-            name_en: string;
-            name_ur: string;
-            price_per_unit: number;
-            unit: string;
-            in_stock: number;
-            stock_qty?: number | null;
-          }>(),
-        env.DB.prepare(
-          `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee, online_payment_enabled
-           FROM business_settings WHERE id = ?`
-        )
-          .bind('business')
-          .first<{
-            delivery_fee?: number;
-            standard_delivery_fee?: number;
-            free_delivery_above?: number;
-            minimum_order_amount?: number;
-            urgent_delivery_fee?: number;
-            online_payment_enabled?: number;
-          }>(),
-      ]);
-
-      const dbProductMap = new Map<
-        string,
-        {
-          id: string;
-          name_en: string;
-          name_ur: string;
-          price_per_unit: number;
-          unit: string;
-          in_stock: number;
-          stock_qty?: number | null;
-        }
-      >();
-      for (const row of productsRes.results ?? []) {
-        dbProductMap.set(String(row.id), row);
-      }
-
-      const latestCostByPid = new Map<string, number>();
-      const latestCostByName = new Map<string, number>();
-      try {
-        const purCostRes = await env.DB.prepare(
-          `SELECT product_id, vegetable_name, rate_per_kg, kg_bought, total_amount
-           FROM purchases
-           ORDER BY date_key DESC, created_at DESC
-           LIMIT 200`
-        ).all<{
-          product_id?: string;
-          vegetable_name?: string;
-          rate_per_kg?: number;
-          kg_bought?: number;
-          total_amount?: number;
-        }>();
-        for (const pr of purCostRes.results ?? []) {
-          const kg = Number(pr.kg_bought ?? 0);
-          const rate =
-            Number(pr.rate_per_kg ?? 0) > 0
-              ? Number(pr.rate_per_kg)
-              : kg > 0 && Number(pr.total_amount ?? 0) > 0
-              ? Math.round(Number(pr.total_amount) / kg)
-              : 0;
-          if (rate <= 0) continue;
-          const pidKey = String(pr.product_id ?? '').trim();
-          const nameKey = String(pr.vegetable_name ?? '').trim().toLowerCase();
-          if (pidKey && !latestCostByPid.has(pidKey)) latestCostByPid.set(pidKey, rate);
-          if (nameKey && !latestCostByName.has(nameKey)) latestCostByName.set(nameKey, rate);
-        }
-      } catch {
-        // non-fatal if purchases table has no matching rates
-      }
-
-      const cleanItems: OrderItem[] = [];
-      const stockUpdateStmts: D1PreparedStatementLike[] = [];
-      const stockDeductedList: Array<{ productId: string; qty: number }> = [];
-      for (const [pid, qty] of requestedQtyByProduct.entries()) {
-        const dbProd = dbProductMap.get(pid);
-        if (!dbProd || !dbProd.in_stock || !(Number(dbProd.price_per_unit) > 0)) {
-          return errorResponse('One or more items in your basket are unavailable or out of stock. Please refresh.', 400);
-        }
-        if (dbProd.stock_qty !== null && dbProd.stock_qty !== undefined) {
-          const available = Number(dbProd.stock_qty);
-          if (!Number.isFinite(available) || available <= 0) {
-            return errorResponse(`${dbProd.name_en} is currently out of stock.`, 400);
-          }
-          if (qty > available + 0.0001) {
-            return errorResponse(
-              `Only ${available} ${dbProd.unit} of ${dbProd.name_en} available in stock.`,
-              400
-            );
-          }
-          stockDeductedList.push({ productId: dbProd.id, qty });
-          stockUpdateStmts.push(
-            env.DB.prepare(
-              `UPDATE products
-               SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
-                   in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
-                   updated_at = datetime('now')
-               WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
-            ).bind(qty, qty, dbProd.id, qty - 0.0001)
-          );
-        }
-        const pricePerUnit = Number(dbProd.price_per_unit);
-        const lineTotal = Math.round(pricePerUnit * qty);
-        if (lineTotal <= 0) {
-          return errorResponse('Order item quantity is too small to calculate a valid total.', 400);
-        }
-        const unit: ProductUnit =
-          dbProd.unit === 'dozen' || dbProd.unit === 'bunch' ? dbProd.unit : 'kg';
-        const snapCost =
-          latestCostByPid.get(dbProd.id) ??
-          latestCostByName.get(String(dbProd.name_en).trim().toLowerCase());
-        cleanItems.push({
-          productId: dbProd.id,
-          nameEn: String(dbProd.name_en),
-          nameUr: String(dbProd.name_ur),
-          unit,
-          qty,
-          pricePerUnit,
-          lineTotal,
-          ...(snapCost && snapCost > 0 ? { costPrice: snapCost } : {}),
-        });
-      }
-
-      const subtotal = cleanItems.reduce((s, item) => s + item.lineTotal, 0);
-      if (cleanItems.length === 0 || subtotal <= 0) {
-        return errorResponse('Order subtotal must be greater than Rs 0.', 400);
-      }
-
-      const cfgFee = Number(
-        settingsRow?.standard_delivery_fee ?? settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.standardDeliveryFee
-      );
-      const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
-      const cfgMinOrder = Math.max(
-        0,
-        Number(settingsRow?.minimum_order_amount ?? DEFAULT_SETTINGS.minimumOrderAmount ?? 0)
-      );
-      const cfgUrgentFee =
-        settingsRow?.urgent_delivery_fee == null
-          ? DEFAULT_SETTINGS.urgentDeliveryFee
-          : Number(settingsRow.urgent_delivery_fee);
-
-      if (cfgMinOrder > 0 && subtotal < cfgMinOrder) {
-        return errorResponse(
-          `Minimum order amount is Rs ${Math.round(cfgMinOrder).toLocaleString('en-PK')}. Please add more items to continue.`,
-          400
-        );
-      }
+      const paymentMethod: PaymentMethod =
+        body.paymentMethod === 'online_on_delivery' ? 'online_on_delivery' : 'cod';
 
       const rawSlot = typeof body.deliverySlot === 'string' ? body.deliverySlot.trim().toLowerCase() : 'morning';
       const deliverySlot: DeliverySlot = VALID_DELIVERY_SLOTS.has(rawSlot as DeliverySlot)
@@ -7058,237 +7453,670 @@ export async function handleApiRequest(
         : 'morning';
       const isUrgent = deliverySlot === 'urgent' || Boolean(body.isUrgent);
 
-      // Charge urgent fee directly on urgent orders instead of stacking standard + urgent fees together.
-      const deliveryFee = isUrgent ? 0 : cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
-      const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
-      const total = subtotal + deliveryFee + urgentFee;
-
-      if (body.paymentMethod !== undefined && !VALID_PAYMENT_METHODS.has(body.paymentMethod)) {
-        return errorResponse('Invalid payment method. Choose Cash on Delivery or Online Payment on Delivery.', 400);
+      interface RawRequestedLine {
+        productId: string;
+        hasPackMeta: boolean;
+        packMultiplier?: number;
+        packCount?: number;
+        qty: number;
       }
-      const paymentMethod: PaymentMethod =
-        body.paymentMethod === 'online_on_delivery' ? 'online_on_delivery' : 'cod';
+      const requestedLinesMap = new Map<string, RawRequestedLine>();
+      const productIdSet = new Set<string>();
+      for (const rawItem of body.items) {
+        if (!rawItem || typeof rawItem.productId !== 'string') {
+          return errorResponse('Invalid item in basket.');
+        }
+        const pid = rawItem.productId.trim();
+        if (!pid || pid.length > 80) {
+          return errorResponse('Order contains an invalid product or quantity.');
+        }
 
-      const onlinePaymentAllowed = settingsRow
-        ? Boolean(settingsRow.online_payment_enabled)
-        : Boolean(DEFAULT_SETTINGS.onlinePaymentEnabled);
-      if (paymentMethod === 'online_on_delivery' && !onlinePaymentAllowed) {
-        return errorResponse('Online payment is currently disabled. Please choose Cash on Delivery.', 400);
+        const rawPackMultPresent = rawItem.packMultiplier !== undefined && rawItem.packMultiplier !== null;
+        const rawPackCountPresent = rawItem.packCount !== undefined && rawItem.packCount !== null;
+        const hasPackMeta = rawPackMultPresent || rawPackCountPresent;
+
+        if (hasPackMeta) {
+          const packMultiplier = Number(rawItem.packMultiplier);
+          const packCount = Number(rawItem.packCount ?? 1);
+          if (
+            !Number.isFinite(packMultiplier) ||
+            packMultiplier <= 0 ||
+            !Number.isInteger(packCount) ||
+            packCount < 1 ||
+            packCount > 100
+          ) {
+            return errorResponse('Order contains an invalid pack size or quantity.');
+          }
+          const normMult = Number(packMultiplier.toFixed(3));
+          const lineKey = `${pid}::${normMult}`;
+          const prev = requestedLinesMap.get(lineKey);
+          const nextPackCount = (prev?.packCount ?? 0) + packCount;
+          if (nextPackCount > 100) {
+            return errorResponse('Item quantity exceeds maximum allowed per order.');
+          }
+          const lineQty = Number((normMult * nextPackCount).toFixed(3));
+          if (lineQty < 0.05 || lineQty > 200) {
+            return errorResponse('Item quantity exceeds maximum allowed per order.');
+          }
+          requestedLinesMap.set(lineKey, {
+            productId: pid,
+            hasPackMeta: true,
+            packMultiplier: normMult,
+            packCount: nextPackCount,
+            qty: lineQty,
+          });
+        } else {
+          const qtyNum = Number(rawItem.qty);
+          if (!Number.isFinite(qtyNum) || qtyNum < 0.05 || qtyNum > 200) {
+            return errorResponse('Order contains an invalid product or quantity.');
+          }
+          const lineKey = `${pid}::legacy`;
+          const prev = requestedLinesMap.get(lineKey);
+          const combinedQty = Number(((prev?.qty ?? 0) + qtyNum).toFixed(3));
+          if (combinedQty > 200) {
+            return errorResponse('Item quantity exceeds maximum allowed per order.');
+          }
+          requestedLinesMap.set(lineKey, {
+            productId: pid,
+            hasPackMeta: false,
+            qty: combinedQty,
+          });
+        }
+        productIdSet.add(pid);
       }
 
-      const itemsSig = cleanItems.map((i) => `${i.productId}:${i.qty}`).join(',');
-      const dupFingerprint = `${phoneClean}|${deliverySlot}|${deliveryDate}|${total}|${itemsSig}`;
+      const productIds = Array.from(productIdSet);
+      if (productIds.length === 0) {
+        return errorResponse('Order must contain at least one valid item.');
+      }
 
-      // Attach authenticated customer ID if logged in, otherwise link by sanitized phone
-      const maybeAuth = await authenticateRequest(request, env);
-      const cleanCustomerId =
-        maybeAuth?.role === 'customer' ? maybeAuth.uid : sanitizePhone(customerPhoneRaw) || phoneClean;
-
-      const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
-      const safeTxId = paymentMethod === 'cod' ? '' : sanitizePlainText(body.transactionId ?? '', 64);
-      const safeSender = paymentMethod === 'cod' ? '' : sanitizePlainText(body.senderNumber ?? '', 32);
-
-      const rollbackStockDeductions = async (itemsToRestore: Array<{ productId: string; qty: number }>) => {
-        if (itemsToRestore.length === 0) return;
-        const restoreStmts = itemsToRestore.map((it) =>
-          env.DB.prepare(
-            `UPDATE products
-             SET stock_qty = ROUND(stock_qty + ?, 3),
-                 in_stock = CASE WHEN stock_qty <= 0.0001 AND stock_qty + ? > 0.0001 THEN 1 ELSE in_stock END,
-                 updated_at = datetime('now')
-             WHERE id = ? AND stock_qty IS NOT NULL`
-          ).bind(it.qty, it.qty, it.productId)
+      // Compute canonical payload hash & atomically claim Idempotency-Key BEFORE rate-limit/stock mutations
+      let idempotencyClaimed = false;
+      let idempotencyCompleted = false;
+      if (idempotencyKey) {
+        const nowMs = Date.now();
+        const expiresAt = nowMs + ORDER_IDEMPOTENCY_TTL_MS;
+        await maybePurgeExpiredIdempotency(env.DB, nowMs);
+        const canonicalRequestedLines = Array.from(requestedLinesMap.values())
+          .map((l) => ({
+            p: l.productId,
+            m: l.hasPackMeta ? l.packMultiplier ?? null : null,
+            c: l.hasPackMeta ? l.packCount ?? null : null,
+            q: l.qty,
+          }))
+          .sort((a, b) => a.p.localeCompare(b.p) || (a.m ?? 0) - (b.m ?? 0) || a.q - b.q);
+        const payloadHash = await sha256Hex(
+          JSON.stringify({
+            customerName,
+            customerPhone: phoneClean,
+            houseNo,
+            deliverySlot,
+            deliveryDate,
+            paymentMethod,
+            note,
+            lat: latVal,
+            lng: lngVal,
+            items: canonicalRequestedLines,
+          })
         );
-        await env.DB.batch(restoreStmts);
-      };
 
-      const appliedDeductions: Array<{ productId: string; qty: number }> = [];
-      if (stockUpdateStmts.length > 0) {
-        const stockResults = await env.DB.batch(stockUpdateStmts);
-        let stockFailed = false;
-        for (let i = 0; i < stockResults.length; i++) {
-          const changes = Number(stockResults[i]?.meta?.changes ?? 0);
-          if (changes > 0) {
-            appliedDeductions.push(stockDeductedList[i]);
-          } else {
-            stockFailed = true;
+        let claimRes = await env.DB.prepare(
+          `INSERT OR IGNORE INTO order_idempotency (
+             idempotency_key, payload_hash, status, order_id, response_json, created_at, expires_at
+           ) VALUES (?, ?, 'pending', '', '', datetime('now'), ?)`
+        )
+          .bind(idempotencyKey, payloadHash, expiresAt)
+          .run();
+
+        if (Number(claimRes.meta?.changes ?? 0) === 0) {
+          const existing = await env.DB.prepare(
+            'SELECT payload_hash, status, order_id, response_json, expires_at FROM order_idempotency WHERE idempotency_key = ? LIMIT 1'
+          )
+            .bind(idempotencyKey)
+            .first<{
+              payload_hash: string;
+              status: string;
+              order_id: string;
+              response_json: string;
+              expires_at: number;
+            }>();
+
+          if (existing && Number(existing.expires_at ?? 0) <= nowMs) {
+            await env.DB.prepare('DELETE FROM order_idempotency WHERE idempotency_key = ? AND expires_at <= ?')
+              .bind(idempotencyKey, nowMs)
+              .run();
+            claimRes = await env.DB.prepare(
+              `INSERT OR IGNORE INTO order_idempotency (
+                 idempotency_key, payload_hash, status, order_id, response_json, created_at, expires_at
+               ) VALUES (?, ?, 'pending', '', '', datetime('now'), ?)`
+            )
+              .bind(idempotencyKey, payloadHash, expiresAt)
+              .run();
+          }
+
+          if (Number(claimRes.meta?.changes ?? 0) === 0) {
+            const current =
+              existing && Number(existing.expires_at ?? 0) > nowMs
+                ? existing
+                : await env.DB.prepare(
+                    'SELECT payload_hash, status, order_id, response_json, expires_at FROM order_idempotency WHERE idempotency_key = ? LIMIT 1'
+                  )
+                    .bind(idempotencyKey)
+                    .first<{
+                      payload_hash: string;
+                      status: string;
+                      order_id: string;
+                      response_json: string;
+                      expires_at: number;
+                    }>();
+
+            if (current) {
+              if (current.payload_hash !== payloadHash) {
+                return errorResponse('Idempotency-Key was already used with different order details.', 409);
+              }
+              if (current.status === 'completed' && current.response_json) {
+                try {
+                  const cachedPayload = JSON.parse(current.response_json);
+                  const replayRes = jsonResponse(cachedPayload, 201);
+                  replayRes.headers.set('X-Idempotent-Replay', 'true');
+                  return replayRes;
+                } catch {
+                  // Fall through to conflict if stored JSON was corrupted
+                }
+              }
+              return errorResponse('This order submission is already in progress. Please wait a moment.', 409);
+            }
           }
         }
-        if (stockFailed) {
-          await rollbackStockDeductions(appliedDeductions);
-          return errorResponse('One or more items just ran out of stock. Please refresh your basket.', 409);
+        idempotencyClaimed = true;
+      }
+
+      const releaseIdempotencyClaim = async () => {
+        if (!idempotencyKey || !idempotencyClaimed || idempotencyCompleted) return;
+        try {
+          await env.DB.prepare(
+            "DELETE FROM order_idempotency WHERE idempotency_key = ? AND status = 'pending'"
+          )
+            .bind(idempotencyKey)
+            .run();
+        } catch {
+          // Non-fatal cleanup
         }
-      }
+        idempotencyClaimed = false;
+      };
 
-      if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
-        await rollbackStockDeductions(appliedDeductions);
-        return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
-      }
-
-      let orderNumber = '';
       try {
-        orderNumber = await allocateMonthlyOrderNumber(env.DB);
+        const [orderIpAllowed, orderPhoneAllowed] = await Promise.all([
+          d1RateLimitIsAllowed(env.DB, `order_ip:${clientIp}`, 10),
+          d1RateLimitIsAllowed(env.DB, `order_phone:${phoneClean}`, 4),
+        ]);
+        if (!orderIpAllowed || !orderPhoneAllowed) {
+          return errorResponse('Too many orders placed from this device/number. Please try again after 15 minutes.', 429);
+        }
 
-        const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
-          ? env.DB.prepare(
-              `INSERT INTO orders (
-                id, order_number, colony_id, colony_slug, colony_name, customer_id,
-                customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
-                lat, lng, items_json, subtotal, delivery_fee, total,
-                payment_method, payment_status, transaction_id, sender_number,
-                is_urgent, urgent_fee,
-                status, rider_id, rider_name, date_key, created_at, updated_at
-              ) VALUES (?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
-            ).bind(
-              body.id,
-              orderNumber,
-              cleanCustomerId,
-              customerName,
-              phoneClean,
-              houseNo,
-              deliverySlot,
-              deliveryDate,
-              note,
-              latVal,
-              lngVal,
-              JSON.stringify(cleanItems),
-              subtotal,
-              deliveryFee,
-              total,
-              paymentMethod,
-              paymentStatus,
-              safeTxId,
-              safeSender,
-              isUrgent ? 1 : 0,
-              urgentFee,
-              dateKey
-            )
-          : env.DB.prepare(
-              `INSERT INTO orders (
-                id, order_number, customer_id,
-                customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
-                lat, lng, items_json, subtotal, delivery_fee, total,
-                payment_method, payment_status, transaction_id, sender_number,
-                is_urgent, urgent_fee,
-                status, rider_id, rider_name, date_key, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
-            ).bind(
-              body.id,
-              orderNumber,
-              cleanCustomerId,
-              customerName,
-              phoneClean,
-              houseNo,
-              deliverySlot,
-              deliveryDate,
-              note,
-              latVal,
-              lngVal,
-              JSON.stringify(cleanItems),
-              subtotal,
-              deliveryFee,
-              total,
-              paymentMethod,
-              paymentStatus,
-              safeTxId,
-              safeSender,
-              isUrgent ? 1 : 0,
-              urgentFee,
-              dateKey
+        const placeholders = productIds.map(() => '?').join(', ');
+        const [productsRes, settingsRow] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, name_en, name_ur, price_per_unit, unit, in_stock, stock_qty FROM products WHERE id IN (${placeholders})`
+          )
+            .bind(...productIds)
+            .all<{
+              id: string;
+              name_en: string;
+              name_ur: string;
+              price_per_unit: number;
+              unit: string;
+              in_stock: number;
+              stock_qty?: number | null;
+            }>(),
+          env.DB.prepare(
+            `SELECT delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee, online_payment_enabled
+             FROM business_settings WHERE id = ?`
+          )
+            .bind('business')
+            .first<{
+              delivery_fee?: number;
+              standard_delivery_fee?: number;
+              free_delivery_above?: number;
+              minimum_order_amount?: number;
+              urgent_delivery_fee?: number;
+              online_payment_enabled?: number;
+            }>(),
+        ]);
+
+        const dbProductMap = new Map<
+          string,
+          {
+            id: string;
+            name_en: string;
+            name_ur: string;
+            price_per_unit: number;
+            unit: string;
+            in_stock: number;
+            stock_qty?: number | null;
+          }
+        >();
+        for (const row of productsRes.results ?? []) {
+          dbProductMap.set(String(row.id), row);
+        }
+
+        const { byPid: latestCostByPid, byName: latestCostByName } = await getLatestPurchaseCostMaps(env.DB);
+
+        const cleanItems: OrderItem[] = [];
+        const totalRequestedQtyByProduct = new Map<string, number>();
+
+        for (const reqLine of requestedLinesMap.values()) {
+          const dbProd = dbProductMap.get(reqLine.productId);
+          if (!dbProd || !dbProd.in_stock || !(Number(dbProd.price_per_unit) > 0)) {
+            return errorResponse('One or more items in your basket are unavailable or out of stock. Please refresh.', 400);
+          }
+          const unit = normalizeProductUnit(dbProd.unit);
+          const pricePerUnit = Number(dbProd.price_per_unit);
+
+          let qty = reqLine.qty;
+          let lineTotal = 0;
+          let packMultiplier: number | undefined;
+          let packCount: number | undefined;
+          let packLabel: string | undefined;
+
+          if (reqLine.hasPackMeta && reqLine.packMultiplier !== undefined && reqLine.packCount !== undefined) {
+            if (!isValidPackMultiplier(unit, reqLine.packMultiplier)) {
+              return errorResponse(
+                `Invalid pack size selected for ${dbProd.name_en}. Please refresh and try again.`,
+                400
+              );
+            }
+            packMultiplier = reqLine.packMultiplier;
+            packCount = reqLine.packCount;
+            qty = Number((packMultiplier * packCount).toFixed(3));
+            lineTotal = calculatePackLineTotal(pricePerUnit, packMultiplier, packCount);
+            packLabel = formatPackShortLabel(packMultiplier, unit);
+          } else {
+            lineTotal = Math.round(pricePerUnit * qty);
+          }
+
+          if (lineTotal <= 0) {
+            return errorResponse('Order item quantity is too small to calculate a valid total.', 400);
+          }
+
+          const nextCombinedQty = Number(
+            ((totalRequestedQtyByProduct.get(dbProd.id) ?? 0) + qty).toFixed(3)
+          );
+          if (nextCombinedQty > 200) {
+            return errorResponse('Item quantity exceeds maximum allowed per order.', 400);
+          }
+          totalRequestedQtyByProduct.set(dbProd.id, nextCombinedQty);
+
+          const snapCost =
+            latestCostByPid.get(dbProd.id) ??
+            latestCostByName.get(String(dbProd.name_en).trim().toLowerCase());
+          cleanItems.push({
+            productId: dbProd.id,
+            nameEn: String(dbProd.name_en),
+            nameUr: String(dbProd.name_ur),
+            unit,
+            qty,
+            ...(packMultiplier !== undefined ? { packMultiplier, packCount, packLabel } : {}),
+            pricePerUnit,
+            lineTotal,
+            ...(snapCost && snapCost > 0 ? { costPrice: snapCost } : {}),
+          });
+        }
+
+        const stockUpdateStmts: D1PreparedStatementLike[] = [];
+        const stockDeductedList: Array<{ productId: string; qty: number }> = [];
+        for (const [pid, totalQty] of totalRequestedQtyByProduct.entries()) {
+          const dbProd = dbProductMap.get(pid);
+          if (!dbProd) continue;
+          if (dbProd.stock_qty !== null && dbProd.stock_qty !== undefined) {
+            const available = Number(dbProd.stock_qty);
+            if (!Number.isFinite(available) || available <= 0) {
+              return errorResponse(`${dbProd.name_en} is currently out of stock.`, 400);
+            }
+            if (totalQty > available + 0.0001) {
+              return errorResponse(
+                `Only ${available} ${dbProd.unit} of ${dbProd.name_en} available in stock.`,
+                400
+              );
+            }
+            stockDeductedList.push({ productId: dbProd.id, qty: totalQty });
+            stockUpdateStmts.push(
+              env.DB.prepare(
+                `UPDATE products
+                 SET stock_qty = ROUND(MAX(0, stock_qty - ?), 3),
+                     in_stock = CASE WHEN stock_qty - ? <= 0.0001 THEN 0 ELSE in_stock END,
+                     updated_at = datetime('now')
+                 WHERE id = ? AND stock_qty IS NOT NULL AND stock_qty >= ?`
+              ).bind(totalQty, totalQty, dbProd.id, totalQty - 0.0001)
             );
+          }
+        }
 
-        if (cleanCustomerId.length >= 7) {
-          const customerUpsertStmt = schemaCaps.customersHasLegacyColonyCol
+        const subtotal = cleanItems.reduce((s, item) => s + item.lineTotal, 0);
+        if (cleanItems.length === 0 || subtotal <= 0) {
+          return errorResponse('Order subtotal must be greater than Rs 0.', 400);
+        }
+
+        const cfgFee = Number(
+          settingsRow?.standard_delivery_fee ?? settingsRow?.delivery_fee ?? DEFAULT_SETTINGS.standardDeliveryFee
+        );
+        const cfgFreeAbove = Number(settingsRow?.free_delivery_above ?? DEFAULT_SETTINGS.freeDeliveryAbove);
+        const cfgMinOrder = Math.max(
+          0,
+          Number(settingsRow?.minimum_order_amount ?? DEFAULT_SETTINGS.minimumOrderAmount ?? 0)
+        );
+        const cfgUrgentFee =
+          settingsRow?.urgent_delivery_fee == null
+            ? DEFAULT_SETTINGS.urgentDeliveryFee
+            : Number(settingsRow.urgent_delivery_fee);
+
+        if (cfgMinOrder > 0 && subtotal < cfgMinOrder) {
+          return errorResponse(
+            `Minimum order amount is Rs ${Math.round(cfgMinOrder).toLocaleString('en-PK')}. Please add more items to continue.`,
+            400
+          );
+        }
+
+        // Charge urgent fee directly on urgent orders instead of stacking standard + urgent fees together.
+        const deliveryFee = isUrgent ? 0 : cfgFreeAbove > 0 && subtotal >= cfgFreeAbove ? 0 : Math.max(0, cfgFee);
+        const urgentFee = isUrgent ? Math.max(0, cfgUrgentFee) : 0;
+        const total = subtotal + deliveryFee + urgentFee;
+
+        const onlinePaymentAllowed = settingsRow
+          ? Boolean(settingsRow.online_payment_enabled)
+          : Boolean(DEFAULT_SETTINGS.onlinePaymentEnabled);
+        if (paymentMethod === 'online_on_delivery' && !onlinePaymentAllowed) {
+          return errorResponse('Online payment is currently disabled. Please choose Cash on Delivery.', 400);
+        }
+
+        const itemsSig = cleanItems.map((i) => `${i.productId}:${i.qty}`).join(',');
+        const dupFingerprint = `${phoneClean}|${deliverySlot}|${deliveryDate}|${total}|${itemsSig}`;
+
+        // Attach authenticated customer ID if logged in, otherwise link by sanitized phone
+        const maybeAuth = await authenticateRequest(request, env);
+        const cleanCustomerId =
+          maybeAuth?.role === 'customer' ? maybeAuth.uid : sanitizePhone(customerPhoneRaw) || phoneClean;
+
+        const paymentStatus: PaymentStatus = paymentMethod === 'cod' ? 'pending' : 'pending_verification';
+        const safeTxId = paymentMethod === 'cod' ? '' : sanitizePlainText(body.transactionId ?? '', 64);
+        const safeSender = paymentMethod === 'cod' ? '' : sanitizePlainText(body.senderNumber ?? '', 32);
+
+        const rollbackStockDeductions = async (itemsToRestore: Array<{ productId: string; qty: number }>) => {
+          if (itemsToRestore.length === 0) return;
+          const restoreStmts = itemsToRestore.map((it) =>
+            env.DB.prepare(
+              `UPDATE products
+               SET stock_qty = ROUND(stock_qty + ?, 3),
+                   in_stock = CASE WHEN stock_qty <= 0.0001 AND stock_qty + ? > 0.0001 THEN 1 ELSE in_stock END,
+                   updated_at = datetime('now')
+               WHERE id = ? AND stock_qty IS NOT NULL`
+            ).bind(it.qty, it.qty, it.productId)
+          );
+          try {
+            const restoreResults = await env.DB.batch(restoreStmts);
+            const unrolledItems: Array<{ productId: string; qty: number }> = [];
+            for (let i = 0; i < restoreResults.length; i++) {
+              if (Number(restoreResults[i]?.meta?.changes ?? 0) === 0) {
+                unrolledItems.push(itemsToRestore[i]);
+              }
+            }
+            if (unrolledItems.length > 0) {
+              await Promise.allSettled([
+                recordAuditLog(env.DB, {
+                  actorId: cleanCustomerId || phoneClean || 'system',
+                  actorRole: 'system',
+                  action: 'order_stock_rollback_partial_failure',
+                  entityType: 'order',
+                  entityId: String(body.id || ''),
+                  details: { unrolledItems, reason: 'Zero rows updated during stock rollback' },
+                }),
+                recordSecurityAuditEvent(
+                  env,
+                  {
+                    eventType: 'server_500',
+                    username: cleanCustomerId || phoneClean || 'system',
+                    ip: clientIp,
+                    geo: extractRequestGeo(request),
+                    details: `Stock rollback incomplete for order ${body.id}: ${JSON.stringify(unrolledItems)}`,
+                  },
+                  ctx
+                ),
+              ]);
+            }
+          } catch (rollbackErr) {
+            const errMsg = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+            await Promise.allSettled([
+              recordAuditLog(env.DB, {
+                actorId: cleanCustomerId || phoneClean || 'system',
+                actorRole: 'system',
+                action: 'order_stock_rollback_failed',
+                entityType: 'order',
+                entityId: String(body.id || ''),
+                details: { itemsToRestore, error: errMsg },
+              }),
+              recordSecurityAuditEvent(
+                env,
+                {
+                  eventType: 'server_500',
+                  username: cleanCustomerId || phoneClean || 'system',
+                  ip: clientIp,
+                  geo: extractRequestGeo(request),
+                  details: `Stock rollback failed for order ${body.id} (${errMsg}): ${JSON.stringify(itemsToRestore)}`,
+                },
+                ctx
+              ),
+            ]);
+          }
+        };
+
+        const appliedDeductions: Array<{ productId: string; qty: number }> = [];
+        if (stockUpdateStmts.length > 0) {
+          const stockResults = await env.DB.batch(stockUpdateStmts);
+          let stockFailed = false;
+          for (let i = 0; i < stockResults.length; i++) {
+            const changes = Number(stockResults[i]?.meta?.changes ?? 0);
+            if (changes > 0) {
+              appliedDeductions.push(stockDeductedList[i]);
+            } else {
+              stockFailed = true;
+            }
+          }
+          if (stockFailed) {
+            await rollbackStockDeductions(appliedDeductions);
+            return errorResponse('One or more items just ran out of stock. Please refresh your basket.', 409);
+          }
+        }
+
+        if (!checkDuplicateOrderFingerprint(dupFingerprint)) {
+          await rollbackStockDeductions(appliedDeductions);
+          return errorResponse('Duplicate order detected. Please wait a minute before placing the same order again.', 429);
+        }
+
+        let orderNumber = '';
+        let responsePayload: Record<string, unknown>;
+        try {
+          orderNumber = await allocateMonthlyOrderNumber(env.DB);
+          responsePayload = {
+            ok: true,
+            id: body.id,
+            orderNumber,
+            status: 'pending',
+            subtotal,
+            total,
+            deliveryFee,
+            urgentFee,
+            isUrgent,
+            deliverySlot,
+            deliveryDate,
+            items: cleanItems,
+          };
+
+          const orderInsertStmt = schemaCaps.ordersHasLegacyColonyCols
             ? env.DB.prepare(
-                `INSERT INTO customers (
-                  id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
-                  total_orders, total_spent, last_order_at, updated_at
-                ) VALUES (?, ?, ?, ?, '', ?, ?, 1, ?, datetime('now'), datetime('now'))
-                ON CONFLICT(id) DO UPDATE SET
-                  name = excluded.name,
-                  phone = excluded.phone,
-                  last_house_no = excluded.last_house_no,
-                  last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-                  last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-                  total_orders = customers.total_orders + 1,
-                  total_spent = customers.total_spent + excluded.total_spent,
-                  last_order_at = datetime('now'),
-                  updated_at = datetime('now')`
-              ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total)
+                `INSERT INTO orders (
+                  id, order_number, colony_id, colony_slug, colony_name, customer_id,
+                  customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+                  lat, lng, items_json, subtotal, delivery_fee, total,
+                  payment_method, payment_status, transaction_id, sender_number,
+                  is_urgent, urgent_fee,
+                  status, rider_id, rider_name, date_key, created_at, updated_at
+                ) VALUES (?, ?, '', '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
+              ).bind(
+                body.id,
+                orderNumber,
+                cleanCustomerId,
+                customerName,
+                phoneClean,
+                houseNo,
+                deliverySlot,
+                deliveryDate,
+                note,
+                latVal,
+                lngVal,
+                JSON.stringify(cleanItems),
+                subtotal,
+                deliveryFee,
+                total,
+                paymentMethod,
+                paymentStatus,
+                safeTxId,
+                safeSender,
+                isUrgent ? 1 : 0,
+                urgentFee,
+                dateKey
+              )
             : env.DB.prepare(
-                `INSERT INTO customers (
-                  id, name, phone, last_house_no, last_lat, last_lng,
-                  total_orders, total_spent, last_order_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
-                ON CONFLICT(id) DO UPDATE SET
-                  name = excluded.name,
-                  phone = excluded.phone,
-                  last_house_no = excluded.last_house_no,
-                  last_lat = COALESCE(excluded.last_lat, customers.last_lat),
-                  last_lng = COALESCE(excluded.last_lng, customers.last_lng),
-                  total_orders = customers.total_orders + 1,
-                  total_spent = customers.total_spent + excluded.total_spent,
-                  last_order_at = datetime('now'),
-                  updated_at = datetime('now')`
-              ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total);
-          await env.DB.batch([orderInsertStmt, customerUpsertStmt]);
+                `INSERT INTO orders (
+                  id, order_number, customer_id,
+                  customer_name, customer_phone, house_no, delivery_slot, delivery_date, note,
+                  lat, lng, items_json, subtotal, delivery_fee, total,
+                  payment_method, payment_status, transaction_id, sender_number,
+                  is_urgent, urgent_fee,
+                  status, rider_id, rider_name, date_key, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, datetime('now'), datetime('now'))`
+              ).bind(
+                body.id,
+                orderNumber,
+                cleanCustomerId,
+                customerName,
+                phoneClean,
+                houseNo,
+                deliverySlot,
+                deliveryDate,
+                note,
+                latVal,
+                lngVal,
+                JSON.stringify(cleanItems),
+                subtotal,
+                deliveryFee,
+                total,
+                paymentMethod,
+                paymentStatus,
+                safeTxId,
+                safeSender,
+                isUrgent ? 1 : 0,
+                urgentFee,
+                dateKey
+              );
+
+          const atomicBatchStmts: D1PreparedStatementLike[] = [orderInsertStmt];
+
+          if (cleanCustomerId.length >= 7) {
+            const customerUpsertStmt = schemaCaps.customersHasLegacyColonyCol
+              ? env.DB.prepare(
+                  `INSERT INTO customers (
+                    id, name, phone, last_house_no, last_colony_slug, last_lat, last_lng,
+                    total_orders, total_spent, last_order_at, updated_at
+                  ) VALUES (?, ?, ?, ?, '', ?, ?, 1, ?, datetime('now'), datetime('now'))
+                  ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    phone = excluded.phone,
+                    last_house_no = excluded.last_house_no,
+                    last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                    last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                    total_orders = customers.total_orders + 1,
+                    total_spent = customers.total_spent + excluded.total_spent,
+                    last_order_at = datetime('now'),
+                    updated_at = datetime('now')`
+                ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total)
+              : env.DB.prepare(
+                  `INSERT INTO customers (
+                    id, name, phone, last_house_no, last_lat, last_lng,
+                    total_orders, total_spent, last_order_at, updated_at
+                  ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
+                  ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    phone = excluded.phone,
+                    last_house_no = excluded.last_house_no,
+                    last_lat = COALESCE(excluded.last_lat, customers.last_lat),
+                    last_lng = COALESCE(excluded.last_lng, customers.last_lng),
+                    total_orders = customers.total_orders + 1,
+                    total_spent = customers.total_spent + excluded.total_spent,
+                    last_order_at = datetime('now'),
+                    updated_at = datetime('now')`
+                ).bind(cleanCustomerId, customerName, phoneClean, houseNo, latVal, lngVal, total);
+            atomicBatchStmts.push(customerUpsertStmt);
+          }
+
+          if (idempotencyKey && idempotencyClaimed) {
+            atomicBatchStmts.push(
+              env.DB.prepare(
+                `UPDATE order_idempotency
+                 SET status = 'completed', order_id = ?, response_json = ?
+                 WHERE idempotency_key = ? AND status = 'pending'`
+              ).bind(body.id, JSON.stringify(responsePayload), idempotencyKey)
+            );
+          }
+
+          await env.DB.batch(atomicBatchStmts);
+          if (idempotencyKey && idempotencyClaimed) {
+            idempotencyCompleted = true;
+          }
+        } catch (insertErr) {
+          await rollbackStockDeductions(appliedDeductions);
+          const msg = insertErr instanceof Error ? insertErr.message : '';
+          if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('constraint')) {
+            return errorResponse('An order with this ID already exists.', 409);
+          }
+          throw insertErr;
+        }
+
+        // Consume persistent D1 rate-limit quota only after all order validations and persistence succeed
+        await Promise.all([
+          d1RateLimitRecord(env.DB, `order_ip:${clientIp}`, RATE_LIMIT_WINDOW_15M_MS, 10),
+          d1RateLimitRecord(env.DB, `order_phone:${phoneClean}`, RATE_LIMIT_WINDOW_15M_MS, 4),
+        ]);
+        invalidateLiveWalletCache(env.DB);
+
+        if (stockUpdateStmts.length > 0) {
+          await invalidateProductsCache(env.DB, url.origin);
+        }
+
+        const slotText =
+          deliverySlot === 'urgent' ? 'Urgent Express' : deliverySlot === 'evening' ? 'Evening' : 'Morning';
+        const adminOrderPush = dispatchPushToTargets(
+          env.DB,
+          env,
+          { role: 'admin' },
+          {
+            title: `New Tokra Order #${orderNumber}`,
+            body: `${customerName} · Rs ${Math.round(total).toLocaleString()} · ${slotText}`,
+            url: '/admin',
+            tag: `order-${orderNumber}`,
+          }
+        ).catch(() => undefined);
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(adminOrderPush);
         } else {
-          await orderInsertStmt.run();
+          void adminOrderPush;
         }
-      } catch (insertErr) {
-        await rollbackStockDeductions(appliedDeductions);
-        const msg = insertErr instanceof Error ? insertErr.message : '';
-        if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('constraint')) {
-          return errorResponse('An order with this ID already exists.', 409);
+
+        return jsonResponse(responsePayload, 201);
+      } finally {
+        if (idempotencyClaimed && !idempotencyCompleted) {
+          await releaseIdempotencyClaim();
         }
-        throw insertErr;
       }
-
-      // Consume rate-limit quota only after all order validations and persistence succeed
-      orderIpLimiter.record(`ip:${clientIp}`);
-      orderPhoneLimiter.record(`phone:${phoneClean}`);
-      invalidateLiveWalletCache(env.DB);
-
-      if (stockUpdateStmts.length > 0) {
-        await invalidateProductsCache(env.DB, url.origin);
-      }
-
-      const slotText =
-        deliverySlot === 'urgent' ? 'Urgent Express' : deliverySlot === 'evening' ? 'Evening' : 'Morning';
-      const adminOrderPush = dispatchPushToTargets(
-        env.DB,
-        env,
-        { role: 'admin' },
-        {
-          title: `New Tokra Order #${orderNumber}`,
-          body: `${customerName} · Rs ${Math.round(total).toLocaleString()} · ${slotText}`,
-          url: '/admin',
-          tag: `order-${orderNumber}`,
-        }
-      ).catch(() => undefined);
-      if (ctx?.waitUntil) {
-        ctx.waitUntil(adminOrderPush);
-      } else {
-        void adminOrderPush;
-      }
-
-      return jsonResponse(
-        {
-          ok: true,
-          id: body.id,
-          orderNumber,
-          status: 'pending',
-          subtotal,
-          total,
-          deliveryFee,
-          urgentFee,
-          isUrgent,
-          deliverySlot,
-          deliveryDate,
-          items: cleanItems,
-        },
-        201
-      );
     }
 
     // Guest / Public Order Tracking by Order Number + Phone (searches both active & archived orders, masked PII/GPS)
@@ -7470,9 +8298,14 @@ export async function handleApiRequest(
       if (!orderId || !ORDER_ID_REGEX.test(orderId)) {
         return errorResponse('Invalid order ID', 400);
       }
+      const viewer = await authenticateRequest(request, env).catch(() => null);
       const row = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
       if (row) {
-        return jsonResponse({ order: mapPublicOrderRow(row) });
+        const fullMapped = mapOrderRow(row);
+        const publicOrder = mapPublicOrderObject(fullMapped);
+        return jsonResponse({
+          order: canViewFullOrderAddress(viewer, fullMapped) ? publicOrder : { ...publicOrder, houseNo: '' },
+        });
       }
       // Fallback lookup in recent archived_orders (last 30 days)
       const archiveRes = await env.DB.prepare(
@@ -7484,7 +8317,11 @@ export async function handleApiRequest(
           const items = JSON.parse(aRow.compressed_payload) as CompactArchivedOrder[];
           const found = items.find((o) => o.id === orderId);
           if (found) {
-            return jsonResponse({ order: mapPublicOrderObject(expandArchivedOrder(found)) });
+            const expanded = expandArchivedOrder(found);
+            const publicOrder = mapPublicOrderObject(expanded);
+            return jsonResponse({
+              order: canViewFullOrderAddress(viewer, expanded) ? publicOrder : { ...publicOrder, houseNo: '' },
+            });
           }
         } catch {
           // Ignore malformed row
@@ -7925,7 +8762,11 @@ export async function handleApiRequest(
           .first<Record<string, unknown>>()
           .catch(() => null);
         return jsonResponse({
-          turnstileEnabled: row?.turnstile_enabled == null ? true : Boolean(row.turnstile_enabled),
+          turnstileEnabled: isProductionRuntime(request, env)
+            ? true
+            : row?.turnstile_enabled == null
+            ? true
+            : Boolean(row.turnstile_enabled),
           rateLimitEnabled: row?.rate_limit_enabled == null ? true : Boolean(row.rate_limit_enabled),
           maintenanceMode: Boolean(row?.maintenance_mode),
           maintenanceMessage:
@@ -7943,6 +8784,10 @@ export async function handleApiRequest(
         }>(request, AUTH_JSON_MAX_BYTES);
         if (!body) return errorResponse('Invalid security controls payload.', 400);
 
+        if (body.turnstileEnabled === false && isProductionRuntime(request, env)) {
+          return errorResponse('Turnstile bot protection cannot be disabled in production.', 400);
+        }
+
         const existing = await env.DB.prepare(
           'SELECT turnstile_enabled, rate_limit_enabled, maintenance_mode, maintenance_message FROM business_settings WHERE id = ? LIMIT 1'
         )
@@ -7950,12 +8795,13 @@ export async function handleApiRequest(
           .first<Record<string, unknown>>()
           .catch(() => null);
 
-        const nextTurnstile =
-          body.turnstileEnabled !== undefined
-            ? Boolean(body.turnstileEnabled)
-            : existing?.turnstile_enabled == null
-            ? true
-            : Boolean(existing.turnstile_enabled);
+        const nextTurnstile = isProductionRuntime(request, env)
+          ? true
+          : body.turnstileEnabled !== undefined
+          ? Boolean(body.turnstileEnabled)
+          : existing?.turnstile_enabled == null
+          ? true
+          : Boolean(existing.turnstile_enabled);
         const nextRateLimit =
           body.rateLimitEnabled !== undefined
             ? Boolean(body.rateLimitEnabled)
@@ -8036,13 +8882,10 @@ export async function handleApiRequest(
             .bind(adminUsername, adminUsername, passwordHash, nextVersion)
             .run();
         }
-        const authHeaderVal = request.headers.get('Authorization') || '';
-        if (authHeaderVal.startsWith('Bearer ')) {
-          const rawOldToken = authHeaderVal.slice(7).trim();
-          if (rawOldToken) {
-            const safeExp = Math.min(Number(user.exp) || Date.now() + 3600_000, Date.now() + 86400_000);
-            await revokeAuthToken(env.DB, rawOldToken, safeExp);
-          }
+        const oldAuth = extractAuthToken(request);
+        if (oldAuth?.token) {
+          const safeExp = Math.min(Number(user.exp) || Date.now() + 3600_000, Date.now() + 86400_000);
+          await revokeAuthToken(env.DB, oldAuth.token, safeExp);
         }
 
         const freshToken = await signAuthToken(
@@ -8067,12 +8910,17 @@ export async function handleApiRequest(
           details: { nextTokenVersion: nextVersion },
         });
 
-        return jsonResponse({
-          ok: true,
-          token: freshToken,
-          user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
-          revokedOtherSessions: true,
-        });
+        return withSessionCookie(
+          jsonResponse({
+            ok: true,
+            token: freshToken,
+            user: { uid: 'admin', username: adminUsername, email: adminUsername, role: 'admin' },
+            revokedOtherSessions: true,
+          }),
+          freshToken,
+          SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
       if (path === '/api/admin/watchdog-logs' && method === 'DELETE') {
@@ -8261,13 +9109,28 @@ export async function handleApiRequest(
           ? Math.max(0, Number(body.standardDeliveryFee ?? body.deliveryFee))
           : DEFAULT_SETTINGS.standardDeliveryFee;
 
+        let nextCategoryAvailabilityJson: string;
+        if (body.categoryAvailability && typeof body.categoryAvailability === 'object') {
+          nextCategoryAvailabilityJson = JSON.stringify(normalizeCategoryAvailability(body.categoryAvailability));
+        } else {
+          const existingCatRow = await env.DB.prepare(
+            'SELECT category_availability_json FROM business_settings WHERE id = ? LIMIT 1'
+          )
+            .bind('business')
+            .first<{ category_availability_json?: string }>()
+            .catch(() => null);
+          nextCategoryAvailabilityJson = JSON.stringify(
+            normalizeCategoryAvailability(existingCatRow?.category_availability_json)
+          );
+        }
+
         await env.DB.prepare(
           `INSERT INTO business_settings (
              id, business_name_en, business_name_ur, whatsapp_number, facebook_url, tiktok_url,
              delivery_fee, standard_delivery_fee, free_delivery_above, minimum_order_amount, urgent_delivery_fee,
              online_payment_enabled, online_payment_mode, online_account_name, online_account_number,
-             online_business_name, online_qr_code, online_till_id, updated_at
-           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+             online_business_name, online_qr_code, online_till_id, category_availability_json, updated_at
+           ) VALUES ('business', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(id) DO UPDATE SET
              business_name_en = excluded.business_name_en,
              business_name_ur = excluded.business_name_ur,
@@ -8286,6 +9149,7 @@ export async function handleApiRequest(
              online_business_name = excluded.online_business_name,
              online_qr_code = excluded.online_qr_code,
              online_till_id = excluded.online_till_id,
+             category_availability_json = excluded.category_availability_json,
              updated_at = datetime('now')`
         )
           .bind(
@@ -8311,7 +9175,8 @@ export async function handleApiRequest(
             String(body.onlineAccountNumber || '').trim().slice(0, 40),
             String(body.onlineBusinessName || '').trim().slice(0, 100),
             onlineQr,
-            String(body.onlineTillId || '').trim().slice(0, 50)
+            String(body.onlineTillId || '').trim().slice(0, 50),
+            nextCategoryAvailabilityJson
           )
           .run();
         await invalidateSettingsCache(env.DB, url.origin);
@@ -9247,9 +10112,9 @@ export async function handleApiRequest(
         }
 
         if (requestedPassword) {
-          const oldAuthHeader = request.headers.get('Authorization') || '';
-          if (oldAuthHeader.startsWith('Bearer ')) {
-            await revokeAuthToken(env.DB, oldAuthHeader.slice(7).trim(), user.exp);
+          const oldAuth = extractAuthToken(request);
+          if (oldAuth?.token) {
+            await revokeAuthToken(env.DB, oldAuth.token, user.exp);
           }
         }
 
@@ -9280,12 +10145,17 @@ export async function handleApiRequest(
           await getSigningSecret(request, env)
         );
 
-        return jsonResponse({
-          ok: true,
-          token: nextToken,
-          user: { uid: 'admin', username: requestedUsername, email: requestedUsername, role: 'admin' },
-          ...(recoveryCodesOnce ? { recoveryCodes: recoveryCodesOnce } : {}),
-        });
+        return withSessionCookie(
+          jsonResponse({
+            ok: true,
+            token: nextToken,
+            user: { uid: 'admin', username: requestedUsername, email: requestedUsername, role: 'admin' },
+            ...(recoveryCodesOnce ? { recoveryCodes: recoveryCodesOnce } : {}),
+          }),
+          nextToken,
+          SESSION_TOKEN_TTL_MS,
+          request
+        );
       }
 
       // Riders management (Admin creates riders with custom usernames, credentials & fleet metadata)
@@ -9953,6 +10823,7 @@ export async function handleApiRequest(
           );
         }
         await env.DB.batch(purchaseStmts);
+        invalidateLatestPurchaseCostCache(env.DB);
         return jsonResponse({ ok: true }, 201);
       }
 
@@ -12871,7 +13742,7 @@ export async function handleApiRequest(
                           productId: String(it.productId || ''),
                           nameEn: String(it.nameEn || ''),
                           nameUr: String(it.nameUr || ''),
-                          unit: (it.unit === 'dozen' || it.unit === 'bunch' ? it.unit : 'kg') as ProductUnit,
+                          unit: normalizeProductUnit(it.unit),
                           qty: Number(it.qty || 0),
                           pricePerUnit: Number(it.pricePerUnit || 0),
                           lineTotal: Number(it.lineTotal || Math.round(Number(it.pricePerUnit || 0) * Number(it.qty || 0))),
@@ -13517,7 +14388,7 @@ export async function handleApiRequest(
         err && typeof err === 'object' && 'code' in err && (err as { code?: unknown }).code != null
           ? ` [${String((err as { code?: unknown }).code).slice(0, 32)}]`
           : '';
-      const errMsg = (err instanceof Error ? err.message : String(err)).slice(0, 160);
+      const errMsg = sanitizeSecurityText(err instanceof Error ? err.message : String(err), 160);
       console.error(`API Handler Error: ${errName}${errCode}: ${errMsg}`);
       const clientIp = resolveClientIp(request, env);
       const reqGeo = extractRequestGeo(request);

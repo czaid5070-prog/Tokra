@@ -1,6 +1,26 @@
 // v6 - Tokra Silent Luxury Shell: #F8F6F0 canvas, open #1E2420 icons, untouched official logo, staff-only PWA install
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu, RefreshCw, Search, ShoppingBag, X } from 'lucide-react';
+import {
+  Apple,
+  Beef,
+  BookOpen,
+  Carrot,
+  ClipboardList,
+  Clock,
+  Home,
+  LogIn,
+  LogOut,
+  MapPin,
+  Menu,
+  MessageCircle,
+  Milk,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  Star,
+  User,
+  X,
+} from 'lucide-react';
 import { AnnouncementMarquee } from './components/AnnouncementMarquee';
 import { CustomerStorefront, type StorefrontViewMode } from './components/CustomerStorefront';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -12,7 +32,11 @@ import { FlatPanelSkeleton } from './components/ui/FlatSkeleton';
 import { ModalPortal, useBodyScrollLock } from './components/ui/ModalPortal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CartProvider, useCart } from './contexts/CartContext';
-import { HERO_IMAGE_URL } from './data/seedData';
+import {
+  HERO_IMAGE_URL,
+  STOREFRONT_CATEGORIES,
+  normalizeCategoryAvailability,
+} from './data/seedData';
 import {
   fetchBusinessSettings,
   fetchProducts,
@@ -20,8 +44,12 @@ import {
   getCachedSettings,
   hasCachedProducts,
 } from './lib/apiService';
-import type { BusinessSettings, LocalOrderRecord, Product } from './types';
-import { buildAnnouncementMarqueeText, calculateCartTotals } from './utils/calculations';
+import type { BusinessSettings, LocalOrderRecord, Product, StorefrontCategoryKey } from './types';
+import {
+  buildAnnouncementMarqueeText,
+  buildWhatsAppContactUrl,
+  calculateCartTotals,
+} from './utils/calculations';
 
 import type { AdminTab } from './components/AdminPanel';
 
@@ -39,11 +67,13 @@ const LazyOrderConfirmationView = React.lazy(() => import('./components/OrderCon
 const LazyOrderHistoryPage = React.lazy(() => import('./components/OrderHistoryPage'));
 const LazyOrderStatusPage = React.lazy(() => import('./components/OrderStatusPage'));
 const LazyCustomerReviews = React.lazy(() => import('./components/CustomerReviews'));
+const LazyOurStoryPage = React.lazy(() => import('./components/OurStoryPage'));
 const LazyOwnerVaultRecoveryPage = React.lazy(() => import('./components/OwnerVaultRecoveryPage'));
 
 type RouteView =
   | { name: 'shop' }
   | { name: 'reviews' }
+  | { name: 'our_story' }
   | { name: 'history' }
   | { name: 'order_status'; orderId: string }
   | { name: 'confirmation'; order: LocalOrderRecord }
@@ -51,6 +81,26 @@ type RouteView =
   | { name: 'owner_vault_recovery' }
   | { name: 'admin' }
   | { name: 'rider' };
+
+const DRAWER_CATEGORY_ORDER: StorefrontCategoryKey[] = [
+  'fruits',
+  'vegetables',
+  'meat',
+  'dairy_eggs',
+];
+
+function renderDrawerCategoryIcon(key: StorefrontCategoryKey) {
+  switch (key) {
+    case 'fruits':
+      return <Apple className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />;
+    case 'vegetables':
+      return <Carrot className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />;
+    case 'meat':
+      return <Beef className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />;
+    case 'dairy_eggs':
+      return <Milk className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />;
+  }
+}
 
 function parseLocationRoute(): RouteView {
   const path = window.location.pathname;
@@ -61,6 +111,7 @@ function parseLocationRoute(): RouteView {
   }
 
   if (path === '/reviews') return { name: 'reviews' };
+  if (path === '/our-story') return { name: 'our_story' };
   if (path === '/history') return { name: 'history' };
   if (path === '/login') return { name: 'login' };
   if (path === '/owner-vault-recovery') return { name: 'owner_vault_recovery' };
@@ -95,7 +146,7 @@ function AppContent() {
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [cartMounted, setCartMounted] = useState(false);
-  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout'>('cart');
+  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -264,6 +315,11 @@ function AppContent() {
     [items, settings.standardDeliveryFee, settings.deliveryFee, settings.freeDeliveryAbove]
   );
 
+  const cartPackCount = useMemo(
+    () => items.reduce((sum, item) => sum + Math.max(1, item.packCount ?? 1), 0),
+    [items]
+  );
+
   const brandName = settings.businessNameEn || 'Tokra';
 
   const isInternalRoute =
@@ -327,129 +383,134 @@ function AppContent() {
       {/* Dynamic Top Announcement Marquee Bar (WAAPI-driven smooth infinite scroll, 100% live Admin Settings driven) */}
       {!isStaffView && <AnnouncementMarquee text={marqueeText} />}
 
-      <header className="sticky top-0 z-50 w-full bg-[#F8F6F0] border-b border-[#E4DFD3] no-print">
-        <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 h-[80px] sm:h-[86px] grid grid-cols-[88px_1fr_88px] sm:grid-cols-[96px_1fr_96px] items-center gap-2">
-          {/* Left: Compact Log Out pill (Rider Panel) OR Open Minimalist #1E2420 Menu Icon (Storefront & Admin) */}
-          <div className="flex items-center justify-start">
-            {isRiderScreen ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  await signOut();
-                  navigateTo('/login', { name: 'login' });
-                }}
-                aria-label="Log Out"
-                className="min-h-[36px] px-3 rounded-lg border border-[#E4DFD3] bg-[#F8F6F0] hover:bg-[#F1EDE4] text-xs font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <LogOut className="w-3.5 h-3.5 text-[#5B635D]" aria-hidden="true" />
-                <span>Log Out</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setMenuOpen(true)}
-                aria-label="Open menu"
-                aria-expanded={menuOpen}
-                className="w-10 h-10 rounded-lg text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
-              >
-                <Menu className="w-6 h-6 stroke-[1.9]" aria-hidden="true" />
-              </button>
-            )}
+      <header className="sticky top-0 z-50 w-full px-3 sm:px-5 pt-2 pb-1.5 no-print pointer-events-none">
+        <div className="pointer-events-auto w-full max-w-[1160px] mx-auto bg-[#F8F6F0]/95 backdrop-blur-md border border-[#E4DFD3] rounded-2xl shadow-[0_4px_18px_rgba(30,36,32,0.06)] overflow-hidden">
+          <div className="px-3 sm:px-5 h-[58px] sm:h-[64px] grid grid-cols-[80px_1fr_84px] sm:grid-cols-[96px_1fr_96px] items-center gap-2">
+            {/* Left: Compact Log Out pill (Rider Panel) OR Open Minimalist #1E2420 Menu Icon (Storefront & Admin) */}
+            <div className="flex items-center justify-start">
+              {isRiderScreen ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut();
+                    navigateTo('/login', { name: 'login' });
+                  }}
+                  aria-label="Log Out"
+                  className="min-h-[36px] px-3 rounded-xl border border-[#E4DFD3] bg-[#F8F6F0] hover:bg-[#F1EDE4] text-xs font-semibold text-[#1E2420] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-[#5B635D]" aria-hidden="true" />
+                  <span>Log Out</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(true)}
+                  aria-label="Open menu"
+                  aria-expanded={menuOpen}
+                  className="w-10 h-10 rounded-xl text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/80 flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
+                >
+                  <Menu className="w-5 h-5 sm:w-6 sm:h-6 stroke-[1.9]" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {/* Center: Official Tokra Logo + Brand & Arifwala Location */}
+            <a
+              href={isAdminScreen ? '/admin' : isRiderScreen ? '/rider' : '/'}
+              onClick={(e) => {
+                e.preventDefault();
+                if (isAdminScreen) {
+                  setAdminTab('orders');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  return;
+                }
+                if (isRiderScreen) {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  return;
+                }
+                setSearchQuery('');
+                setSearchOpen(false);
+                openStorefrontCategory('home');
+              }}
+              aria-label={`${brandName} — Arifwala`}
+              className="inline-flex items-center justify-center gap-2 min-w-0 mx-auto group focus-visible:outline-none"
+            >
+              <img
+                src="/tokra-icon.png"
+                alt={brandName}
+                width={40}
+                height={40}
+                className="h-9 w-9 sm:h-10 sm:w-10 object-contain shrink-0 select-none"
+              />
+              <span className="flex flex-col items-start min-w-0">
+                <span className="text-[15px] sm:text-base font-bold tracking-tight text-[#1E2420] leading-none">
+                  {brandName}
+                </span>
+                <span className="mt-0.5 text-[9.5px] sm:text-[10px] font-semibold tracking-[0.16em] text-[#2E7D32] uppercase whitespace-nowrap leading-none">
+                  {isAdminScreen ? 'Admin Panel' : isRiderScreen ? 'Rider Panel' : 'Arifwala'}
+                </span>
+              </span>
+            </a>
+
+            {/* Right: Open Minimalist #1E2420 Refresh icon (Admin & Rider) OR Search + Cart icons (Storefront) */}
+            <div className="flex items-center justify-end gap-0.5 sm:gap-1">
+              {isAdminScreen || isRiderScreen ? (
+                <button
+                  type="button"
+                  onClick={triggerStaffRefresh}
+                  aria-label="Refresh data"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
+                >
+                  <RefreshCw
+                    key={staffRefreshNonce}
+                    className={`w-5 h-5 ${headerSpinning ? 'tokra-spin-once' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              ) : (
+                route.name !== 'login' &&
+                route.name !== 'owner_vault_recovery' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleToggleSearch}
+                      aria-label="Toggle search"
+                      aria-expanded={searchOpen}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] ${
+                        searchOpen
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/80'
+                      }`}
+                    >
+                      {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5 stroke-[1.9]" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCartOpen(true)}
+                      aria-label={cartPackCount > 0 ? `Open cart (${cartPackCount} items)` : 'Open cart'}
+                      data-testid="header-cart-button"
+                      className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
+                    >
+                      <ShoppingBag className="w-5 h-5 stroke-[1.9]" aria-hidden="true" />
+                      {cartPackCount > 0 && (
+                        <span
+                          data-testid="header-cart-badge"
+                          className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2E7D32] text-[#F8F6F0] text-[9.5px] font-bold leading-none flex items-center justify-center tabular-nums"
+                        >
+                          {cartPackCount}
+                        </span>
+                      )}
+                    </button>
+                  </>
+                )
+              )}
+            </div>
           </div>
 
-          {/* Center: Existing Official Tokra Logo Asset (/tokra-icon.png) + FRESH & CLEAN (100% Untouched) */}
-          <a
-            href={isAdminScreen ? '/admin' : isRiderScreen ? '/rider' : '/'}
-            onClick={(e) => {
-              e.preventDefault();
-              if (isAdminScreen) {
-                setAdminTab('orders');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-                return;
-              }
-              if (isRiderScreen) {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-                return;
-              }
-              setSearchQuery('');
-              setSearchOpen(false);
-              openStorefrontCategory('home');
-            }}
-            aria-label={`${brandName} — FRESH & CLEAN`}
-            className="inline-flex flex-col items-center justify-center min-w-0 mx-auto group focus-visible:outline-none"
-          >
-            <img
-              src="/tokra-icon.png"
-              alt={brandName}
-              width={50}
-              height={50}
-              className="h-[50px] w-[50px] object-contain shrink-0 select-none"
-            />
-            <span className="mt-1 text-[9.5px] sm:text-[10px] font-bold tracking-[0.24em] text-[#2E7D32] whitespace-nowrap leading-none">
-              FRESH &amp; CLEAN
-            </span>
-          </a>
-
-          {/* Right: Open Minimalist #1E2420 Refresh icon (Admin & Rider) OR Search + Cart icons (Storefront) */}
-          <div className="flex items-center justify-end gap-1">
-            {isAdminScreen || isRiderScreen ? (
-              <button
-                type="button"
-                onClick={triggerStaffRefresh}
-                aria-label="Refresh data"
-                className="w-10 h-10 rounded-lg flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
-              >
-                <RefreshCw
-                  key={staffRefreshNonce}
-                  className={`w-5 h-5 ${headerSpinning ? 'tokra-spin-once' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
-            ) : (
-              route.name !== 'login' &&
-              route.name !== 'owner_vault_recovery' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleToggleSearch}
-                    aria-label="Toggle search"
-                    aria-expanded={searchOpen}
-                    className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] ${
-                      searchOpen
-                        ? 'bg-[#EBF2EC] text-[#2E7D32]'
-                        : 'text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70'
-                    }`}
-                  >
-                    {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5 stroke-[1.9]" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCartOpen(true)}
-                    aria-label={items.length > 0 ? `Open cart (${items.length} items)` : 'Open cart'}
-                    data-testid="header-cart-button"
-                    className="relative w-10 h-10 rounded-lg flex items-center justify-center text-[#1E2420] hover:text-[#2E7D32] hover:bg-[#F1EDE4]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32]"
-                  >
-                    <ShoppingBag className="w-5 h-5 stroke-[1.9]" aria-hidden="true" />
-                    {items.length > 0 && (
-                      <span
-                        data-testid="header-cart-badge"
-                        className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2E7D32] text-[#F8F6F0] text-[9.5px] font-bold leading-none flex items-center justify-center tabular-nums"
-                      >
-                        {items.length}
-                      </span>
-                    )}
-                  </button>
-                </>
-              )
-            )}
-          </div>
-        </div>
-
-        {/* Toggleable search bar directly inside sticky header (storefront only) */}
-        {searchOpen && route.name === 'shop' && (
-          <div className="border-t border-[#E4DFD3] bg-[#F8F6F0]">
-            <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 py-2">
+          {/* Toggleable search bar directly inside floating sticky header (storefront only) */}
+          {searchOpen && route.name === 'shop' && (
+            <div className="border-t border-[#E4DFD3] bg-[#F8F6F0] px-3 sm:px-5 py-2">
               <div className="relative flex items-center">
                 <Search
                   className="w-4 h-4 text-[#5B635D] absolute start-1 pointer-events-none"
@@ -461,9 +522,9 @@ function AppContent() {
                   maxLength={80}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search vegetables & fruits..."
-                  aria-label="Search vegetables & fruits"
-                  className="w-full min-h-[42px] ps-8 pe-9 py-2 bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] rounded-none text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
+                  placeholder="Search fresh produce..."
+                  aria-label="Search fresh produce"
+                  className="w-full min-h-[40px] ps-8 pe-9 py-1.5 bg-transparent border-0 border-b border-[#CFC8B8] focus:border-[#2E7D32] rounded-none text-sm text-[#1E2420] placeholder:text-[#5B635D] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
@@ -477,8 +538,8 @@ function AppContent() {
                 )}
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </header>
 
       <OfflineIndicator />
@@ -583,82 +644,221 @@ function AppContent() {
                   </div>
                 </>
               ) : (
-                <nav
-                  className="flex-1 overflow-y-auto divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]"
-                  aria-label="Storefront Navigation"
-                >
-                  <button
-                    type="button"
-                    onClick={() => openStorefrontCategory('vegetables')}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
+                <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+                  <nav
+                    className="flex-1 py-2 px-3 space-y-0.5"
+                    aria-label="Storefront Navigation"
+                    data-testid="storefront-side-drawer-nav"
                   >
-                    Vegetables
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openStorefrontCategory('fruits')}
-                    className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
-                  >
-                    Fruits
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigateTo('/history', { name: 'history' });
-                    }}
-                    className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
-                      route.name === 'history'
-                        ? 'bg-[#EBF2EC]/70 text-[#2E7D32] border-s-2 border-[#2E7D32]'
-                        : 'text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32]'
-                    }`}
-                  >
-                    {isCustomerLoggedIn ? 'Your Orders' : 'Track / Your Orders'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigateTo('/reviews', { name: 'reviews' });
-                    }}
-                    className={`w-full text-start px-5 py-4 text-sm font-semibold transition-colors ${
-                      route.name === 'reviews'
-                        ? 'bg-[#EBF2EC]/70 text-[#2E7D32] border-s-2 border-[#2E7D32]'
-                        : 'text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32]'
-                    }`}
-                  >
-                    Customer Reviews
-                  </button>
-
-                  {user ? (
+                    {/* 1. Home */}
                     <button
                       type="button"
-                      onClick={async () => {
-                        setMenuOpen(false);
-                        await signOut();
-                        navigateTo('/', { name: 'shop' });
-                      }}
-                      className="w-full text-start px-5 py-4 text-sm font-semibold text-[#A63A3A] hover:bg-[#F9EFEF] transition-colors"
+                      onClick={() => openStorefrontCategory('home')}
+                      className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center gap-3 ${
+                        route.name === 'shop' && storefrontView === 'home'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                      }`}
                     >
-                      Log Out
+                      <Home className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <span>Home</span>
                     </button>
-                  ) : (
+
+                    {/* 2. Fruits, Vegetables, Meat, Dairy & Eggs */}
+                    {(() => {
+                      const catAvailability = normalizeCategoryAvailability(
+                        settings.categoryAvailability
+                      );
+                      return DRAWER_CATEGORY_ORDER.map((catKey) => {
+                        const cat = STOREFRONT_CATEGORIES.find((c) => c.key === catKey);
+                        if (!cat) return null;
+                        const isUpcoming = catAvailability[cat.key] === 'upcoming';
+                        const isActive = route.name === 'shop' && storefrontView === cat.key;
+                        return (
+                          <button
+                            key={cat.key}
+                            type="button"
+                            onClick={() => openStorefrontCategory(cat.key)}
+                            className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between gap-2 ${
+                              isActive
+                                ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                                : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-3 min-w-0">
+                              {renderDrawerCategoryIcon(cat.key)}
+                              <span className="truncate">{cat.label}</span>
+                            </span>
+                            {isUpcoming && (
+                              <span className="text-[10.5px] font-semibold text-[#5B635D] bg-[#FFFFFF] border border-[#E4DFD3] px-2 py-0.5 rounded-full shrink-0">
+                                Upcoming
+                              </span>
+                            )}
+                          </button>
+                        );
+                      });
+                    })()}
+
+                    <div className="my-2 border-t border-[#E4DFD3]" />
+
+                    {/* 3. Login / Register (or logged-in summary + Logout) */}
+                    {user ? (
+                      <div className="px-3 py-2.5 rounded-xl bg-[#FFFFFF] border border-[#EAE4D8] flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-full bg-[#EBF2EC] text-[#2E7D32] flex items-center justify-center shrink-0">
+                            <User className="w-4 h-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#1E2420] truncate">
+                              {user.username}
+                            </p>
+                            <p className="text-[10.5px] text-[#5B635D] capitalize leading-tight">
+                              {effectiveRole || 'Signed in'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            await signOut();
+                            navigateTo('/', { name: 'shop' });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#A63A3A] hover:bg-[#F9EFEF] transition-colors shrink-0"
+                        >
+                          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Log Out</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReturnToReviewsAfterLogin(false);
+                          setMenuOpen(false);
+                          navigateTo('/login', { name: 'login' });
+                        }}
+                        className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center gap-3 ${
+                          route.name === 'login'
+                            ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                            : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                        }`}
+                      >
+                        <LogIn className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                        <span>Login / Register</span>
+                      </button>
+                    )}
+
+                    {/* 4. My Cart (with live item count badge -> opens Cart Popup) */}
                     <button
                       type="button"
                       onClick={() => {
-                        setReturnToReviewsAfterLogin(false);
                         setMenuOpen(false);
-                        navigateTo('/login', { name: 'login' });
+                        setCheckoutStep('cart');
+                        setCartOpen(true);
                       }}
-                      className="w-full text-start px-5 py-4 text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/70 hover:text-[#2E7D32] transition-colors"
+                      className="w-full text-start px-3 py-3 rounded-xl text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32] transition-colors flex items-center justify-between gap-2"
                     >
-                      Login
+                      <span className="inline-flex items-center gap-3">
+                        <ShoppingBag className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                        <span>My Cart</span>
+                      </span>
+                      {cartPackCount > 0 && (
+                        <span
+                          data-testid="drawer-cart-badge"
+                          className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#2E7D32] text-[#F8F6F0] text-[11px] font-bold tabular-nums"
+                        >
+                          {cartPackCount}
+                        </span>
+                      )}
                     </button>
-                  )}
-                </nav>
+
+                    {/* 5. Customer Reviews */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigateTo('/reviews', { name: 'reviews' });
+                      }}
+                      className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center gap-3 ${
+                        route.name === 'reviews'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                      }`}
+                    >
+                      <Star className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <span>Customer Reviews</span>
+                    </button>
+
+                    {/* 6. Your Orders */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigateTo('/history', { name: 'history' });
+                      }}
+                      className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center gap-3 ${
+                        route.name === 'history'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                      }`}
+                    >
+                      <ClipboardList className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <span>Your Orders</span>
+                    </button>
+
+                    {/* 7. Our Story */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigateTo('/our-story', { name: 'our_story' });
+                      }}
+                      className={`w-full text-start px-3 py-3 rounded-xl text-sm font-semibold transition-colors flex items-center gap-3 ${
+                        route.name === 'our_story'
+                          ? 'bg-[#EBF2EC] text-[#2E7D32]'
+                          : 'text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32]'
+                      }`}
+                    >
+                      <BookOpen className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <span>Our Story</span>
+                    </button>
+                  </nav>
+
+                  {/* 8. Delivery Info Block + 9. Need help? Contact us */}
+                  <div className="p-3.5 mt-auto border-t border-[#E4DFD3] bg-[#F3EFE6]/70 space-y-2.5 shrink-0">
+                    <div
+                      data-testid="drawer-delivery-info"
+                      className="rounded-xl bg-[#FFFFFF] border border-[#EAE4D8] p-3 space-y-1.5"
+                    >
+                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1E2420]">
+                        <MapPin className="w-3.5 h-3.5 text-[#2E7D32] shrink-0" aria-hidden="true" />
+                        <span>Delivering in Arifwala</span>
+                      </p>
+                      <p className="inline-flex items-start gap-1.5 text-[11px] text-[#4A554E] leading-relaxed">
+                        <Clock className="w-3.5 h-3.5 text-[#2E7D32] shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>10 AM – 1 PM, 3 PM – 5 PM &amp; Urgent delivery available</span>
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const supportUrl = buildWhatsAppContactUrl(settings.whatsappNumber);
+                      return supportUrl ? (
+                        <a
+                          href={supportUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setMenuOpen(false)}
+                          data-testid="drawer-contact-us"
+                          className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#FFFFFF] border border-[#DDD5C7] hover:border-[#2E7D32] hover:text-[#2E7D32] text-xs font-bold text-[#1E2420] inline-flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4 text-[#2E7D32] shrink-0" aria-hidden="true" />
+                          <span>Need help? Contact us</span>
+                        </a>
+                      ) : null;
+                    })()}
+                  </div>
+                </div>
               )}
             </aside>
           </div>
@@ -683,6 +883,15 @@ function AppContent() {
             searchQuery={searchQuery}
             onClearSearch={() => setSearchQuery('')}
           />
+        )}
+
+        {route.name === 'our_story' && (
+          <Suspense fallback={<PanelSkeleton />}>
+            <LazyOurStoryPage
+              settings={settings}
+              onBackToShop={() => openStorefrontCategory('home')}
+            />
+          </Suspense>
         )}
 
         {route.name === 'reviews' && (
@@ -805,7 +1014,7 @@ function AppContent() {
 
       {showFloatingDock && (
         <FloatingCartButton
-          itemCount={items.length}
+          itemCount={cartPackCount}
           cartTotal={cartTotals.subtotal}
           settings={settings}
           onOpenCart={() => setCartOpen(true)}
@@ -824,12 +1033,23 @@ function AppContent() {
               setCheckoutStep('cart');
             }}
             onStepChange={setCheckoutStep}
-            settings={settings}
-            onOrderSuccess={(ord) => {
+            onOpenLogin={() => {
               setCartOpen(false);
               setCheckoutStep('cart');
-              setRoute({ name: 'confirmation', order: ord });
-              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+              setReturnToReviewsAfterLogin(false);
+              navigateTo('/login', { name: 'login' });
+            }}
+            onTrackOrder={(orderId) => {
+              setCartOpen(false);
+              setCheckoutStep('cart');
+              navigateTo(`/order/${encodeURIComponent(orderId)}`, {
+                name: 'order_status',
+                orderId,
+              });
+            }}
+            settings={settings}
+            onOrderSuccess={() => {
+              // Step 3 (Order Confirmed) renders cohesively inside the popup modal
             }}
           />
         </Suspense>

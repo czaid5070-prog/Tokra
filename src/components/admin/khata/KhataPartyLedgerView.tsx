@@ -29,7 +29,7 @@ import {
   recordCustomerVasooli,
   recordSupplierPayment,
   saveCustomerCredit,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { KhataStatementModal } from './KhataStatementModal';
 
 export interface SelectedCustomerParty {

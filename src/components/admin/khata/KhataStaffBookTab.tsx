@@ -32,7 +32,7 @@ import {
   payStaffSalaryWithPeshgi,
   saveStaffAttendance,
   saveStaffPartner,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { KhataPartnersSubTab } from './KhataPartnersSubTab';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 

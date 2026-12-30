@@ -27,8 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { ApiError } from '../../lib/apiService';
 import {
-  ApiError,
   clearWatchdogSecurityLogsApi,
   exportCollectionDocs,
   fetchArchivedOrders,
@@ -38,7 +38,7 @@ import {
   runWatchdogSystemDiagnostic,
   saveSecurityControls,
   sendWatchdogReportNow,
-} from '../../lib/apiService';
+} from '../../lib/adminApi';
 import type {
   SiteSecurityControls,
   WatchdogDispatchStatus,

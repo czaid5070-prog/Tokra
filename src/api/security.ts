@@ -73,9 +73,9 @@ function isCommonWeakPassword(password: string, username?: string): string | nul
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' https://challenges.cloudflare.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com https://*.basemaps.cartocdn.com https:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com https://*.basemaps.cartocdn.com",
   "connect-src 'self' https://challenges.cloudflare.com https://script.google.com https://script.googleusercontent.com https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com",
   "frame-src 'self' https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
@@ -143,6 +143,67 @@ export function resolveClientIp(request: Request, _env?: WorkerEnv): string {
  * - Allows own-domain relative paths (/...) while blocking protocol-relative (//...) and .svg
  * - Allows external HTTPS URLs ONLY (rejects plain http://, javascript:, .svg, etc.)
  */
+function hasValidRasterMagicBytes(mimeSubtype: string, base64Payload: string): boolean {
+  const compact = base64Payload.replace(/\s+/g, '');
+  if (compact.length < 4) return false;
+  // Decode the first up to 18 bytes (24 base64 chars) to inspect magic headers without copying huge payloads
+  const sliceLen = Math.min(compact.length, 24);
+  const alignedLen = sliceLen - (sliceLen % 4);
+  const headB64 = alignedLen >= 4 ? compact.slice(0, alignedLen) : compact;
+  let binary: string;
+  try {
+    binary = atob(headB64);
+  } catch {
+    return false;
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const subtype = mimeSubtype.toLowerCase();
+  if (subtype === 'png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (subtype === 'jpeg' || subtype === 'jpg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (subtype === 'gif') {
+    return (
+      bytes.length >= 6 &&
+      bytes[0] === 0x47 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x38 &&
+      (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+      bytes[5] === 0x61
+    );
+  }
+  if (subtype === 'webp') {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
 export function isSafeImageUrl(url: string): boolean {
   if (!url) return true;
   const trimmed = url.trim();
@@ -150,8 +211,9 @@ export function isSafeImageUrl(url: string): boolean {
   if (/image\/svg\+xml/i.test(trimmed)) {
     return false;
   }
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
-    return true;
+  const dataMatch = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (dataMatch) {
+    return hasValidRasterMagicBytes(dataMatch[1], dataMatch[2]);
   }
   if (/^\/(?!\/)/.test(trimmed)) {
     return !/\.svg(\?|#|$)/i.test(trimmed);

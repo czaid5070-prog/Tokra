@@ -14,6 +14,10 @@ export function getCategoryLabel(category: ProductCategory): string {
       return 'Seasonal';
     case 'fruits':
       return 'Fresh Fruits';
+    case 'meat':
+      return 'Meat';
+    case 'dairy_eggs':
+      return 'Dairy & Eggs';
     default:
       return category;
   }
@@ -27,6 +31,10 @@ export function getUnitLabel(unit: ProductUnit): string {
       return 'dozen';
     case 'bunch':
       return 'bunch';
+    case 'litre':
+      return 'litre';
+    case 'piece':
+      return 'piece';
     default:
       return unit;
   }

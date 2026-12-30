@@ -15,7 +15,7 @@ import {
   fetchCustomerOrdersByAdmin,
   fetchCustomers,
   toggleCustomerBlocked,
-} from '../../lib/apiService';
+} from '../../lib/adminApi';
 import type { Customer, Order } from '../../types';
 import { formatQtyLabel, formatRs } from '../../utils/calculations';
 import { formatShortDate, getOrderStatusLabel } from '../../utils/labels';

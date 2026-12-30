@@ -11,15 +11,13 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint .",
-    "test": "tsx --test src/utils/calculations.test.ts src/utils/welcomeIntro.test.ts src/utils/whatsappAndSecurity.test.ts src/utils/imageCompress.test.ts src/api/webPush.test.ts src/apiHandler.test.ts"
+    "test": "tsx --test src/utils/calculations.test.ts src/utils/packSizes.test.ts src/utils/welcomeIntro.test.ts src/utils/whatsappAndSecurity.test.ts src/utils/imageCompress.test.ts src/api/webPush.test.ts src/apiHandler.test.ts"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
-    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"
   },
@@ -28,7 +26,6 @@
     "@types/express": "^4.17.21",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^22.14.0",
-    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
@@ -38,7 +35,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite": "^8.3.0"
   }
 }

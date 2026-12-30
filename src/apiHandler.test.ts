@@ -267,7 +267,7 @@ test('Public GET /api/products and /api/settings send Cache-Control + ETag and i
         onlinePaymentMode: 'business',
         onlineBusinessName: 'Tokra Mart',
         onlineTillId: 'TILL-7788',
-        onlineQrCode: 'data:image/webp;base64,AAAA',
+        onlineQrCode: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
       }),
     }),
     env
@@ -7181,5 +7181,1031 @@ test('Security hardening: legacy 6-char PBKDF2 customer login still works, new s
   assert.equal(voiceRes.status, 404);
 });
 
+test('Phase 1A: GET /api/orders/:id masks houseNo for unauthenticated callers and exposes it to admin/owner/assigned rider', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.251');
+  const adminToken = adminLogin.data.token!;
+
+  const regRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.252' },
+      body: JSON.stringify({
+        name: 'Ayesha Khan',
+        username: 'ayesha_orders',
+        email: 'ayesha@example.com',
+        phone: '03005554433',
+        password: 'FreshMandi#2026',
+      }),
+    }),
+    env
+  );
+  assert.equal(regRes.status, 201);
+  const regData = (await regRes.json()) as { token: string; user: { uid: string } };
+  const ownerToken = regData.token;
+  const ownerUid = regData.user.uid;
+
+  const orderId = 'ord_Phase1AMaskHouseNoTest01';
+  const createRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ownerToken}`,
+        'cf-connecting-ip': '198.51.100.253',
+      },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: orderId,
+          customerName: 'Ayesha Khan',
+          customerPhone: '03005554433',
+          houseNo: 'House 88-B, Canal View, Arifwala',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(createRes.status, 201);
+  sqliteDb.prepare('UPDATE orders SET customer_id = ? WHERE id = ?').run(ownerUid, orderId);
+
+  // 1. Unauthenticated caller -> houseNo is masked
+  const unauthRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/orders/${orderId}`, {
+      headers: { 'cf-connecting-ip': '198.51.100.254' },
+    }),
+    env
+  );
+  assert.equal(unauthRes.status, 200);
+  const unauthBody = (await unauthRes.json()) as { order: { houseNo: string; customerPhone: string } };
+  assert.equal(unauthBody.order.houseNo, '');
+  assert.ok(unauthBody.order.customerPhone.includes('••••'));
+
+  // 2. Owning customer -> receives full houseNo
+  const ownerRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/orders/${orderId}`, {
+      headers: { Authorization: `Bearer ${ownerToken}`, 'cf-connecting-ip': '198.51.100.254' },
+    }),
+    env
+  );
+  assert.equal(ownerRes.status, 200);
+  const ownerBody = (await ownerRes.json()) as { order: { houseNo: string } };
+  assert.equal(ownerBody.order.houseNo, 'House 88-B, Canal View, Arifwala');
+
+  // 3. Admin -> receives full houseNo
+  const adminRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/orders/${orderId}`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'cf-connecting-ip': '198.51.100.254' },
+    }),
+    env
+  );
+  assert.equal(adminRes.status, 200);
+  const adminBody = (await adminRes.json()) as { order: { houseNo: string } };
+  assert.equal(adminBody.order.houseNo, 'House 88-B, Canal View, Arifwala');
+});
+
+test('Phase 1A: public GET /api/settings omits rateLimitEnabled and production forbids disabling Turnstile', async () => {
+  const { sqliteDb, env } = createTestContext({
+    ENVIRONMENT: 'production',
+    TURNSTILE_SECRET_KEY: 'test-turnstile-secret-key',
+  });
+
+  // 1. Public settings omit rateLimitEnabled
+  const pubSetRes = await handleApiRequest(new Request('https://tokra.test/api/settings'), env);
+  assert.equal(pubSetRes.status, 200);
+  const pubSetBody = (await pubSetRes.json()) as { settings: Record<string, unknown> };
+  assert.equal('rateLimitEnabled' in pubSetBody.settings, false);
+
+  // 2. Even if turnstile_enabled = 0 in DB, production POST /api/orders still enforces Turnstile
+  sqliteDb.prepare("UPDATE business_settings SET turnstile_enabled = 0 WHERE id = 'business'").run();
+  const orderNoToken = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.255' },
+      body: JSON.stringify(makeOrderPayload({ id: 'ord_ProdTurnstileCheck01' })),
+    }),
+    env
+  );
+  assert.equal(orderNoToken.status, 400);
+  const errBody = (await orderNoToken.json()) as { error?: string };
+  assert.match(String(errBody.error || ''), /security verification/i);
+
+  // 3. Production PUT /api/admin/security-controls rejects disabling Turnstile
+  const devEnv: WorkerEnv = { ...env, ENVIRONMENT: 'development', TURNSTILE_SECRET_KEY: '' };
+  const adminLogin = await loginAs(devEnv, 'admintokra', 'StrongAdminPassword123!', '198.51.100.255');
+  const adminToken = adminLogin.data.token!;
+
+  const disableAttempt = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/security-controls', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ turnstileEnabled: false }),
+    }),
+    env
+  );
+  assert.equal(disableAttempt.status, 400);
+});
+
+test('Phase 1B: categoryAvailability defaults & persists via PUT /api/admin/settings and supports meat & dairy_eggs products', async () => {
+  const { env } = createTestContext();
+
+  // 1. Default public settings include expected categoryAvailability
+  const initialRes = await handleApiRequest(new Request('https://tokra.test/api/settings'), env);
+  assert.equal(initialRes.status, 200);
+  const initialBody = (await initialRes.json()) as {
+    settings: { categoryAvailability: Record<string, string> };
+  };
+  assert.deepEqual(initialBody.settings.categoryAvailability, {
+    vegetables: 'available',
+    fruits: 'available',
+    meat: 'upcoming',
+    dairy_eggs: 'upcoming',
+  });
+
+  // 2. Admin updates categoryAvailability via PUT /api/admin/settings
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.251');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  const updateRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        businessNameEn: 'Tokra',
+        categoryAvailability: {
+          vegetables: 'available',
+          fruits: 'available',
+          meat: 'available',
+          dairy_eggs: 'upcoming',
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(updateRes.status, 200);
+
+  const afterRes = await handleApiRequest(new Request('https://tokra.test/api/settings'), env);
+  assert.equal(afterRes.status, 200);
+  const afterBody = (await afterRes.json()) as {
+    settings: { categoryAvailability: Record<string, string> };
+  };
+  assert.deepEqual(afterBody.settings.categoryAvailability, {
+    vegetables: 'available',
+    fruits: 'available',
+    meat: 'available',
+    dairy_eggs: 'upcoming',
+  });
+
+  // 3. Omitting categoryAvailability on a subsequent settings save preserves the existing toggle state
+  const keepRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ businessNameEn: 'Tokra' }),
+    }),
+    env
+  );
+  assert.equal(keepRes.status, 200);
+
+  const persistedRes = await handleApiRequest(new Request('https://tokra.test/api/settings'), env);
+  const persistedBody = (await persistedRes.json()) as {
+    settings: { categoryAvailability: Record<string, string> };
+  };
+  assert.equal(persistedBody.settings.categoryAvailability.meat, 'available');
+  assert.equal(persistedBody.settings.categoryAvailability.dairy_eggs, 'upcoming');
+
+  // 4. Admin can create products in meat and dairy_eggs categories
+  const createMeat = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/meat_chicken_1', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        nameEn: 'Fresh Chicken Boneless',
+        nameUr: 'بون لیس چکن',
+        category: 'meat',
+        unit: 'kg',
+        pricePerUnit: 780,
+        inStock: true,
+        showOnHome: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(createMeat.status, 200);
+
+  const createDairy = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/dairy_milk_1', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        nameEn: 'Farm Fresh Milk',
+        nameUr: 'تازہ دودھ',
+        category: 'dairy_eggs',
+        unit: 'kg',
+        pricePerUnit: 220,
+        inStock: true,
+        showOnHome: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(createDairy.status, 200);
+
+  const prodsRes = await handleApiRequest(new Request('https://tokra.test/api/products'), env);
+  assert.equal(prodsRes.status, 200);
+  const prodsBody = (await prodsRes.json()) as { products: Array<{ id: string; category: string }> };
+  assert.equal(prodsBody.products.find((p) => p.id === 'meat_chicken_1')?.category, 'meat');
+  assert.equal(prodsBody.products.find((p) => p.id === 'dairy_milk_1')?.category, 'dairy_eggs');
+});
+
+test('Multi-unit (litre & piece) products and server-authoritative multi-pack order validation + combined stock deduction', async () => {
+  const { env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.145');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Admin creates a Litre product (Milk, stock 5 L, Rs 220/L) and Piece product (Bread, stock 10 pcs, Rs 180/pc)
+  const createMilk = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/milk_litre_1', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        nameEn: 'Fresh Buffalo Milk',
+        nameUr: 'تازہ دودھ',
+        category: 'dairy_eggs',
+        unit: 'litre',
+        pricePerUnit: 220,
+        stockQty: 5,
+        inStock: true,
+        showOnHome: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(createMilk.status, 200);
+
+  const createBread = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/products/bread_piece_1', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        nameEn: 'Desi Tandoor Bread',
+        nameUr: 'روٹی',
+        category: 'dairy_eggs',
+        unit: 'piece',
+        pricePerUnit: 180,
+        stockQty: 10,
+        inStock: true,
+        showOnHome: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(createBread.status, 200);
+
+  // 2. Reject forged/invalid packMultiplier (e.g., 0.25 is invalid for litre; -1 is invalid; 0.5 is invalid for piece)
+  const badLitrePack = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.146' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_BadPackMultiplier01',
+          customerPhone: '03004441122',
+          items: [
+            {
+              productId: 'milk_litre_1',
+              nameEn: 'Fresh Buffalo Milk',
+              nameUr: 'تازہ دودھ',
+              unit: 'litre',
+              qty: 0.25,
+              packMultiplier: 0.25,
+              packCount: 1,
+              pricePerUnit: 1, // forged low price
+              lineTotal: 1,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(badLitrePack.status, 400);
+
+  const badPiecePack = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.147' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_BadPieceMultiplier02',
+          customerPhone: '03004441123',
+          items: [
+            {
+              productId: 'bread_piece_1',
+              nameEn: 'Desi Tandoor Bread',
+              nameUr: 'روٹی',
+              unit: 'piece',
+              qty: 0.5,
+              packMultiplier: 0.5,
+              packCount: 1,
+              pricePerUnit: 180,
+              lineTotal: 90,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(badPiecePack.status, 400);
+
+  // 3. Reject combined multi-pack stock overflow for same product (2 × 2 L + 3 × 0.5 L = 5.5 L > 5 L stock)
+  const stockOverflowRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.148' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_CombinedStockOverflow3',
+          customerPhone: '03004441124',
+          items: [
+            {
+              productId: 'milk_litre_1',
+              nameEn: 'Fresh Buffalo Milk',
+              nameUr: 'تازہ دودھ',
+              unit: 'litre',
+              qty: 4,
+              packMultiplier: 2,
+              packCount: 2,
+              pricePerUnit: 220,
+              lineTotal: 880,
+            },
+            {
+              productId: 'milk_litre_1',
+              nameEn: 'Fresh Buffalo Milk',
+              nameUr: 'تازہ دودھ',
+              unit: 'litre',
+              qty: 1.5,
+              packMultiplier: 0.5,
+              packCount: 3,
+              pricePerUnit: 220,
+              lineTotal: 330,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(stockOverflowRes.status, 400);
+
+  // 4. Valid multi-pack order: Milk 1 L × 2 (Rs 440) + Milk 500 ml × 1 (Rs 110) + Bread 2 Pieces × 1 (Rs 360)
+  // Forged client pricePerUnit/lineTotal must be ignored; server computes exact Rs 440 + 110 + 360 = Rs 910
+  // Combined stock deducted for milk = 2.5 L (remaining = 2.5 L), bread = 2 pcs (remaining = 8 pcs)
+  const validMultiPackRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.149' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_ValidMultiPackOrder004',
+          customerPhone: '03004441125',
+          items: [
+            {
+              productId: 'milk_litre_1',
+              nameEn: 'Fresh Buffalo Milk',
+              nameUr: 'تازہ دودھ',
+              unit: 'litre',
+              qty: 2,
+              packMultiplier: 1,
+              packCount: 2,
+              pricePerUnit: 1,
+              lineTotal: 2,
+            },
+            {
+              productId: 'milk_litre_1',
+              nameEn: 'Fresh Buffalo Milk',
+              nameUr: 'تازہ دودھ',
+              unit: 'litre',
+              qty: 0.5,
+              packMultiplier: 0.5,
+              packCount: 1,
+              pricePerUnit: 1,
+              lineTotal: 1,
+            },
+            {
+              productId: 'bread_piece_1',
+              nameEn: 'Desi Tandoor Bread',
+              nameUr: 'روٹی',
+              unit: 'piece',
+              qty: 2,
+              packMultiplier: 2,
+              packCount: 1,
+              pricePerUnit: 1,
+              lineTotal: 1,
+            },
+          ],
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(validMultiPackRes.status, 201);
+  const created = (await validMultiPackRes.json()) as {
+    subtotal: number;
+    items: Array<{ productId: string; unit: string; qty: number; packMultiplier?: number; packCount?: number; lineTotal: number }>;
+  };
+  assert.equal(created.subtotal, 910);
+  assert.equal(created.items.length, 3);
+  assert.equal(created.items[0].lineTotal, 440);
+  assert.equal(created.items[1].lineTotal, 110);
+  assert.equal(created.items[2].lineTotal, 360);
+  assert.equal(created.items[2].unit, 'piece');
+
+  // Verify combined stock deduction in DB
+  const afterProdsRes = await handleApiRequest(new Request('https://tokra.test/api/products'), env);
+  const afterProdsBody = (await afterProdsRes.json()) as {
+    products: Array<{ id: string; unit: string; stockQty: number | null }>;
+  };
+  const milkAfter = afterProdsBody.products.find((p) => p.id === 'milk_litre_1');
+  const breadAfter = afterProdsBody.products.find((p) => p.id === 'bread_piece_1');
+  assert.equal(milkAfter?.unit, 'litre');
+  assert.equal(milkAfter?.stockQty, 2.5);
+  assert.equal(breadAfter?.unit, 'piece');
+  assert.equal(breadAfter?.stockQty, 8);
+});
+
+test('Phase 3B: HttpOnly cookie sessions, local vs HTTPS Secure flag, cookie auth, logout revocation & recovery token_version bump', async () => {
+  const { env } = createTestContext({ ADMIN_RECOVERY_SECRET: 'VAULT-SECRET-3B' });
+
+  // 1. HTTPS login sets HttpOnly; SameSite=Lax; Path=/; Secure cookie
+  const httpsLoginRes = await handleApiRequest(
+    new Request('https://tokra.test/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.201' },
+      body: JSON.stringify({ username: 'admintokra', password: 'StrongAdminPassword123!' }),
+    }),
+    env
+  );
+  assert.equal(httpsLoginRes.status, 200);
+  const httpsSetCookie = httpsLoginRes.headers.get('set-cookie') || '';
+  assert.match(httpsSetCookie, /tokra_session=/);
+  assert.match(httpsSetCookie, /HttpOnly/i);
+  assert.match(httpsSetCookie, /SameSite=Lax/i);
+  assert.match(httpsSetCookie, /Path=\//i);
+  assert.match(httpsSetCookie, /;\s*Secure/i);
+
+  const httpsCookiePair = httpsSetCookie.split(';')[0];
+
+  // 2. Local plain http://localhost login omits Secure flag so local browser dev works
+  const localLoginRes = await handleApiRequest(
+    new Request('http://localhost:3000/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.202' },
+      body: JSON.stringify({ username: 'admintokra', password: 'StrongAdminPassword123!' }),
+    }),
+    env
+  );
+  assert.equal(localLoginRes.status, 200);
+  const localSetCookie = localLoginRes.headers.get('set-cookie') || '';
+  assert.match(localSetCookie, /tokra_session=/);
+  assert.match(localSetCookie, /HttpOnly/i);
+  assert.match(localSetCookie, /SameSite=Lax/i);
+  assert.doesNotMatch(localSetCookie, /;\s*Secure/i);
+
+  // 3. Authenticate using Cookie header ONLY (no Authorization: Bearer)
+  const meCookieRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/me', {
+      method: 'GET',
+      headers: { Cookie: httpsCookiePair },
+    }),
+    env
+  );
+  assert.equal(meCookieRes.status, 200);
+  const meBody = (await meCookieRes.json()) as { user: { username: string; role: string } };
+  assert.equal(meBody.user.username, 'admintokra');
+  assert.equal(meBody.user.role, 'admin');
+
+  // 4. Logout clears cookie (Max-Age=0) and revokes the token hash immediately
+  const logoutRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/logout', {
+      method: 'POST',
+      headers: {
+        Cookie: httpsCookiePair,
+        Origin: 'https://tokra.test',
+      },
+    }),
+    env
+  );
+  assert.equal(logoutRes.status, 200);
+  const clearCookieHeader = logoutRes.headers.get('set-cookie') || '';
+  assert.match(clearCookieHeader, /tokra_session=;/);
+  assert.match(clearCookieHeader, /Max-Age=0/i);
+
+  // Replaying the revoked cookie fails with 401
+  const replayedMeRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/me', {
+      method: 'GET',
+      headers: { Cookie: httpsCookiePair },
+    }),
+    env
+  );
+  assert.equal(replayedMeRes.status, 401);
+
+  // 5. Recovery bumps token_version (invalidating existing cookie) and clears cookie
+  const secondLogin = await handleApiRequest(
+    new Request('https://tokra.test/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.203' },
+      body: JSON.stringify({ username: 'admintokra', password: 'StrongAdminPassword123!' }),
+    }),
+    env
+  );
+  const secondCookie = (secondLogin.headers.get('set-cookie') || '').split(';')[0];
+
+  const regenRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/account', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: secondCookie,
+        Origin: 'https://tokra.test',
+      },
+      body: JSON.stringify({
+        currentPassword: 'StrongAdminPassword123!',
+        regenerateRecoveryCodes: true,
+      }),
+    }),
+    env
+  );
+  assert.equal(regenRes.status, 200);
+  const regenJson = (await regenRes.json()) as { recoveryCodes: string[] };
+  const freshCookie = (regenRes.headers.get('set-cookie') || '').split(';')[0];
+
+  const recovRes = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/owner-vault-recovery', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: freshCookie,
+        Origin: 'https://tokra.test',
+        'cf-connecting-ip': '198.51.100.204',
+      },
+      body: JSON.stringify({
+        username: 'admintokra',
+        recoveryCode: regenJson.recoveryCodes[0],
+        recoverySecret: 'VAULT-SECRET-3B',
+        newPassword: 'PostRecoveryPassword99!',
+      }),
+    }),
+    env
+  );
+  assert.equal(recovRes.status, 200);
+  assert.match(recovRes.headers.get('set-cookie') || '', /Max-Age=0/i);
+
+  const staleAfterRecov = await handleApiRequest(
+    new Request('https://tokra.test/api/auth/me', {
+      method: 'GET',
+      headers: { Cookie: freshCookie },
+    }),
+    env
+  );
+  assert.equal(staleAfterRecov.status, 401);
+});
+
+test('Phase 3B: Strict Origin/Referer CSRF check on cookie-authenticated mutations', async () => {
+  const { env } = createTestContext();
+  const loginRes = await handleApiRequest(
+    new Request('https://tokra.test/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.210' },
+      body: JSON.stringify({ username: 'admintokra', password: 'StrongAdminPassword123!' }),
+    }),
+    env
+  );
+  assert.equal(loginRes.status, 200);
+  const cookiePair = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+  // Cross-origin Origin header -> 403
+  const evilOriginRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://evil.example',
+      },
+      body: JSON.stringify({ businessNameEn: 'Hacked' }),
+    }),
+    env
+  );
+  assert.equal(evilOriginRes.status, 403);
+
+  // Origin: null -> 403
+  const nullOriginRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'null',
+      },
+      body: JSON.stringify({ businessNameEn: 'Hacked' }),
+    }),
+    env
+  );
+  assert.equal(nullOriginRes.status, 403);
+
+  // Missing Origin + cross-origin Referer -> 403
+  const evilRefererRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Referer: 'https://evil.example/phish',
+      },
+      body: JSON.stringify({ businessNameEn: 'Hacked' }),
+    }),
+    env
+  );
+  assert.equal(evilRefererRes.status, 403);
+
+  // Missing both Origin and Referer on cookie-authenticated mutation -> 403
+  const noOriginNoRefererRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+      },
+      body: JSON.stringify({ businessNameEn: 'Hacked' }),
+    }),
+    env
+  );
+  assert.equal(noOriginNoRefererRes.status, 403);
+
+  // Missing Origin + same-origin Referer fallback -> allowed (200)
+  const sameRefererRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Referer: 'https://tokra.test/admin',
+      },
+      body: JSON.stringify({
+        businessNameEn: 'Tokra',
+        businessNameUr: 'ٹوکرہ',
+        whatsappNumber: '03001234567',
+        deliveryFee: 50,
+        standardDeliveryFee: 50,
+        freeDeliveryAbove: 1200,
+        urgentDeliveryFee: 100,
+      }),
+    }),
+    env
+  );
+  assert.equal(sameRefererRes.status, 200);
+
+  // Same-origin Origin header -> allowed (200)
+  const sameOriginRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/settings', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://tokra.test',
+      },
+      body: JSON.stringify({
+        businessNameEn: 'Tokra Fresh',
+        businessNameUr: 'ٹوکرہ',
+        whatsappNumber: '03001234567',
+        deliveryFee: 50,
+        standardDeliveryFee: 50,
+        freeDeliveryAbove: 1200,
+        urgentDeliveryFee: 100,
+      }),
+    }),
+    env
+  );
+  assert.equal(sameOriginRes.status, 200);
+});
+
+test('Phase 3B: Persistent D1 rate_limit_counters lockout + zero D1 writes on public GET /api/products & /api/settings', async () => {
+  const { sqliteDb, env } = createTestContext();
+
+  // 1. Public GET /api/products and GET /api/settings must NEVER write to rate_limit_counters
+  const pRes = await handleApiRequest(
+    new Request('https://tokra.test/api/products?fresh=1', {
+      headers: { 'cf-connecting-ip': '198.51.100.220' },
+    }),
+    env
+  );
+  assert.equal(pRes.status, 200);
+  const sRes = await handleApiRequest(
+    new Request('https://tokra.test/api/settings?fresh=1', {
+      headers: { 'cf-connecting-ip': '198.51.100.220' },
+    }),
+    env
+  );
+  assert.equal(sRes.status, 200);
+
+  const publicCounterCount = sqliteDb
+    .prepare('SELECT COUNT(*) AS cnt FROM rate_limit_counters')
+    .get() as { cnt: number };
+  assert.equal(publicCounterCount.cnt, 0);
+
+  // 2. Repeated failed logins persist in D1 rate_limit_counters and lock out on attempt 6
+  const attackerIp = '198.51.100.221';
+  for (let i = 0; i < 5; i++) {
+    const failRes = await handleApiRequest(
+      new Request('https://tokra.test/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': attackerIp },
+        body: JSON.stringify({ username: 'admintokra', password: 'WrongPassword123!' }),
+      }),
+      env
+    );
+    assert.equal(failRes.status, 401);
+  }
+
+  // Row exists in D1 rate_limit_counters
+  const persistedRows = sqliteDb
+    .prepare('SELECT bucket_key, count FROM rate_limit_counters WHERE bucket_key LIKE ?')
+    .all(`%${attackerIp}%`) as Array<{ bucket_key: string; count: number }>;
+  assert.ok(persistedRows.length >= 1);
+  assert.ok(persistedRows[0].count >= 5);
+
+  // 6th attempt is blocked with 429 even with the right password (D1-backed lockout)
+  const lockedRes = await handleApiRequest(
+    new Request('https://tokra.test/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': attackerIp },
+      body: JSON.stringify({ username: 'admintokra', password: 'StrongAdminPassword123!' }),
+    }),
+    env
+  );
+  assert.equal(lockedRes.status, 429);
+});
+
+test('Phase 3B: POST /api/orders Idempotency-Key replay, mismatch 409, active pending 409, failure release, and rollback audit', async () => {
+  const { sqliteDb, env } = createTestContext();
+
+  // Set stock to 10 kg on tomato so we can assert exact stock deductions
+  sqliteDb.prepare(`UPDATE products SET stock_qty = 10 WHERE id = 'tomato'`).run();
+
+  const idemKey = 'idem-order-key-1111-2222-3333';
+  const payload = makeOrderPayload({
+    id: 'ord_IdempotentOrder00001',
+    customerPhone: '03006667788',
+    items: [
+      {
+        productId: 'tomato',
+        nameEn: 'Tomato',
+        nameUr: 'ٹماٹر',
+        unit: 'kg',
+        qty: 2,
+        pricePerUnit: 140,
+        lineTotal: 280,
+      },
+    ],
+  });
+
+  // 1. First request succeeds (201) and deducts 2 kg (remaining = 8 kg)
+  const firstRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idemKey,
+        'cf-connecting-ip': '198.51.100.230',
+      },
+      body: JSON.stringify(payload),
+    }),
+    env
+  );
+  assert.equal(firstRes.status, 201);
+  const firstOrder = (await firstRes.json()) as { id: string; orderNumber: string; total: number };
+  assert.equal(firstOrder.id, 'ord_IdempotentOrder00001');
+
+  const stockAfterFirst = sqliteDb
+    .prepare(`SELECT stock_qty FROM products WHERE id = 'tomato'`)
+    .get() as { stock_qty: number };
+  assert.equal(stockAfterFirst.stock_qty, 8);
+
+  // 2. Duplicate replay with same Idempotency-Key + same payload returns exact same order, X-Idempotent-Replay: true, NO second stock deduction
+  const replayRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idemKey,
+        'cf-connecting-ip': '198.51.100.230',
+      },
+      body: JSON.stringify(payload),
+    }),
+    env
+  );
+  assert.equal(replayRes.status, 201);
+  assert.equal(replayRes.headers.get('X-Idempotent-Replay'), 'true');
+  const replayOrder = (await replayRes.json()) as { id: string; orderNumber: string; total: number };
+  assert.equal(replayOrder.id, firstOrder.id);
+  assert.equal(replayOrder.orderNumber, firstOrder.orderNumber);
+  assert.equal(replayOrder.total, firstOrder.total);
+
+  const stockAfterReplay = sqliteDb
+    .prepare(`SELECT stock_qty FROM products WHERE id = 'tomato'`)
+    .get() as { stock_qty: number };
+  assert.equal(stockAfterReplay.stock_qty, 8);
+
+  const orderCount = sqliteDb
+    .prepare(`SELECT COUNT(*) AS cnt FROM orders WHERE customer_phone = '03006667788'`)
+    .get() as { cnt: number };
+  assert.equal(orderCount.cnt, 1);
+
+  // 3. Reusing same Idempotency-Key with a DIFFERENT payload returns 409 Conflict
+  const mismatchRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idemKey,
+        'cf-connecting-ip': '198.51.100.230',
+      },
+      body: JSON.stringify({
+        ...payload,
+        items: [{ ...payload.items[0], qty: 5 }],
+      }),
+    }),
+    env
+  );
+  assert.equal(mismatchRes.status, 409);
+
+  // 4. Active pending claim returns 409 Conflict
+  const activeKey = 'idem-active-pending-4444';
+  sqliteDb
+    .prepare(
+      `INSERT INTO order_idempotency (idempotency_key, payload_hash, status, expires_at)
+       VALUES (?, 'some-hash', 'pending', ?)`
+    )
+    .run(activeKey, Date.now() + 24 * 60 * 60 * 1000);
+
+  const pendingConflictRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': activeKey,
+        'cf-connecting-ip': '198.51.100.231',
+      },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_PendingConflict00002',
+          customerPhone: '03006667799',
+        })
+      ),
+    }),
+    env
+  );
+  assert.equal(pendingConflictRes.status, 409);
+
+  // 5. Failed stock check releases pending claim so retrying with the same Idempotency-Key succeeds once stock is replenished
+  const retryKey = 'idem-release-on-fail-5555';
+  const bigOrder = makeOrderPayload({
+    id: 'ord_RetryAfterRestock003',
+    customerPhone: '03006667755',
+    items: [
+      {
+        productId: 'tomato',
+        nameEn: 'Tomato',
+        nameUr: 'ٹماٹر',
+        unit: 'kg',
+        qty: 12,
+        pricePerUnit: 140,
+        lineTotal: 1680,
+      },
+    ],
+  });
+
+  const failStockRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': retryKey,
+        'cf-connecting-ip': '198.51.100.232',
+      },
+      body: JSON.stringify(bigOrder),
+    }),
+    env
+  );
+  assert.equal(failStockRes.status, 400);
+
+  // Pending claim MUST be released (deleted)
+  const releasedRow = sqliteDb
+    .prepare('SELECT idempotency_key FROM order_idempotency WHERE idempotency_key = ?')
+    .get(retryKey);
+  assert.equal(releasedRow, undefined);
+
+  // Restock tomato to 20 kg and retry with the exact same Idempotency-Key -> succeeds (201)
+  sqliteDb.prepare(`UPDATE products SET stock_qty = 20 WHERE id = 'tomato'`).run();
+  const retrySuccessRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': retryKey,
+        'cf-connecting-ip': '198.51.100.232',
+      },
+      body: JSON.stringify(bigOrder),
+    }),
+    env
+  );
+  assert.equal(retrySuccessRes.status, 201);
+
+  // 6. Rollback failure auditing: if order batch fails AND stock restoration fails, log to BOTH audit_log and security_audit_events
+  const baseDb = createTestD1(sqliteDb);
+  let batchCallCount = 0;
+  const failingBatchEnv: WorkerEnv = {
+    ...env,
+    DB: {
+      prepare(sql: string) {
+        return baseDb.prepare(sql);
+      },
+      async batch(statements) {
+        batchCallCount += 1;
+        // Batch #2 = atomic order insert (simulate failure -> triggers rollbackStockDeductions)
+        // Batch #3 = stock rollback batch (simulate failure -> triggers dual audit logging)
+        if (batchCallCount === 2 || batchCallCount === 3) {
+          throw new Error(`Simulated D1 batch failure #${batchCallCount}`);
+        }
+        return baseDb.batch(statements);
+      },
+    },
+  };
+
+  const batchFailRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'idem-rollback-audit-6666',
+        'cf-connecting-ip': '198.51.100.233',
+      },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_RollbackAuditTest004',
+          customerPhone: '03006667744',
+          items: [
+            {
+              productId: 'tomato',
+              nameEn: 'Tomato',
+              nameUr: 'ٹماٹر',
+              unit: 'kg',
+              qty: 1,
+              pricePerUnit: 140,
+              lineTotal: 140,
+            },
+          ],
+        })
+      ),
+    }),
+    failingBatchEnv
+  );
+  assert.equal(batchFailRes.status, 500);
+
+  const auditRow = sqliteDb
+    .prepare(`SELECT action, entity_id FROM audit_log WHERE action = 'order_stock_rollback_failed' AND entity_id = 'ord_RollbackAuditTest004'`)
+    .get() as { action: string; entity_id: string } | undefined;
+  assert.ok(auditRow, 'Expected order_stock_rollback_failed row in audit_log');
+
+  const secRow = sqliteDb
+    .prepare(`SELECT event_type, details FROM security_audit_events WHERE event_type = 'server_500' AND details LIKE '%Stock rollback failed%'`)
+    .get() as { event_type: string; details: string } | undefined;
+  assert.ok(secRow, 'Expected Stock rollback failed row in security_audit_events');
+});
 
 

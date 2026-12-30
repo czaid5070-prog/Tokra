@@ -26,7 +26,7 @@ import {
   deletePartnerWithdrawal,
   repayOwnerLoan,
   saveStaffPartner,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 
 interface KhataPartnersSubTabProps {

@@ -23,7 +23,7 @@ import {
   fetchSupplierPayments,
   fetchSuppliers,
   fetchTijoriWorkspace,
-} from '../../../lib/apiService';
+} from '../../../lib/khataApi';
 import { getTodayDateKey } from '../../../utils/calculations';
 import { KhataPartiesTab } from './KhataPartiesTab';
 import { KhataDailyActivityTab } from './KhataDailyActivityTab';

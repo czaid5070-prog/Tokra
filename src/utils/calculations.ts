@@ -21,11 +21,18 @@ import type {
   PaymentMethod,
   PersonCapitalSummary,
   Product,
+  ProductUnit,
   Purchase,
   SupplierPayment,
   TeamRole,
   TijoriSummary,
 } from '../types';
+import {
+  calculatePackLineTotal,
+  formatPackLineDisplay,
+  formatPackShortLabel,
+  normalizeProductUnit,
+} from './packSizes';
 
 export function getTodayDateKey(date: Date = new Date()): string {
   const pkt = new Date(date.getTime() + 5 * 60 * 60 * 1000);
@@ -229,8 +236,9 @@ export function calculateFreeDeliveryProgress(
   };
 }
 
-export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch'): string {
-  if (unit === 'kg') {
+export function formatQtyLabel(qty: number, unit: ProductUnit): string {
+  const normalizedUnit = normalizeProductUnit(unit);
+  if (normalizedUnit === 'kg') {
     if (qty < 1) {
       const grams = Math.round(qty * 1000);
       return `${grams}g`;
@@ -238,9 +246,23 @@ export function formatQtyLabel(qty: number, unit: 'kg' | 'dozen' | 'bunch'): str
     const clean = Number(qty.toFixed(2));
     return `${clean} kg`;
   }
-  if (unit === 'dozen') {
+  if (normalizedUnit === 'litre') {
+    if (qty < 1) {
+      const ml = Math.round(qty * 1000);
+      return `${ml} ml`;
+    }
+    const clean = Number(qty.toFixed(2));
+    return `${clean} L`;
+  }
+  if (normalizedUnit === 'dozen') {
+    if (Math.abs(qty - 0.5) < 0.001) return 'Half dozen';
+    if (Math.abs(qty - 2.5) < 0.001) return '1 Tray (30 pcs)';
     const clean = Number(qty.toFixed(2));
     return `${clean} doz`;
+  }
+  if (normalizedUnit === 'piece') {
+    const clean = Number(qty.toFixed(2));
+    return clean === 1 ? '1 pc' : `${clean} pcs`;
   }
   const clean = Number(qty.toFixed(2));
   return `${clean} bunch`;
@@ -262,15 +284,37 @@ export function calculateCartTotals(
 ): { items: OrderItem[]; subtotal: number; deliveryFee: number; urgentFee: number; total: number } {
   const items: OrderItem[] = cartItems
     .filter((c) => c.qty > 0 && c.product.pricePerUnit > 0)
-    .map((c) => ({
-      productId: c.product.id,
-      nameEn: c.product.nameEn,
-      nameUr: c.product.nameUr,
-      unit: c.product.unit,
-      qty: Number(c.qty.toFixed(3)),
-      pricePerUnit: c.product.pricePerUnit,
-      lineTotal: calculateLineTotal(c.product.pricePerUnit, c.qty),
-    }));
+    .map((c) => {
+      const hasPackMeta =
+        typeof c.packMultiplier === 'number' &&
+        Number.isFinite(c.packMultiplier) &&
+        c.packMultiplier > 0 &&
+        typeof c.packCount === 'number' &&
+        Number.isFinite(c.packCount) &&
+        c.packCount >= 1;
+      const packMultiplier = hasPackMeta ? Number(c.packMultiplier!.toFixed(3)) : undefined;
+      const packCount = hasPackMeta ? Math.max(1, Math.round(c.packCount!)) : undefined;
+      const totalQty = hasPackMeta
+        ? Number((packMultiplier! * packCount!).toFixed(3))
+        : Number(c.qty.toFixed(3));
+      const lineTotal = hasPackMeta
+        ? calculatePackLineTotal(c.product.pricePerUnit, packMultiplier!, packCount!)
+        : calculateLineTotal(c.product.pricePerUnit, totalQty);
+      const packLabel = hasPackMeta
+        ? c.packLabel?.trim() || formatPackShortLabel(packMultiplier!, c.product.unit)
+        : undefined;
+
+      return {
+        productId: c.product.id,
+        nameEn: c.product.nameEn,
+        nameUr: c.product.nameUr,
+        unit: normalizeProductUnit(c.product.unit),
+        qty: totalQty,
+        pricePerUnit: c.product.pricePerUnit,
+        lineTotal,
+        ...(hasPackMeta ? { packMultiplier, packCount, packLabel } : {}),
+      };
+    });
 
   const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
   // Urgent delivery charges the urgent fee directly instead of stacking standard + urgent fees together.
@@ -294,7 +338,7 @@ export interface MandiShoppingRow {
   productId: string;
   nameEn: string;
   nameUr: string;
-  unit: 'kg' | 'dozen' | 'bunch';
+  unit: ProductUnit;
   totalQty: number;
   orderCount: number;
 }
@@ -583,9 +627,13 @@ export function buildWhatsAppOrderUrl(
     `Speed: ${isUrgent ? `URGENT (+${formatRs(order.urgentFee ?? 0)})` : 'Standard'}`,
     '',
     '*Items:*',
-    ...order.items.map(
-      (i) => `- ${i.nameEn}: ${formatQtyLabel(i.qty, i.unit)} = ${formatRs(i.lineTotal)}`
-    ),
+    ...order.items.map((i) => {
+      const qtyText =
+        i.packMultiplier && i.packCount
+          ? formatPackLineDisplay(i.packMultiplier, i.packCount, i.unit, i.packLabel)
+          : formatQtyLabel(i.qty, i.unit);
+      return `- ${i.nameEn}: ${qtyText} = ${formatRs(i.lineTotal)}`;
+    }),
     '',
     `*Total: ${formatRs(order.total)}*`,
     `Payment: ${paymentLabel}`

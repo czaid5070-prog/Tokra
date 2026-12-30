@@ -67,6 +67,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders(date_key, status);
 CREATE INDEX IF NOT EXISTS idx_orders_rider_status_created ON orders(rider_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON orders(customer_phone);
 
 -- Compressed archive of orders older than 2 days (older than yesterday), grouped by date_key
 CREATE TABLE IF NOT EXISTS archived_orders (
@@ -253,6 +254,7 @@ CREATE TABLE IF NOT EXISTS business_settings (
   rate_limit_enabled INTEGER NOT NULL DEFAULT 1,
   maintenance_mode INTEGER NOT NULL DEFAULT 0,
   maintenance_message TEXT NOT NULL DEFAULT 'Tokra is temporarily paused for maintenance. Please try again shortly.',
+  category_availability_json TEXT NOT NULL DEFAULT '{"vegetables":"available","fruits":"available","meat":"upcoming","dairy_eggs":"upcoming"}',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -729,4 +731,29 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_role_user ON push_subscriptions(role, user_id);
+
+-- Persistent D1 Rate Limits & Brute-Force Lockouts (for /api/auth/*, /api/login, /api/register, POST /api/orders)
+CREATE TABLE IF NOT EXISTS rate_limit_counters (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  reset_at INTEGER NOT NULL,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_reset ON rate_limit_counters(reset_at, locked_until);
+
+-- Persistent D1 Order Submission Idempotency (prevents duplicate orders on double-tap / retry)
+CREATE TABLE IF NOT EXISTS order_idempotency (
+  idempotency_key TEXT PRIMARY KEY,
+  payload_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'completed')),
+  order_id TEXT NOT NULL DEFAULT '',
+  response_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_idempotency_expires ON order_idempotency(expires_at);
+
 

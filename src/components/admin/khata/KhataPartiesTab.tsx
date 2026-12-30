@@ -15,7 +15,7 @@ import {
   normalizeCustomerKhataKey,
 } from '../../../utils/calculations';
 import { formatRs } from '../../../utils/labels';
-import { saveCustomerCredit, saveSupplier } from '../../../lib/apiService';
+import { saveCustomerCredit, saveSupplier } from '../../../lib/khataApi';
 import { KhataPartyLedgerView, type SelectedParty } from './KhataPartyLedgerView';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 

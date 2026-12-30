@@ -15,12 +15,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  createRefund,
   deleteAdminReview,
   fetchAdminReviews,
   replyToAdminReview,
   toggleAdminReviewFeatured,
-} from '../../lib/apiService';
+} from '../../lib/adminApi';
+import { createRefund } from '../../lib/khataApi';
 import type { AdminReview, RefundMode } from '../../types';
 import { computeReviewSummary, formatRs } from '../../utils/calculations';
 import { FlatBottomSheet } from '../ui/FlatBottomSheet';

@@ -21,7 +21,7 @@ import {
   adminUpdateOrder,
   fetchArchivedOrders,
   fetchOrdersPage,
-} from '../../lib/apiService';
+} from '../../lib/adminApi';
 import type { Order, OrderStatus, Rider } from '../../types';
 import {
   buildGoogleMapsUrl,
