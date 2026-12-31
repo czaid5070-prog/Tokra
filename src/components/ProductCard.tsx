@@ -173,44 +173,35 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </button>
         </div>
 
-        {/* Bottom Stack: Slim 1-Line In-Cart Strip (only when >0 in cart) + Curved-Bottom #2E7D32 Action / Stepper Button */}
-        <div className="pt-2.5 space-y-2 min-w-0">
-          {product.inStock && isInCart && (
-            <div
-              data-testid={`in-cart-summary-${product.id}`}
-              className="w-full bg-[#EEF6EE] text-[#1E5622] text-[11px] font-medium rounded-lg px-2 py-1 text-center truncate tabular-nums"
-            >
-              In cart: {stepperTotalLabel} · {formatRs(displayedPrice)}
-            </div>
-          )}
-
+        {/* Bottom Action: Curved-Bottom #2E7D32 Add Button / Stepper Bar */}
+        <div className="pt-2.5 min-w-0">
           {!product.inStock ? (
             <button
               type="button"
               disabled
-              className="w-full min-h-[42px] rounded-t-lg rounded-b-[50%_16px] bg-[#F9EFEF] border border-[#A63A3A]/20 text-[#A63A3A] text-xs font-semibold cursor-not-allowed"
+              className="w-full h-[44px] rounded-t-lg rounded-b-[50%_16px] bg-[#F9EFEF] border border-[#A63A3A]/20 text-[#A63A3A] text-xs font-semibold cursor-not-allowed pb-1"
             >
               Out of Stock
             </button>
           ) : isInCart ? (
             <div
               data-testid={`pack-stepper-${product.id}`}
-              className="w-full min-h-[44px] rounded-t-lg rounded-b-[50%_16px] bg-[#2E7D32] px-1.5 py-1 flex items-center justify-between gap-1"
+              className="w-full h-[44px] rounded-t-lg rounded-b-[50%_16px] bg-[#2E7D32] px-3 pt-1 pb-2.5 flex items-center justify-between gap-1"
             >
               <button
                 type="button"
                 data-no-press="true"
                 aria-label={`Decrease ${displayName} quantity`}
                 onClick={() => onStepQty(product, -1)}
-                className="w-9 h-9 rounded-full border border-white/80 text-white hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="w-7 h-7 rounded-full border-[1.5px] border-white/90 text-white hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
-                <Minus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                <Minus className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
               </button>
 
               <span
                 key={`${product.id}-${inCartQty}`}
                 data-testid={`pack-stepper-count-${product.id}`}
-                className="text-[12.5px] sm:text-[13.5px] font-bold text-white tabular-nums whitespace-nowrap px-0.5 tokra-qty-pop"
+                className="text-[12.5px] sm:text-[13.5px] font-bold text-white tabular-nums whitespace-nowrap px-0.5 tokra-qty-pop leading-none"
               >
                 {stepperTotalLabel}
               </span>
@@ -221,9 +212,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 disabled={!canIncrement}
                 aria-label={`Increase ${displayName} quantity`}
                 onClick={() => onStepQty(product, 1)}
-                className="w-9 h-9 rounded-full border border-white/80 text-white hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="w-7 h-7 rounded-full border-[1.5px] border-white/90 text-white hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                <Plus className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
               </button>
             </div>
           ) : (
@@ -233,7 +224,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               disabled={!canIncrement}
               data-testid={`add-pack-button-${product.id}`}
               onClick={() => onSetQty(product, selectedMultiplier)}
-              className="w-full min-h-[44px] rounded-t-lg rounded-b-[50%_16px] bg-[#2E7D32] hover:bg-[#256628] active:bg-[#1F5A22] text-white text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 px-3 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] focus-visible:ring-offset-1"
+              className="w-full h-[44px] rounded-t-lg rounded-b-[50%_16px] bg-[#2E7D32] hover:bg-[#256628] active:bg-[#1F5A22] text-white text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 px-3 pb-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E7D32] focus-visible:ring-offset-1"
             >
               <Plus className="w-4 h-4 stroke-[2.6]" aria-hidden="true" />
               <span>Add</span>
