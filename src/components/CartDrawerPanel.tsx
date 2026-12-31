@@ -18,10 +18,13 @@ import {
   formatRs,
 } from '../utils/calculations';
 import {
-  calculatePackLineTotal,
+  PACKING_MERGE_NOTE,
   calculatePackUnitPrice,
   formatPackShortLabel,
-  makeCartLineKey,
+  formatStepperQtyLabel,
+  getNextSteppedQty,
+  getPrevSteppedQty,
+  getUnitRateSuffix,
 } from '../utils/packSizes';
 import { CheckoutStepper } from './CheckoutStepper';
 import { ModalPortal, useBodyScrollLock } from './ui/ModalPortal';
@@ -35,6 +38,7 @@ interface CartDrawerPanelProps {
   minOrderAmount?: number;
   isSignedIn?: boolean;
   onOpenLogin?: () => void;
+  onStepQty?: (product: Product, direction: 1 | -1) => void;
   onSetPackCount?: (product: Product, packMultiplier: number, packCount: number) => void;
   onRemoveLine?: (lineKey: string) => void;
   onUpdateQty?: (product: Product, qty: number) => void;
@@ -52,7 +56,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
   minOrderAmount = 0,
   isSignedIn = false,
   onOpenLogin,
-  onSetPackCount,
+  onStepQty,
   onRemoveLine,
   onUpdateQty,
   onRemoveItem,
@@ -129,12 +133,12 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
   const isVisible = open && !closing;
   const safeMinOrder = Math.max(0, Math.round(Number(minOrderAmount) || 0));
   const belowMinOrder = safeMinOrder > 0 && subtotal > 0 && subtotal < safeMinOrder;
-  const totalPackCount = items.reduce((sum, item) => sum + Math.max(1, item.packCount ?? 1), 0);
+  const mergedItemCount = items.length;
 
   return (
     <ModalPortal>
       <div
-        className={`fixed inset-0 z-[9999] bg-[#1E2420]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print ${
+        className={`fixed inset-0 z-[9999] bg-black/45 touch-none backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print ${
           isVisible ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
         }`}
         onClick={(e) => {
@@ -155,9 +159,9 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
             <div className="flex items-center gap-2.5">
               <ShoppingBag className="w-5 h-5 text-[#2E7D32]" aria-hidden="true" />
               <h2 className="text-base sm:text-lg font-bold text-[#1E2420]">Your Cart</h2>
-              {totalPackCount > 0 && (
+              {mergedItemCount > 0 && (
                 <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#EBF2EC] text-[#2E7D32] text-xs font-bold tabular-nums">
-                  {totalPackCount}
+                  {mergedItemCount}
                 </span>
               )}
             </div>
@@ -208,7 +212,7 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
           )}
 
           {/* Scrollable Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-4 sm:px-6 py-4 space-y-3">
             {items.length === 0 ? (
               <div className="flex flex-col items-center justify-center text-center py-10 px-4 space-y-4">
                 <div className="w-16 h-16 rounded-full bg-[#FFFFFF] border border-[#EAE4D8] flex items-center justify-center text-[#5B635D]">
@@ -230,63 +234,48 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
               </div>
             ) : (
               <>
-                <ul className="space-y-2.5">
+                <ul className="space-y-2.5" data-testid="cart-items-list">
                   {items.map((item) => {
-                    const packMultiplier =
-                      typeof item.packMultiplier === 'number' && item.packMultiplier > 0
-                        ? item.packMultiplier
-                        : item.qty;
-                    const packCount = Math.max(1, Math.round(item.packCount ?? 1));
-                    const lineKey = item.lineKey || makeCartLineKey(item.product.id, packMultiplier);
-                    const packLabel =
-                      item.packLabel?.trim() || formatPackShortLabel(packMultiplier, item.product.unit);
-                    const packUnitPrice = calculatePackUnitPrice(
-                      item.product.pricePerUnit,
-                      packMultiplier
-                    );
-                    const lineTotal = calculatePackLineTotal(
-                      item.product.pricePerUnit,
-                      packMultiplier,
-                      packCount
-                    );
+                    const lineKey = item.lineKey || item.product.id;
+                    const totalQty = item.qty;
+                    const totalLabel = formatPackShortLabel(totalQty, item.product.unit);
+                    const stepperLabel = formatStepperQtyLabel(totalQty, item.product.unit);
+                    const lineTotal = calculatePackUnitPrice(item.product.pricePerUnit, totalQty);
+                    const unitSuffix = getUnitRateSuffix(item.product.unit);
                     const displayName = formatProductName(item.product.nameEn);
-                    const totalProductQtyInCart = items.reduce(
-                      (sum, entry) => (entry.product.id === item.product.id ? sum + entry.qty : sum),
-                      0
-                    );
                     const maxStock =
                       item.product.stockQty != null && Number.isFinite(Number(item.product.stockQty))
                         ? Number(item.product.stockQty)
                         : null;
-                    const canIncrement =
-                      maxStock === null ||
-                      totalProductQtyInCart + packMultiplier <= maxStock + 0.0001;
+                    const nextStep = getNextSteppedQty(item.product.unit, totalQty, maxStock);
+                    const canIncrement = nextStep !== null;
 
                     const handleDecrement = () => {
-                      if (onSetPackCount) {
-                        onSetPackCount(item.product, packMultiplier, packCount - 1);
+                      if (onStepQty) {
+                        onStepQty(item.product, -1);
                       } else if (onUpdateQty) {
-                        onUpdateQty(item.product, Number((item.qty - packMultiplier).toFixed(3)));
+                        onUpdateQty(item.product, getPrevSteppedQty(item.product.unit, totalQty));
                       }
                     };
 
                     const handleIncrement = () => {
                       if (!canIncrement) return;
-                      if (onSetPackCount) {
-                        onSetPackCount(item.product, packMultiplier, packCount + 1);
-                      } else if (onUpdateQty) {
-                        onUpdateQty(item.product, Number((item.qty + packMultiplier).toFixed(3)));
+                      if (onStepQty) {
+                        onStepQty(item.product, 1);
+                      } else if (onUpdateQty && nextStep !== null) {
+                        onUpdateQty(item.product, nextStep);
                       }
                     };
 
                     const handleRemove = () => {
                       if (onRemoveLine) onRemoveLine(lineKey);
-                      else if (onRemoveItem) onRemoveItem(lineKey);
+                      else if (onRemoveItem) onRemoveItem(item.product.id);
                     };
 
                     return (
                       <li
                         key={lineKey}
+                        data-testid={`cart-item-row-${item.product.id}`}
                         className="rounded-xl bg-[#FFFFFF] border border-[#EAE4D8] p-3 flex items-center gap-3"
                       >
                         <div className="w-14 h-14 rounded-xl bg-[#F8F6F0] overflow-hidden shrink-0 flex items-center justify-center border border-[#EAE4D8]">
@@ -310,12 +299,12 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                                 {displayName}
                               </p>
                               <p className="text-[11px] font-medium text-[#5B635D] tabular-nums">
-                                {packLabel} · {formatRs(packUnitPrice)}
+                                {totalLabel} · {formatRs(Math.round(item.product.pricePerUnit))} / {unitSuffix}
                               </p>
                             </div>
                             <button
                               type="button"
-                              aria-label={`Remove ${displayName} (${packLabel})`}
+                              aria-label={`Remove ${displayName}`}
                               onClick={handleRemove}
                               className="w-7 h-7 rounded-lg text-[#5B635D] hover:text-[#A63A3A] hover:bg-[#F9EFEF] flex items-center justify-center shrink-0 transition-colors"
                             >
@@ -328,23 +317,24 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                               <button
                                 type="button"
                                 data-no-press="true"
-                                aria-label={`Decrease ${displayName} (${packLabel})`}
+                                aria-label={`Decrease ${displayName} quantity`}
                                 onClick={handleDecrement}
                                 className="w-8 h-8 flex items-center justify-center text-[#1E2420] hover:bg-[#E4DFD3]/60 rounded-s-lg transition-colors"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
                               <span
-                                key={`${lineKey}-${packCount}`}
-                                className="px-2.5 text-xs font-bold text-[#1E2420] tabular-nums min-w-[34px] text-center tokra-qty-pop"
+                                key={`${lineKey}-${totalQty}`}
+                                data-testid={`cart-item-qty-${item.product.id}`}
+                                className="px-2.5 text-xs font-bold text-[#1E2420] tabular-nums min-w-[54px] text-center whitespace-nowrap tokra-qty-pop"
                               >
-                                {packCount}
+                                {stepperLabel}
                               </span>
                               <button
                                 type="button"
                                 data-no-press="true"
                                 disabled={!canIncrement}
-                                aria-label={`Increase ${displayName} (${packLabel})`}
+                                aria-label={`Increase ${displayName} quantity`}
                                 onClick={handleIncrement}
                                 className="w-8 h-8 flex items-center justify-center text-[#1E2420] hover:bg-[#E4DFD3]/60 rounded-e-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                               >
@@ -361,6 +351,14 @@ export const CartDrawerPanel: React.FC<CartDrawerPanelProps> = ({
                     );
                   })}
                 </ul>
+
+                {/* Subtle Option A Packing Note */}
+                <p
+                  data-testid="cart-packing-note"
+                  className="text-[11px] text-[#5B635D] bg-[#FFFFFF] border border-[#EAE4D8] rounded-xl px-3 py-2 leading-relaxed"
+                >
+                  {PACKING_MERGE_NOTE}
+                </p>
 
                 {/* Compact "Shop this basket again" card when logged out */}
                 {!isSignedIn && onOpenLogin && (

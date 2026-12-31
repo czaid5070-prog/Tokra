@@ -131,7 +131,9 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">{children}</div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-5 py-5 space-y-5">
+        {children}
+      </div>
 
       {/* Footer: Cancel + Solid CTA + Subtle Caption */}
       {resolvedPrimaryLabel && (
@@ -165,7 +167,7 @@ export const FlatBottomSheet: React.FC<FlatBottomSheetProps> = ({
   return (
     <ModalPortal>
       <div
-        className={`fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-[#1E2420]/35 p-0 sm:p-4 no-print ${
+        className={`fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/45 touch-none p-0 sm:p-4 no-print ${
           open ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
         }`}
         role="dialog"

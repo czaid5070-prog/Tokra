@@ -8208,4 +8208,96 @@ test('Phase 3B: POST /api/orders Idempotency-Key replay, mismatch 409, active pe
   assert.ok(secRow, 'Expected Stock rollback failed row in security_audit_events');
 });
 
+test('POST /api/orders accepts Option A stepped merged quantities across all 5 units and rejects forged values', async () => {
+  const { env, sqliteDb } = createTestContext();
+  const today = getTodayDateKey();
 
+  // Seed products covering kg, litre, dozen, bunch, piece
+  sqliteDb
+    .prepare(
+      `INSERT OR REPLACE INTO products (id, name_en, name_ur, category, price_per_unit, unit, in_stock, show_on_home, image_url, sort_order, stock_qty)
+       VALUES
+         ('opt_a_kg', 'Option A Tomato', 'ٹماٹر', 'everyday', 140, 'kg', 1, 1, '', 1, 50),
+         ('opt_a_litre', 'Option A Milk', 'دودھ', 'dairy_eggs', 220, 'litre', 1, 1, '', 2, 50),
+         ('opt_a_dozen', 'Option A Eggs', 'انڈے', 'dairy_eggs', 320, 'dozen', 1, 1, '', 3, 50),
+         ('opt_a_bunch', 'Option A Coriander', 'دھنیا', 'everyday', 40, 'bunch', 1, 1, '', 4, 50),
+         ('opt_a_piece', 'Option A Coconut', 'ناریل', 'fruits', 150, 'piece', 1, 1, '', 5, 50)`
+    )
+    .run();
+
+  // 1. Valid Option A merged quantities (0.75 kg, 6 litre, 2.5 dozen, 6 bunch, 7 piece)
+  const validRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'cf-connecting-ip': '198.51.100.240',
+      },
+      body: JSON.stringify({
+        id: 'ord_OptionASteppedValid01',
+        orderNumber: 'TK-OPTA-01',
+        customerName: 'Option A Buyer',
+        customerPhone: '03005551234',
+        houseNo: 'House 10, Arifwala',
+        deliverySlot: 'morning',
+        items: [
+          { productId: 'opt_a_kg', nameEn: 'Option A Tomato', nameUr: 'ٹماٹر', unit: 'kg', qty: 0.75, packMultiplier: 0.75, packCount: 1, pricePerUnit: 1, lineTotal: 1 },
+          { productId: 'opt_a_litre', nameEn: 'Option A Milk', nameUr: 'دودھ', unit: 'litre', qty: 6, packMultiplier: 6, packCount: 1, pricePerUnit: 1, lineTotal: 1 },
+          { productId: 'opt_a_dozen', nameEn: 'Option A Eggs', nameUr: 'انڈے', unit: 'dozen', qty: 2.5, packMultiplier: 2.5, packCount: 1, pricePerUnit: 1, lineTotal: 1 },
+          { productId: 'opt_a_bunch', nameEn: 'Option A Coriander', nameUr: 'دھنیا', unit: 'bunch', qty: 6, packMultiplier: 6, packCount: 1, pricePerUnit: 1, lineTotal: 1 },
+          { productId: 'opt_a_piece', nameEn: 'Option A Coconut', nameUr: 'ناریل', unit: 'piece', qty: 7, packMultiplier: 7, packCount: 1, pricePerUnit: 1, lineTotal: 1 },
+        ],
+        subtotal: 5,
+        deliveryFee: 0,
+        total: 5,
+        paymentMethod: 'cod',
+        dateKey: today,
+      }),
+    }),
+    env
+  );
+  assert.equal(validRes.status, 201);
+  const savedOrderRow = sqliteDb
+    .prepare('SELECT subtotal, items_json FROM orders WHERE id = ?')
+    .get('ord_OptionASteppedValid01') as { subtotal: number; items_json: string } | undefined;
+  assert.ok(savedOrderRow);
+  // 0.75*140=105 + 6*220=1320 + 2.5*320=800 + 6*40=240 + 7*150=1050 = 3515
+  assert.equal(savedOrderRow.subtotal, 3515);
+  const savedItems = JSON.parse(savedOrderRow.items_json) as Array<{ productId: string; qty: number; lineTotal: number }>;
+  assert.equal(savedItems.length, 5);
+
+  // 2. Reject forged/off-ladder quantities (packMultiplier 0.33 kg, cross-unit 0.25 litre, legacy 0.5 piece)
+  const forgedCases = [
+    { productId: 'opt_a_kg', unit: 'kg', qty: 0.33, packMultiplier: 0.33, packCount: 1 },
+    { productId: 'opt_a_litre', unit: 'litre', qty: 0.25, packMultiplier: 0.25, packCount: 1 },
+    { productId: 'opt_a_piece', unit: 'piece', qty: 0.5 },
+  ];
+  for (let i = 0; i < forgedCases.length; i++) {
+    const item = forgedCases[i];
+    const badRes = await handleApiRequest(
+      new Request('https://tokra.test/api/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': `198.51.100.${241 + i}`,
+        },
+        body: JSON.stringify({
+          id: `ord_OptionAForgeb0${i}`,
+          orderNumber: `TK-FORGE-0${i}`,
+          customerName: 'Forged Buyer',
+          customerPhone: '03005551235',
+          houseNo: 'House 11, Arifwala',
+          deliverySlot: 'morning',
+          items: [{ ...item, nameEn: 'Item', nameUr: 'آئٹم', pricePerUnit: 100, lineTotal: 50 }],
+          subtotal: 50,
+          deliveryFee: 50,
+          total: 100,
+          paymentMethod: 'cod',
+          dateKey: today,
+        }),
+      }),
+      env
+    );
+    assert.equal(badRes.status, 400, `Expected 400 for forged case #${i}`);
+  }
+});

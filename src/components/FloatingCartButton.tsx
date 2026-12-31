@@ -14,7 +14,6 @@ interface FloatingCartButtonProps {
   onOpenCart: () => void;
   showCartPill?: boolean;
   showWhatsApp?: boolean;
-  elevatedForCartDrawer?: boolean;
 }
 
 export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
@@ -24,7 +23,6 @@ export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
   onOpenCart,
   showCartPill = true,
   showWhatsApp = true,
-  elevatedForCartDrawer = false,
 }) => {
   const [bumpKey, setBumpKey] = useState(0);
   const [animMode, setAnimMode] = useState<'enter' | 'bump'>('enter');
@@ -59,11 +57,7 @@ export const FloatingCartButton: React.FC<FloatingCartButtonProps> = ({
   }
 
   const cartAnimClass = animMode === 'enter' ? 'tokra-cart-enter' : 'tokra-cart-bump';
-  const dockPositionClass = elevatedForCartDrawer
-    ? itemCount > 0
-      ? 'z-[10000] bottom-[188px] sm:bottom-[196px]'
-      : 'z-[10000] bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6'
-    : 'z-40 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6';
+  const dockPositionClass = 'z-40 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6';
 
   return (
     <div

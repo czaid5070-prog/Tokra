@@ -146,7 +146,6 @@ function AppContent() {
   );
   const [cartOpen, setCartOpen] = useState(false);
   const [cartMounted, setCartMounted] = useState(false);
-  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -315,10 +314,7 @@ function AppContent() {
     [items, settings.standardDeliveryFee, settings.deliveryFee, settings.freeDeliveryAbove]
   );
 
-  const cartPackCount = useMemo(
-    () => items.reduce((sum, item) => sum + Math.max(1, item.packCount ?? 1), 0),
-    [items]
-  );
+  const cartPackCount = items.length;
 
   const brandName = settings.businessNameEn || 'Tokra';
 
@@ -334,14 +330,13 @@ function AppContent() {
     [settings]
   );
 
-  const isCheckoutOpen = cartOpen && checkoutStep === 'checkout';
-  const isCartDrawerOpen = cartOpen && checkoutStep === 'cart';
-  // Floating circular WhatsApp support stays visible on all customer-facing routes & Cart Drawer; hidden ONLY on Checkout + internal routes
-  const showFloatingWhatsApp = !isInternalRoute && !isCheckoutOpen;
+  // Floating circular WhatsApp support stays visible on customer-facing routes; hidden whenever Cart/Checkout/Confirmed or Side Menu Drawer is open
+  const showFloatingWhatsApp = !isInternalRoute && !cartOpen && !menuOpen;
   // Compact Cart Pill stays on customer storefront/secondary routes when cart is non-empty and drawer/checkout is closed
   const showFloatingCart =
     !isInternalRoute &&
     !cartOpen &&
+    !menuOpen &&
     route.name !== 'confirmation' &&
     route.name !== 'login' &&
     items.length > 0;
@@ -557,7 +552,7 @@ function AppContent() {
               type="button"
               data-no-press="true"
               aria-label="Close menu"
-              className={`absolute inset-0 bg-[#1E2420]/35 ${
+              className={`absolute inset-0 bg-[#1E2420]/35 touch-none ${
                 menuOpen ? 'tokra-backdrop-in' : 'tokra-backdrop-out'
               }`}
               onClick={() => setMenuOpen(false)}
@@ -599,7 +594,7 @@ function AppContent() {
               {isAdminScreen ? (
                 <>
                   <nav
-                    className="flex-1 overflow-y-auto divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]"
+                    className="flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] divide-y divide-[#E4DFD3] border-b border-[#E4DFD3]"
                     aria-label="Admin Navigation"
                   >
                     {adminNavItems.map((item) => {
@@ -644,7 +639,7 @@ function AppContent() {
                   </div>
                 </>
               ) : (
-                <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+                <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
                   <nav
                     className="flex-1 py-2 px-3 space-y-0.5"
                     aria-label="Storefront Navigation"
@@ -754,7 +749,6 @@ function AppContent() {
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        setCheckoutStep('cart');
                         setCartOpen(true);
                       }}
                       className="w-full text-start px-3 py-3 rounded-xl text-sm font-semibold text-[#1E2420] hover:bg-[#F1EDE4]/80 hover:text-[#2E7D32] transition-colors flex items-center justify-between gap-2"
@@ -1020,7 +1014,6 @@ function AppContent() {
           onOpenCart={() => setCartOpen(true)}
           showCartPill={showFloatingCart}
           showWhatsApp={showFloatingWhatsApp}
-          elevatedForCartDrawer={isCartDrawerOpen}
         />
       )}
 
@@ -1030,18 +1023,14 @@ function AppContent() {
             open={cartOpen}
             onClose={() => {
               setCartOpen(false);
-              setCheckoutStep('cart');
             }}
-            onStepChange={setCheckoutStep}
             onOpenLogin={() => {
               setCartOpen(false);
-              setCheckoutStep('cart');
               setReturnToReviewsAfterLogin(false);
               navigateTo('/login', { name: 'login' });
             }}
             onTrackOrder={(orderId) => {
               setCartOpen(false);
-              setCheckoutStep('cart');
               navigateTo(`/order/${encodeURIComponent(orderId)}`, {
                 name: 'order_status',
                 orderId,

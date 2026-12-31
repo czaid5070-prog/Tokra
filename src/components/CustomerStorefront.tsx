@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
-  Clock,
   MapPin,
   ShieldCheck,
   Sprout,
@@ -20,7 +19,6 @@ import {
 } from '../data/seedData';
 import { sendSessionTelemetryBeacon } from '../lib/apiService';
 import type { BusinessSettings, Product, StorefrontCategoryKey } from '../types';
-import { makeCartLineKey } from '../utils/packSizes';
 import { ProductCard } from './ProductCard';
 import { ScrollReveal } from './ui/ScrollReveal';
 
@@ -41,8 +39,9 @@ interface ProductGridProps {
   list: Product[];
   productsLoading: boolean;
   entranceReady: boolean;
-  getPackCartCount: (productId: string, packMultiplier: number) => number;
-  onSetPackCount: (product: Product, packMultiplier: number, packCount: number) => void;
+  getProductCartQty: (productId: string) => number;
+  onSetQty: (product: Product, qty: number) => void;
+  onStepQty: (product: Product, direction: 1 | -1) => void;
   emptyTitle?: string;
   emptySubtitle?: string;
 }
@@ -52,13 +51,6 @@ const HERO_SLIDE_BG_CLASS: Record<StorefrontCategoryKey, string> = {
   fruits: 'bg-[#F2E3CF]',
   meat: 'bg-[#E9DDD5]',
   dairy_eggs: 'bg-[#EEE8D4]',
-};
-
-const HERO_SLIDE_FADE_CLASS: Record<StorefrontCategoryKey, string> = {
-  vegetables: 'from-[#EAECE0]',
-  fruits: 'from-[#F2E3CF]',
-  meat: 'from-[#E9DDD5]',
-  dairy_eggs: 'from-[#EEE8D4]',
 };
 
 const CATEGORY_CARD_BG_CLASS: Record<StorefrontCategoryKey, string> = {
@@ -82,8 +74,9 @@ const ProductGrid: React.FC<ProductGridProps> = ({
   list,
   productsLoading,
   entranceReady,
-  getPackCartCount,
-  onSetPackCount,
+  getProductCartQty,
+  onSetQty,
+  onStepQty,
   emptyTitle,
   emptySubtitle,
 }) => {
@@ -93,13 +86,13 @@ const ProductGrid: React.FC<ProductGridProps> = ({
         {Array.from({ length: 4 }).map((_, idx) => (
           <div
             key={idx}
-            className="bg-white border border-[#EAE4D8] rounded-2xl p-2.5 sm:p-3.5 space-y-2.5"
+            className="bg-white border border-[#EAE4D8] rounded-t-2xl rounded-b-[50%_18px] p-2.5 sm:p-3.5 space-y-2.5"
           >
             <div className="aspect-[4/3] rounded-xl tokra-shimmer" />
             <div className="h-4 tokra-shimmer rounded w-3/4" />
-            <div className="h-8 tokra-shimmer rounded-xl" />
             <div className="h-4 tokra-shimmer rounded w-1/2" />
-            <div className="h-10 tokra-shimmer rounded-xl" />
+            <div className="h-8 tokra-shimmer rounded-xl" />
+            <div className="h-11 tokra-shimmer rounded-t-lg rounded-b-[50%_16px]" />
           </div>
         ))}
       </div>
@@ -134,8 +127,9 @@ const ProductGrid: React.FC<ProductGridProps> = ({
         >
           <ProductCard
             product={product}
-            getPackCartCount={getPackCartCount}
-            onSetPackCount={onSetPackCount}
+            inCartQty={getProductCartQty(product.id)}
+            onSetQty={onSetQty}
+            onStepQty={onStepQty}
           />
         </ScrollReveal>
       ))}
@@ -153,7 +147,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   searchQuery,
   onClearSearch,
 }) => {
-  const { items, setPackItemCount } = useCart();
+  const { items, setProductQty, stepProductQty } = useCart();
 
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [swipeResetNonce, setSwipeResetNonce] = useState(0);
@@ -163,14 +157,24 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const touchStartXRef = useRef<number | null>(null);
   const interactedProductIdsRef = useRef<Set<string>>(new Set());
 
-  const handleTrackAndSetPackCount = useCallback(
-    (product: Product, packMultiplier: number, packCount: number) => {
+  const handleTrackAndSetQty = useCallback(
+    (product: Product, qty: number) => {
       if (product?.id) {
         interactedProductIdsRef.current.add(product.id);
       }
-      setPackItemCount(product, packMultiplier, packCount);
+      setProductQty(product, qty);
     },
-    [setPackItemCount]
+    [setProductQty]
+  );
+
+  const handleTrackAndStepQty = useCallback(
+    (product: Product, direction: 1 | -1) => {
+      if (product?.id) {
+        interactedProductIdsRef.current.add(product.id);
+      }
+      stepProductQty(product, direction);
+    },
+    [stepProductQty]
   );
 
   const categoryAvailability = useMemo(
@@ -305,21 +309,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     filteredProducts,
   ]);
 
-  const packCountMap = useMemo(() => {
+  const productQtyMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of items) {
-      const mult = item.packMultiplier ?? item.qty;
-      const key = item.lineKey || makeCartLineKey(item.product.id, mult);
-      const count = item.packCount ?? 1;
-      map.set(key, (map.get(key) ?? 0) + count);
+      map.set(item.product.id, Number(((map.get(item.product.id) ?? 0) + item.qty).toFixed(3)));
     }
     return map;
   }, [items]);
 
-  const getPackCartCount = useCallback(
-    (productId: string, packMultiplier: number) =>
-      packCountMap.get(makeCartLineKey(productId, packMultiplier)) ?? 0,
-    [packCountMap]
+  const getProductCartQty = useCallback(
+    (productId: string) => productQtyMap.get(productId) ?? 0,
+    [productQtyMap]
   );
 
   const openFullCategory = (mode: StorefrontViewMode) => {
@@ -468,64 +468,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               </div>
             </div>
 
-            {/* Upcoming / Coming Soon Category Page */}
+            {/* Upcoming / Coming Soon Category Page — Clean Welcome-Screen-Style Text-Only Layout */}
             {isSelectedCategoryUpcoming && selectedCategoryMeta && !q ? (
               <div
                 data-testid="upcoming-category-view"
-                className="max-w-xl mx-auto py-4 sm:py-8 text-center space-y-5"
+                className="max-w-lg mx-auto py-12 sm:py-16 px-4 text-center space-y-5"
               >
-                <div
-                  className={`relative aspect-[16/9] w-full max-w-md mx-auto rounded-2xl overflow-hidden border border-[#E4DFD3] ${
-                    CATEGORY_CARD_BG_CLASS[selectedCategoryMeta.key]
-                  }`}
-                >
-                  {!failedCatImages[selectedCategoryMeta.key] ? (
-                    <img
-                      src={selectedCategoryMeta.imageUrl}
-                      alt={selectedCategoryMeta.alt}
-                      width={640}
-                      height={360}
-                      loading="eager"
-                      decoding="async"
-                      onError={() =>
-                        setFailedCatImages((prev) => ({
-                          ...prev,
-                          [selectedCategoryMeta.key]: true,
-                        }))
-                      }
-                      className="w-full h-full object-cover object-right-bottom select-none"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Sprout className="w-10 h-10 text-[#2E7D32]" aria-hidden="true" />
-                    </div>
-                  )}
-                  <div className="absolute inset-0 flex flex-col justify-between items-start p-4 sm:p-5 text-start max-w-[55%]">
-                    <span
-                      className={`text-lg sm:text-xl font-bold tracking-tight ${
-                        selectedCategoryMeta.darkSurface ? 'text-white' : 'text-[#1E2420]'
-                      }`}
-                    >
-                      {selectedCategoryMeta.label}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full ${
-                        selectedCategoryMeta.darkSurface
-                          ? 'bg-white/15 text-white border border-white/25'
-                          : 'bg-[#1E2420]/10 text-[#1E2420]'
-                      }`}
-                    >
-                      <Clock className="w-3 h-3" aria-hidden="true" />
-                      <span>Upcoming</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-2 px-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2E7D32]">
-                    Launching Soon in Arifwala
+                <div className="space-y-2.5">
+                  <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em] text-[#2E7D32]">
+                    LAUNCHING SOON IN ARIFWALA
                   </p>
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#1E2420] tracking-tight">
+                  <h2 className="text-2xl sm:text-3xl font-bold text-[#1E2420] tracking-tight">
                     {selectedCategoryMeta.label} is Coming Soon
                   </h2>
                   <p className="text-sm text-[#5B635D] leading-relaxed max-w-md mx-auto">
@@ -533,11 +486,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   </p>
                 </div>
 
-                <div className="pt-1">
+                <div className="pt-2">
                   <button
                     type="button"
                     onClick={() => openFullCategory('home')}
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-sm font-semibold transition-colors"
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-[#2E7D32] hover:bg-[#256628] text-[#F8F6F0] text-sm font-semibold transition-colors"
                   >
                     <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                     <span>Back to Store</span>
@@ -549,8 +502,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 list={filteredProducts}
                 productsLoading={productsLoading}
                 entranceReady={entranceReady}
-                getPackCartCount={getPackCartCount}
-                onSetPackCount={handleTrackAndSetPackCount}
+                getProductCartQty={getProductCartQty}
+                onSetQty={handleTrackAndSetQty}
+                onStepQty={handleTrackAndStepQty}
                 emptyTitle="No matching items found"
                 emptySubtitle={
                   q
@@ -563,7 +517,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       ) : (
         <div className="w-full max-w-[1160px] mx-auto px-4 md:px-7 pt-2 sm:pt-3 space-y-6 sm:space-y-8">
-          {/* 4-Slide Auto-Rotating Hero Banner (4000ms continuous loop, zero dots, smooth convex curved bottom edge) */}
+          {/* 4-Slide Auto-Rotating Hero Banner (4000ms continuous loop, zero dots, zero bottom clipping inside convex curved edge) */}
           <section
             data-testid="storefront-hero-banner"
             data-active-slide={activeSlide.key}
@@ -573,12 +527,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             onTouchStart={handleHeroTouchStart}
             onTouchEnd={handleHeroTouchEnd}
             onTouchCancel={handleHeroTouchCancel}
-            className={`relative rounded-t-3xl rounded-bl-[50%_24px] rounded-br-[50%_24px] sm:rounded-bl-[50%_28px] sm:rounded-br-[50%_28px] overflow-hidden border border-[#E4DFD3] transition-colors duration-500 ${
+            className={`relative rounded-t-3xl rounded-bl-[50%_22px] rounded-br-[50%_22px] sm:rounded-bl-[50%_26px] sm:rounded-br-[50%_26px] overflow-hidden border border-[#E4DFD3] transition-colors duration-500 ${
               HERO_SLIDE_BG_CLASS[activeSlide.key]
             }`}
           >
-            {/* Mobile Portrait Hero (< md): 3:4 full-bleed studio with concise text + single CTA strictly inside top clear zone */}
-            <div className="md:hidden relative aspect-[3/4] w-full max-h-[540px] overflow-hidden">
+            {/* Mobile Portrait Hero (< md): Unclipped object-contain object-bottom with generous bottom clearance above arch curve */}
+            <div className="md:hidden relative w-full aspect-[3/4.25] max-h-[560px] overflow-hidden">
               {STOREFRONT_HERO_SLIDES.map((slide, idx) => {
                 const isActive = idx === activeSlideIdx;
                 if (failedHeroSlides[slide.key]) return null;
@@ -595,7 +549,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     onError={() =>
                       setFailedHeroSlides((prev) => ({ ...prev, [slide.key]: true }))
                     }
-                    className={`absolute inset-0 w-full h-full object-cover object-bottom pb-2 select-none transition-opacity duration-500 ${
+                    className={`absolute inset-x-0 top-0 bottom-3 w-full h-[calc(100%-0.75rem)] object-contain object-bottom select-none tokra-hero-feather-mobile transition-opacity duration-500 ${
                       isActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
                     }`}
                   />
@@ -624,9 +578,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               </div>
             </div>
 
-            {/* Desktop Studio Hero (md+): Clean 2-column studio composition with seamless backdrop */}
-            <div className="hidden md:grid md:grid-cols-[1.08fr_0.92fr] items-stretch min-h-[410px] lg:min-h-[440px]">
-              <div className="flex flex-col justify-center items-start px-9 lg:px-12 py-10 space-y-4">
+            {/* Desktop Studio Hero (md+): Unclipped 2-column studio composition with seamless pastel backdrop */}
+            <div className="hidden md:grid md:grid-cols-[1.05fr_0.95fr] items-stretch min-h-[430px] lg:min-h-[465px]">
+              <div className="flex flex-col justify-center items-start px-9 lg:px-12 py-10 pb-12 space-y-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#2E7D32]">
                   Arifwala Fresh Delivery · {activeSlide.title}
                 </p>
@@ -650,7 +604,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 </div>
               </div>
 
-              <div className="relative overflow-hidden min-h-[410px] lg:min-h-[440px]">
+              <div className="relative overflow-hidden min-h-[430px] lg:min-h-[465px]">
                 {STOREFRONT_HERO_SLIDES.map((slide, idx) => {
                   const isActive = idx === activeSlideIdx;
                   if (failedHeroSlides[slide.key]) return null;
@@ -667,18 +621,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       onError={() =>
                         setFailedHeroSlides((prev) => ({ ...prev, [slide.key]: true }))
                       }
-                      className={`absolute inset-0 w-full h-full object-cover object-bottom pb-2 select-none transition-opacity duration-500 ${
+                      className={`absolute inset-x-0 top-0 bottom-4 w-full h-[calc(100%-1rem)] object-contain object-bottom px-2 select-none tokra-hero-feather-desktop transition-opacity duration-500 ${
                         isActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
                       }`}
                     />
                   );
                 })}
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r ${
-                    HERO_SLIDE_FADE_CLASS[activeSlide.key]
-                  } to-transparent`}
-                />
               </div>
             </div>
           </section>
@@ -806,16 +754,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 list={[]}
                 productsLoading={true}
                 entranceReady={entranceReady}
-                getPackCartCount={getPackCartCount}
-                onSetPackCount={handleTrackAndSetPackCount}
+                getProductCartQty={getProductCartQty}
+                onSetQty={handleTrackAndSetQty}
+                onStepQty={handleTrackAndStepQty}
               />
             ) : availableHomeSections.length === 0 ? (
               <ProductGrid
                 list={[]}
                 productsLoading={false}
                 entranceReady={entranceReady}
-                getPackCartCount={getPackCartCount}
-                onSetPackCount={handleTrackAndSetPackCount}
+                getProductCartQty={getProductCartQty}
+                onSetQty={handleTrackAndSetQty}
+                onStepQty={handleTrackAndStepQty}
               />
             ) : (
               <div className="space-y-9">
@@ -843,8 +793,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       list={sectionItems}
                       productsLoading={false}
                       entranceReady={entranceReady}
-                      getPackCartCount={getPackCartCount}
-                      onSetPackCount={handleTrackAndSetPackCount}
+                      getProductCartQty={getProductCartQty}
+                      onSetQty={handleTrackAndSetQty}
+                      onStepQty={handleTrackAndStepQty}
                     />
                   </div>
                 ))}

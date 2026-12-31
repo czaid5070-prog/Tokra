@@ -52,7 +52,9 @@ import {
   splitHouseAndLandmark,
 } from '../utils/calculations';
 import {
+  PACKING_MERGE_NOTE,
   calculatePackLineTotal,
+  formatPackLineDisplay,
   formatPackShortLabel,
   makeCartLineKey,
 } from '../utils/packSizes';
@@ -95,6 +97,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const { user, role, customerProfile, signUpCustomer, refreshAuthRole } = useAuth();
   const {
     items,
+    stepProductQty,
     setPackItemCount,
     removeLine,
     addOrUpdateItem,
@@ -750,6 +753,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         minOrderAmount={minOrderAmount}
         isSignedIn={Boolean(user)}
         onOpenLogin={onOpenLogin}
+        onStepQty={stepProductQty}
         onSetPackCount={setPackItemCount}
         onRemoveLine={removeLine}
         onUpdateQty={addOrUpdateItem}
@@ -775,7 +779,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     return (
       <ModalPortal>
         <div
-          className="fixed inset-0 z-[9999] bg-[#1E2420]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
+          className="fixed inset-0 z-[9999] bg-black/45 touch-none backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -806,7 +810,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
             <div
               ref={checkoutScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-6 space-y-5"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-4 sm:px-6 py-6 space-y-5"
             >
               <div className="text-center space-y-2.5">
                 <div className="w-16 h-16 rounded-full bg-[#EBF2EC] text-[#2E7D32] mx-auto flex items-center justify-center tokra-check-pop">
@@ -892,7 +896,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   return (
     <ModalPortal>
       <div
-        className="fixed inset-0 z-[9999] bg-[#1E2420]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
+        className="fixed inset-0 z-[9999] bg-black/45 touch-none backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
         onClick={(e) => {
           if (e.target === e.currentTarget && !submitting) onClose();
         }}
@@ -933,7 +937,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <CheckoutStepper activeStep={2} />
 
           {/* Scrollable Form Container with Sticky-Merge Bottom Bar */}
-          <div ref={checkoutScrollRef} className="flex-1 min-h-0 overflow-y-auto">
+          <div
+            ref={checkoutScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+          >
             {items.length === 0 ? (
               <div className="py-12 px-6 text-center space-y-3">
                 <ShoppingBasket className="w-10 h-10 text-[#5B635D] mx-auto" />
@@ -1543,7 +1550,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                 {formatProductName(item.product.nameEn)}
                               </p>
                               <p className="text-[11px] text-[#5B635D] tabular-nums">
-                                {packLabel} × {packCount}
+                                {formatPackLineDisplay(
+                                  packMultiplier,
+                                  packCount,
+                                  item.product.unit,
+                                  packLabel
+                                )}
                               </p>
                             </div>
                             <span className="font-bold text-[#1E2420] tabular-nums whitespace-nowrap shrink-0">
@@ -1553,6 +1565,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         );
                       })}
                     </ul>
+
+                    <p
+                      data-testid="checkout-packing-note"
+                      className="text-[11px] text-[#5B635D] bg-[#F8F6F0] border border-[#EAE4D8] rounded-xl px-3 py-2 leading-relaxed"
+                    >
+                      {PACKING_MERGE_NOTE}
+                    </p>
 
                     <div className="pt-2.5 border-t border-[#EAE4D8] space-y-1.5 text-xs sm:text-sm">
                       <div className="flex items-center justify-between text-[#5B635D]">

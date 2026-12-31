@@ -15,7 +15,7 @@ interface PackSizeSheetProps {
   open: boolean;
   product: Product;
   selectedMultiplier: number;
-  getPackCartCount: (packMultiplier: number) => number;
+  inCartQty: number;
   onSelectPack: (option: PackSizeOption) => void;
   onClose: () => void;
 }
@@ -24,7 +24,7 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
   open,
   product,
   selectedMultiplier,
-  getPackCartCount,
+  inCartQty,
   onSelectPack,
   onClose,
 }) => {
@@ -49,7 +49,7 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
   return (
     <ModalPortal>
       <div
-        className="fixed inset-0 z-[10050] bg-[#1E2420]/40 backdrop-blur-[1px] flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
+        className="fixed inset-0 z-[10050] bg-black/45 touch-none flex items-end sm:items-center justify-center sm:p-4 no-print tokra-backdrop-in"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -59,10 +59,10 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
           aria-modal="true"
           aria-label={`Select pack size for ${displayName}`}
           data-testid={`pack-size-popup-${product.id}`}
-          className="relative w-full sm:max-w-sm bg-white border border-[#EAE4D8] rounded-t-3xl sm:rounded-2xl max-h-[82vh] flex flex-col overflow-hidden shadow-[0_16px_48px_rgba(30,36,32,0.16)]"
+          className="relative z-[10051] w-full sm:max-w-sm bg-[#FFFFFF] border border-[#EAE4D8] rounded-t-3xl sm:rounded-2xl max-h-[82vh] flex flex-col overflow-hidden shadow-[0_18px_48px_rgba(30,36,32,0.22)]"
         >
-          {/* Compact header */}
-          <div className="px-4 sm:px-5 py-3.5 bg-[#F8F6F0] border-b border-[#EAE4D8] flex items-center justify-between gap-3 shrink-0">
+          {/* Solid opaque white header */}
+          <div className="px-4 sm:px-5 py-3.5 bg-[#FFFFFF] border-b border-[#EAE4D8] flex items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#2E7D32] leading-none">
                 Select Pack Size
@@ -79,18 +79,19 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close pack selector"
-              className="w-9 h-9 rounded-xl bg-white border border-[#E4DFD3] text-[#5B635D] hover:text-[#1E2420] hover:border-[#CFC8B8] flex items-center justify-center shrink-0 transition-colors"
+              className="w-9 h-9 rounded-xl bg-[#F8F6F0] border border-[#E4DFD3] text-[#5B635D] hover:text-[#1E2420] hover:border-[#CFC8B8] flex items-center justify-center shrink-0 transition-colors"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Single-select option list */}
-          <div className="overflow-y-auto px-3 sm:px-4 py-2.5 divide-y divide-[#F1EDE4]">
+          {/* Solid opaque white single-select option list */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] bg-[#FFFFFF] px-3 sm:px-4 py-2.5 divide-y divide-[#F1EDE4]">
             {options.map((opt) => {
               const isSelected = Math.abs(selectedMultiplier - opt.multiplier) < 0.0005;
+              const isInCartMatch =
+                inCartQty > 0 && Math.abs(inCartQty - opt.multiplier) < 0.0005;
               const packPrice = calculatePackUnitPrice(product.pricePerUnit, opt.multiplier);
-              const inCartCount = getPackCartCount(opt.multiplier);
 
               return (
                 <button
@@ -106,7 +107,7 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
                   className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors ${
                     isSelected
                       ? 'bg-[#EBF2EC] text-[#1E2420]'
-                      : 'bg-white hover:bg-[#F8F6F0] text-[#1E2420]'
+                      : 'bg-[#FFFFFF] hover:bg-[#F8F6F0] text-[#1E2420]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -114,7 +115,7 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
                       className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                         isSelected
                           ? 'bg-[#2E7D32] border-[#2E7D32] text-white'
-                          : 'border-[#CFC8B8] bg-white'
+                          : 'border-[#CFC8B8] bg-[#FFFFFF]'
                       }`}
                       aria-hidden="true"
                     >
@@ -123,9 +124,9 @@ export const PackSizeSheet: React.FC<PackSizeSheetProps> = ({
                     <span className={`text-sm truncate ${isSelected ? 'font-bold' : 'font-medium'}`}>
                       {opt.popupLabel}
                     </span>
-                    {inCartCount > 0 && (
+                    {isInCartMatch && (
                       <span className="text-[11px] font-semibold text-[#2E7D32] whitespace-nowrap">
-                        · {inCartCount} in cart
+                        · In cart
                       </span>
                     )}
                   </div>

@@ -8,6 +8,7 @@ import {
   calculatePackLineTotal,
   formatPackShortLabel,
   isValidPackMultiplier,
+  isValidSteppedQty,
   normalizeProductUnit,
 } from './utils/packSizes';
 import type {
@@ -7732,6 +7733,12 @@ export async function handleApiRequest(
             lineTotal = calculatePackLineTotal(pricePerUnit, packMultiplier, packCount);
             packLabel = formatPackShortLabel(packMultiplier, unit);
           } else {
+            if (!isValidSteppedQty(unit, qty)) {
+              return errorResponse(
+                `Invalid quantity selected for ${dbProd.name_en}. Please refresh and try again.`,
+                400
+              );
+            }
             lineTotal = Math.round(pricePerUnit * qty);
           }
 

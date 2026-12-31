@@ -15,16 +15,29 @@ interface AdminProductsProps {
   onRefresh: () => Promise<void>;
 }
 
-const CATEGORIES: ProductCategory[] = [
-  'everyday',
-  'leafy',
-  'root',
-  'herbs',
-  'seasonal',
-  'fruits',
-  'meat',
-  'dairy_eggs',
-];
+const ADMIN_CATEGORY_OPTIONS: readonly { value: ProductCategory; label: string }[] = [
+  { value: 'everyday', label: 'Vegetables' },
+  { value: 'fruits', label: 'Fruits' },
+  { value: 'meat', label: 'Meat' },
+  { value: 'dairy_eggs', label: 'Dairy & Eggs' },
+] as const;
+
+function normalizeAdminCategoryValue(cat?: ProductCategory | string): ProductCategory {
+  const group = resolveStorefrontCategory(cat ?? '');
+  if (group === 'fruits') return 'fruits';
+  if (group === 'meat') return 'meat';
+  if (group === 'dairy_eggs') return 'dairy_eggs';
+  return 'everyday';
+}
+
+function getAdminCategoryDisplayLabel(cat?: ProductCategory | string): string {
+  const group = resolveStorefrontCategory(cat ?? '');
+  if (group === 'fruits') return 'Fruits';
+  if (group === 'meat') return 'Meat';
+  if (group === 'dairy_eggs') return 'Dairy & Eggs';
+  return 'Vegetables';
+}
+
 const UNITS: readonly ProductUnit[] = ALL_PRODUCT_UNITS;
 
 type ProductFilterTab = 'all' | 'vegetables' | 'fruits' | 'meat' | 'dairy_eggs' | 'out_of_stock';
@@ -119,7 +132,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
       await saveProduct(editing.id, {
         nameEn: editing.nameEn.trim(),
         nameUr: editing.nameUr?.trim() || editing.nameEn.trim(),
-        category: editing.category || 'everyday',
+        category: normalizeAdminCategoryValue(editing.category),
         pricePerUnit: Number(editing.pricePerUnit) || 0,
         unit: editing.unit || 'kg',
         inStock: normalizedStock !== null && normalizedStock <= 0 ? false : editing.inStock !== false,
@@ -352,7 +365,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                     <h3 className="text-sm font-bold text-[#1E2420] truncate">{displayName}</h3>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className="inline-block px-2 py-0.5 rounded-full border border-[#E4DFD3] text-[11px] font-medium text-[#5B635D]">
-                        {getCategoryLabel(p.category)}
+                        {getAdminCategoryDisplayLabel(p.category)}
                       </span>
                       {p.stockQty != null && (
                         <span
@@ -373,7 +386,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setEditing(p)}
+                      onClick={() =>
+                        setEditing({
+                          ...p,
+                          category: normalizeAdminCategoryValue(p.category),
+                        })
+                      }
                       aria-label={`Edit ${p.nameEn}`}
                       className="w-8 h-8 rounded-full hover:bg-[#F1EDE4] flex items-center justify-center text-[#5B635D]"
                     >
@@ -553,19 +571,27 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ products, onRefres
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1">
+              <label
+                htmlFor="admin-item-category"
+                className="block text-[11px] font-bold uppercase tracking-wider text-[#5B635D] mb-1"
+              >
                 Category
               </label>
               <select
-                value={editing.category || 'everyday'}
+                id="admin-item-category"
+                data-testid="admin-item-category-select"
+                value={normalizeAdminCategoryValue(editing.category)}
                 onChange={(e) =>
-                  setEditing({ ...editing, category: e.target.value as ProductCategory })
+                  setEditing({
+                    ...editing,
+                    category: normalizeAdminCategoryValue(e.target.value),
+                  })
                 }
                 className="flat-input"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {getCategoryLabel(c)}
+                {ADMIN_CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>

@@ -65,6 +65,19 @@ export const PACK_OPTIONS_BY_UNIT: Record<ProductUnit, readonly PackSizeOption[]
   ],
 };
 
+export const MAX_STEPPED_QTY = 50;
+
+export const PACKING_MERGE_NOTE =
+  'Fresh produce is weighed together in one clean pack. Need separate packs? Mention in delivery note.';
+
+const BASE_STEP_LADDER_BY_UNIT: Record<ProductUnit, readonly number[]> = {
+  kg: [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3],
+  litre: [0.5, 1, 1.5, 2, 2.5, 3],
+  dozen: [0.5, 1, 1.5, 2, 2.5, 3],
+  bunch: [1, 2, 3],
+  piece: [1, 2, 3],
+};
+
 export function normalizeProductUnit(raw: unknown): ProductUnit {
   const val = String(raw ?? '').trim().toLowerCase();
   if (val === 'dozen' || val === 'doz') return 'dozen';
@@ -91,8 +104,128 @@ export function findPackOption(unit: ProductUnit | string, multiplier: number): 
   return options.find((o) => Math.abs(o.multiplier - multiplier) < 0.0005) ?? null;
 }
 
+export function getMinSteppedQty(unit: ProductUnit | string): number {
+  const normalizedUnit = normalizeProductUnit(unit);
+  return BASE_STEP_LADDER_BY_UNIT[normalizedUnit][0];
+}
+
+export function isValidSteppedQty(unit: ProductUnit | string, qty: number): boolean {
+  if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_STEPPED_QTY + 0.0005) return false;
+  const normalizedUnit = normalizeProductUnit(unit);
+  const rounded = Number(qty.toFixed(3));
+  if (normalizedUnit === 'bunch' || normalizedUnit === 'piece') {
+    return Math.abs(rounded - Math.round(rounded)) < 0.0005 && rounded >= 1 && rounded <= MAX_STEPPED_QTY;
+  }
+  const ladder = BASE_STEP_LADDER_BY_UNIT[normalizedUnit];
+  if (ladder.some((step) => Math.abs(step - rounded) < 0.0005)) {
+    return true;
+  }
+  if (rounded >= 4 && rounded <= MAX_STEPPED_QTY && Math.abs(rounded - Math.round(rounded)) < 0.0005) {
+    return true;
+  }
+  return false;
+}
+
 export function isValidPackMultiplier(unit: ProductUnit | string, multiplier: number): boolean {
-  return findPackOption(unit, multiplier) !== null;
+  return isValidSteppedQty(unit, multiplier);
+}
+
+export function getNextSteppedQty(
+  unit: ProductUnit | string,
+  currentQty: number,
+  maxStock?: number | null
+): number | null {
+  const normalizedUnit = normalizeProductUnit(unit);
+  const safeCurrent = Number.isFinite(currentQty) && currentQty > 0 ? Number(currentQty.toFixed(3)) : 0;
+  const stockCap =
+    maxStock !== undefined && maxStock !== null && Number.isFinite(Number(maxStock))
+      ? Math.max(0, Number(maxStock))
+      : MAX_STEPPED_QTY;
+  const upperLimit = Math.min(MAX_STEPPED_QTY, stockCap);
+  if (upperLimit <= 0) return null;
+
+  let candidate: number;
+  if (normalizedUnit === 'bunch' || normalizedUnit === 'piece') {
+    candidate = safeCurrent < 1 ? 1 : Math.floor(safeCurrent + 0.0001) + 1;
+  } else {
+    const ladder = BASE_STEP_LADDER_BY_UNIT[normalizedUnit];
+    const nextInLadder = ladder.find((step) => step > safeCurrent + 0.0005);
+    if (nextInLadder !== undefined) {
+      candidate = nextInLadder;
+    } else {
+      candidate = Math.max(4, Math.floor(safeCurrent + 0.0001) + 1);
+    }
+  }
+
+  candidate = Number(candidate.toFixed(3));
+  if (candidate > upperLimit + 0.0005) return null;
+  return candidate;
+}
+
+export function getPrevSteppedQty(unit: ProductUnit | string, currentQty: number): number {
+  const normalizedUnit = normalizeProductUnit(unit);
+  if (!Number.isFinite(currentQty) || currentQty <= 0) return 0;
+  const safeCurrent = Number(currentQty.toFixed(3));
+
+  if (normalizedUnit === 'bunch' || normalizedUnit === 'piece') {
+    const prevInt = Math.ceil(safeCurrent - 0.0001) - 1;
+    return prevInt >= 1 ? prevInt : 0;
+  }
+
+  if (safeCurrent > 3 + 0.0005) {
+    const prevInt = Math.ceil(safeCurrent - 0.0001) - 1;
+    return prevInt >= 3 ? prevInt : 3;
+  }
+
+  const ladder = BASE_STEP_LADDER_BY_UNIT[normalizedUnit];
+  for (let i = ladder.length - 1; i >= 0; i -= 1) {
+    if (ladder[i] < safeCurrent - 0.0005) {
+      return ladder[i];
+    }
+  }
+  return 0;
+}
+
+export function snapToValidSteppedQty(
+  unit: ProductUnit | string,
+  qty: number,
+  maxStock?: number | null
+): number {
+  const normalizedUnit = normalizeProductUnit(unit);
+  if (!Number.isFinite(qty) || qty <= 0) return 0;
+  const stockCap =
+    maxStock !== undefined && maxStock !== null && Number.isFinite(Number(maxStock))
+      ? Math.max(0, Number(maxStock))
+      : MAX_STEPPED_QTY;
+  const upperLimit = Math.min(MAX_STEPPED_QTY, stockCap);
+  if (upperLimit < getMinSteppedQty(normalizedUnit) - 0.0005) return 0;
+
+  const target = Math.min(Number(qty.toFixed(3)), upperLimit);
+  if (isValidSteppedQty(normalizedUnit, target)) return target;
+
+  // Pick the highest valid stepped quantity <= target (or min step if target is smaller and fits stock)
+  if (normalizedUnit === 'bunch' || normalizedUnit === 'piece') {
+    const floored = Math.floor(target + 0.0005);
+    return Math.max(1, Math.min(Math.floor(upperLimit + 0.0005), floored));
+  }
+
+  if (target > 3) {
+    const roundedInt = Math.min(Math.floor(upperLimit + 0.0005), Math.round(target));
+    return Math.max(3, roundedInt);
+  }
+
+  const ladder = BASE_STEP_LADDER_BY_UNIT[normalizedUnit];
+  let best = ladder[0];
+  let bestDiff = Infinity;
+  for (const step of ladder) {
+    if (step > upperLimit + 0.0005) break;
+    const diff = Math.abs(step - target);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = step;
+    }
+  }
+  return best;
 }
 
 export function calculatePackUnitPrice(baseUnitPrice: number, packMultiplier: number): number {
@@ -180,6 +313,32 @@ export function formatPackShortLabel(multiplier: number, unit: ProductUnit | str
   }
   const clean = Number(multiplier.toFixed(2));
   return clean === 1 ? '1 Piece' : `${clean} Pieces`;
+}
+
+/**
+ * Compact total label for inside the curved ProductCard stepper bar & 1-line cart strip
+ * (e.g., "500 g", "1 kg", "2 kg", "1 dozen", "2 Bunches", "3 Pcs", "500 ml", "1 L").
+ */
+export function formatStepperQtyLabel(qty: number, unit: ProductUnit | string): string {
+  const normalizedUnit = normalizeProductUnit(unit);
+  const clean = Number(Number(qty || 0).toFixed(2));
+  if (normalizedUnit === 'kg') {
+    if (clean < 1) return `${Math.round(clean * 1000)} g`;
+    return `${clean} kg`;
+  }
+  if (normalizedUnit === 'litre') {
+    if (clean < 1) return `${Math.round(clean * 1000)} ml`;
+    return `${clean} L`;
+  }
+  if (normalizedUnit === 'dozen') {
+    if (Math.abs(clean - 0.5) < 0.001) return 'Half doz';
+    if (Math.abs(clean - 2.5) < 0.001) return '1 Tray';
+    return `${clean} dozen`;
+  }
+  if (normalizedUnit === 'bunch') {
+    return clean === 1 ? '1 Bunch' : `${clean} Bunches`;
+  }
+  return clean === 1 ? '1 Pc' : `${clean} Pcs`;
 }
 
 export function formatPackLineDisplay(
