@@ -10,6 +10,7 @@ import {
   Landmark,
   MapPin,
   Phone,
+  Search,
   Truck,
   X,
   Zap,
@@ -38,6 +39,11 @@ import {
   triggerOrderBrowserNotification,
   unlockOrderAlertAudio,
 } from '../utils/notifications';
+import {
+  getPktOrderPrefix,
+  isUntouchedDefaultPrefix,
+  matchesOrderSearch,
+} from '../utils/orderSearch';
 import { FlatListSkeleton } from './ui/FlatSkeleton';
 import { StaffPWAInstallControl } from './PWAInstallBanner';
 import { StaffPushAlertsControl } from './StaffPushAlertsControl';
@@ -83,9 +89,33 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
   const [verifiedTxnId, setVerifiedTxnId] = useState('');
   const [failedReason, setFailedReason] = useState(FAILED_DELIVERY_REASONS[0]);
 
+  const [defaultPrefix, setDefaultPrefix] = useState<string>(() => getPktOrderPrefix());
+  const [searchQuery, setSearchQuery] = useState<string>(() => getPktOrderPrefix());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const inFlightRef = useRef<boolean>(false);
   const pendingSoundUrgentRef = useRef<boolean | null>(null);
+
+  // Auto-update daily PKT order prefix at midnight PKT if rider has not edited the search input
+  useEffect(() => {
+    const syncPrefix = () => {
+      const nextPrefix = getPktOrderPrefix();
+      setDefaultPrefix((prevPrefix) => {
+        if (prevPrefix !== nextPrefix) {
+          setSearchQuery((current) =>
+            isUntouchedDefaultPrefix(current, prevPrefix) && current.trim() !== ''
+              ? nextPrefix
+              : current
+          );
+          return nextPrefix;
+        }
+        return prevPrefix;
+      });
+    };
+    const timer = window.setInterval(syncPrefix, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Keep Screen Awake during active shifts when Wake Lock API is available
   useEffect(() => {
@@ -238,6 +268,15 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
     () => orders.filter((o) => o.status === 'delivered'),
     [orders]
   );
+  const isSearchActive = !isUntouchedDefaultPrefix(searchQuery, defaultPrefix);
+  const filteredActiveDeliveries = useMemo(
+    () => activeDeliveries.filter((o) => matchesOrderSearch(o, searchQuery, defaultPrefix)),
+    [activeDeliveries, searchQuery, defaultPrefix]
+  );
+  const filteredCompletedDeliveries = useMemo(
+    () => completedDeliveries.filter((o) => matchesOrderSearch(o, searchQuery, defaultPrefix)),
+    [completedDeliveries, searchQuery, defaultPrefix]
+  );
 
   const showToast = (msg: string) => {
     setStatusNotice(msg);
@@ -357,9 +396,12 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
           <span>·</span>
           <span>{riderZone}</span>
           <span>·</span>
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[#2E7D32]">
+          <span
+            data-testid="rider-status-indicator"
+            className="inline-flex items-center gap-1.5 font-semibold text-[#2E7D32]"
+          >
             <span className="tokra-live-dot" aria-hidden="true" />
-            <span>GPS Active</span>
+            <span>Active</span>
           </span>
         </p>
 
@@ -434,32 +476,67 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
         </div>
       )}
 
+      {/* Order Search Bar (strictly filters this rider's own assigned & completed deliveries) */}
+      <div className="pt-4">
+        <div className="relative flex items-center min-h-[40px] rounded-xl bg-[#FFFFFF] border border-[#E4DFD3] px-3 focus-within:border-[#2E7D32] transition-colors">
+          <Search className="w-4 h-4 text-[#2E7D32] shrink-0 me-2" aria-hidden="true" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search order ID, name, or phone..."
+            aria-label="Search your assigned orders by ID, name, or phone"
+            data-testid="rider-orders-search-input"
+            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#1E2420] placeholder:text-[#8A928C] placeholder:font-normal focus:outline-none py-1.5"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                searchInputRef.current?.focus();
+              }}
+              aria-label="Clear rider order search"
+              data-testid="rider-orders-search-clear"
+              className="ms-1.5 w-6 h-6 rounded-full flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4] shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Assigned Deliveries Section */}
-      <section className="pt-5">
+      <section className="pt-4">
         <div className="flex items-center justify-between pb-2 border-b border-[#E4DFD3]">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D]">
-            Assigned Deliveries ({activeDeliveries.length}{' '}
-            {activeDeliveries.length === 1 ? 'Order' : 'Orders'})
+            Assigned Deliveries ({filteredActiveDeliveries.length}{' '}
+            {filteredActiveDeliveries.length === 1 ? 'Order' : 'Orders'})
           </h2>
           <span className="text-xs font-bold text-[#2E7D32] tabular-nums">
-            {activeDeliveries.length} pending
+            {filteredActiveDeliveries.length} pending
           </span>
         </div>
 
         {loading ? (
           <FlatListSkeleton rows={3} />
-        ) : activeDeliveries.length === 0 ? (
+        ) : filteredActiveDeliveries.length === 0 ? (
           /* Borderless Zero-Dabba Empty State (Page 33) */
           <div className="py-12 text-center space-y-2">
             <Truck className="w-8 h-8 text-[#CFC8B8] mx-auto" />
-            <p className="text-sm font-bold text-[#1E2420]">No deliveries assigned yet</p>
+            <p className="text-sm font-bold text-[#1E2420]">
+              {isSearchActive ? 'No matching assigned orders' : 'No deliveries assigned yet'}
+            </p>
             <p className="text-xs text-[#5B635D] max-w-xs mx-auto">
-              Orders assigned to you by admin will appear here.
+              {isSearchActive
+                ? 'Try clearing the search bar or searching another assigned order ID, name, or phone.'
+                : 'Orders assigned to you by admin will appear here.'}
             </p>
           </div>
         ) : (
           <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
-            {activeDeliveries.map((order) => {
+            {filteredActiveDeliveries.map((order) => {
               const isBusy = updatingId === order.id;
               const isCompleting = completingId === order.id;
               const isJustPaid = justPaidId === order.id;
@@ -712,18 +789,18 @@ export const RiderPanel: React.FC<RiderPanelProps> = ({ refreshNonce = 0 }) => {
       </section>
 
       {/* Completed Today Summary */}
-      {completedDeliveries.length > 0 && (
+      {filteredCompletedDeliveries.length > 0 && (
         <section className="pt-6">
           <div className="pb-2 border-b border-[#E4DFD3] flex items-center justify-between">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#5B635D]">
               Completed Deliveries
             </h2>
             <span className="text-xs font-semibold text-[#5B635D] tabular-nums">
-              {completedDeliveries.length}
+              {filteredCompletedDeliveries.length}
             </span>
           </div>
           <div className="divide-y divide-[#E4DFD3]">
-            {completedDeliveries.slice(0, 10).map((ord) => (
+            {filteredCompletedDeliveries.slice(0, 10).map((ord) => (
               <div
                 key={ord.id}
                 className="py-3 flex items-center justify-between gap-2 text-xs"

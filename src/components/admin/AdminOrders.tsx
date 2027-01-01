@@ -1,5 +1,5 @@
 // Flat zero-dabba Admin Orders (Page 5) with Cancel Request approval workflow and 2-day + archive lookup
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -11,6 +11,7 @@ import {
   MapPin,
   Phone,
   RotateCcw,
+  Search,
   Truck,
   X,
   XCircle,
@@ -32,6 +33,13 @@ import {
   splitHouseAndLandmark,
 } from '../../utils/calculations';
 import { getOrderStatusLabel } from '../../utils/labels';
+import {
+  formatArchiveDayLabel,
+  getPktOrderPrefix,
+  isUntouchedDefaultPrefix,
+  matchesOrderSearch,
+  resolveOrderPrefixDateKey,
+} from '../../utils/orderSearch';
 import { FlatListSkeleton } from '../ui/FlatSkeleton';
 
 interface AdminOrdersProps {
@@ -46,7 +54,7 @@ interface AdminOrdersProps {
 type OrderQuickTab = 'all' | 'pending' | 'cancel_requests' | 'delivered';
 
 const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
-  { id: 'all', label: 'All Statuses' },
+  { id: 'all', label: 'All Status' },
   { id: 'pending', label: 'Pending' },
   { id: 'confirmed', label: 'Confirmed' },
   { id: 'delivered', label: 'Delivered' },
@@ -85,6 +93,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [dateFilter, setDateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [activeTab, setActiveTab] = useState<OrderQuickTab>('all');
+  const [defaultPrefix, setDefaultPrefix] = useState<string>(() => getPktOrderPrefix());
+  const [searchQuery, setSearchQuery] = useState<string>(() => getPktOrderPrefix());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const archiveCacheRef = useRef<
+    Map<string, { orders: Order[]; isArchived: boolean; totalSales: number }>
+  >(new Map());
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [exitingOrderId, setExitingOrderId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
@@ -98,13 +113,59 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     totalSales: number;
   } | null>(null);
 
+  // Auto-update daily PKT order prefix at midnight PKT if admin has not typed a custom search
+  useEffect(() => {
+    const syncPrefix = () => {
+      const nextPrefix = getPktOrderPrefix();
+      setDefaultPrefix((prevPrefix) => {
+        if (prevPrefix !== nextPrefix) {
+          setSearchQuery((current) =>
+            isUntouchedDefaultPrefix(current, prevPrefix) && current.trim() !== ''
+              ? nextPrefix
+              : current
+          );
+          return nextPrefix;
+        }
+        return prevPrefix;
+      });
+    };
+    syncPrefix();
+    const timer = window.setInterval(syncPrefix, 60_000);
+    return () => window.clearInterval(timer);
+  }, [todayKey]);
+
   const activeRiders = useMemo(() => riders.filter((r) => r.active), [riders]);
-  const isOlderDateSelected = Boolean(dateFilter && dateFilter < yesterdayKey);
+  const isSearchActive = !isUntouchedDefaultPrefix(searchQuery, defaultPrefix);
+
+  const searchArchiveDateKey = useMemo(() => {
+    if (!isSearchActive) return '';
+    const resolved = resolveOrderPrefixDateKey(searchQuery, todayKey);
+    return resolved && resolved < yesterdayKey ? resolved : '';
+  }, [isSearchActive, searchQuery, todayKey, yesterdayKey]);
+
+  const targetOlderDateKey = useMemo(() => {
+    if (dateFilter && dateFilter < yesterdayKey) return dateFilter;
+    return searchArchiveDateKey;
+  }, [dateFilter, yesterdayKey, searchArchiveDateKey]);
+
+  const isOlderDateSelected = Boolean(targetOlderDateKey);
 
   useEffect(() => {
-    if (!isOlderDateSelected) {
+    if (!targetOlderDateKey) {
       setArchivedOrders([]);
       setArchiveMeta(null);
+      setArchiveLoading(false);
+      return;
+    }
+
+    const cached = archiveCacheRef.current.get(targetOlderDateKey);
+    if (cached) {
+      setArchivedOrders(cached.orders);
+      setArchiveMeta({
+        dateKey: targetOlderDateKey,
+        isArchived: cached.isArchived,
+        totalSales: cached.totalSales,
+      });
       setArchiveLoading(false);
       return;
     }
@@ -114,34 +175,46 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
     const loadOlderDate = async () => {
       try {
-        const archiveDays = await fetchArchivedOrders(dateFilter);
+        const archiveDays = await fetchArchivedOrders(targetOlderDateKey);
         if (cancelled) return;
         const archive = archiveDays[0];
         if (archive && Array.isArray(archive.orders) && archive.orders.length > 0) {
-          setArchivedOrders(sortOrdersNewestFirst(archive.orders));
+          const sorted = sortOrdersNewestFirst(archive.orders);
+          archiveCacheRef.current.set(targetOlderDateKey, {
+            orders: sorted,
+            isArchived: true,
+            totalSales: archive.totalSales,
+          });
+          setArchivedOrders(sorted);
           setArchiveMeta({
-            dateKey: dateFilter,
+            dateKey: targetOlderDateKey,
             isArchived: true,
             totalSales: archive.totalSales,
           });
           return;
         }
-        const page = await fetchOrdersPage({ dateKey: dateFilter, pageSize: 100, offset: 0 });
+        const page = await fetchOrdersPage({ dateKey: targetOlderDateKey, pageSize: 100, offset: 0 });
         if (cancelled) return;
         const list = sortOrdersNewestFirst(page.orders);
+        const computedSales = list
+          .filter((o) => o.status !== 'cancelled' && o.status !== 'failed')
+          .reduce((sum, o) => sum + o.total, 0);
+        archiveCacheRef.current.set(targetOlderDateKey, {
+          orders: list,
+          isArchived: false,
+          totalSales: computedSales,
+        });
         setArchivedOrders(list);
         setArchiveMeta({
-          dateKey: dateFilter,
+          dateKey: targetOlderDateKey,
           isArchived: false,
-          totalSales: list
-            .filter((o) => o.status !== 'cancelled' && o.status !== 'failed')
-            .reduce((sum, o) => sum + o.total, 0),
+          totalSales: computedSales,
         });
       } catch (err) {
         if (!cancelled) {
           setActionError(err instanceof Error ? err.message : 'Failed to load archived orders.');
           setArchivedOrders([]);
-          setArchiveMeta({ dateKey: dateFilter, isArchived: true, totalSales: 0 });
+          setArchiveMeta({ dateKey: targetOlderDateKey, isArchived: true, totalSales: 0 });
         }
       } finally {
         if (!cancelled) setArchiveLoading(false);
@@ -152,7 +225,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [dateFilter, isOlderDateSelected]);
+  }, [targetOlderDateKey]);
 
   const cancelRequestCount = useMemo(
     () => orders.filter((o) => isCancelRequestActive(o)).length,
@@ -164,7 +237,23 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
     [orders]
   );
 
+  const handleSelectStatusFilter = (nextStatus: 'all' | OrderStatus) => {
+    setStatusFilter(nextStatus);
+    if (nextStatus === 'all') setActiveTab('all');
+    else if (nextStatus === 'pending') setActiveTab('pending');
+    else if (nextStatus === 'delivered') setActiveTab('delivered');
+    else setActiveTab('all');
+  };
+
+  const handleSelectQuickTab = (tab: OrderQuickTab) => {
+    setActiveTab(tab);
+    if (tab === 'pending') setStatusFilter('pending');
+    else if (tab === 'delivered') setStatusFilter('delivered');
+    else setStatusFilter('all');
+  };
+
   const matchesFilters = (o: Order) => {
+    if (!matchesOrderSearch(o, searchQuery, defaultPrefix)) return false;
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
     if (activeTab === 'pending') return o.status === 'pending';
     if (activeTab === 'delivered') return o.status === 'delivered';
@@ -185,7 +274,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         )
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, todayKey, dateFilter, statusFilter, activeTab]
+    [orders, todayKey, dateFilter, statusFilter, activeTab, searchQuery, defaultPrefix]
   );
 
   const todayOrders = useMemo(
@@ -194,7 +283,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         orders.filter((o) => effectiveDeliveryDate(o) === todayKey && matchesFilters(o))
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, todayKey, statusFilter, activeTab]
+    [orders, todayKey, statusFilter, activeTab, searchQuery, defaultPrefix]
   );
 
   const yesterdayOrders = useMemo(
@@ -203,13 +292,13 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         orders.filter((o) => effectiveDeliveryDate(o) === yesterdayKey && matchesFilters(o))
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orders, yesterdayKey, statusFilter, activeTab]
+    [orders, yesterdayKey, statusFilter, activeTab, searchQuery, defaultPrefix]
   );
 
   const filteredArchivedOrders = useMemo(
     () => archivedOrders.filter((o) => matchesFilters(o)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [archivedOrders, statusFilter, activeTab]
+    [archivedOrders, statusFilter, activeTab, searchQuery, defaultPrefix]
   );
 
   const handleUpdateStatus = async (order: Order, nextStatus: OrderStatus) => {
@@ -285,10 +374,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
       order.lat != null && order.lng != null ? buildGoogleMapsUrl(order.lat, order.lng) : null;
     const slotText =
       order.deliverySlot === 'urgent'
-        ? 'Urgent (45–60m)'
+        ? 'Urgent (9 AM – 5 PM · 45–60m)'
         : order.deliverySlot === 'evening'
-        ? 'Evening (3–6 PM)'
-        : 'Morning (9–1 PM)';
+        ? 'Evening (3 PM – 5 PM)'
+        : 'Morning (10 AM – 1 PM)';
 
     return (
       <article
@@ -615,54 +704,82 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
       </div>
 
-      {/* Hairline Date & Status Filters */}
-      <div
-        className="grid grid-cols-2 gap-3 items-center pb-3 border-b border-[#E4DFD3]"
-        data-testid="admin-orders-filter-bar"
-      >
-        <div
-          className="relative flex items-center min-h-[38px] border-b border-[#E4DFD3] pb-1"
-          data-testid="admin-orders-date-filter"
-        >
-          <Calendar className="w-4 h-4 text-[#2E7D32] shrink-0 me-2 pointer-events-none" />
-          <span
-            className={`text-xs sm:text-sm font-semibold truncate pointer-events-none ${
-              dateFilter ? 'text-[#1E2420] tabular-nums' : 'text-[#5B635D]'
-            }`}
-          >
-            {dateFilter || 'Filter by Date'}
-          </span>
+      {/* Order Search + Hairline Date & Status Filters */}
+      <div className="space-y-3 pb-3 border-b border-[#E4DFD3]" data-testid="admin-orders-filter-bar">
+        <div className="relative flex items-center min-h-[40px] rounded-xl bg-[#FFFFFF] border border-[#E4DFD3] px-3 focus-within:border-[#2E7D32] transition-colors">
+          <Search className="w-4 h-4 text-[#2E7D32] shrink-0 me-2" aria-hidden="true" />
           <input
-            type="date"
-            aria-label="Filter by Date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search order ID, name, or phone..."
+            aria-label="Search orders by ID, customer name, or phone"
+            data-testid="admin-orders-search-input"
+            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#1E2420] placeholder:text-[#8A928C] placeholder:font-normal focus:outline-none py-1.5"
           />
-          {dateFilter && (
+          {searchQuery && (
             <button
               type="button"
-              onClick={() => setDateFilter('')}
-              aria-label="Clear date filter"
-              className="relative z-10 ms-auto w-6 h-6 rounded-full flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4]"
+              onClick={() => {
+                setSearchQuery('');
+                searchInputRef.current?.focus();
+              }}
+              aria-label="Clear order search"
+              data-testid="admin-orders-search-clear"
+              className="ms-1.5 w-6 h-6 rounded-full flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4] shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        <select
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'all' | OrderStatus)}
-          className="w-full min-h-[38px] pb-1 border-b border-[#E4DFD3] bg-transparent text-xs sm:text-sm font-semibold text-[#1E2420] focus:outline-none focus:border-[#2E7D32]"
-        >
-          {STATUS_FILTERS.map((sf) => (
-            <option key={sf.id} value={sf.id}>
-              {sf.label}
-            </option>
-          ))}
-        </select>
+        <div className="grid grid-cols-2 gap-3 items-center">
+          <div
+            className="relative flex items-center min-h-[38px] border-b border-[#E4DFD3] pb-1"
+            data-testid="admin-orders-date-filter"
+          >
+            <Calendar className="w-4 h-4 text-[#2E7D32] shrink-0 me-2 pointer-events-none" />
+            <span
+              className={`text-xs sm:text-sm font-semibold truncate pointer-events-none ${
+                dateFilter ? 'text-[#1E2420] tabular-nums' : 'text-[#5B635D]'
+              }`}
+            >
+              {dateFilter || 'Filter by Date'}
+            </span>
+            <input
+              type="date"
+              aria-label="Filter by Date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => setDateFilter('')}
+                aria-label="Clear date filter"
+                className="relative z-10 ms-auto w-6 h-6 rounded-full flex items-center justify-center text-[#5B635D] hover:bg-[#F1EDE4]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <select
+            aria-label="Filter by status"
+            data-testid="admin-orders-status-select"
+            value={statusFilter}
+            onChange={(e) => handleSelectStatusFilter(e.target.value as 'all' | OrderStatus)}
+            className="w-full min-h-[38px] pb-1 border-b border-[#E4DFD3] bg-transparent text-xs sm:text-sm font-semibold text-[#1E2420] focus:outline-none focus:border-[#2E7D32]"
+          >
+            {STATUS_FILTERS.map((sf) => (
+              <option key={sf.id} value={sf.id}>
+                {sf.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Underline Quick Filter Tabs: All | Pending | Cancel Requests | Delivered */}
@@ -680,7 +797,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleSelectQuickTab(tab.id)}
               className={`shrink-0 pb-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
                 isActive
                   ? 'border-[#2E7D32] text-[#2E7D32]'
@@ -721,14 +838,14 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
         </div>
       )}
 
-      {/* Older Archived Date View */}
+      {/* Older Archived Date View (Targeted Single-Day Archive Uncompression) */}
       {isOlderDateSelected ? (
-        <section className="space-y-3">
+        <section className="space-y-3" data-testid="admin-archived-day-section">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E4DFD3]">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Archive className="w-4 h-4 text-[#2E7D32]" />
               <h3 className="text-base font-extrabold text-[#1E2420]">
-                Archived Orders · {dateFilter}
+                Archived · {formatArchiveDayLabel(targetOlderDateKey)}
               </h3>
               <span className="px-2 py-0.5 rounded-full bg-[#EBF2EC] text-xs font-bold text-[#2E7D32] tabular-nums">
                 {filteredArchivedOrders.length}
@@ -737,7 +854,10 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
             <button
               type="button"
-              onClick={() => setDateFilter('')}
+              onClick={() => {
+                setDateFilter('');
+                if (searchArchiveDateKey) setSearchQuery(defaultPrefix);
+              }}
               className="min-h-[34px] px-3 rounded-full bg-[#EBF2EC] hover:bg-[#EBF2EC] text-xs font-semibold text-[#2E7D32]"
             >
               Back to Today &amp; Yesterday
@@ -746,7 +866,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
 
           {archiveMeta && (
             <p className="text-xs font-medium text-[#5B635D]">
-              Total Sales:{' '}
+              Date: <span className="font-mono text-[#1E2420]">{targetOlderDateKey}</span> · Total Sales:{' '}
               <span className="text-[#1E2420] font-bold tabular-nums">
                 {formatRs(archiveMeta.totalSales)}
               </span>
@@ -757,7 +877,7 @@ export const AdminOrders: React.FC<AdminOrdersProps> = ({
             <FlatListSkeleton rows={3} />
           ) : filteredArchivedOrders.length === 0 ? (
             <div className="py-10 text-center text-sm text-[#5B635D]">
-              No archived orders found for {dateFilter}.
+              No matching archived orders found for {formatArchiveDayLabel(targetOlderDateKey)}.
             </div>
           ) : (
             <div className="divide-y divide-[#E4DFD3] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">

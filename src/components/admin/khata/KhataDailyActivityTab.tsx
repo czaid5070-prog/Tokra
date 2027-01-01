@@ -15,7 +15,6 @@ import type {
   PaymentChannel,
   RefundMode,
   RefundRecord,
-  SalesChannel,
 } from '../../../types';
 import { getTodayDateKey } from '../../../utils/calculations';
 import {
@@ -86,7 +85,6 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
   const [paymentMode, setPaymentMode] = useState<PaymentChannel>('cash');
   const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('phadi_kiraya');
   const [paidToVendor, setPaidToVendor] = useState('');
-  const [saleChannel, setSaleChannel] = useState<SalesChannel>('offline_dukaan');
   const [refundMode, setRefundMode] = useState<RefundMode>('cash');
   const [refundOrderNumber, setRefundOrderNumber] = useState('');
   const [refundCustomerName, setRefundCustomerName] = useState('');
@@ -131,7 +129,6 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
     setPaymentMode('cash');
     setExpenseCategory('phadi_kiraya');
     setPaidToVendor('');
-    setSaleChannel('offline_dukaan');
     setRefundMode('cash');
     setRefundOrderNumber('');
     setRefundCustomerName('');
@@ -271,7 +268,7 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
         }
       } else if (activeModal === 'sale') {
         await addChannelSale({
-          channel: saleChannel,
+          channel: 'offline_dukaan',
           amount: amt,
           paymentMethod: paymentMode,
           dateKey: entryDate,
@@ -849,33 +846,11 @@ export const KhataDailyActivityTab: React.FC<KhataDailyActivityTabProps> = ({
           )}
 
           {activeModal === 'sale' && (
-            <div>
-              <label className="flat-label">Sales Channel</label>
-              <div className="flex flex-wrap gap-2 mt-1.5">
-                {(
-                  [
-                    { value: 'offline_dukaan', label: 'Offline Shop Counter' },
-                    { value: 'mandi_phadi', label: 'Mandi Stall Sale' },
-                  ] as const
-                ).map((ch) => {
-                  const active = saleChannel === ch.value;
-                  return (
-                    <button
-                      key={ch.value}
-                      type="button"
-                      onClick={() => setSaleChannel(ch.value)}
-                      className={`inline-flex items-center gap-1.5 min-h-[34px] rounded-full px-3.5 py-1 text-xs font-semibold transition ${
-                        active
-                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
-                          : 'border border-[#E4DFD3] text-[#5B635D]'
-                      }`}
-                    >
-                      {active && <Check className="h-3 w-3" />}
-                      <span>{ch.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex items-center justify-between border-y border-[#E4DFD3] py-2 text-xs">
+              <span className="font-bold uppercase tracking-wider text-[10px] text-[#5B635D]">
+                Sales Channel
+              </span>
+              <span className="font-bold text-[#2E7D32]">Offline Shop Counter</span>
             </div>
           )}
 

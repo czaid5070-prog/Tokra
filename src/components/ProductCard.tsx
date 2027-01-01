@@ -43,11 +43,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const displayName = formatProductName(product.nameEn);
   const isInCart = inCartQty > 0;
 
-  // Keep local selector synced with active in-cart quantity or unit defaults
+  // Keep local selector synced with active in-cart quantity; reset to default unit size when removed from cart
   useEffect(() => {
+    const wasInCart = prevInCartQtyRef.current > 0;
     if (inCartQty > 0) {
       setSelectedMultiplier(inCartQty);
-    } else if (!findPackOption(normalizedUnit, selectedMultiplier)) {
+    } else if (wasInCart || !findPackOption(normalizedUnit, selectedMultiplier)) {
       setSelectedMultiplier(defaultPack.multiplier);
     }
     if (prevInCartQtyRef.current !== inCartQty) {

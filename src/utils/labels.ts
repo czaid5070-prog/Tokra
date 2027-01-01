@@ -59,7 +59,7 @@ export function getOrderStatusLabel(status: OrderStatus): string {
 
 export const EXPENSE_CATEGORY_OPTIONS: { value: ExpenseCategory; label: string }[] = [
   { value: 'mazdoori', label: 'Mandi Labor / Mazdoori' },
-  { value: 'phadi_kiraya', label: 'Mandi Stall / Shop Rent' },
+  { value: 'phadi_kiraya', label: 'Shop Rent / Transport' },
   { value: 'petrol', label: 'Petrol / Transport' },
   { value: 'packing', label: 'Packing & Bags' },
   { value: 'dukaan_bill', label: 'Shop Electricity / Bills' },
@@ -113,9 +113,10 @@ export function cashbookCategoryLabel(category: string): string {
     case 'supplier_payment':
       return 'Supplier Payment';
     case 'offline_sale':
-      return 'Offline Shop Sale';
+    case 'offline_shop':
     case 'mandi_sale':
-      return 'Mandi Stall Sale';
+    case 'mandi_stall':
+      return 'Offline Shop Sale';
     case 'online_order':
       return 'Online Order Delivered';
     case 'daily_expense':

@@ -1138,6 +1138,9 @@ export const AdminCustomersSettings: React.FC<AdminCustomersSettingsProps> = ({
             <CloudUpload className="w-4 h-4 text-[#2E7D32] shrink-0" />
             Auto-Backup to Gmail / Drive
           </h3>
+          <p className="text-[11px] text-[#5B635D]">
+            Runs automatically once every night at 11:00 PM PKT (<span className="font-mono">Tokra_Backup_YYYY-MM-DD.json</span>).
+          </p>
 
           {webhookError && (
             <div className="border-l-2 border-[#A63A3A] bg-[#F9EFEF] pl-3 py-1.5 text-xs font-semibold text-[#A63A3A]">

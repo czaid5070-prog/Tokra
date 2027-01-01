@@ -12,7 +12,6 @@ import {
   TrendingDown,
   TrendingUp,
   Truck,
-  Wheat,
 } from 'lucide-react';
 import type {
   AnalyticsChannelFilter,
@@ -135,15 +134,6 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
       {
         channel: 'offline_shop',
         label: 'Offline Counter',
-        sales: 0,
-        estimatedCogs: 0,
-        estimatedExpenses: 0,
-        estimatedNetProfit: 0,
-        sharePercent: 0,
-      },
-      {
-        channel: 'mandi_stall',
-        label: 'Mandi Stall',
         sales: 0,
         estimatedCogs: 0,
         estimatedExpenses: 0,
@@ -293,8 +283,7 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
 
   const channelIcon = (ch: ChannelComparisonRow['channel']) => {
     if (ch === 'online') return <Truck className="h-4 w-4 text-[#2E7D32]" />;
-    if (ch === 'offline_shop') return <Store className="h-4 w-4 text-[#5B635D]" />;
-    return <Wheat className="h-4 w-4 text-[#1E2420]" />;
+    return <Store className="h-4 w-4 text-[#5B635D]" />;
   };
 
   return (
@@ -406,7 +395,6 @@ export const AdminSalesProfit: React.FC<AdminSalesProfitProps> = ({
               { id: 'all', label: 'All Channels' },
               { id: 'online', label: 'Online Orders' },
               { id: 'offline_shop', label: 'Offline Counter' },
-              { id: 'mandi_stall', label: 'Mandi Stall' },
             ] as const
           ).map((ch) => (
             <button

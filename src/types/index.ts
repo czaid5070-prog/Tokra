@@ -21,7 +21,7 @@ export type PaymentChannel = 'cash' | 'bank';
 export type CashbookDirection = 'in' | 'out';
 export type AttendanceStatus = 'present' | 'half_day' | 'absent';
 export type StaffAttendanceStatus = AttendanceStatus;
-export type AnalyticsChannelFilter = 'all' | 'online' | 'offline_shop' | 'mandi_stall';
+export type AnalyticsChannelFilter = 'all' | 'online' | 'offline_shop';
 export type OnlinePaymentMode = 'personal' | 'business';
 export type ExpenseCategory =
   | 'phadi_kiraya'
@@ -417,7 +417,7 @@ export interface ItemProfitRow {
 }
 
 export interface ChannelComparisonRow {
-  channel: 'online' | 'offline_shop' | 'mandi_stall';
+  channel: 'online' | 'offline_shop';
   label: string;
   sales: number;
   estimatedCogs: number;

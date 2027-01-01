@@ -1,6 +1,7 @@
 import {
   handleApiRequest,
   runDailyWatchdogReport,
+  runScheduledDailyBackup,
   runScheduledMaintenance,
   type D1DatabaseLike,
   type WorkerEnv,
@@ -57,7 +58,7 @@ const FALLBACK_LLMS_TXT = [
   '',
   '## About Tokra',
   '- Fresh seasonal vegetables and fruits sourced daily from Sabzi Mandi and delivered across Arifwala.',
-  '- Delivery Slots: Morning (9:00 AM – 1:00 PM), Evening (3:00 PM – 6:00 PM), and Urgent Express (45 – 60 minutes).',
+  '- Delivery Slots: Morning (10:00 AM – 1:00 PM), Evening (3:00 PM – 5:00 PM), and Urgent Express (9:00 AM – 5:00 PM, 45 – 60 minutes).',
   '- Payment Options: Cash on Delivery (COD) and Bank Transfer on Delivery.',
   '- Public Routes: / (Storefront), /reviews (Customer Reviews), /history (Order Tracking).',
   '',
@@ -202,6 +203,8 @@ export default {
     const task =
       cronExpr === '0 15 * * *'
         ? runDailyWatchdogReport(env, 'scheduled_8pm')
+        : cronExpr === '0 18 * * *'
+        ? runScheduledDailyBackup(env)
         : runScheduledMaintenance(env);
     if (ctx?.waitUntil) {
       ctx.waitUntil(task);

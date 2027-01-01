@@ -99,6 +99,7 @@ import {
   getNextDateKey,
   getTodayDateKey,
   getYesterdayDateKey,
+  isUrgentSlotAvailablePkt,
   isWithinArifwalaDeliveryZone,
   normalizeCustomerKhataKey,
   normalizePakistaniPhone,
@@ -1314,6 +1315,16 @@ async function ensureSchemaMigrations(db: D1DatabaseLike): Promise<SchemaCapabil
     db,
     `ALTER TABLE business_settings ADD COLUMN category_availability_json TEXT NOT NULL DEFAULT '{"vegetables":"available","fruits":"available","meat":"upcoming","dairy_eggs":"upcoming"}'`
   );
+  await safeRun(
+    db,
+    `CREATE TABLE IF NOT EXISTS scheduled_backup_runs (
+      date_key TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'in_progress',
+      file_name TEXT NOT NULL DEFAULT '',
+      sent_at TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  );
 
   // 3. Detect legacy NOT NULL colony columns on pre-existing production D1 databases
   let ordersHasLegacyColonyCols = false;
@@ -1711,16 +1722,6 @@ export async function archiveOldOrders(
   await db.batch(batchStmts);
   invalidateLiveWalletCache(db);
 
-  // Trigger automatic daily backup webhook (fail-safe so archival never fails)
-  try {
-    const webhookUrl = await getSavedBackupWebhookUrl(db);
-    if (webhookUrl && isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
-      await postBackupToWebhook(db, webhookUrl, 'auto_archive');
-    }
-  } catch (err) {
-    console.error('Auto-backup webhook delivery failed during archival:', err);
-  }
-
   return { archivedOrdersCount: oldOrders.length, archivedDays: byDate.size };
 }
 
@@ -1734,12 +1735,15 @@ async function getSavedBackupWebhookUrl(db: D1DatabaseLike): Promise<string> {
 
 async function buildFullBackupPayload(
   db: D1DatabaseLike,
-  trigger: 'manual' | 'auto_archive'
+  trigger: 'manual' | 'scheduled_daily',
+  referenceDate: Date = new Date()
 ): Promise<{
   app: string;
   trigger: string;
   exportedAt: string;
+  exportedAtUtc: string;
   dateKey: string;
+  fileName: string;
   summary: Record<string, number>;
   data: Record<string, unknown[]>;
 }> {
@@ -1855,11 +1859,17 @@ async function buildFullBackupPayload(
     settings: settingsRes.results ?? [],
   };
 
+  const pkt = getPktNowParts(referenceDate);
+  const pktExportedAt = `${pkt.dateKey}T${String(pkt.hour).padStart(2, '0')}:${String(pkt.minute).padStart(2, '0')}:${String(pkt.second).padStart(2, '0')}+05:00`;
+  const fileName = `Tokra_Backup_${pkt.dateKey}.json`;
+
   return {
     app: 'Tokra',
     trigger,
-    exportedAt: new Date().toISOString(),
-    dateKey: getTodayDateKey(),
+    exportedAt: pktExportedAt,
+    exportedAtUtc: referenceDate.toISOString(),
+    dateKey: pkt.dateKey,
+    fileName,
     summary: {
       orders: data.orders.length,
       archivedDays: data.archivedOrders.length,
@@ -1882,8 +1892,9 @@ async function buildFullBackupPayload(
 async function postBackupToWebhook(
   db: D1DatabaseLike,
   webhookUrl: string,
-  trigger: 'manual' | 'auto_archive'
-): Promise<{ status: number; sentAt: string; summary: Record<string, number> }> {
+  trigger: 'manual' | 'scheduled_daily',
+  referenceDate: Date = new Date()
+): Promise<{ status: number; sentAt: string; dateKey: string; fileName: string; summary: Record<string, number> }> {
   if (!isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
     throw new RequestValidationError(
       'Webhook URL must be a valid HTTPS Google Apps Script URL (https://script.google.com/...).',
@@ -1891,7 +1902,7 @@ async function postBackupToWebhook(
     );
   }
 
-  const payload = await buildFullBackupPayload(db, trigger);
+  const payload = await buildFullBackupPayload(db, trigger, referenceDate);
   try {
     let res = await fetch(webhookUrl, {
       method: 'POST',
@@ -1920,10 +1931,88 @@ async function postBackupToWebhook(
     if (!res.ok) {
       throw new RequestValidationError(`Backup webhook responded with HTTP ${res.status}.`, 502);
     }
-    return { status: res.status, sentAt: payload.exportedAt, summary: payload.summary };
+    return {
+      status: res.status,
+      sentAt: payload.exportedAt,
+      dateKey: payload.dateKey,
+      fileName: payload.fileName,
+      summary: payload.summary,
+    };
   } catch (err) {
     if (err instanceof RequestValidationError) throw err;
     throw new RequestValidationError('Could not deliver backup to the Google Apps Script URL. Check deployment permissions (Anyone).', 502);
+  }
+}
+
+export async function runScheduledDailyBackup(
+  env: WorkerEnv,
+  referenceDate: Date = new Date()
+): Promise<{
+  ok: boolean;
+  skipped: boolean;
+  dateKey: string;
+  fileName: string;
+  reason?: string;
+  sentAt?: string;
+}> {
+  await ensureSchemaMigrations(env.DB);
+  const pktDateKey = getPktNowParts(referenceDate).dateKey;
+  const fileName = `Tokra_Backup_${pktDateKey}.json`;
+
+  const webhookUrl = await getSavedBackupWebhookUrl(env.DB);
+  if (!webhookUrl || !isValidGoogleAppsScriptWebhookUrl(webhookUrl)) {
+    return { ok: false, skipped: true, dateKey: pktDateKey, fileName, reason: 'no_webhook_configured' };
+  }
+
+  // Strict once-per-PKT-day atomic claim so cron retries or multiple isolates never upload duplicates
+  const claimRes = await env.DB.prepare(
+    `INSERT INTO scheduled_backup_runs (date_key, status, file_name, sent_at, updated_at)
+     VALUES (?, 'in_progress', ?, '', datetime('now'))
+     ON CONFLICT(date_key) DO NOTHING`
+  )
+    .bind(pktDateKey, fileName)
+    .run();
+
+  if (Number(claimRes.meta?.changes ?? 0) === 0) {
+    return {
+      ok: true,
+      skipped: true,
+      dateKey: pktDateKey,
+      fileName,
+      reason: 'already_backed_up_today',
+    };
+  }
+
+  try {
+    const result = await postBackupToWebhook(env.DB, webhookUrl, 'scheduled_daily', referenceDate);
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE scheduled_backup_runs
+         SET status = 'sent', file_name = ?, sent_at = ?, updated_at = datetime('now')
+         WHERE date_key = ?`
+      ).bind(result.fileName, result.sentAt, pktDateKey),
+      env.DB.prepare(
+        "UPDATE business_settings SET backup_last_sent_at = datetime('now') WHERE id = 'business'"
+      ),
+    ]);
+    return {
+      ok: true,
+      skipped: false,
+      dateKey: pktDateKey,
+      fileName: result.fileName,
+      sentAt: result.sentAt,
+    };
+  } catch (err) {
+    // Release pending claim if webhook failed so a manual or subsequent retry can succeed
+    await env.DB.prepare(
+      "DELETE FROM scheduled_backup_runs WHERE date_key = ? AND status = 'in_progress'"
+    )
+      .bind(pktDateKey)
+      .run()
+      .catch(() => {});
+    const reason = err instanceof Error ? err.message : 'Scheduled daily backup failed';
+    console.error('Scheduled 11 PM PKT daily backup failed:', err);
+    return { ok: false, skipped: false, dateKey: pktDateKey, fileName, reason };
   }
 }
 
@@ -2295,6 +2384,7 @@ export function getPktNowParts(referenceDate: Date = new Date()): {
   dateKey: string;
   hour: number;
   minute: number;
+  second: number;
 } {
   const pkt = new Date(referenceDate.getTime() + 5 * 60 * 60 * 1000);
   const year = String(pkt.getUTCFullYear());
@@ -2309,6 +2399,7 @@ export function getPktNowParts(referenceDate: Date = new Date()): {
     dateKey: `${year}-${month}-${day}`,
     hour: pkt.getUTCHours(),
     minute: pkt.getUTCMinutes(),
+    second: pkt.getUTCSeconds(),
   };
 }
 
@@ -4921,7 +5012,8 @@ function mapSettingsRow(row: Record<string, unknown> | null): BusinessSettings {
 export async function handleApiRequest(
   request: Request,
   env: WorkerEnv,
-  ctx?: { waitUntil(promise: Promise<unknown>): void }
+  ctx?: { waitUntil(promise: Promise<unknown>): void },
+  options?: { now?: Date }
 ): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -7356,7 +7448,8 @@ export async function handleApiRequest(
       }
       const houseNo = sanitizePlainText(body.houseNo, 201);
       const note = sanitizePlainText(body.note, 301, { preserveNewlines: true });
-      const pktNow = getPktNowParts();
+      const orderNow = options?.now ?? new Date();
+      const pktNow = getPktNowParts(orderNow);
       const prodRuntime = isProductionRuntime(request, env);
       const clientDateKey = typeof body.dateKey === 'string' && isValidDateKey(body.dateKey.trim()) ? body.dateKey.trim() : '';
       const dateKey = prodRuntime ? pktNow.dateKey : clientDateKey || pktNow.dateKey;
@@ -7366,11 +7459,17 @@ export async function handleApiRequest(
         : VALID_DELIVERY_SLOTS.has(rawSlotEarly as DeliverySlot)
         ? (rawSlotEarly as DeliverySlot)
         : 'morning';
+      if (resolvedSlotEarly === 'urgent' && !isUrgentSlotAvailablePkt(orderNow)) {
+        return errorResponse(
+          'Urgent delivery is available from 9:00 AM to 5:00 PM PKT. Please select Morning (10 AM – 1 PM) or Evening (3 PM – 5 PM).',
+          400
+        );
+      }
       const pktMinutes = pktNow.hour * 60 + pktNow.minute;
-      const tomorrowPktDateKey = getTodayDateKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
+      const tomorrowPktDateKey = getTodayDateKey(new Date(orderNow.getTime() + 24 * 60 * 60 * 1000));
       const serverDeliveryDate =
         (resolvedSlotEarly === 'morning' && pktMinutes >= 13 * 60) ||
-        (resolvedSlotEarly === 'evening' && pktMinutes >= 18 * 60)
+        (resolvedSlotEarly === 'evening' && pktMinutes >= 17 * 60)
           ? tomorrowPktDateKey
           : pktNow.dateKey;
       const deliveryDateRaw = typeof body.deliveryDate === 'string' ? body.deliveryDate.trim() : '';
@@ -7942,7 +8041,7 @@ export async function handleApiRequest(
         let orderNumber = '';
         let responsePayload: Record<string, unknown>;
         try {
-          orderNumber = await allocateMonthlyOrderNumber(env.DB);
+          orderNumber = await allocateMonthlyOrderNumber(env.DB, orderNow);
           responsePayload = {
             ok: true,
             id: body.id,
@@ -11099,11 +11198,11 @@ export async function handleApiRequest(
             direction: 'in',
             amount: Math.round(amt),
             paymentMode: payMethod,
-            category: channel === 'mandi_phadi' ? 'mandi_stall' : 'offline_shop',
+            category: 'offline_shop',
             sourceType: 'channel_sale',
             sourceId: id,
-            partyName: channel === 'mandi_phadi' ? 'Mandi Phadi' : 'Offline Shop',
-            note: note || (channel === 'mandi_phadi' ? 'Mandi Stall Cash Sale' : 'Offline Shop Cash Sale'),
+            partyName: 'Offline Shop',
+            note: note || 'Offline Shop Cash Sale',
             receiptImage: receiptImg,
           }),
         ]);
@@ -13970,8 +14069,8 @@ export async function handleApiRequest(
         });
         const channelComparison = computeChannelComparison({
           onlineSales: onlineOrdersTotal,
-          offlineShopSales: dukaanNaqad + manualDukaanUdhaar,
-          mandiStallSales: phadiNaqad + manualPhadiUdhaar,
+          offlineShopSales: dukaanNaqad + manualDukaanUdhaar + phadiNaqad + manualPhadiUdhaar,
+          mandiStallSales: 0,
           totalCogs: mandiPurchasesTotal,
           totalOperatingExpenses: dailyExpensesTotal + fixedStaffSalariesPaid + refundsTotal,
         });

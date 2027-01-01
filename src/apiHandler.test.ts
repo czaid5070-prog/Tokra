@@ -7,8 +7,9 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
   allocateMonthlyOrderNumber,
   archiveOldOrders,
-  handleApiRequest,
+  handleApiRequest as rawHandleApiRequest,
   isValidGoogleAppsScriptWebhookUrl,
+  runScheduledDailyBackup,
   runScheduledMaintenance,
   type D1DatabaseLike,
   type D1PreparedStatementLike,
@@ -23,6 +24,19 @@ import {
   getYesterdayDateKey,
   groupCustomerUdhaarKhatas,
 } from './utils/calculations';
+
+function getTodayMiddayPkt(): Date {
+  return new Date(`${getTodayDateKey()}T07:00:00Z`); // 12:00 PM PKT on today's PKT date
+}
+
+function handleApiRequest(
+  request: Request,
+  env: WorkerEnv,
+  ctx?: { waitUntil(promise: Promise<unknown>): void },
+  options?: { now?: Date }
+): Promise<Response> {
+  return rawHandleApiRequest(request, env, ctx, options ?? { now: getTodayMiddayPkt() });
+}
 
 function createTestD1(sqliteDb: DatabaseSync): D1DatabaseLike {
   const createStmt = (sql: string, boundParams: unknown[] = []): D1PreparedStatementLike => ({
@@ -3134,7 +3148,7 @@ test('DigiKhata Zero-Double-Entry Auto-Sync: Order -> Cashbook idempotency, Jazz
       itemWiseProfit: Array<{ name: string; revenue: number }>;
     };
   };
-  assert.equal(anaBody.overview.channelComparison.length, 3);
+  assert.equal(anaBody.overview.channelComparison.length, 2);
   assert.ok(anaBody.overview.itemWiseProfit.length >= 1);
 });
 
@@ -8301,3 +8315,216 @@ test('POST /api/orders accepts Option A stepped merged quantities across all 5 u
     assert.equal(badRes.status, 400, `Expected 400 for forged case #${i}`);
   }
 });
+
+test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync, 11 PM PKT daily backup deduplication, and Mandi Stall folding', async () => {
+  const { sqliteDb, env } = createTestContext();
+  const adminLogin = await loginAs(env, 'admintokra', 'StrongAdminPassword123!', '198.51.100.245');
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token!;
+
+  // 1. Urgent order rejected outside 9:00 AM – 5:00 PM PKT (8:59 AM PKT & 5:00 PM PKT)
+  const before9AmPkt = new Date('2026-12-31T03:59:00Z'); // 08:59 AM PKT
+  const at5PmPkt = new Date('2026-12-31T12:00:00Z'); // 05:00 PM PKT
+  const at9AmPkt = new Date('2026-12-31T04:00:00Z'); // 09:00 AM PKT
+
+  const earlyUrgentRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.246' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_UrgentEarly000000001',
+          deliverySlot: 'urgent',
+          isUrgent: true,
+          dateKey: '2026-12-31',
+          deliveryDate: '2026-12-31',
+        })
+      ),
+    }),
+    env,
+    undefined,
+    { now: before9AmPkt }
+  );
+  assert.equal(earlyUrgentRes.status, 400);
+
+  const lateUrgentRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.247' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_UrgentLate0000000001',
+          customerPhone: '03001234562',
+          deliverySlot: 'urgent',
+          isUrgent: true,
+          dateKey: '2026-12-31',
+          deliveryDate: '2026-12-31',
+        })
+      ),
+    }),
+    env,
+    undefined,
+    { now: at5PmPkt }
+  );
+  assert.equal(lateUrgentRes.status, 400);
+
+  // Accepted inside 9:00 AM – 5:00 PM PKT
+  const okUrgentRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.248' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_UrgentOk000000000001',
+          customerPhone: '03001234563',
+          deliverySlot: 'urgent',
+          isUrgent: true,
+          dateKey: getTodayDateKey(),
+          deliveryDate: getTodayDateKey(),
+        })
+      ),
+    }),
+    env,
+    undefined,
+    { now: at9AmPkt }
+  );
+  assert.equal(okUrgentRes.status, 201);
+
+  // 2. PKT midnight boundary: 2026-12-30 19:05 UTC = 2026-12-31 00:05 PKT -> orderNumber starts with TK-1231-
+  const pktMidnightBoundary = new Date('2026-12-30T19:05:00Z');
+  const midnightRes = await handleApiRequest(
+    new Request('https://tokra.test/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '198.51.100.249' },
+      body: JSON.stringify(
+        makeOrderPayload({
+          id: 'ord_PktMidnight000000001',
+          customerPhone: '03001234564',
+          deliverySlot: 'morning',
+          isUrgent: false,
+          dateKey: '2026-12-31',
+          deliveryDate: '2026-12-31',
+        })
+      ),
+    }),
+    env,
+    undefined,
+    { now: pktMidnightBoundary }
+  );
+  assert.equal(midnightRes.status, 201);
+  const midnightJson = (await midnightRes.json()) as { orderNumber: string };
+  assert.match(midnightJson.orderNumber, /^TK-1231-\d{4}$/);
+
+  // 3. Scheduled 11:00 PM PKT daily backup: runs even on inactive day, uses PKT filename, deduplicates once per PKT day,
+  //    and archiveOldOrders no longer triggers duplicate backup webhooks!
+  const webhookUrl = 'https://script.google.com/macros/s/AKfycbTestTokraDailyBackup/exec';
+  const saveHookRes = await handleApiRequest(
+    new Request('https://tokra.test/api/admin/backup/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ webhookUrl }),
+    }),
+    env
+  );
+  assert.equal(saveHookRes.status, 200);
+
+  const postedPayloads: Array<{ dateKey: string; fileName: string; trigger: string; exportedAt: string }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.body && typeof init.body === 'string') {
+      postedPayloads.push(JSON.parse(init.body));
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // 2026-12-31 18:00 UTC = 2026-12-31 23:00 PKT (11:00 PM PKT)
+    const elevenPmPkt = new Date('2026-12-31T18:00:00Z');
+    const run1 = await runScheduledDailyBackup(env, elevenPmPkt);
+    assert.equal(run1.ok, true);
+    assert.equal(run1.skipped, false);
+    assert.equal(run1.dateKey, '2026-12-31');
+    assert.equal(run1.fileName, 'Tokra_Backup_2026-12-31.json');
+    assert.equal(postedPayloads.length, 1);
+    assert.equal(postedPayloads[0].dateKey, '2026-12-31');
+    assert.equal(postedPayloads[0].fileName, 'Tokra_Backup_2026-12-31.json');
+    assert.equal(postedPayloads[0].trigger, 'scheduled_daily');
+    assert.ok(postedPayloads[0].exportedAt.startsWith('2026-12-31T23:00:00+05:00'));
+
+    // Second cron run on the same PKT day MUST skip cleanly (zero duplicates!)
+    const run2 = await runScheduledDailyBackup(env, new Date('2026-12-31T18:05:00Z'));
+    assert.equal(run2.ok, true);
+    assert.equal(run2.skipped, true);
+    assert.equal(run2.reason, 'already_backed_up_today');
+    assert.equal(postedPayloads.length, 1);
+
+    // Next PKT day (2027-01-01 23:00 PKT) runs cleanly again
+    const runNextDay = await runScheduledDailyBackup(env, new Date('2027-01-01T18:00:00Z'));
+    assert.equal(runNextDay.ok, true);
+    assert.equal(runNextDay.skipped, false);
+    assert.equal(runNextDay.fileName, 'Tokra_Backup_2027-01-01.json');
+    assert.equal(postedPayloads.length, 2);
+
+    // Manual "Send Test Backup" works unconditionally on demand even after daily backup ran
+    const manualRes = await handleApiRequest(
+      new Request('https://tokra.test/api/admin/backup/send', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      env
+    );
+    assert.equal(manualRes.status, 200);
+    assert.equal(postedPayloads.length, 3);
+    assert.equal(postedPayloads[2].trigger, 'manual');
+
+    // archiveOldOrders MUST NOT fire backup webhooks
+    sqliteDb
+      .prepare(
+        `INSERT INTO orders (id, order_number, customer_id, customer_name, customer_phone, house_no, delivery_slot, delivery_date, items_json, subtotal, delivery_fee, urgent_fee, total, payment_method, payment_status, status, date_key, created_at, updated_at)
+         VALUES ('ord_ArchNoHook000000001', 'TK-1001-0099', 'cust_arch', 'Old Buyer', '03001119999', 'H2', 'morning', '2026-10-01', '[]', 200, 0, 0, 200, 'cod', 'paid', 'delivered', '2026-10-01', '2026-10-01 09:00:00', '2026-10-01 09:00:00')`
+      )
+      .run();
+    const archRes = await archiveOldOrders(env.DB);
+    assert.equal(archRes.archivedOrdersCount, 1);
+    assert.equal(postedPayloads.length, 3); // Unchanged!
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 4. Historical mandi_phadi channel sales safely fold into Offline Counter with zero mandi_stall row
+  const todayKey = getTodayDateKey();
+  sqliteDb
+    .prepare(
+      `INSERT INTO channel_sales (id, channel, amount, payment_method, date_key, note, created_at)
+       VALUES ('cs_legacy_phadi_1', 'mandi_phadi', 2500, 'cash', ?, 'Historical stall row', datetime('now'))`
+    )
+    .run(todayKey);
+  sqliteDb
+    .prepare(
+      `INSERT INTO channel_sales (id, channel, amount, payment_method, date_key, note, created_at)
+       VALUES ('cs_offline_shop_1', 'offline_dukaan', 1500, 'cash', ?, 'Counter sale', datetime('now'))`
+    )
+    .run(todayKey);
+
+  const analyticsRes = await handleApiRequest(
+    new Request(`https://tokra.test/api/admin/analytics?start=${todayKey}&end=${todayKey}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    }),
+    env
+  );
+  assert.equal(analyticsRes.status, 200);
+  const analyticsData = (await analyticsRes.json()) as {
+    overview: {
+      channelComparison: Array<{ channel: string; label: string; sales: number }>;
+    };
+  };
+  assert.equal(analyticsData.overview.channelComparison.length, 2);
+  const offlineRow = analyticsData.overview.channelComparison.find((c) => c.channel === 'offline_shop');
+  assert.ok(offlineRow);
+  assert.equal(offlineRow.sales, 4000); // 1500 + 2500 folded safely!
+  assert.equal(
+    analyticsData.overview.channelComparison.some((c) => c.channel === 'mandi_stall'),
+    false
+  );
+});
+

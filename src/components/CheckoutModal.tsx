@@ -45,6 +45,7 @@ import {
   getActiveOnlinePaymentConfig,
   getTodayDateKey,
   isOnlinePaymentMethod,
+  isUrgentSlotAvailablePkt,
   isWithinArifwalaDeliveryZone,
   joinHouseAndLandmark,
   normalizePakistaniPhone,
@@ -80,7 +81,7 @@ interface CheckoutModalProps {
 }
 
 function formatConfirmedSlotLabel(slot: DeliverySlot): string {
-  if (slot === 'urgent') return 'Urgent (45 – 60 mins)';
+  if (slot === 'urgent') return 'Urgent (9 AM – 5 PM · 45–60 mins)';
   if (slot === 'evening') return 'Evening (3 PM – 5 PM)';
   return 'Morning (10 AM – 1 PM)';
 }
@@ -330,16 +331,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     [items, standardFee, liveSettings.freeDeliveryAbove, isUrgent, urgentFeeAmount]
   );
 
-  // Live PKT delivery slot schedule calculation
-  const slotSchedules = useMemo(() => {
+  // Live PKT clock tick while checkout is open so Urgent (9 AM – 5 PM) and Today/Tomorrow stay accurate
+  const [slotClockTick, setSlotClockTick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    setSlotClockTick((t) => t + 1);
+    const timer = window.setInterval(() => {
+      setSlotClockTick((t) => t + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [open, step]);
+
+  // Live PKT delivery slot schedule & Urgent 9 AM – 5 PM availability
+  const { slotSchedules, urgentAvailable } = useMemo(() => {
     const now = new Date();
     return {
-      morning: resolveDeliverySlotSchedule('morning', now),
-      evening: resolveDeliverySlotSchedule('evening', now),
-      urgent: resolveDeliverySlotSchedule('urgent', now),
+      slotSchedules: {
+        morning: resolveDeliverySlotSchedule('morning', now),
+        evening: resolveDeliverySlotSchedule('evening', now),
+        urgent: resolveDeliverySlotSchedule('urgent', now),
+      },
+      urgentAvailable: isUrgentSlotAvailablePkt(now),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, step]);
+  }, [open, step, slotClockTick]);
+
+  // If saved or selected slot is Urgent outside 9 AM – 5 PM PKT, auto-fallback cleanly
+  useEffect(() => {
+    if (!open) return;
+    if (deliverySlot === 'urgent' && !urgentAvailable) {
+      setDeliverySlot(!slotSchedules.evening.isTomorrow && slotSchedules.morning.isTomorrow ? 'evening' : 'morning');
+    }
+  }, [open, deliverySlot, urgentAvailable, slotSchedules.evening.isTomorrow, slotSchedules.morning.isTomorrow]);
 
   const activeSlotSchedule = slotSchedules[deliverySlot];
 
@@ -488,6 +511,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     if (shipDifferent && shipAddress.trim().length === 0) {
       setErrorMsg('Please enter the alternate shipping street/house address or uncheck "Ship to a different address?".');
+      return;
+    }
+
+    if (deliverySlot === 'urgent' && !isUrgentSlotAvailablePkt(new Date())) {
+      setErrorMsg('Urgent delivery is available from 9:00 AM to 5:00 PM PKT. Please choose 10 AM – 1 PM or 3 PM – 5 PM.');
+      setDeliverySlot('morning');
       return;
     }
 
@@ -1470,30 +1499,51 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         </div>
                       </button>
 
-                      {/* Slot 3: Urgent */}
+                      {/* Slot 3: Urgent (9 AM – 5 PM PKT) */}
                       <button
                         type="button"
-                        onClick={() => setDeliverySlot('urgent')}
-                        aria-pressed={deliverySlot === 'urgent'}
+                        disabled={!urgentAvailable}
+                        onClick={() => {
+                          if (urgentAvailable) setDeliverySlot('urgent');
+                        }}
+                        aria-pressed={deliverySlot === 'urgent' && urgentAvailable}
+                        aria-disabled={!urgentAvailable}
                         data-testid="delivery-slot-urgent"
-                        className={`rounded-xl p-2.5 text-start border transition-colors flex flex-col justify-between gap-1 min-w-0 ${
-                          deliverySlot === 'urgent'
+                        className={`rounded-xl p-2 sm:p-2.5 text-start border transition-colors flex flex-col justify-between gap-0.5 min-w-0 ${
+                          !urgentAvailable
+                            ? 'border-[#EAE4D8] bg-[#F8F6F0] text-[#5B635D] opacity-65 cursor-not-allowed'
+                            : deliverySlot === 'urgent'
                             ? 'border-[#2E7D32] bg-[#EBF2EC] text-[#1E2420] ring-1 ring-[#2E7D32]/25'
                             : 'border-[#EAE4D8] bg-[#FDFCF9] text-[#1E2420] hover:border-[#2E7D32]/50'
                         }`}
                       >
-                        <div className="w-full flex items-center justify-between gap-1">
-                          <span className="text-[11px] sm:text-xs font-bold truncate inline-flex items-center gap-1">
-                            <Zap className="w-3 h-3 shrink-0 text-[#2E7D32]" />
+                        <div className="w-full flex items-center justify-between gap-1 min-w-0">
+                          <span className="text-[11px] sm:text-xs font-bold truncate inline-flex items-center gap-0.5 sm:gap-1">
+                            <Zap
+                              className={`w-3 h-3 shrink-0 ${
+                                urgentAvailable ? 'text-[#2E7D32]' : 'text-[#8A928C]'
+                              }`}
+                            />
                             <span>Urgent</span>
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-1 flex-wrap">
-                          <span className="text-[10px] font-semibold text-[#2E7D32] tabular-nums">
+                        <span className="text-[9.5px] sm:text-[10px] font-semibold text-[#5B635D] leading-tight truncate">
+                          9 AM – 5 PM
+                        </span>
+                        <div className="flex items-center justify-between gap-1 flex-wrap pt-0.5">
+                          <span
+                            className={`text-[10px] font-semibold tabular-nums ${
+                              urgentAvailable ? 'text-[#2E7D32]' : 'text-[#5B635D]'
+                            }`}
+                          >
                             {urgentFeeAmount === 0 ? 'Free' : formatRs(urgentFeeAmount)}
                           </span>
-                          <span className="text-[9.5px] font-medium text-[#5B635D]">
-                            45–60m
+                          <span
+                            className={`text-[9px] sm:text-[9.5px] font-semibold whitespace-nowrap ${
+                              urgentAvailable ? 'text-[#5B635D]' : 'text-[#A63A3A]'
+                            }`}
+                          >
+                            {urgentAvailable ? '45–60m' : 'Closed now'}
                           </span>
                         </div>
                       </button>

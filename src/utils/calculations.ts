@@ -101,8 +101,9 @@ export function generateUnguessableOrderId(): string {
 }
 
 export function generateOrderNumber(date: Date = new Date()): string {
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
+  const pkt = new Date(date.getTime() + 5 * 60 * 60 * 1000);
+  const mm = String(pkt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(pkt.getUTCDate()).padStart(2, '0');
   const rand = Math.floor(1000 + Math.random() * 9000);
   return `TK-${mm}${dd}-${rand}`;
 }
@@ -493,12 +494,12 @@ export function getPaymentMethodDisplayLabel(method?: PaymentMethod | string): s
 
 export function getDeliverySlotDisplayLabel(slot: DeliverySlot): string {
   if (slot === 'urgent') {
-    return 'Urgent (45 – 60 mins)';
+    return 'Urgent (9 AM – 5 PM · 45–60 mins)';
   }
   if (slot === 'evening') {
-    return 'Evening (3:00 PM – 6:00 PM)';
+    return 'Evening (3 PM – 5 PM)';
   }
-  return 'Morning (9:00 AM – 1:00 PM)';
+  return 'Morning (10 AM – 1 PM)';
 }
 
 export interface DeliverySlotSchedule {
@@ -510,6 +511,12 @@ export interface DeliverySlotSchedule {
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
 
+export function isUrgentSlotAvailablePkt(now: Date = new Date()): boolean {
+  const pktDate = new Date(now.getTime() + PKT_OFFSET_MS);
+  const pktMinutes = pktDate.getUTCHours() * 60 + pktDate.getUTCMinutes();
+  return pktMinutes >= 9 * 60 && pktMinutes < 17 * 60;
+}
+
 function formatUtcDateKey(ms: number): string {
   const d = new Date(ms);
   const y = d.getUTCFullYear();
@@ -520,9 +527,9 @@ function formatUtcDateKey(ms: number): string {
 
 /**
  * Resolves the scheduled delivery date in Pakistan Standard Time (PKT / UTC+5).
- * - Morning (9:00 AM – 1:00 PM): rolls over to tomorrow at or after 13:00 PKT -> "Tomorrow Morning".
- * - Evening (3:00 PM – 6:00 PM): rolls over to tomorrow at or after 18:00 PKT -> "Tomorrow Evening".
- * - Urgent (45 – 60 mins): never rolls over automatically.
+ * - Morning (10 AM – 1 PM): rolls over to tomorrow at or after 13:00 PKT -> "Tomorrow Morning".
+ * - Evening (3 PM – 5 PM): rolls over to tomorrow at or after 17:00 PKT -> "Tomorrow Evening".
+ * - Urgent (9 AM – 5 PM · 45–60 mins): never rolls over automatically.
  */
 export function resolveDeliverySlotSchedule(
   slot: DeliverySlot,
@@ -543,7 +550,7 @@ export function resolveDeliverySlotSchedule(
     };
   }
 
-  if (slot === 'evening' && pktMinutes >= 18 * 60) {
+  if (slot === 'evening' && pktMinutes >= 17 * 60) {
     return {
       slot,
       deliveryDate: tomorrowPktKey,
@@ -2043,16 +2050,17 @@ export function computeItemWiseProfit(input: {
 }
 
 /**
- * 3-Channel comparison (Online Delivery, Offline Shop, Mandi Stall) for Sales & Profit Analytics.
+ * 2-Channel comparison (Online Delivery, Offline Counter) for Sales & Profit Analytics.
+ * Any historical mandiStallSales rows are folded safely into Offline Counter so zero revenue is lost.
  */
 export function computeChannelComparison(input: {
   onlineSales: number;
   offlineShopSales: number;
-  mandiStallSales: number;
+  mandiStallSales?: number;
   totalCogs: number;
   totalOperatingExpenses: number;
 }): Array<{
-  channel: 'online' | 'offline_shop' | 'mandi_stall';
+  channel: 'online' | 'offline_shop';
   label: string;
   sales: number;
   estimatedCogs: number;
@@ -2060,8 +2068,12 @@ export function computeChannelComparison(input: {
   estimatedNetProfit: number;
   sharePercent: number;
 }> {
+  const combinedOfflineSales =
+    Math.max(0, Math.round(input.offlineShopSales)) +
+    Math.max(0, Math.round(input.mandiStallSales ?? 0));
+
   const rows: Array<{
-    channel: 'online' | 'offline_shop' | 'mandi_stall';
+    channel: 'online' | 'offline_shop';
     label: string;
     sales: number;
   }> = [
@@ -2072,13 +2084,8 @@ export function computeChannelComparison(input: {
     },
     {
       channel: 'offline_shop',
-      label: 'Offline Shop',
-      sales: Math.max(0, Math.round(input.offlineShopSales)),
-    },
-    {
-      channel: 'mandi_stall',
-      label: 'Mandi Stall',
-      sales: Math.max(0, Math.round(input.mandiStallSales)),
+      label: 'Offline Counter',
+      sales: combinedOfflineSales,
     },
   ];
 

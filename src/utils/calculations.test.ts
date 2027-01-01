@@ -34,6 +34,7 @@ import {
   computeItemWiseProfit,
   computeReviewSummary,
   formatProductName,
+  generateOrderNumber,
   generateUnguessableOrderId,
   getActiveOnlinePaymentConfig,
   getDeliverySlotDisplayLabel,
@@ -43,6 +44,7 @@ import {
   groupCustomerUdhaarKhatas,
   isOnlinePaymentMethod,
   isPuranaUdhaar,
+  isUrgentSlotAvailablePkt,
   isWithinArifwalaDeliveryZone,
   joinHouseAndLandmark,
   normalizeCustomerKhataKey,
@@ -196,9 +198,17 @@ test('sanitizePhone, order ID, date helpers, maps URL, WhatsApp URLs, and CSV wo
   assert.equal(sanitizePhone('0300-1234567'), '923001234567');
   assert.equal(sanitizePhone('+92 321 7654321'), '923217654321');
   assert.equal(getYesterdayDateKey(new Date('2026-12-11T12:00:00Z')), '2026-12-10');
-  assert.equal(getDeliverySlotDisplayLabel('urgent'), 'Urgent (45 – 60 mins)');
-  assert.equal(getDeliverySlotDisplayLabel('morning'), 'Morning (9:00 AM – 1:00 PM)');
-  assert.equal(getDeliverySlotDisplayLabel('evening'), 'Evening (3:00 PM – 6:00 PM)');
+  assert.equal(getDeliverySlotDisplayLabel('urgent'), 'Urgent (9 AM – 5 PM · 45–60 mins)');
+  assert.equal(getDeliverySlotDisplayLabel('morning'), 'Morning (10 AM – 1 PM)');
+  assert.equal(getDeliverySlotDisplayLabel('evening'), 'Evening (3 PM – 5 PM)');
+
+  // Urgent slot PKT hours: 9:00 AM (inclusive) to 5:00 PM (exclusive)
+  assert.equal(isUrgentSlotAvailablePkt(new Date('2026-12-31T03:59:00Z')), false); // 08:59 AM PKT
+  assert.equal(isUrgentSlotAvailablePkt(new Date('2026-12-31T04:00:00Z')), true); // 09:00 AM PKT
+  assert.equal(isUrgentSlotAvailablePkt(new Date('2026-12-31T11:59:00Z')), true); // 04:59 PM PKT
+  assert.equal(isUrgentSlotAvailablePkt(new Date('2026-12-31T12:00:00Z')), false); // 05:00 PM PKT
+  // 2026-12-30 19:05 UTC = 2026-12-31 00:05 PKT -> must produce TK-1231-xxxx
+  assert.match(generateOrderNumber(new Date('2026-12-30T19:05:00Z')), /^TK-1231-\d{4}$/);
 
   const oid = generateUnguessableOrderId();
   assert.ok(oid.length >= 24);
@@ -372,7 +382,7 @@ test('buildWhatsAppOrderUrl renders (GPS Pin Only) when houseNo is blank with ac
   assert.ok(decoded.includes('Map Pin:'));
 });
 
-test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 18:00 PKT to tomorrow while Urgent stays today', () => {
+test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 17:00 PKT to tomorrow while Urgent stays today', () => {
   // 10:30 AM PKT = 05:30 UTC -> neither Morning nor Evening rolls over
   const morningOk = new Date('2026-12-11T05:30:00Z');
   const m1 = resolveDeliverySlotSchedule('morning', morningOk);
@@ -395,8 +405,8 @@ test('resolveDeliverySlotSchedule rolls Morning past 13:00 PKT and Evening past 
   assert.equal(e2.deliveryDate, '2026-12-11');
   assert.equal(e2.isTomorrow, false);
 
-  // 7:00 PM PKT = 14:00 UTC -> Both Morning and Evening roll to tomorrow; Urgent stays today
-  const nightPkt = new Date('2026-12-11T14:00:00Z');
+  // 5:05 PM PKT = 12:05 UTC -> Both Morning and Evening roll to tomorrow; Urgent stays today
+  const nightPkt = new Date('2026-12-11T12:05:00Z');
   const m3 = resolveDeliverySlotSchedule('morning', nightPkt);
   assert.equal(m3.deliveryDate, '2026-12-12');
   assert.equal(m3.isTomorrow, true);
@@ -968,11 +978,15 @@ test('DigiKhata helpers: party chat running balance, 15+ day Purana Udhaar, What
     totalCogs: 5000,
     totalOperatingExpenses: 1000,
   });
-  assert.equal(channels.length, 3);
+  // Legacy mandiStallSales (1000) folds cleanly into Offline Counter (3000 + 1000 = 4000)
+  assert.equal(channels.length, 2);
+  assert.equal(channels[0].channel, 'online');
   assert.equal(channels[0].sharePercent, 60);
   assert.equal(channels[0].estimatedNetProfit, 2400);
-  assert.equal(channels[1].estimatedNetProfit, 1200);
-  assert.equal(channels[2].estimatedNetProfit, 400);
+  assert.equal(channels[1].channel, 'offline_shop');
+  assert.equal(channels[1].sales, 4000);
+  assert.equal(channels[1].sharePercent, 40);
+  assert.equal(channels[1].estimatedNetProfit, 1600);
 });
 
 test('Tijori Capital Summary (with Asset Purchase), 100% Split with 10% Allah Share, Bank Sadqah, Partner Carry-Forward & Owner-Only Qarz', () => {
