@@ -328,12 +328,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
 
   const handleShopFreshNow = () => {
-    const essentialsEl = document.getElementById('daily-essentials-section');
-    if (essentialsEl) {
-      essentialsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      openFullCategory('all');
-    }
+    if (q) onClearSearch();
+    openFullCategory('all');
   };
 
   const handleHeroTouchStart = (e: React.TouchEvent) => {

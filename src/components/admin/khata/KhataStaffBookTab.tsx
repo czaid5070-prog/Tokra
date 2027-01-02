@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type {
   EquityPayout,
-  PartnerAccountSummary,
   PaymentChannel,
   PeshgiAdvance,
   StaffAttendance,
@@ -23,10 +22,9 @@ import type {
 } from '../../../types';
 import { calculateStaffEarnedSummary, getTodayDateKey } from '../../../utils/calculations';
 import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
+import { computeTeamSummaryKpis } from '../../../utils/teamLedger';
 import {
   addPeshgiAdvance,
-  createCapitalTransaction,
-  createPartnerWithdrawal,
   deletePeshgiAdvance,
   deleteStaffPartner,
   payStaffSalaryWithPeshgi,
@@ -34,6 +32,7 @@ import {
   saveStaffPartner,
 } from '../../../lib/khataApi';
 import { KhataPartnersSubTab } from './KhataPartnersSubTab';
+import { KhataTeamLedgerView } from './KhataTeamLedgerView';
 import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 
 interface KhataStaffBookTabProps {
@@ -50,7 +49,12 @@ const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
   { value: 'bank', label: 'Bank' },
 ];
 
-type TeamSubTab = 'overview' | 'attendance' | 'qarz';
+type TeamSubTab = 'staff' | 'attendance' | 'partners';
+
+type SelectedLedgerRef =
+  | { kind: 'partner'; personId: string }
+  | { kind: 'staff'; memberId: string }
+  | null;
 
 export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   staffMembers,
@@ -61,21 +65,19 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   onRefresh,
 }) => {
   const today = getTodayDateKey();
-  const [subTab, setSubTab] = useState<TeamSubTab>('overview');
+  const [subTab, setSubTab] = useState<TeamSubTab>('staff');
   const [attendanceDate, setAttendanceDate] = useState(today);
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [selectedLedger, setSelectedLedger] = useState<SelectedLedgerRef>(null);
 
-  // Add / Edit Team Member / Partner Flat Bottom Sheet (Pages 13-14)
+  // Add / Edit Salaried Staff Flat Bottom Sheet (Staff & Team ONLY — Partners live under Partners & Qarz)
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
-  const [memberRole, setMemberRole] = useState<'partner' | 'staff'>('partner');
   const [staffName, setStaffName] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [jobDesignation, setJobDesignation] = useState('');
   const [staffCycle, setStaffCycle] = useState<StaffPayCycle>('monthly');
   const [staffSalary, setStaffSalary] = useState('');
-  const [partnerSharePct, setPartnerSharePct] = useState('');
-  const [initialCapital, setInitialCapital] = useState('');
   const [advanceLimit, setAdvanceLimit] = useState('');
   const [joiningDate, setJoiningDate] = useState(today);
   const [memberNotes, setMemberNotes] = useState('');
@@ -89,7 +91,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [deletingPeshgiId, setDeletingPeshgiId] = useState<string | null>(null);
   const [actionToastError, setActionToastError] = useState('');
 
-  // Staff Peshgi / Salary Modal
+  // Staff Advance / Pay Salary Flat Bottom Sheet
   const [modalMode, setModalMode] = useState<'peshgi' | 'salary' | null>(null);
   const [activeMember, setActiveMember] = useState<StaffPartner | null>(null);
   const [amtInput, setAmtInput] = useState('');
@@ -98,14 +100,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
   const [actionDate, setActionDate] = useState(today);
   const [savingAction, setSavingAction] = useState(false);
   const [actionErr, setActionErr] = useState('');
-
-  // Partner Quick Advance / Pay Share / Ledger Sheets (Page 12 inline actions)
-  const [partnerAction, setPartnerAction] = useState<{
-    mode: 'advance' | 'pay_share';
-    account: PartnerAccountSummary;
-  } | null>(null);
-  const [partnerLedgerId, setPartnerLedgerId] = useState<string | null>(null);
-  const [staffLedgerMember, setStaffLedgerMember] = useState<StaffPartner | null>(null);
 
   const employees = useMemo(
     () => staffMembers.filter((m) => m.role === 'staff'),
@@ -150,66 +144,69 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         salaryAlreadyPaid,
       });
 
-      const allMemberPayouts = equityPayouts.filter(
-        (ep) =>
-          ep.payoutType === 'salary' &&
-          (ep.personId === member.id ||
-            ep.personName.trim().toLowerCase() === member.personName.trim().toLowerCase())
-      );
-
       return {
         member,
         todayStatus: todayRec?.status || null,
         openPeshgiTotal,
         openPeshgiList,
         summary,
-        allMemberPayouts,
       };
     });
   }, [employees, peshgiAdvances, attendanceRecords, attendanceDate, monthPrefix, equityPayouts]);
 
-  // Page 12 Top 3-Col KPI numbers
-  const totalPartnerWeeklyEarned = useMemo(
-    () => partnerAccounts.reduce((s, a) => s + Math.max(0, Math.round(a.weeklyProfitShare)), 0),
-    [partnerAccounts]
+  // Consolidated Top 3-Col KPIs (single source of truth, zero double-counting)
+  const teamKpis = useMemo(
+    () => computeTeamSummaryKpis(partnerAccounts, staffCards),
+    [partnerAccounts, staffCards]
   );
-  const totalAdvancesThisWeek = useMemo(() => {
-    const partnerAdv = partnerAccounts.reduce(
-      (s, a) => s + Math.max(0, Math.round(a.withdrawalsThisWeek)),
-      0
+
+  // Resolve full-page Ledger target live from latest state
+  const resolvedPartnerAccount = useMemo(() => {
+    if (selectedLedger?.kind !== 'partner') return null;
+    return partnerAccounts.find((p) => p.personId === selectedLedger.personId) ?? null;
+  }, [partnerAccounts, selectedLedger]);
+
+  const resolvedStaffCard = useMemo(() => {
+    if (selectedLedger?.kind !== 'staff') return null;
+    return staffCards.find((c) => c.member.id === selectedLedger.memberId) ?? null;
+  }, [staffCards, selectedLedger]);
+
+  if (resolvedPartnerAccount) {
+    return (
+      <KhataTeamLedgerView
+        target={{ kind: 'partner', account: resolvedPartnerAccount }}
+        onBack={() => setSelectedLedger(null)}
+        onSaved={onRefresh}
+      />
     );
-    const staffAdv = staffCards.reduce((s, c) => s + c.openPeshgiTotal, 0);
-    return partnerAdv + staffAdv;
-  }, [partnerAccounts, staffCards]);
-  const totalRemainingToPay = useMemo(() => {
-    const partnerRem = partnerAccounts.reduce(
-      (s, a) => s + Math.max(0, Math.round(a.netPayableThisWeek)),
-      0
+  }
+
+  if (resolvedStaffCard) {
+    return (
+      <KhataTeamLedgerView
+        target={{
+          kind: 'staff',
+          member: resolvedStaffCard.member,
+          openPeshgiTotal: resolvedStaffCard.openPeshgiTotal,
+          earnedSalary: resolvedStaffCard.summary.earnedSalary,
+          salaryAlreadyPaid: resolvedStaffCard.summary.salaryAlreadyPaid,
+          netPayable: resolvedStaffCard.summary.netPayable,
+          peshgiAdvances,
+          equityPayouts,
+        }}
+        onBack={() => setSelectedLedger(null)}
+        onSaved={onRefresh}
+      />
     );
-    const staffRem = staffCards.reduce((s, c) => s + Math.max(0, c.summary.netPayable), 0);
-    return partnerRem + staffRem;
-  }, [partnerAccounts, staffCards]);
+  }
 
-  const activeLedgerPartner = useMemo(
-    () => partnerAccounts.find((p) => p.personId === partnerLedgerId) ?? null,
-    [partnerAccounts, partnerLedgerId]
-  );
-
-  const activeLedgerStaffCard = useMemo(
-    () => (staffLedgerMember ? staffCards.find((c) => c.member.id === staffLedgerMember.id) ?? null : null),
-    [staffCards, staffLedgerMember]
-  );
-
-  const openAddMemberSheet = (defaultRole: 'partner' | 'staff' = 'partner') => {
+  const openAddStaffSheet = () => {
     setEditingStaffId(null);
-    setMemberRole(defaultRole);
     setStaffName('');
     setStaffPhone('');
     setJobDesignation('');
     setStaffCycle('monthly');
     setStaffSalary('');
-    setPartnerSharePct('');
-    setInitialCapital('');
     setAdvanceLimit('');
     setJoiningDate(today);
     setMemberNotes('');
@@ -219,7 +216,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
 
   const openEditStaff = (member: StaffPartner) => {
     setEditingStaffId(member.id);
-    setMemberRole('staff');
     setStaffName(member.personName);
     setStaffPhone(member.phone || '');
     setJobDesignation('');
@@ -283,69 +279,38 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
       setStaffErr('Full name is required.');
       return;
     }
+    const sal = Math.round(Number(staffSalary));
+    if (!Number.isFinite(sal) || sal <= 0) {
+      setStaffErr('Enter a positive salary amount.');
+      return;
+    }
     setSavingStaff(true);
     setStaffErr('');
     try {
-      if (memberRole === 'partner' && !editingStaffId) {
-        const share = Number(partnerSharePct);
-        if (!Number.isFinite(share) || share <= 0 || share > 100) {
-          setStaffErr('Enter a valid profit share percentage (1–100%).');
-          setSavingStaff(false);
-          return;
-        }
-        const saved = await saveStaffPartner({
-          personName: staffName.trim(),
-          role: 'partner',
-          payType: 'profit_share',
-          sharePercentOrSalary: share,
-          phone: staffPhone.trim(),
-        });
-        const initCap = Math.round(Number(initialCapital) || 0);
-        if (initCap > 0) {
-          await createCapitalTransaction({
-            personId: saved.member?.id || `partner_${Date.now()}`,
-            personName: staffName.trim(),
-            role: 'partner',
-            txType: 'in',
-            amount: initCap,
-            paymentMethod: 'bank',
-            dateKey: joiningDate || today,
-            note: memberNotes.trim() || 'Initial Partner Capital Invested',
-          });
-        }
-      } else {
-        const sal = Math.round(Number(staffSalary));
-        if (!Number.isFinite(sal) || sal <= 0) {
-          setStaffErr('Enter a positive salary amount.');
-          setSavingStaff(false);
-          return;
-        }
-        const displayName =
-          jobDesignation.trim() && !staffName.includes('/')
-            ? `${staffName.trim()} / ${jobDesignation.trim()}`
-            : staffName.trim();
-        await saveStaffPartner({
-          id: editingStaffId || undefined,
-          personName: displayName,
-          role: 'staff',
-          payType: 'fixed_salary',
-          sharePercentOrSalary: sal,
-          payCycle: staffCycle,
-          phone: staffPhone.trim(),
-        });
-      }
+      const displayName =
+        jobDesignation.trim() && !staffName.includes('/')
+          ? `${staffName.trim()} / ${jobDesignation.trim()}`
+          : staffName.trim();
+      await saveStaffPartner({
+        id: editingStaffId || undefined,
+        personName: displayName,
+        role: 'staff',
+        payType: 'fixed_salary',
+        sharePercentOrSalary: sal,
+        payCycle: staffCycle,
+        phone: staffPhone.trim(),
+      });
       setEditingStaffId(null);
       setShowAddStaff(false);
       await onRefresh();
     } catch (err) {
-      setStaffErr(err instanceof Error ? err.message : 'Failed to save team member.');
+      setStaffErr(err instanceof Error ? err.message : 'Failed to save staff member.');
     } finally {
       setSavingStaff(false);
     }
   };
 
   const openActionModal = (mode: 'peshgi' | 'salary', member: StaffPartner, suggestedAmt?: number) => {
-    setPartnerAction(null);
     setModalMode(mode);
     setActiveMember(member);
     setAmtInput(suggestedAmt && suggestedAmt > 0 ? String(suggestedAmt) : '');
@@ -355,18 +320,8 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setActionErr('');
   };
 
-  const openPartnerActionSheet = (mode: 'advance' | 'pay_share', account: PartnerAccountSummary) => {
-    setModalMode(null);
-    setActiveMember(null);
-    setPartnerAction({ mode, account });
-    setAmtInput(mode === 'pay_share' && account.netPayableThisWeek > 0 ? String(Math.round(account.netPayableThisWeek)) : '');
-    setPayMode('cash');
-    setNoteInput(mode === 'pay_share' ? 'Weekly Profit Share Payout' : 'Mid-week Partner Advance');
-    setActionDate(today);
-    setActionErr('');
-  };
-
   const handleSaveAction = async () => {
+    if (!modalMode || !activeMember) return;
     const amt = Math.round(Number(amtInput));
     if (!Number.isFinite(amt) || amt <= 0) {
       setActionErr('Enter a valid positive amount.');
@@ -375,43 +330,28 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     setSavingAction(true);
     setActionErr('');
     try {
-      if (partnerAction) {
-        await createPartnerWithdrawal({
-          personId: partnerAction.account.personId,
-          personName: partnerAction.account.personName,
-          role: partnerAction.account.role === 'owner' ? 'owner' : 'partner',
+      if (modalMode === 'peshgi') {
+        await addPeshgiAdvance({
+          personId: activeMember.id,
+          personName: activeMember.personName,
+          role: 'staff',
           amount: amt,
           paymentMethod: payMode,
           dateKey: actionDate,
-          note:
-            noteInput.trim() ||
-            (partnerAction.mode === 'pay_share' ? 'Profit Share Payout' : 'Partner Advance'),
+          note: noteInput.trim() || 'Staff Advance',
         });
-        setPartnerAction(null);
-      } else if (modalMode && activeMember) {
-        if (modalMode === 'peshgi') {
-          await addPeshgiAdvance({
-            personId: activeMember.id,
-            personName: activeMember.personName,
-            role: 'staff',
-            amount: amt,
-            paymentMethod: payMode,
-            dateKey: actionDate,
-            note: noteInput.trim() || 'Staff Advance',
-          });
-        } else {
-          await payStaffSalaryWithPeshgi({
-            personId: activeMember.id,
-            personName: activeMember.personName,
-            grossSalary: amt,
-            paymentMethod: payMode,
-            dateKey: actionDate,
-            note: noteInput.trim() || 'Staff Salary',
-          });
-        }
-        setModalMode(null);
-        setActiveMember(null);
+      } else {
+        await payStaffSalaryWithPeshgi({
+          personId: activeMember.id,
+          personName: activeMember.personName,
+          grossSalary: amt,
+          paymentMethod: payMode,
+          dateKey: actionDate,
+          note: noteInput.trim() || 'Staff Salary',
+        });
       }
+      setModalMode(null);
+      setActiveMember(null);
       await onRefresh();
     } catch (err) {
       setActionErr(err instanceof Error ? err.message : 'Failed to save entry.');
@@ -420,41 +360,44 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
     }
   };
 
-  const activeTeamCount = partnerAccounts.length + employees.length;
-  const openLoanCount = (workspace?.ownerLoans ?? []).filter((l) => l.remainingBalance > 0).length;
-
   return (
     <div className="bg-[#F8F6F0]">
-      {/* Page 12: Top 3-Column KPI Strip (WEEKLY EARNED | TOTAL ADVANCE | REMAINING TO PAY) */}
+      {/* Top 3-Column KPI Strip (WEEKLY EARNED | TOTAL ADVANCE | REMAINING) */}
       <div className="grid grid-cols-3 divide-x divide-[#E4DFD3] border-b border-[#E4DFD3]">
         <div className="pr-2 sm:pr-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Weekly Earned</p>
-          <p className="mt-1 kpi-value text-[#1E2420]">{formatRs(totalPartnerWeeklyEarned)}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">Total Partner Shares</p>
+          <p className="mt-1 kpi-value text-[#1E2420]">{formatRs(teamKpis.weeklyEarned)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">
+            Total Partner Shares
+          </p>
         </div>
         <div className="px-2 sm:px-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Total Advance</p>
-          <p className="mt-1 kpi-value text-[#A63A3A]">{formatRs(totalAdvancesThisWeek)}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">Given This Week</p>
+          <p className="mt-1 kpi-value text-[#A63A3A]">{formatRs(teamKpis.totalAdvance)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">
+            Given This Week
+          </p>
         </div>
         <div className="pl-2 sm:pl-5 py-4 text-center sm:text-left min-w-0">
           <p className="kpi-label">Remaining</p>
-          <p className="mt-1 kpi-value text-[#2E7D32]">{formatRs(totalRemainingToPay)}</p>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">Due for Settlement</p>
+          <p className="mt-1 kpi-value text-[#2E7D32]">{formatRs(teamKpis.totalRemaining)}</p>
+          <p className="mt-0.5 text-[10px] sm:text-[11px] text-[#5B635D] truncate">
+            Due for Settlement
+          </p>
         </div>
       </div>
 
-      {/* Zero-Dabba Flat Hairline Sub-Navigation (Scrollable) */}
+      {/* Zero-Dabba Flat Hairline Sub-Navigation */}
       <div
         role="tablist"
         aria-label="Team sections"
-        className="flex items-center gap-5 border-b border-[#E4DFD3] overflow-x-auto whitespace-nowrap no-scrollbar"
+        className="flex items-center justify-between sm:justify-start gap-2 sm:gap-6 border-b border-[#E4DFD3] overflow-x-auto whitespace-nowrap no-scrollbar"
       >
         {(
           [
-            { id: 'overview', label: `Partners & Team (${activeTeamCount})` },
+            { id: 'staff', label: `Staff & Team (${employees.length})` },
             { id: 'attendance', label: `Attendance (${employees.length})` },
-            { id: 'qarz', label: `Owner Qarz${openLoanCount > 0 ? ` (${openLoanCount})` : ''}` },
+            { id: 'partners', label: `Partners & Qarz (${partnerAccounts.length})` },
           ] as const
         ).map((tab) => (
           <button
@@ -463,7 +406,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             role="tab"
             aria-selected={subTab === tab.id}
             onClick={() => setSubTab(tab.id)}
-            className={`shrink-0 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition -mb-px ${
+            className={`shrink-0 py-3 text-[11px] sm:text-sm font-semibold whitespace-nowrap border-b-2 transition -mb-px ${
               subTab === tab.id
                 ? 'border-[#2E7D32] text-[#2E7D32] font-bold'
                 : 'border-transparent text-[#5B635D] hover:text-[#1E2420]'
@@ -488,88 +431,35 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         </div>
       )}
 
-      {subTab === 'qarz' ? (
-        <KhataPartnersSubTab workspace={workspace} onRefresh={onRefresh} />
-      ) : subTab === 'overview' ? (
+      {subTab === 'partners' ? (
+        <KhataPartnersSubTab
+          workspace={workspace}
+          onRefresh={onRefresh}
+          onOpenPartnerLedger={(personId) => setSelectedLedger({ kind: 'partner', personId })}
+        />
+      ) : subTab === 'staff' ? (
         <div>
-          {/* Page 12: Partners & Team Members Header + Add Member / Partner Button */}
+          {/* Salaried Staff & Team Header + Add Staff Button (Partners excluded here) */}
           <div className="flex items-center justify-between gap-3 py-4 border-b border-[#E4DFD3]">
             <div className="min-w-0">
               <h3 className="text-base sm:text-lg font-extrabold text-[#1E2420] tracking-tight truncate">
-                Partners &amp; Team Members
+                Staff &amp; Team
               </h3>
-              <p className="text-xs text-[#5B635D]">{activeTeamCount} active</p>
+              <p className="text-xs text-[#5B635D]">
+                {employees.length} salaried {employees.length === 1 ? 'member' : 'members'} (riders, helpers &amp; staff)
+              </p>
             </div>
             <button
               type="button"
-              onClick={() => openAddMemberSheet('partner')}
+              onClick={openAddStaffSheet}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3 sm:px-3.5 py-1.5 text-xs font-bold text-[#F8F6F0] shrink-0 whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span className="sm:hidden">Add Member</span>
-              <span className="hidden sm:inline">Add Member / Partner</span>
+              <span>Add Staff</span>
             </button>
           </div>
 
           <div className="lg:grid lg:grid-cols-2 lg:gap-x-8">
-            {/* Equity Partners */}
-            {partnerAccounts.map((acc) => {
-              const isOwner = acc.role === 'owner';
-              return (
-                <div key={`partner_${acc.personId}`} className="py-4 space-y-2.5 border-b border-[#E4DFD3]">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm sm:text-base font-bold text-[#1E2420] truncate">
-                        {acc.personName}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#5B635D] truncate">
-                        {isOwner ? 'Managing Partner' : 'Partner'} · {acc.sharePercent}% Share
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0 whitespace-nowrap">
-                      <p className="text-sm sm:text-base font-extrabold text-[#2E7D32] tabular-nums">
-                        {formatRs(acc.weeklyProfitShare)} Earned
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#5B635D] tabular-nums">
-                        {formatRs(acc.withdrawalsThisWeek)} Adv · {formatRs(acc.netPayableThisWeek)} Rem
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Page 12 Inline Partner Actions */}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => openPartnerActionSheet('advance', acc)}
-                      className="inline-flex items-center gap-1 text-[#1E2420] hover:text-[#1E2420] whitespace-nowrap"
-                    >
-                      <Wallet className="h-3.5 w-3.5" />
-                      <span>Give Advance</span>
-                    </button>
-                    <span className="text-[#5B635D]" aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => openPartnerActionSheet('pay_share', acc)}
-                      className="inline-flex items-center gap-1 text-[#2E7D32] hover:text-[#256628] whitespace-nowrap"
-                    >
-                      <Banknote className="h-3.5 w-3.5" />
-                      <span>Pay Share</span>
-                    </button>
-                    <span className="text-[#5B635D]" aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setPartnerLedgerId(acc.personId)}
-                      className="inline-flex items-center gap-1 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[#5B635D]" />
-                      <span>View Ledger</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-
-            {/* Salaried Staff & Riders */}
             {staffCards.map(({ member, openPeshgiTotal, summary }) => {
               const cycleText =
                 member.payCycle === 'daily'
@@ -650,7 +540,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Page 12 Inline Salaried Staff Actions */}
+                  {/* Inline Salaried Staff Actions */}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold">
                     <button
                       type="button"
@@ -682,7 +572,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
                     <span className="text-[#5B635D]" aria-hidden="true">·</span>
                     <button
                       type="button"
-                      onClick={() => setStaffLedgerMember(member)}
+                      onClick={() => setSelectedLedger({ kind: 'staff', memberId: member.id })}
                       className="inline-flex items-center gap-1 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
                     >
                       <FileText className="h-3.5 w-3.5 text-[#5B635D]" />
@@ -693,19 +583,15 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               );
             })}
 
-            {activeTeamCount === 0 && (
+            {employees.length === 0 && (
               <div className="lg:col-span-2 py-10 text-center text-sm text-[#5B635D]">
-                No partners or staff members added yet.
+                No salaried staff members added yet. Equity partners are managed under Partners &amp; Qarz.
               </div>
             )}
           </div>
-
-          <p className="py-5 text-center text-xs text-[#5B635D]">
-            All partner earnings auto-sync from Friday Settlement in Tijori.
-          </p>
         </div>
       ) : (
-        /* Attendance & Payroll View (Pure Zero-Dabba Hairlines) */
+        /* Attendance & Payroll View */
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2.5 py-3 border-b border-[#E4DFD3]">
             <label className="inline-flex min-h-[36px] items-center gap-2 text-xs font-semibold text-[#5B635D]">
@@ -720,7 +606,7 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             </label>
             <button
               type="button"
-              onClick={() => openAddMemberSheet('staff')}
+              onClick={openAddStaffSheet}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2E7D32] hover:bg-[#256628] px-3.5 py-1.5 text-xs font-bold text-[#F8F6F0] whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -825,64 +711,23 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
         </div>
       )}
 
-      {/* Pages 13-14: Add / Edit Team Member / Partner Flat Bottom Sheet */}
+      {/* Add / Edit Salaried Staff Flat Bottom Sheet */}
       <FlatBottomSheet
         open={showAddStaff}
-        title={editingStaffId ? 'Edit Team Member' : 'Add Team Member / Partner'}
+        title={editingStaffId ? 'Edit Staff Member' : 'Add Staff Member'}
         onClose={() => {
           setEditingStaffId(null);
           setShowAddStaff(false);
         }}
         onSubmit={handleCreateStaff}
-        submitLabel={
-          editingStaffId
-            ? 'Save Changes'
-            : memberRole === 'partner'
-            ? '+ Add to Team'
-            : '+ Add Staff to Team'
-        }
-        helperNote={
-          memberRole === 'partner'
-            ? 'Member will be added immediately to your Team ledger.'
-            : 'Employee will be added immediately to your Team ledger.'
-        }
+        submitLabel={editingStaffId ? 'Save Changes' : '+ Add Staff'}
+        helperNote="Salaried staff member will be added immediately to Staff & Team."
         saving={savingStaff}
       >
         <div className="space-y-4">
           {staffErr && (
             <div className="border-l-2 border-[#A63A3A] pl-3 py-1 text-xs font-semibold text-[#A63A3A]">
               {staffErr}
-            </div>
-          )}
-
-          {!editingStaffId && (
-            <div>
-              <label className="flat-label">Role / Type *</label>
-              <div className="flex flex-wrap gap-2 mt-1.5">
-                {(
-                  [
-                    { id: 'partner', label: 'Partner (Shareholder)' },
-                    { id: 'staff', label: 'Staff / Employee (Monthly Salary)' },
-                  ] as const
-                ).map((opt) => {
-                  const active = memberRole === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setMemberRole(opt.id)}
-                      className={`inline-flex items-center gap-1.5 min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                        active
-                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
-                          : 'border border-[#E4DFD3] text-[#5B635D]'
-                      }`}
-                    >
-                      {active && <Check className="h-3.5 w-3.5" />}
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           )}
 
@@ -893,148 +738,93 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
               required
               value={staffName}
               onChange={(e) => setStaffName(e.target.value)}
-              placeholder={
-                memberRole === 'partner'
-                  ? 'e.g. Shahzad Khan, Bilal Ahmed'
-                  : 'e.g. Bilal Ahmed, Kamran Ali'
-              }
+              placeholder="e.g. Bilal Ahmed, Kamran Ali"
               className="flat-input"
             />
           </div>
 
           <div>
-            <label className="flat-label">Phone Number *</label>
+            <label className="flat-label">Phone Number</label>
             <input
               type="tel"
               value={staffPhone}
               onChange={(e) => setStaffPhone(e.target.value)}
-              placeholder={memberRole === 'partner' ? 'e.g. 0300-1234567' : 'e.g. 0301-4567890'}
+              placeholder="e.g. 0301-4567890"
               className="flat-input tabular-nums"
             />
           </div>
 
-          {memberRole === 'partner' && !editingStaffId ? (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="flat-label">Profit Share (%)</label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={1}
-                    max={100}
-                    step="any"
-                    required
-                    value={partnerSharePct}
-                    onChange={(e) => setPartnerSharePct(e.target.value)}
-                    placeholder="e.g. 20%"
-                    className="flat-input tabular-nums"
-                  />
-                  <p className="mt-1 text-[10px] text-[#5B635D]">Weekly profit split %</p>
-                </div>
-                <div>
-                  <label className="flat-label">Monthly Salary (Rs)</label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={staffSalary}
-                    onChange={(e) => setStaffSalary(e.target.value)}
-                    placeholder="e.g. 20,000"
-                    className="flat-input tabular-nums"
-                  />
-                  <p className="mt-1 text-[10px] text-[#5B635D]">For staff (0 for Partner)</p>
-                </div>
-              </div>
+          <div>
+            <label className="flat-label">Job Role / Designation</label>
+            <input
+              type="text"
+              value={jobDesignation}
+              onChange={(e) => setJobDesignation(e.target.value)}
+              placeholder="e.g. Delivery Rider, Shop Helper, Mandi Purchaser"
+              className="flat-input"
+            />
+          </div>
 
-              <div>
-                <label className="flat-label">Initial Capital Invested (Rs) - Optional</label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={initialCapital}
-                  onChange={(e) => setInitialCapital(e.target.value)}
-                  placeholder="e.g. Rs 100,000 (if partner invested capital)"
-                  className="flat-input tabular-nums"
-                />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="flat-label">Salary Amount (Rs) *</label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                required
+                value={staffSalary}
+                onChange={(e) => setStaffSalary(e.target.value)}
+                placeholder="e.g. 20,000"
+                className="flat-input tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="flat-label">Payment Cycle *</label>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {(
+                  [
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'weekly', label: 'Weekly' },
+                    { id: 'daily', label: 'Daily' },
+                  ] as const
+                ).map((c) => {
+                  const active = staffCycle === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setStaffCycle(c.id)}
+                      className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
+                          : 'border border-[#E4DFD3] text-[#5B635D]'
+                      }`}
+                    >
+                      {active && <Check className="h-3 w-3" />}
+                      <span>{c.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <label className="flat-label">Job Role / Designation *</label>
-                <input
-                  type="text"
-                  value={jobDesignation}
-                  onChange={(e) => setJobDesignation(e.target.value)}
-                  placeholder="e.g. Delivery Rider, Shop Helper, Mandi Purchaser, Cashier"
-                  className="flat-input"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                <div>
-                  <label className="flat-label">Monthly Salary (Rs) *</label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    required
-                    value={staffSalary}
-                    onChange={(e) => setStaffSalary(e.target.value)}
-                    placeholder="e.g. 20,000"
-                    className="flat-input tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="flat-label">Payment Cycle *</label>
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {(
-                      [
-                        { id: 'monthly', label: 'Monthly' },
-                        { id: 'weekly', label: 'Weekly' },
-                        { id: 'daily', label: 'Daily' },
-                      ] as const
-                    ).map((c) => {
-                      const active = staffCycle === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setStaffCycle(c.id)}
-                          className={`inline-flex items-center gap-1 min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition ${
-                            active
-                              ? 'bg-[#EBF2EC] text-[#2E7D32] border border-[#2E7D32]/40'
-                              : 'border border-[#E4DFD3] text-[#5B635D]'
-                          }`}
-                        >
-                          {active && <Check className="h-3 w-3" />}
-                          <span>{c.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="flat-label">Advance Limit (Rs) - Optional</label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={advanceLimit}
-                  onChange={(e) => setAdvanceLimit(e.target.value)}
-                  placeholder="e.g. Rs 5,000 (maximum advance allowed)"
-                  className="flat-input tabular-nums"
-                />
-              </div>
-            </>
-          )}
+            </div>
+          </div>
 
           <div>
-            <label className="flat-label">Joining Date *</label>
+            <label className="flat-label">Advance Limit (Rs) - Optional</label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={advanceLimit}
+              onChange={(e) => setAdvanceLimit(e.target.value)}
+              placeholder="e.g. 5,000 (maximum advance allowed)"
+              className="flat-input tabular-nums"
+            />
+          </div>
+
+          <div>
+            <label className="flat-label">Joining Date</label>
             <input
               type="date"
               value={joiningDate}
@@ -1044,43 +834,34 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
           </div>
 
           <div>
-            <label className="flat-label">
-              {memberRole === 'partner' ? 'Role Details / Notes (Optional)' : 'Notes / Remarks (Optional)'}
-            </label>
+            <label className="flat-label">Notes / Remarks (Optional)</label>
             <input
               type="text"
               value={memberNotes}
               onChange={(e) => setMemberNotes(e.target.value)}
-              placeholder={
-                memberRole === 'partner'
-                  ? 'e.g. 20% equity partner, daily evening supervisor, rider'
-                  : 'e.g. Bike delivery rider, fuel allowance Rs 1,500/mo, Sunday off'
-              }
+              placeholder="e.g. Bike delivery rider, Sunday off"
               className="flat-input"
             />
           </div>
         </div>
       </FlatBottomSheet>
 
-      {/* Advance / Pay Salary / Pay Partner Share Flat Bottom Sheet */}
+      {/* Staff Advance / Pay Salary Flat Bottom Sheet */}
       <FlatBottomSheet
-        open={Boolean((modalMode && activeMember) || partnerAction)}
+        open={Boolean(modalMode && activeMember)}
         title={
-          partnerAction
-            ? partnerAction.mode === 'pay_share'
-              ? `Pay Share · ${partnerAction.account.personName}`
-              : `Give Advance · ${partnerAction.account.personName}`
-            : modalMode === 'peshgi'
+          modalMode === 'peshgi'
             ? `Give Advance · ${activeMember?.personName ?? ''}`
             : `Pay Salary · ${activeMember?.personName ?? ''}`
         }
         subtitle={`Deducts from ${payMode === 'bank' ? 'Bank Balance' : 'Cash in Hand'} & syncs to Daily Khata`}
         onClose={() => {
           setModalMode(null);
-          setPartnerAction(null);
+          setActiveMember(null);
         }}
         onSubmit={handleSaveAction}
         submitLabel="Save Entry"
+        submitTone={modalMode === 'peshgi' ? 'crimson' : 'green'}
         saving={savingAction}
       >
         <div className="space-y-4">
@@ -1151,116 +932,6 @@ export const KhataStaffBookTab: React.FC<KhataStaffBookTabProps> = ({
             </div>
           </div>
         </div>
-      </FlatBottomSheet>
-
-      {/* Partner View Ledger Flat Bottom Sheet */}
-      <FlatBottomSheet
-        open={Boolean(activeLedgerPartner)}
-        title={`${activeLedgerPartner?.personName ?? ''} — Ledger`}
-        subtitle={`Running Balance: ${formatRs(activeLedgerPartner?.currentRunningBalance ?? 0)}`}
-        onClose={() => setPartnerLedgerId(null)}
-        hideFooter
-      >
-        {activeLedgerPartner && (
-          <div className="divide-y divide-[#E4DFD3]">
-            {activeLedgerPartner.ledger.length === 0 ? (
-              <p className="py-8 text-center text-xs text-[#5B635D]">
-                No ledger entries recorded yet for {activeLedgerPartner.personName}.
-              </p>
-            ) : (
-              [...activeLedgerPartner.ledger].reverse().map((row) => (
-                <div key={row.id} className="flex items-center justify-between gap-3 py-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-bold text-[#1E2420] capitalize">
-                      {row.entryType.replace(/_/g, ' ')}
-                    </p>
-                    <p className="text-[11px] text-[#5B635D] truncate">
-                      {formatShortDate(row.dateKey)} · {getPaymentMethodLabel(row.paymentMethod)}
-                      {row.note ? ` · ${row.note}` : ''}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p
-                      className={`font-extrabold tabular-nums ${
-                        row.delta >= 0 ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
-                      }`}
-                    >
-                      {row.delta >= 0 ? `+${formatRs(row.amount)}` : `-${formatRs(row.amount)}`}
-                    </p>
-                    <p className="text-[11px] text-[#5B635D] tabular-nums">
-                      Bal: {formatRs(row.runningBalance)}
-                    </p>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </FlatBottomSheet>
-
-      {/* Staff View Ledger Flat Bottom Sheet */}
-      <FlatBottomSheet
-        open={Boolean(activeLedgerStaffCard)}
-        title={`${activeLedgerStaffCard?.member.personName ?? ''} — Salary Ledger`}
-        subtitle={
-          activeLedgerStaffCard
-            ? `Open Advance: ${formatRs(activeLedgerStaffCard.openPeshgiTotal)} · Net Payable: ${formatRs(
-                activeLedgerStaffCard.summary.netPayable
-              )}`
-            : undefined
-        }
-        onClose={() => setStaffLedgerMember(null)}
-        hideFooter
-      >
-        {activeLedgerStaffCard && (
-          <div className="space-y-4">
-            {activeLedgerStaffCard.openPeshgiList.length > 0 && (
-              <div>
-                <p className="flat-label mb-1">Open Advances</p>
-                <div className="divide-y divide-[#E4DFD3]">
-                  {activeLedgerStaffCard.openPeshgiList.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between py-2.5 text-xs">
-                      <div>
-                        <p className="font-semibold text-[#1E2420]">{p.note || 'Staff Advance'}</p>
-                        <p className="text-[11px] text-[#5B635D]">
-                          {formatShortDate(p.dateKey)} · {getPaymentMethodLabel(p.paymentMethod)}
-                        </p>
-                      </div>
-                      <span className="font-extrabold text-[#A63A3A] tabular-nums">
-                        -{formatRs(p.amount)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <p className="flat-label mb-1">Salary Payments</p>
-              {activeLedgerStaffCard.allMemberPayouts.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#5B635D]">
-                  No salary payments recorded yet.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#E4DFD3]">
-                  {activeLedgerStaffCard.allMemberPayouts.map((ep) => (
-                    <div key={ep.id} className="flex items-center justify-between py-2.5 text-xs">
-                      <div>
-                        <p className="font-semibold text-[#1E2420]">{ep.note || 'Salary Paid'}</p>
-                        <p className="text-[11px] text-[#5B635D]">
-                          {formatShortDate(ep.dateKey)} · {getPaymentMethodLabel(ep.paymentMethod)}
-                        </p>
-                      </div>
-                      <span className="font-extrabold text-[#2E7D32] tabular-nums">
-                        {formatRs(ep.amount)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </FlatBottomSheet>
     </div>
   );

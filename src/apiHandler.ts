@@ -14415,12 +14415,19 @@ export async function handleApiRequest(
         const deleteSql = Object.hasOwn(RESET_SQL_BY_KEY, key) ? RESET_SQL_BY_KEY[key] : undefined;
         if (!deleteSql) return errorResponse('Invalid table name', 400);
         const res = await env.DB.prepare(deleteSql).run();
+        let totalDeleted = res.meta?.changes ?? 0;
+        if (key === 'partnerLedgerEntries') {
+          const legacyRes = await env.DB.prepare(
+            "DELETE FROM peshgi_advances WHERE role IN ('owner', 'partner')"
+          ).run();
+          totalDeleted += legacyRes.meta?.changes ?? 0;
+        }
         if (key === 'products') {
           await invalidateProductsCache(env.DB, url.origin);
         } else if (key === 'settings') {
           await invalidateSettingsCache(env.DB, url.origin);
         }
-        return jsonResponse({ ok: true, deleted: res.meta?.changes ?? 0 });
+        return jsonResponse({ ok: true, deleted: totalDeleted });
       }
 
       return errorResponse('Admin endpoint not found', 404);

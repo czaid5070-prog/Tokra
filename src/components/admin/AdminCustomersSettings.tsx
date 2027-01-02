@@ -80,6 +80,12 @@ const DANGER_OPTIONS: DangerOption[] = [
   },
   { key: 'expenses', label: 'Daily Expenses', description: 'Operating expense records', kind: 'collection' },
   { key: 'customerCredit', label: 'Customer Credit / Udhaar', description: 'Customer credit entries', kind: 'collection' },
+  {
+    key: 'partnerLedgerEntries',
+    label: 'Partner Balances & Ledger',
+    description: 'Keeps partner profiles, resets running balances & carry-forwards to Rs 0',
+    kind: 'collection',
+  },
   { key: 'dailySummaries', label: 'Daily Summaries', description: 'Cached daily summary rows', kind: 'collection' },
   { key: 'products', label: 'Items Catalog', description: 'All fruits & vegetables listings', kind: 'collection' },
   { key: 'riders', label: 'Rider Accounts', description: 'All delivery rider accounts', kind: 'collection' },

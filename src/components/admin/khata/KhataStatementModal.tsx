@@ -7,7 +7,8 @@ import { ModalPortal, useBodyScrollLock } from '../../ui/ModalPortal';
 interface KhataStatementModalProps {
   partyName: string;
   partyPhone?: string;
-  partyRole: 'customer' | 'supplier';
+  partySubtitle?: string;
+  partyRole: 'customer' | 'supplier' | 'partner' | 'staff';
   entries: PartyChatEntry[];
   closingBalance: number;
   onClose: () => void;
@@ -16,6 +17,7 @@ interface KhataStatementModalProps {
 export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
   partyName,
   partyPhone,
+  partySubtitle,
   partyRole,
   entries,
   closingBalance,
@@ -27,7 +29,54 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
   const totalGot = entries.filter((e) => e.side === 'got').reduce((s, e) => s + e.amount, 0);
   const startDate = entries.length > 0 ? entries[0].dateKey : '';
   const endDate = entries.length > 0 ? entries[entries.length - 1].dateKey : '';
-  const isReceivable = partyRole === 'customer' ? closingBalance >= 0 : closingBalance < 0;
+  const isPositiveGreen =
+    partyRole === 'customer'
+      ? closingBalance >= 0
+      : partyRole === 'supplier'
+      ? closingBalance < 0
+      : closingBalance > 0;
+  const closingStatusLabel =
+    closingBalance === 0
+      ? 'Settled'
+      : partyRole === 'partner' || partyRole === 'staff'
+      ? closingBalance < 0
+        ? 'Advance'
+        : 'Due'
+      : isPositiveGreen
+      ? 'To Receive'
+      : 'To Pay';
+  const leftSummaryLabel =
+    partyRole === 'customer'
+      ? 'Total Credit'
+      : partyRole === 'supplier'
+      ? 'Total Paid'
+      : partyRole === 'partner'
+      ? 'Advances / Payouts'
+      : 'Total Advances';
+  const rightSummaryLabel =
+    partyRole === 'customer'
+      ? 'Total Received'
+      : partyRole === 'supplier'
+      ? 'Total Stock Bills'
+      : partyRole === 'partner'
+      ? 'Profit Shares'
+      : 'Salary Paid';
+  const leftColLabel =
+    partyRole === 'customer'
+      ? 'Credit'
+      : partyRole === 'supplier'
+      ? 'Paid'
+      : partyRole === 'partner'
+      ? 'Advance'
+      : 'Advance';
+  const rightColLabel =
+    partyRole === 'customer'
+      ? 'Received'
+      : partyRole === 'supplier'
+      ? 'Bill'
+      : partyRole === 'partner'
+      ? 'Share'
+      : 'Salary';
 
   return (
     <ModalPortal>
@@ -78,6 +127,7 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
             </div>
             <div className="text-right">
               <p className="text-sm font-bold text-[#1E2420]">{partyName}</p>
+              {partySubtitle && <p className="text-[11px] text-[#5B635D]">{partySubtitle}</p>}
               {partyPhone && <p className="text-xs text-[#5B635D] tabular-nums">{partyPhone}</p>}
               <p className="text-[11px] text-[#5B635D] mt-0.5">
                 {startDate && endDate
@@ -89,17 +139,13 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
 
           <div className="grid grid-cols-3 divide-x divide-[#E4DFD3] rounded-xl border border-[#E4DFD3] bg-[#F1EDE4]">
             <div className="p-3 text-center">
-              <p className="text-[11px] font-medium text-[#5B635D]">
-                {partyRole === 'customer' ? 'Total Credit' : 'Total Paid'}
-              </p>
+              <p className="text-[11px] font-medium text-[#5B635D]">{leftSummaryLabel}</p>
               <p className="mt-0.5 text-sm sm:text-base font-bold text-[#A63A3A] tabular-nums whitespace-nowrap">
                 {formatRs(totalGave)}
               </p>
             </div>
             <div className="p-3 text-center">
-              <p className="text-[11px] font-medium text-[#5B635D]">
-                {partyRole === 'customer' ? 'Total Received' : 'Total Stock Bills'}
-              </p>
+              <p className="text-[11px] font-medium text-[#5B635D]">{rightSummaryLabel}</p>
               <p className="mt-0.5 text-sm sm:text-base font-bold text-[#2E7D32] tabular-nums whitespace-nowrap">
                 {formatRs(totalGot)}
               </p>
@@ -110,28 +156,22 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
                 className={`mt-0.5 text-sm sm:text-base font-extrabold tabular-nums whitespace-nowrap ${
                   closingBalance === 0
                     ? 'text-[#5B635D]'
-                    : isReceivable
+                    : isPositiveGreen
                     ? 'text-[#2E7D32]'
                     : 'text-[#A63A3A]'
                 }`}
               >
                 {formatRs(Math.abs(closingBalance))}
               </p>
-              <p className="text-[10px] font-medium text-[#5B635D]">
-                {closingBalance === 0 ? 'Settled' : isReceivable ? 'To Receive' : 'To Pay'}
-              </p>
+              <p className="text-[10px] font-medium text-[#5B635D]">{closingStatusLabel}</p>
             </div>
           </div>
 
           <div className="divide-y divide-[#E4DFD3] border-t border-b border-[#E4DFD3]">
             <div className="grid grid-cols-12 gap-2 py-2 text-[11px] font-semibold uppercase tracking-wide text-[#5B635D]">
               <div className="col-span-5">Date &amp; Details</div>
-              <div className="col-span-2 text-right">
-                {partyRole === 'customer' ? 'Credit' : 'Paid'}
-              </div>
-              <div className="col-span-2 text-right">
-                {partyRole === 'customer' ? 'Received' : 'Bill'}
-              </div>
+              <div className="col-span-2 text-right">{leftColLabel}</div>
+              <div className="col-span-2 text-right">{rightColLabel}</div>
               <div className="col-span-3 text-right">Balance</div>
             </div>
             {entries.length === 0 ? (

@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownLeft,
+  Banknote,
   Check,
+  FileText,
   HandCoins,
-  History,
   Plus,
   Trash2,
   UserPlus,
@@ -18,12 +19,12 @@ import type {
   TijoriWorkspaceSnapshot,
 } from '../../../types';
 import { getTodayDateKey } from '../../../utils/calculations';
-import { formatRs, formatShortDate, getPaymentMethodLabel } from '../../../utils/labels';
+import { formatRs, formatShortDate } from '../../../utils/labels';
 import {
+  createCapitalTransaction,
   createOwnerLoan,
   createPartnerWithdrawal,
   deleteOwnerLoan,
-  deletePartnerWithdrawal,
   repayOwnerLoan,
   saveStaffPartner,
 } from '../../../lib/khataApi';
@@ -32,6 +33,7 @@ import { FlatBottomSheet } from '../../ui/FlatBottomSheet';
 interface KhataPartnersSubTabProps {
   workspace: TijoriWorkspaceSnapshot | null;
   onRefresh: () => Promise<void>;
+  onOpenPartnerLedger: (personId: string) => void;
 }
 
 const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
@@ -42,6 +44,7 @@ const PAYMENT_MODES: { value: PaymentChannel; label: string }[] = [
 export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
   workspace,
   onRefresh,
+  onOpenPartnerLedger,
 }) => {
   const today = getTodayDateKey();
 
@@ -50,20 +53,19 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
   const [partnerName, setPartnerName] = useState('');
   const [partnerPhone, setPartnerPhone] = useState('');
   const [partnerShare, setPartnerShare] = useState('20');
+  const [partnerInitialCapital, setPartnerInitialCapital] = useState('');
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerErr, setPartnerErr] = useState('');
 
-  // Log Mid-Week Partner/Owner Withdrawal Bottom Sheet
+  // Log Partner Advance / Withdrawal or Profit Share Payout Bottom Sheet
   const [withdrawTarget, setWithdrawTarget] = useState<PartnerAccountSummary | null>(null);
+  const [withdrawMode, setWithdrawMode] = useState<'advance' | 'pay_share'>('advance');
   const [wdAmt, setWdAmt] = useState('');
   const [wdMode, setWdMode] = useState<PaymentChannel>('cash');
   const [wdDate, setWdDate] = useState(today);
   const [wdNote, setWdNote] = useState('');
   const [wdSaving, setWdSaving] = useState(false);
   const [wdErr, setWdErr] = useState('');
-
-  // Partner Full Running History Bottom Sheet
-  const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
 
   // Add Owner Qarz / Loan Bottom Sheet
   const [showAddLoan, setShowAddLoan] = useState(false);
@@ -88,7 +90,6 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
 
   // Inline destructive confirmations + error banner
   const [confirmDeleteLoanId, setConfirmDeleteLoanId] = useState<string | null>(null);
-  const [confirmDeleteWithdrawalId, setConfirmDeleteWithdrawalId] = useState<string | null>(null);
   const [deletingActionId, setDeletingActionId] = useState<string | null>(null);
   const [partnerToastError, setPartnerToastError] = useState('');
 
@@ -96,11 +97,6 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
   const ownerLoans = workspace?.ownerLoans ?? [];
   const ownerLoanRepayments = workspace?.ownerLoanRepayments ?? [];
   const totalOwnerLoansRemaining = workspace?.totalOwnerLoansRemaining ?? 0;
-
-  const historyTarget = useMemo(
-    () => partnerAccounts.find((p) => p.personId === historyTargetId) ?? null,
-    [partnerAccounts, historyTargetId]
-  );
 
   if (!workspace) {
     return (
@@ -119,7 +115,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
     setPartnerSaving(true);
     setPartnerErr('');
     try {
-      await saveStaffPartner({
+      const saved = await saveStaffPartner({
         personName: partnerName.trim(),
         role: 'partner',
         payType: 'profit_share',
@@ -127,9 +123,23 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
         phone: partnerPhone.trim(),
         status: 'active',
       });
+      const initCap = Math.round(Number(partnerInitialCapital) || 0);
+      if (initCap > 0) {
+        await createCapitalTransaction({
+          personId: saved.member?.id || `partner_${Date.now()}`,
+          personName: partnerName.trim(),
+          role: 'partner',
+          txType: 'in',
+          amount: initCap,
+          paymentMethod: 'bank',
+          dateKey: today,
+          note: 'Initial Partner Capital Invested',
+        });
+      }
       setPartnerName('');
       setPartnerPhone('');
       setPartnerShare('20');
+      setPartnerInitialCapital('');
       setShowAddPartner(false);
       await onRefresh();
     } catch (err) {
@@ -139,11 +149,25 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
     }
   };
 
+  const openPartnerAction = (acc: PartnerAccountSummary, mode: 'advance' | 'pay_share') => {
+    setWithdrawTarget(acc);
+    setWithdrawMode(mode);
+    setWdAmt(
+      mode === 'pay_share' && acc.netPayableThisWeek > 0
+        ? String(Math.round(acc.netPayableThisWeek))
+        : ''
+    );
+    setWdMode('cash');
+    setWdDate(today);
+    setWdNote(mode === 'pay_share' ? 'Weekly Profit Share Payout' : '');
+    setWdErr('');
+  };
+
   const handleLogWithdrawal = async () => {
     if (!withdrawTarget) return;
     const amt = Math.round(Number(wdAmt));
     if (!Number.isFinite(amt) || amt <= 0) {
-      setWdErr('Enter a valid positive withdrawal amount.');
+      setWdErr('Enter a valid positive amount.');
       return;
     }
     setWdSaving(true);
@@ -156,12 +180,14 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
         amount: amt,
         paymentMethod: wdMode,
         dateKey: wdDate,
-        note: wdNote.trim(),
+        note:
+          wdNote.trim() ||
+          (withdrawMode === 'pay_share' ? 'Weekly Profit Share Payout' : 'Partner Advance'),
       });
       setWithdrawTarget(null);
       await onRefresh();
     } catch (err) {
-      setWdErr(err instanceof Error ? err.message : 'Failed to log withdrawal.');
+      setWdErr(err instanceof Error ? err.message : 'Failed to save entry.');
     } finally {
       setWdSaving(false);
     }
@@ -227,22 +253,7 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
     }
   };
 
-  const ledgerTypeLabel = (entryType: string) => {
-    switch (entryType) {
-      case 'profit_share':
-        return 'Weekly Profit Share';
-      case 'withdrawal':
-        return 'Mid-Week Withdrawal / Advance';
-      case 'reinvest':
-        return 'Reinvested into Capital';
-      case 'qarz_deduction':
-        return 'Qarz Paid from Profit';
-      case 'payout':
-        return 'Friday Payout';
-      default:
-        return entryType;
-    }
-  };
+
 
   return (
     <div className="bg-[#F8F6F0]">
@@ -348,29 +359,29 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => {
-                    setWithdrawTarget(acc);
-                    setWdAmt('');
-                    setWdMode('cash');
-                    setWdDate(today);
-                    setWdNote('');
-                    setWdErr('');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-[#1E2420] hover:text-[#1E2420] whitespace-nowrap"
+                  onClick={() => openPartnerAction(acc, 'advance')}
+                  className="inline-flex items-center gap-1 text-[#1E2420] hover:text-[#1E2420] whitespace-nowrap"
                 >
                   <ArrowDownLeft className="h-3.5 w-3.5" />
                   <span>Give Advance / Withdrawal</span>
                 </button>
-                <span className="text-[#5B635D]" aria-hidden="true">·</span>
                 <button
                   type="button"
-                  onClick={() => setHistoryTargetId(acc.personId)}
-                  className="inline-flex items-center gap-1.5 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
+                  onClick={() => openPartnerAction(acc, 'pay_share')}
+                  className="inline-flex items-center gap-1 text-[#2E7D32] hover:text-[#256628] whitespace-nowrap"
                 >
-                  <History className="h-3.5 w-3.5 text-[#5B635D]" />
+                  <Banknote className="h-3.5 w-3.5" />
+                  <span>Pay Share</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPartnerLedger(acc.personId)}
+                  className="inline-flex items-center gap-1 text-[#5B635D] hover:text-[#1E2420] whitespace-nowrap"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#5B635D]" />
                   <span>View Ledger</span>
                 </button>
               </div>
@@ -602,18 +613,38 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
               />
             </div>
           </div>
+          <div>
+            <label className="flat-label">Initial Capital Invested (Rs) - Optional</label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={partnerInitialCapital}
+              onChange={(e) => setPartnerInitialCapital(e.target.value)}
+              placeholder="e.g. 100,000 (optional)"
+              className="flat-input tabular-nums"
+            />
+          </div>
         </div>
       </FlatBottomSheet>
 
-      {/* FLAT SHEET: Log Partner / Owner Mid-Week Advance / Withdrawal */}
+      {/* FLAT SHEET: Log Partner / Owner Mid-Week Advance / Withdrawal or Pay Share */}
       <FlatBottomSheet
         open={Boolean(withdrawTarget)}
-        title={`Give Advance · ${withdrawTarget?.personName ?? ''}`}
-        subtitle="Auto-deducts from weekly share; any excess carries forward."
+        title={
+          withdrawMode === 'pay_share'
+            ? `Pay Share · ${withdrawTarget?.personName ?? ''}`
+            : `Give Advance · ${withdrawTarget?.personName ?? ''}`
+        }
+        subtitle={
+          withdrawMode === 'pay_share'
+            ? 'Records weekly profit share payout & syncs to Daily Khata.'
+            : 'Auto-deducts from weekly share; any excess carries forward.'
+        }
         onClose={() => setWithdrawTarget(null)}
         onSubmit={handleLogWithdrawal}
-        submitLabel="Save Advance / Withdrawal"
-        submitTone="crimson"
+        submitLabel={withdrawMode === 'pay_share' ? 'Save Share Payout' : 'Save Advance / Withdrawal'}
+        submitTone={withdrawMode === 'pay_share' ? 'green' : 'crimson'}
         saving={wdSaving}
       >
         <div className="space-y-4">
@@ -680,102 +711,6 @@ export const KhataPartnersSubTab: React.FC<KhataPartnersSubTabProps> = ({
             </div>
           </div>
         </div>
-      </FlatBottomSheet>
-
-      {/* FLAT SHEET: Partner Full Running Balance Ledger */}
-      <FlatBottomSheet
-        open={Boolean(historyTarget)}
-        title={`${historyTarget?.personName ?? ''} — Ledger`}
-        subtitle={`Running Balance: ${formatRs(historyTarget?.currentRunningBalance ?? 0)}`}
-        onClose={() => setHistoryTargetId(null)}
-        hideFooter
-      >
-        {historyTarget && (
-          <div className="divide-y divide-[#E4DFD3]">
-            {historyTarget.ledger.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#5B635D]">
-                No ledger entries yet for {historyTarget.personName}.
-              </div>
-            ) : (
-              [...historyTarget.ledger].reverse().map((row) => {
-                const canDelete = row.entryType === 'withdrawal' && !row.settlementId;
-                return (
-                  <div
-                    key={row.id}
-                    className="flex items-center justify-between gap-3 py-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#1E2420]">{ledgerTypeLabel(row.entryType)}</p>
-                      <p className="text-[11px] text-[#5B635D] truncate">
-                        {formatShortDate(row.dateKey)} · {getPaymentMethodLabel(row.paymentMethod)}
-                        {row.note ? ` · ${row.note}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right">
-                        <p
-                          className={`font-extrabold tabular-nums ${
-                            row.delta >= 0 ? 'text-[#2E7D32]' : 'text-[#A63A3A]'
-                          }`}
-                        >
-                          {row.delta >= 0 ? `+${formatRs(row.amount)}` : `-${formatRs(row.amount)}`}
-                        </p>
-                        <p className="text-[11px] text-[#5B635D] tabular-nums">
-                          Bal: {formatRs(row.runningBalance)}
-                        </p>
-                      </div>
-                      {canDelete &&
-                        (confirmDeleteWithdrawalId === row.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={deletingActionId === row.id}
-                              onClick={async () => {
-                                setDeletingActionId(row.id);
-                                setPartnerToastError('');
-                                try {
-                                  await deletePartnerWithdrawal(row.id);
-                                  setConfirmDeleteWithdrawalId(null);
-                                  await onRefresh();
-                                } catch (err) {
-                                  setPartnerToastError(
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Failed to delete withdrawal.'
-                                  );
-                                } finally {
-                                  setDeletingActionId(null);
-                                }
-                              }}
-                              className="rounded bg-[#A63A3A] px-2 py-0.5 text-[11px] font-bold text-[#F8F6F0] disabled:opacity-60"
-                            >
-                              {deletingActionId === row.id ? '...' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteWithdrawalId(null)}
-                              className="rounded border border-[#E4DFD3] px-2 py-0.5 text-[11px] font-semibold text-[#5B635D]"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteWithdrawalId(row.id)}
-                            className="p-1 text-[#5B635D] hover:text-[#A63A3A]"
-                            aria-label="Delete withdrawal"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        ))}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
       </FlatBottomSheet>
 
       {/* FLAT SHEET: Add Owner Qarz / Loan */}

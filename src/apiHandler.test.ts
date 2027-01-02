@@ -8323,9 +8323,11 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
   const adminToken = adminLogin.data.token!;
 
   // 1. Urgent order rejected outside 9:00 AM – 5:00 PM PKT (8:59 AM PKT & 5:00 PM PKT)
-  const before9AmPkt = new Date('2026-12-31T03:59:00Z'); // 08:59 AM PKT
-  const at5PmPkt = new Date('2026-12-31T12:00:00Z'); // 05:00 PM PKT
-  const at9AmPkt = new Date('2026-12-31T04:00:00Z'); // 09:00 AM PKT
+  const orderTodayKey = getTodayDateKey();
+  const [yNum, mNum, dNum] = orderTodayKey.split('-').map(Number);
+  const before9AmPkt = new Date(Date.UTC(yNum, mNum - 1, dNum, 3, 59, 0)); // 08:59 AM PKT
+  const at5PmPkt = new Date(Date.UTC(yNum, mNum - 1, dNum, 12, 0, 0)); // 05:00 PM PKT
+  const at9AmPkt = new Date(Date.UTC(yNum, mNum - 1, dNum, 4, 0, 0)); // 09:00 AM PKT
 
   const earlyUrgentRes = await handleApiRequest(
     new Request('https://tokra.test/api/orders', {
@@ -8336,8 +8338,8 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
           id: 'ord_UrgentEarly000000001',
           deliverySlot: 'urgent',
           isUrgent: true,
-          dateKey: '2026-12-31',
-          deliveryDate: '2026-12-31',
+          dateKey: orderTodayKey,
+          deliveryDate: orderTodayKey,
         })
       ),
     }),
@@ -8357,8 +8359,8 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
           customerPhone: '03001234562',
           deliverySlot: 'urgent',
           isUrgent: true,
-          dateKey: '2026-12-31',
-          deliveryDate: '2026-12-31',
+          dateKey: orderTodayKey,
+          deliveryDate: orderTodayKey,
         })
       ),
     }),
@@ -8379,8 +8381,8 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
           customerPhone: '03001234563',
           deliverySlot: 'urgent',
           isUrgent: true,
-          dateKey: getTodayDateKey(),
-          deliveryDate: getTodayDateKey(),
+          dateKey: orderTodayKey,
+          deliveryDate: orderTodayKey,
         })
       ),
     }),
@@ -8390,8 +8392,9 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
   );
   assert.equal(okUrgentRes.status, 201);
 
-  // 2. PKT midnight boundary: 2026-12-30 19:05 UTC = 2026-12-31 00:05 PKT -> orderNumber starts with TK-1231-
-  const pktMidnightBoundary = new Date('2026-12-30T19:05:00Z');
+  // 2. PKT midnight boundary: 19:05 UTC previous day = 00:05 PKT today -> orderNumber starts with TK-MMDD-
+  const pktMidnightBoundary = new Date(Date.UTC(yNum, mNum - 1, dNum, 0, 5, 0) - 5 * 60 * 60 * 1000);
+  const mmdd = `${String(mNum).padStart(2, '0')}${String(dNum).padStart(2, '0')}`;
   const midnightRes = await handleApiRequest(
     new Request('https://tokra.test/api/orders', {
       method: 'POST',
@@ -8402,8 +8405,8 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
           customerPhone: '03001234564',
           deliverySlot: 'morning',
           isUrgent: false,
-          dateKey: '2026-12-31',
-          deliveryDate: '2026-12-31',
+          dateKey: orderTodayKey,
+          deliveryDate: orderTodayKey,
         })
       ),
     }),
@@ -8413,7 +8416,7 @@ test('Part A: Urgent 9 AM–5 PM PKT enforcement, PKT midnight orderNumber sync,
   );
   assert.equal(midnightRes.status, 201);
   const midnightJson = (await midnightRes.json()) as { orderNumber: string };
-  assert.match(midnightJson.orderNumber, /^TK-1231-\d{4}$/);
+  assert.match(midnightJson.orderNumber, new RegExp(`^TK-${mmdd}-\\d{4}$`));
 
   // 3. Scheduled 11:00 PM PKT daily backup: runs even on inactive day, uses PKT filename, deduplicates once per PKT day,
   //    and archiveOldOrders no longer triggers duplicate backup webhooks!
